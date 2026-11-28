@@ -28,7 +28,7 @@ import { runHillshadeStages } from '../rasters/mapshaper-hillshade-runner';
 import { formatThresholdRange, getSmoothingSettings, parseSmoothingLevel } from '../rasters/mapshaper-terrain-smoothing-options';
 import { formatVerticalUnits, getVerticalUnitMeters } from '../rasters/mapshaper-vertical-units';
 import { formatColor, parseColor } from '../color/color-utils';
-import { getHillshadeBasePosition, getHillshadeColorRamp, getHillshadeRampColors } from '../rasters/mapshaper-raster-color';
+import { getAmbientDarkening, getHillshadeBasePosition, getHillshadeColorRamp, getHillshadeRampColors } from '../rasters/mapshaper-raster-color';
 import { runningInBrowser } from '../mapshaper-env';
 import { message, stop, verbose, warnOnce } from '../utils/mapshaper-logging';
 var METERS_PER_DEGREE = 6371008.8 * Math.PI / 180;
@@ -151,7 +151,8 @@ export function getHillshadeShading(opts, terrain) {
   var style = getHillshadeStyle(opts);
   var smoothing = opts.smoothing == null ? 0 : parseSmoothingLevel(opts.smoothing, 'smoothing=', 0);
   var altitude = opts.altitude >= 0 ? opts.altitude : DEFAULT_ALTITUDE;
-  var stops = null, colors, exaggeration, azimuth, ambient, lighting, lights, toneOpts, params;
+  var ambient = opts.ambient >= 0 ? opts.ambient : DEFAULT_AMBIENT;
+  var stops = null, colors, exaggeration, azimuth, lighting, lights, toneOpts, params;
   if (altitude > 90) stop('altitude= should be from 0 to 90 degrees');
   colors = {
     shadow: readToneColor(opts.shadow_color, 'shadow-color'),
@@ -160,19 +161,19 @@ export function getHillshadeShading(opts, terrain) {
   };
   if (style == 'opaque') {
     stops = getHillshadeRampColors(colors.shadow, readToneColor(opts.base_color, 'base-color'),
-      colors.highlight);
+      colors.highlight, ambient);
     colors.ramp = getHillshadeColorRamp(stops);
   }
   exaggeration = opts.exaggeration > 0 ? opts.exaggeration : getAutoExaggeration(terrain.cells.median);
   azimuth = opts.azimuth == null ? DEFAULT_AZIMUTH : opts.azimuth;
-  ambient = opts.ambient >= 0 ? opts.ambient : DEFAULT_AMBIENT;
   lighting = opts.lighting || DEFAULT_LIGHTING;
   lights = getHillshadeLights(azimuth, altitude, lighting);
   if (!lights) {
     stop('lighting= should be one of: ' + getLightingSchemeNames().join(', '));
   }
   toneOpts = {
-    maxOpacity: opts.max_opacity >= 0 ? opts.max_opacity : getDefaultMaxOpacity(style),
+    maxOpacity: opts.max_opacity >= 0 ? opts.max_opacity :
+      Math.min(1, getDefaultMaxOpacity(style) * (1 + getAmbientDarkening(ambient))),
     highlightRatio: opts.highlights >= 0 ? opts.highlights : getDefaultHighlightRatio(),
     gamma: opts.gamma > 0 ? opts.gamma : DEFAULT_GAMMA,
     maxShade: getHillshadeMaxShade(lights),

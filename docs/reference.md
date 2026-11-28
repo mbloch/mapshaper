@@ -2205,7 +2205,7 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `smoothing=`  Terrain smoothing level, from 0 (off) to 4 (default is 0). Smoothing removes small landforms and noise while keeping ridges and valleys sharp; higher levels remove larger landforms. Level 1 often looks a little cleaner than no smoothing, especially with high-resolution elevation data. To use the same smoothed terrain for other purposes, such as contours, use [`-smooth-terrain`](#-smooth-terrain) instead.
 
-`ambient=`  Darkening of terrain with a partial view of the sky, 0-1 (default is 0.5).
+`ambient=`  Shading by light from the sky, for darker valleys and rounder forms, like relief rendered in a 3D program such as Blender, 0-1 (default is 0.5). Valleys and hollows, which see less of the sky, get darker, and shaded slopes that see the sky stay lighter than the valleys below them. 0 turns it off, which is faster. Above 0.5, it also darkens the default shadow color (opaque) or raises the default `max-opacity=` (transparent), but not a color or opacity you choose.
 
 `texture=`  Opacity of texture shading, 0-1 (default is 0).
 

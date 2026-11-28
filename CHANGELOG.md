@@ -1,3 +1,6 @@
+v0.8.15
+* Improved -hillshade `ambient=`, which now shades the terrain in a more realistic way, for darker valleys and rounder forms.
+
 v0.8.14
 * Better shadow removal by -deshadow
 * [web] Only layers in the current frame are pre-selected in the Export dialog.

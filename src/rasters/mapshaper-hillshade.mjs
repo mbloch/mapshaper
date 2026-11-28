@@ -18,16 +18,6 @@ export var DEFAULT_HIGHLIGHT_RATIO = 1;
 // Fixed, so that highlights= and max-opacity= scale the tones without
 // changing the curve's shape.
 var SHADOW_STYLE_BASE_POSITION = 2 / 3;
-// ambient= darkening per unit of weight, as a share of the max opacity;
-// chosen so that the default keeps about the valley shadows of the earlier
-// version, which darkened the shading instead of the tones
-var AMBIENT_TONE_SCALE = 2;
-// How much more ambient= takes from highlights than from shadows and flat
-// ground, as if sky light were a larger share of the light. A highlight spans
-// less shading per unit of opacity than a shadow, so 1 takes about 2.4 times
-// less light from sunlit slopes than from shaded ones; about 2.4 takes the same
-// amount, which grays out sunlit valleys.
-var AMBIENT_HIGHLIGHT_FACTOR = 1.8;
 
 export var DEFAULT_LIGHTING = 'balanced';
 
@@ -130,28 +120,8 @@ export function getOpaqueShadeScale(maxShade, refMaxShade) {
 // Searches slopes and aspects in 1 degree steps, then 0.05 degree steps
 // around the brightest
 function getSearchedMaxShade(lights) {
-  var D = Math.PI / 180;
-  var flat = 0;
-  var prepared = lights.map(function(light) {
-    var fade = getLightFade(light.weight);
-    flat += fadeLight(light.weight * Math.sin(light.altitude * D), fade);
-    return {
-      azimuth: light.azimuth,
-      sinAlt: Math.sin(light.altitude * D) * light.weight,
-      cosAlt: Math.cos(light.altitude * D) * light.weight,
-      fade: fade
-    };
-  });
-  if (!(flat > 0)) return 1;
-  var shade = function(slope, aspect) {
-    var cs = Math.cos(slope * D), ss = Math.sin(slope * D);
-    var sum = 0, v;
-    for (var j = 0; j < prepared.length; j++) {
-      v = prepared[j].sinAlt * cs + prepared[j].cosAlt * ss * Math.cos((prepared[j].azimuth - aspect) * D);
-      sum += fadeLight(v, prepared[j].fade);
-    }
-    return sum / flat;
-  };
+  var shade = getPlaneShadeFunction(lights);
+  if (!shade) return 1;
   var best = {max: 1, slope: 0, aspect: 0};
   var search = function(slope0, slope1, aspect0, aspect1, step) {
     var slope, aspect, v;
@@ -165,6 +135,34 @@ function getSearchedMaxShade(lights) {
   search(0, 90, 0, 359, 1);
   search(best.slope - 1, best.slope + 1, best.aspect - 1, best.aspect + 1, 0.05);
   return best.max;
+}
+
+// The shade computeHillshade() gives a plane, as a function of its slope and
+// the compass direction it faces, in degrees; null if @lights don't light
+// flat ground
+function getPlaneShadeFunction(lights) {
+  var D = Math.PI / 180;
+  var flat = 0;
+  var prepared = lights.map(function(light) {
+    var fade = getLightFade(light.weight);
+    flat += fadeLight(light.weight * Math.sin(light.altitude * D), fade);
+    return {
+      azimuth: light.azimuth,
+      sinAlt: Math.sin(light.altitude * D) * light.weight,
+      cosAlt: Math.cos(light.altitude * D) * light.weight,
+      fade: fade
+    };
+  });
+  if (!(flat > 0)) return null;
+  return function(slope, aspect) {
+    var cs = Math.cos(slope * D), ss = Math.sin(slope * D);
+    var sum = 0, v;
+    for (var j = 0; j < prepared.length; j++) {
+      v = prepared[j].sinAlt * cs + prepared[j].cosAlt * ss * Math.cos((prepared[j].azimuth - aspect) * D);
+      sum += fadeLight(v, prepared[j].fade);
+    }
+    return sum / flat;
+  };
 }
 
 function getBlendedMaxShade(lights) {
@@ -630,60 +628,9 @@ function elevAt(elev, valid, width, height, x, y, fallback) {
   return valid && !valid[i] ? fallback : elev[i];
 }
 
-// Ambient light that varies with how open the terrain is to the sky: lower
-// in valleys and hollows, higher on ridges and summits, regardless of the
-// light direction. Approximates the sky-view factor by finding the highest
-// horizon angle in 8 directions, out to @radius pixels.
-// @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
-// Returns brightness values on the same scale as computeHillshade(): flat
-// open ground is 1
-export function computeOpenness(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius) {
-  var n = width * height;
-  var out = new Float32Array(n);
-  var zf = exaggeration > 0 ? exaggeration : 1;
-  var steps = getOpennessSteps(radius);
-  var dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-  var x, y, i, d, s, k, xx, yy, j, z0, maxTan, t, dist, sum, cw, ch, unit;
-  for (y = 0; y < height; y++) {
-    cw = cellWidths[y];
-    ch = cellHeights[y];
-    for (x = 0; x < width; x++) {
-      i = y * width + x;
-      if (valid && !valid[i]) continue;
-      z0 = elev[i];
-      sum = 0;
-      for (d = 0; d < 8; d++) {
-        unit = Math.sqrt(dirs[d][0] * dirs[d][0] * cw * cw + dirs[d][1] * dirs[d][1] * ch * ch);
-        maxTan = -Infinity;
-        for (s = 0; s < steps.length; s++) {
-          k = steps[s];
-          xx = x + dirs[d][0] * k;
-          yy = y + dirs[d][1] * k;
-          if (xx < 0 || yy < 0 || xx >= width || yy >= height) break;
-          j = yy * width + xx;
-          if (valid && !valid[j]) break;
-          dist = k * unit;
-          t = (elev[j] - z0) * zf / dist;
-          if (t > maxTan) maxTan = t;
-        }
-        // sine of the horizon angle; a ridge's horizon is below horizontal
-        sum += maxTan > -Infinity ? maxTan / Math.sqrt(1 + maxTan * maxTan) : 0;
-      }
-      out[i] = 1 - sum / 8;
-    }
-  }
-  return out;
-}
-
-// How far, in pixels, computeOpenness() looks
-export function getOpennessReach(radius) {
-  var steps = getOpennessSteps(radius);
-  return steps.length > 0 ? steps[steps.length - 1] : 0;
-}
-
-// Distances to sample along each direction: every pixel nearby, then
-// increasingly sparse
-function getOpennessSteps(radius) {
+// Distances computeSkyView() samples along each direction, out to @radius
+// pixels: every pixel nearby, then increasingly sparse
+function getHorizonSteps(radius) {
   var steps = [];
   var k = 1;
   while (k <= radius) {
@@ -693,33 +640,242 @@ function getOpennessSteps(radius) {
   return steps;
 }
 
-// Darkens tones where the sky is hidden, as a shadow layer of opacity
-// @weight * AMBIENT_TONE_SCALE * @maxOpacity * (1 - openness). Openness is 1
-// on flat ground and on planar slopes, so these are left alone; valleys
-// darken, and ridges (openness above 1) lighten. Applied to tones rather than
-// to shading, because highlights span a much narrower range of shading than
-// shadows: darkening the shading took most of the highlights from sunlit
-// slopes in valleys, and darkened shaded slopes much less.
-// Over a shadow this is exact compositing. A highlight is reduced
-// AMBIENT_HIGHLIGHT_FACTOR times as fast, and any darkening left once it is
-// gone becomes a shadow. Ridges are lightened as in applyTextureTones().
-export function applyAmbientTones(tones, openness, valid, weight, maxOpacity) {
-  var scale = weight * AMBIENT_TONE_SCALE * maxOpacity;
-  var h = AMBIENT_HIGHLIGHT_FACTOR;
-  var a, t;
-  for (var i = 0; i < tones.length; i++) {
-    if (valid && !valid[i]) continue;
-    a = scale * (1 - openness[i]);
-    t = tones[i];
-    if (a > 0 && t > 0) {
-      tones[i] = t >= a * h ? t - a * h : t / h - a;
-    } else if (a > 0) {
-      tones[i] = t - a * (1 + t);
-    } else {
-      tones[i] = t - a * (1 - Math.max(t, 0));
+// The share of light from the sky in ambient='s light (flat open ground gets
+// 1 - AMBIENT_SKY_SHARE from the lights, AMBIENT_SKY_SHARE from the sky)
+var AMBIENT_SKY_SHARE = 0.45;
+var SKY_DIRECTIONS = 16;
+// The sky is brighter toward the light: 1 + SKY_TILT at its azimuth, 1 -
+// SKY_TILT opposite
+var SKY_TILT = 0.6;
+// ambient='s lightness, as OKLab lightness of sRGB grays: from no light,
+// through flat ground, to the brightest open slope, which gets the full
+// highlight, as in getHillshadeTones(); and the lightness of the darkest and
+// lightest tones of getHillshadeTones()' opaque ramp, which the tones are
+// measured against
+var AMBIENT_DARK_L = getGrayLightness(74);
+var AMBIENT_FLAT_L = getGrayLightness(215);
+var TONE_DARK_L = getGrayLightness(104);
+var TONE_LIGHT_L = 1;
+var AMBIENT_TOP_L = TONE_LIGHT_L;
+
+// Light from the sky, for ambient=: the cosine-weighted share of the sky a
+// pixel sees above the horizon, in SKY_DIRECTIONS directions out to @radius
+// pixels, with the sky brighter toward @azimuth (see SKY_TILT). Sky below the
+// horizontal counts, down to the pixel's own plane: flat ground and open
+// planar slopes are 1 under an even sky, and valleys and hollows less.
+// @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
+export function computeSkyView(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius, azimuth) {
+  var out = new Float32Array(width * height);
+  var zf = exaggeration > 0 ? exaggeration : 1;
+  var steps = getHorizonSteps(radius);
+  var dirs = getSkyDirections(azimuth);
+  var samples = getSkySamples(dirs, steps);
+  var units = new Float64Array(dirs.length);
+  var x, y, i, d, s, ym, yp, xm, xp, row, sx, sy, cw, ch, p, xa, ya, a, b;
+  var dzdx, dzdy, len, nx, ny, nz, z0, maxTan, t, z, dn, sum;
+  for (y = 0; y < height; y++) {
+    ym = (y > 0 ? y - 1 : 0) * width;
+    yp = (y < height - 1 ? y + 1 : y) * width;
+    row = y * width;
+    cw = cellWidths[y];
+    ch = cellHeights[y];
+    sx = 8 * cw / zf;
+    sy = 8 * ch / zf;
+    // ground distance of a step in each direction, over the exaggeration
+    for (d = 0; d < dirs.length; d++) {
+      units[d] = Math.sqrt(dirs[d].x * dirs[d].x * cw * cw + dirs[d].y * dirs[d].y * ch * ch) / zf;
+    }
+    for (x = 0; x < width; x++) {
+      i = row + x;
+      if (valid && !valid[i]) continue;
+      xm = x > 0 ? x - 1 : 0;
+      xp = x < width - 1 ? x + 1 : x;
+      z0 = elev[i];
+      // the normal, as in computeHillshade(): x east, y north, z up
+      dzdx = ((neighbor(ym + xp) + 2 * neighbor(row + xp) + neighbor(yp + xp)) -
+        (neighbor(ym + xm) + 2 * neighbor(row + xm) + neighbor(yp + xm))) / sx;
+      dzdy = ((neighbor(yp + xm) + 2 * neighbor(yp + x) + neighbor(yp + xp)) -
+        (neighbor(ym + xm) + 2 * neighbor(ym + x) + neighbor(ym + xp))) / sy;
+      len = Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1);
+      nx = -dzdx / len;
+      ny = dzdy / len;
+      nz = 1 / len;
+      sum = 0;
+      for (d = 0; d < dirs.length; d++) {
+        dn = nx * dirs[d].x + ny * dirs[d].y;
+        // the horizon, or the plane of the pixel if that is higher
+        maxTan = -dn / nz;
+        for (s = 0; s < steps.length; s++) {
+          p = samples[d][s];
+          xa = x + p.x0;
+          ya = y + p.y0;
+          if (xa < 0 || ya < 0 || xa + p.dx >= width || ya + p.dy >= height) break;
+          a = ya * width + xa;
+          b = a + p.dy * width;
+          if (valid && !(valid[a] && valid[a + p.dx] && valid[b] && valid[b + p.dx])) break;
+          z = (elev[a] * (1 - p.fx) + elev[a + p.dx] * p.fx) * (1 - p.fy) +
+            (elev[b] * (1 - p.fx) + elev[b + p.dx] * p.fx) * p.fy;
+          t = (z - z0) / (p.k * units[d]);
+          if (t > maxTan) maxTan = t;
+        }
+        sum += dirs[d].weight * getSkySliceAtTangent(dn, nz, maxTan);
+      }
+      out[i] = Math.max(0, sum * 2 / dirs.length);
     }
   }
+  return out;
+
+  function neighbor(id) {
+    return valid && !valid[id] ? z0 : elev[id];
+  }
+}
+
+// How far, in pixels, computeSkyView() reads: the horizon search, and the
+// pixels its last samples are interpolated from
+export function getSkyViewReach(radius) {
+  var steps = getHorizonSteps(radius);
+  return (steps.length > 0 ? steps[steps.length - 1] : 0) + 1;
+}
+
+// Compass directions of computeSkyView(), as unit vectors (x east, y north)
+// with the sky's brightness in that direction
+function getSkyDirections(azimuth) {
+  var dirs = [], a;
+  for (var d = 0; d < SKY_DIRECTIONS; d++) {
+    a = 360 * d / SKY_DIRECTIONS;
+    dirs.push({
+      x: Math.sin(a * Math.PI / 180),
+      y: Math.cos(a * Math.PI / 180),
+      weight: 1 + SKY_TILT * Math.cos((a - azimuth) * Math.PI / 180)
+    });
+  }
+  return dirs;
+}
+
+// The light a surface gets from a slice of the sky above elevation angle @e0
+// (radians), in one direction: the integral of the cosine of the angle to the
+// normal over the slice. @dn is the normal's component in that direction, @nz
+// its vertical component. Flat ground under an open sky gets 1/2.
+function getSkySlice(dn, nz, e0) {
+  var sin = Math.sin(e0);
+  return dn * ((Math.PI / 2 - e0) / 2 - Math.sin(2 * e0) / 4) + nz * (1 - sin * sin) / 2;
+}
+
+// getSkySlice() with the tangent of @e0, which saves all but one trig call
+function getSkySliceAtTangent(dn, nz, tan) {
+  var c2 = 1 / (1 + tan * tan); // cos^2
+  return dn * ((Math.PI / 2 - Math.atan(tan)) / 2 - tan * c2 / 2) + nz * c2 / 2;
+}
+
+// The samples of computeSkyView()'s horizon search, for each direction and
+// distance: the pixel offset of the upper left of the four pixels the
+// elevation is interpolated from (x0, y0; y down), the offsets of the other
+// column and row (dx, dy: 0 where the sample falls on a pixel), the bilinear
+// weights (fx, fy) and the distance in steps (k). Whole-pixel offsets of a
+// pixel are the same for every pixel.
+function getSkySamples(dirs, steps) {
+  return dirs.map(function(dir) {
+    return steps.map(function(k) {
+      var x = dir.x * k, y = -dir.y * k;
+      var x0 = Math.floor(x + 1e-9), y0 = Math.floor(y + 1e-9);
+      var fx = Math.max(0, x - x0), fy = Math.max(0, y - y0);
+      if (fx < 1e-9) fx = 0;
+      if (fy < 1e-9) fy = 0;
+      return {x0: x0, y0: y0, dx: fx > 0 ? 1 : 0, dy: fy > 0 ? 1 : 0, fx: fx, fy: fy, k: k};
+    });
+  });
+}
+
+// The light of ambient=, as a share of the light on flat open ground, from the
+// shade of computeHillshade() and the sky of computeSkyView(), both at the
+// exaggeration of ambient=. Written to @shade.
+export function combineAmbientLight(shade, sky, valid) {
+  for (var i = 0; i < shade.length; i++) {
+    if (valid && !valid[i]) continue;
+    shade[i] = (1 - AMBIENT_SKY_SHARE) * shade[i] + AMBIENT_SKY_SHARE * sky[i];
+  }
+  return shade;
+}
+
+var ambientMaxLightCache = {key: null, value: 1};
+
+// The light of combineAmbientLight() on the brightest open planar slope
+export function getAmbientMaxLight(lights, azimuth) {
+  var key = JSON.stringify([lights, azimuth]);
+  var shade, dirs, max, slope, aspect, v;
+  if (ambientMaxLightCache.key == key) return ambientMaxLightCache.value;
+  shade = getPlaneShadeFunction(lights);
+  dirs = getSkyDirections(azimuth);
+  max = 1;
+  for (slope = 0; slope <= 90; slope += 2) {
+    for (aspect = 0; aspect < 360; aspect += 5) {
+      v = (1 - AMBIENT_SKY_SHARE) * (shade ? shade(slope, aspect) : 0) +
+        AMBIENT_SKY_SHARE * getPlaneSkyView(dirs, slope, aspect);
+      if (v > max) max = v;
+    }
+  }
+  ambientMaxLightCache = {key: key, value: max};
+  return max;
+}
+
+// computeSkyView() of a plane under an open sky
+function getPlaneSkyView(dirs, slope, aspect) {
+  var D = Math.PI / 180;
+  var nz = Math.cos(slope * D), sum = 0, dn;
+  for (var d = 0; d < dirs.length; d++) {
+    dn = Math.sin(slope * D) * Math.cos(Math.atan2(dirs[d].x, dirs[d].y) - aspect * D);
+    sum += dirs[d].weight * getSkySlice(dn, nz, Math.atan2(-dn, nz));
+  }
+  return sum * 2 / dirs.length;
+}
+
+// Signed tones of ambient= (see getHillshadeTones()): lightness is a power of
+// the light of combineAmbientLight(), from AMBIENT_DARK_L with no light through
+// AMBIENT_FLAT_L on flat ground to AMBIENT_TOP_L on the brightest open slope.
+// Unlike the tone curve of getHillshadeTones(), which follows a slope's angle
+// to the light, this keeps darkening as light is lost, so shaded slopes that
+// see the sky stay lighter than the valleys below them.
+// @maxLight getAmbientMaxLight()
+// @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale,
+//   @opts.shadeScale as in getHillshadeTones()
+export function getAmbientTones(light, valid, style, opts, maxLight) {
+  var o = opts || {};
+  var tones = new Float32Array(light.length);
+  var maxOpacity = getToneMaxOpacity(style, o);
+  var ratio = style == 'opaque' ? 1 : o.highlightRatio >= 0 ? o.highlightRatio : getDefaultHighlightRatio();
+  var maxHighlight = Math.min(1, maxOpacity * ratio) * (o.highlightScale >= 0 ? o.highlightScale : 1);
+  var shadeScale = o.shadeScale > 0 ? o.shadeScale : 1;
+  var power = maxLight > 1 ?
+    Math.log((AMBIENT_TOP_L - AMBIENT_DARK_L) / (AMBIENT_FLAT_L - AMBIENT_DARK_L)) / Math.log(maxLight) : 1;
+  var i, l;
+  for (i = 0; i < light.length; i++) {
+    if (valid && !valid[i]) continue;
+    l = AMBIENT_DARK_L + (AMBIENT_FLAT_L - AMBIENT_DARK_L) * Math.pow(Math.max(0, light[i] * shadeScale), power);
+    tones[i] = l < AMBIENT_FLAT_L ?
+      -Math.min(1, (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L)) * maxOpacity :
+      Math.min(1, (l - AMBIENT_FLAT_L) / (TONE_LIGHT_L - AMBIENT_FLAT_L)) * maxHighlight;
+  }
   return tones;
+}
+
+// Mixes @ambientTones into @tones by the ambient= setting: up to 0.5, by
+// twice @ambient; above 0.5, the difference between them grows further, to
+// 1.5 times as much at 1 (the tones are clamped when they are written). Twice
+// as much was harsh, as it doubles the extra contrast of the steeper light as
+// well.
+export function mixAmbientTones(tones, ambientTones, valid, ambient) {
+  var k = ambient > 0.5 ? ambient + 0.5 : ambient * 2;
+  for (var i = 0; i < tones.length; i++) {
+    if (valid && !valid[i]) continue;
+    tones[i] += k * (ambientTones[i] - tones[i]);
+  }
+  return tones;
+}
+
+// OKLab lightness of an sRGB gray (0-255)
+function getGrayLightness(gray) {
+  var c = gray / 255;
+  return Math.cbrt(c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
 }
 
 // Aerial perspective, as in Swiss manual relief shading: contrast falls with
@@ -834,8 +990,8 @@ export function getTextureMedianSlope(elev, valid, width, height, cellWidths, ce
 // the darkest values of the four 2x2 squares that contain it). Crest pixels
 // otherwise come out brighter than both faces of a ridge, which reads as a
 // knife edge: the 3x3 gradient of computeHillshade() blends the faces into a
-// slope closer to the brightest one, and ambient= lightens the crest and
-// darkens the pixels below it. Features two or more pixels wide and edges
+// slope closer to the brightest one, and ambient='s sky light lightens the
+// crest and darkens the pixels below it. Features two or more pixels wide and edges
 // between light and dark areas are unchanged, and no pixel gets brighter.
 // Invalid pixels and pixels outside the grid are ignored.
 export function removeThinHighlights(tones, valid, width, height) {

@@ -801,18 +801,29 @@ describe('mapshaper-hillshade.mjs', function () {
     })
   })
 
-  describe('computeOpenness()', function () {
-    it('is 1 on flat ground and lower in a valley', function () {
-      var w = 41, h = 41;
-      var elev = makeElevation(w, h, function(x) { return Math.abs(x - 20) * 20; });
-      var flat = makeElevation(w, h, function() { return 0; });
-      var valid = new Uint8Array(w * h).fill(1);
-      var cells = constantCells(h, 10);
-      var open = internal.computeOpenness(flat, valid, w, h, cells, cells, 1, 10);
-      assert(Math.abs(open[20 * w + 20] - 1) < 1e-6);
-      open = internal.computeOpenness(elev, valid, w, h, cells, cells, 1, 10);
-      assert(open[20 * w + 20] < 0.6);
-      assert(open[20 * w + 20] < open[20 * w + 30]);
+  describe('computeSkyView()', function () {
+    var w = 61, h = 61, cells = constantCells(h, 10);
+    function skyAt(fn, x, y, azimuth) {
+      var elev = makeElevation(w, h, fn);
+      return internal.computeSkyView(elev, null, w, h, cells, cells, 1, 24, azimuth || 315)[y * w + x];
+    }
+
+    it('is 1 on flat open ground', function () {
+      assert(Math.abs(skyAt(function() { return 0; }, 30, 30) - 1) < 1e-6);
+    })
+
+    it('is about 1 on an open planar slope, and lower at the bottom of a valley', function () {
+      // a light from the north brightens neither side of a slope facing west
+      var slope = skyAt(function(x) { return x * 10; }, 30, 30, 360);
+      var valley = skyAt(function(x) { return Math.abs(x - 30) * 10; }, 30, 30, 360);
+      assert(Math.abs(slope - 1) < 0.02);
+      assert(valley < 0.8);
+    })
+
+    it('is higher on a slope facing the light, where the sky is brighter', function () {
+      // rising to the east: a slope facing west, toward a light from 270
+      var fn = function(x) { return x * 10; };
+      assert(skyAt(fn, 30, 30, 270) > skyAt(fn, 30, 30, 90));
     })
   })
 
@@ -890,23 +901,6 @@ describe('mapshaper-hillshade.mjs', function () {
       internal.applyTextureTones(tones, new Float32Array([1, 1, 1, -1]), null, 0.5, 0.4);
       assert.deepEqual(Array.from(tones).map(function(v) { return +v.toFixed(4); }),
         [h, 0.5 + h * 0.5, -0.3 + h, -0.5 * Math.tanh(1)].map(function(v) { return +v.toFixed(4); }));
-    })
-  })
-
-  describe('applyAmbientTones()', function () {
-    it('darkens tones where the sky is hidden, and leaves open ground alone', function () {
-      // weight 0.5 and max opacity 0.5 give a shadow layer of opacity 0.5 * (1 - openness)
-      var tones = new Float32Array([-0.2, 0.3, 0.3, -0.4, -0.1]);
-      internal.applyAmbientTones(tones, new Float32Array([1, 1, 0.5, 0.5, 1.2]), null, 0.5, 0.5);
-      // the highlight at 0.3 takes 1.8 * 0.25, which overruns it by 0.15 (0.083 as a shadow)
-      assert.deepEqual(Array.from(tones).map(function(v) { return +v.toFixed(3); }),
-        [-0.2, 0.3, -0.083, -0.55, 0]);
-    })
-
-    it('darkens highlights 1.8 times as much as flat ground, leaving bright ones a highlight', function () {
-      var tones = new Float32Array([0.4, 0]);
-      internal.applyAmbientTones(tones, new Float32Array([0.8, 0.8]), null, 0.5, 0.55);
-      assert.deepEqual(Array.from(tones).map(function(v) { return +v.toFixed(3); }), [0.202, -0.11]);
     })
   })
 
@@ -1200,6 +1194,48 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.equal(d.texture_detail, 0.5);
       assert.equal(d.aerial, 0.5);
       assert.strictEqual(d.smoothing, 3);
+    })
+
+    describe('ambient=', function () {
+      this.timeout(20000);
+      function ridges(x, y) {
+        return 300 * Math.sin(x / 9) * Math.cos(y / 13) + 80 * Math.sin((x * 3 + y) / 4) - 60;
+      }
+      async function hillshadeLayer(options) {
+        var catalog = await runOnDataset(makeElevationDataset(120, 90, ridges), '-hillshade ' + options);
+        return catalog.getLayers()[0].layer;
+      }
+
+      it('is 0.5 by default', async function () {
+        assert.strictEqual((await hillshadeLayer('')).raster.derivation.ambient, 0.5);
+      })
+
+      it('changes the shading', async function () {
+        var samples = async function(opts) {
+          return Buffer.from((await hillshadeLayer(opts)).raster.grid.samples);
+        };
+        var plain = await samples('ambient=0');
+        assert(!plain.equals(await samples('')));
+        assert(!(await samples('')).equals(await samples('ambient=1')));
+      })
+
+      it('workers give the same output as the main thread', async function () {
+        var main = await hillshadeLayer('ambient=0.7 opaque workers=0');
+        var workers = await hillshadeLayer('ambient=0.7 opaque workers=3');
+        assert(Buffer.from(main.raster.grid.samples).equals(Buffer.from(workers.raster.grid.samples)));
+      })
+
+      it('above 0.5, darkens the default shadow color and raises the default max-opacity', async function () {
+        var d = (await hillshadeLayer('opaque ambient=1')).raster.derivation;
+        assert.equal(d.base_color, '#d7d7d7');
+        assert.equal(d.shadow_color, '#555555');
+        assert.equal((await hillshadeLayer('opaque')).raster.derivation.shadow_color, '#686868');
+        assert.equal((await hillshadeLayer('opaque ambient=1 shadow-color=#403020')).raster.derivation.shadow_color,
+          '#403020');
+        assert.equal((await hillshadeLayer('ambient=1')).raster.derivation.max_opacity, 0.55 * 1.15);
+        assert.equal((await hillshadeLayer('')).raster.derivation.max_opacity, 0.55);
+        assert.equal((await hillshadeLayer('ambient=1 max-opacity=0.4')).raster.derivation.max_opacity, 0.4);
+      })
     })
 
     it('texture= sets the opacity of drainage shading, independently of max-opacity=', async function () {
@@ -1685,15 +1721,23 @@ describe('mapshaper-hillshade.mjs', function () {
       })
     });
 
+    it('gives the same image as -hillshade ambient= above 0.5', async function () {
+      var str = 'ambient=0.8 opaque aerial=0.3';
+      var opts = internal.parseCommands('-hillshade ' + str)[0].options;
+      assert.deepEqual(await getPanelPixels(makeElevationDataset(240, 180, terrain), opts),
+        await getCommandPixels(makeElevationDataset(240, 180, terrain), str));
+    })
+
     it('the fields don\'t change when they are combined', function () {
       var grid = {elev: makeElevation(20, 20, terrain), valid: null, width: 20, height: 20,
         cellWidths: constantCells(20, 100), cellHeights: constantCells(20, 100)};
-      var s = {lights: internal.getHillshadeLights(315, 45, 'balanced'), exaggeration: 1.5, ambient: 0.5,
-        aerial: 0.5, texture: 0.5, textureDetail: 0.5, textureHighlights: 0, minElevation: null,
-        style: 'shadow', toneOpts: {gamma: 0.7, maxShade: 1.2}};
+      var s = {lights: internal.getHillshadeLights(315, 45, 'balanced'), azimuth: 315, exaggeration: 1.5,
+        ambient: 0.5, aerial: 0.5, texture: 0.5, textureDetail: 0.5, textureHighlights: 0,
+        minElevation: null, style: 'shadow', toneOpts: {gamma: 0.7, maxShade: 1.2}};
       var fields = internal.computeShadingFields(grid, s);
-      var copies = {shade: Float32Array.from(fields.shade), openness: Float32Array.from(fields.openness),
-        texture: Float32Array.from(fields.texture)};
+      var copies = {shade: Float32Array.from(fields.shade),
+        texture: Float32Array.from(fields.texture), ambientShade: Float32Array.from(fields.ambientShade),
+        sky: Float32Array.from(fields.sky)};
       internal.combineShadingFields(fields, grid, s);
       assert.deepEqual(fields, copies);
     })

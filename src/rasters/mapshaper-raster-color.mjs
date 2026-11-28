@@ -617,15 +617,33 @@ var DEFAULT_HILLSHADE_HIGHLIGHT = {r: 255, g: 255, b: 255};
 // too. A missing shadow color is derived from the base color (see
 // getHillshadeShadowColor()), or #686868 if all three are missing.
 // @shadow, @base, @highlight {r, g, b} or null
+// @ambient optional ambient= setting, which darkens a missing shadow color
+//   (see getAmbientDarkening())
 // Returns {shadow, base, highlight}, as {r, g, b} objects
-export function getHillshadeRampColors(shadow, base, highlight) {
+export function getHillshadeRampColors(shadow, base, highlight, ambient) {
   var light = toRgb(highlight || DEFAULT_HILLSHADE_HIGHLIGHT);
   var mid = base ? toRgb(base) : shadow ?
     parseColor(getOklchInterpolator(formatRgb(shadow), formatRgb(light))(HILLSHADE_BASE_WEIGHT).color) :
     toRgb(DEFAULT_HILLSHADE_BASE);
   var dark = shadow ? toRgb(shadow) : !base && !highlight ? toRgb(DEFAULT_HILLSHADE_SHADOW) :
     getHillshadeShadowColor(mid, 1);
+  var darkening = getAmbientDarkening(ambient);
+  if (!shadow && darkening > 0) {
+    dark = scaleLightness(dark, 1 / (1 + darkening));
+  }
   return {shadow: dark, base: mid, highlight: light};
+}
+
+// How much ambient= above its default of 0.5 strengthens shadows whose color
+// or opacity is not chosen: a share of the shadow color's lightness, or of
+// max-opacity=, up to 0.15 at ambient=1
+export function getAmbientDarkening(ambient) {
+  return ambient > 0.5 ? Math.min(1, ambient * 2 - 1) * 0.15 : 0;
+}
+
+function scaleLightness(rgb, k) {
+  var lch = oklabToOklch(rgbToOklab(rgb));
+  return toRgb(oklchToRgb({l: lch.l * k, c: lch.c, h: lch.h}));
 }
 
 // The shadow color of opaque shading derived from the base color: the base's

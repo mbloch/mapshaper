@@ -442,7 +442,8 @@ same pattern as other mapshaper commands.
   `-hillshade` options until `-smooth-terrain` took them over.
 - `light-adjust=`, `ambient=`, `texture=`, `aerial=` (experimental) lighting refinements,
   described under Lighting experiments. `ambient=` defaults to 0.5, the
-  others to 0 (off).
+  others to 0 (off). `ambient=` has since been reimplemented as shading by
+  light from the sky (see `computeSkyView()` and `getAmbientTones()`).
 - Two styles: shadow (the default) and opaque (the `opaque` flag). They were
   chosen with `style=shadow` or `style=opaque` until there were only two;
   `-blend` and `-sharpen` still read `style=opaque` in the settings of
@@ -860,7 +861,8 @@ good values are known.
   turning either way is equally valid, so the turn fades to 0 there to keep
   neighboring pixels consistent. Works best with `lighting=hard`, since the
   multi-light schemes already reduce the problem.
-- `ambient=w` darkens tones where the sky is hidden, with weight `w` (0-1),
+- `ambient=w` (since reimplemented, lighting the terrain with the sky as well
+  as the sun) darkens tones where the sky is hidden, with weight `w` (0-1),
   as a shadow layer of opacity `2 * w * max-opacity * (1 - openness)` over
   the tones (`applyAmbientTones()`; opaque shading uses 1 for max-opacity),
   where openness is

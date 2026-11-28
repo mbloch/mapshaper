@@ -1,16 +1,18 @@
 import {
   applyAerialPerspective,
-  applyAmbientTones,
   applyTextureTones,
+  combineAmbientLight,
   computeHillshade,
   computeLightAdjustment,
-  computeOpenness,
+  computeSkyView,
   computeTextureShading,
+  getAmbientMaxLight,
+  getAmbientTones,
   getHillshadeTones,
   getLightAdjustmentReach,
-  getOpennessReach,
+  getSkyViewReach,
   getTextureShadingReach,
-  getToneMaxOpacity,
+  mixAmbientTones,
   removeThinHighlights,
   restoreLowElevations,
   THIN_HIGHLIGHT_REACH
@@ -38,7 +40,10 @@ import {
 
 // Experimental lighting parameters, in raster pixels
 var LIGHT_ADJUSTMENT_SIGMA = 10;
-var OPENNESS_RADIUS = 24;
+var SKY_RADIUS = 24;
+// ambient= shades the terrain at this multiple of the exaggeration: its tones
+// have less contrast than those of the tone curve
+var AMBIENT_EXAGGERATION = 2;
 // for settings without textureMaxScale (see getTextureMaxScale())
 var DEFAULT_TEXTURE_MAX_SCALE = 24;
 // Overlap of tiles beyond the computed reach of a stage
@@ -101,7 +106,7 @@ export function getSmoothingReach(s) {
 }
 
 // @s.lights, @s.azimuth, @s.exaggeration
-// @s.lightAdjust, @s.ambient, @s.aerial, @s.texture: 0 for off
+// @s.lightAdjust, @s.aerial, @s.texture, @s.ambient: 0 for off
 // @s.aerialRange from getAerialRange() on the whole grid, if @s.aerial > 0
 // @s.minElevation optional
 // @s.style, @s.toneOpts see getHillshadeTones()
@@ -119,23 +124,36 @@ export function shadeTerrain(grid, s) {
 // computes them once and recombines them as other settings change:
 // @s.lights, @s.azimuth, @s.exaggeration, @s.lightAdjust, @s.minElevation,
 // @s.textureDetail, @s.textureMaxScale, @s.textureGain, and whether
-// @s.ambient and @s.texture are above 0.
-// Returns {shade, openness, texture}: openness is null unless @s.ambient > 0,
-//   and texture null unless @s.texture > 0 (@grid.texture, if given)
+// @s.texture and @s.ambient are above 0.
+// Returns {shade, texture, ambientShade, sky}: texture is null unless
+//   @s.texture > 0 (@grid.texture, if given), and ambientShade and sky (shade
+//   and computeSkyView() at the exaggeration of ambient=) null unless
+//   @s.ambient > 0
 export function computeShadingFields(grid, s) {
   var elev = grid.elev, valid = grid.valid, w = grid.width, h = grid.height;
-  var offsets;
-  if (s.lightAdjust > 0) {
-    offsets = computeLightAdjustment(elev, valid, w, h, s.azimuth, s.lightAdjust,
-      LIGHT_ADJUSTMENT_SIGMA);
-  }
+  var offsets = getLightOffsets(grid, s);
   return {
     shade: computeHillshade(elev, valid, w, h, grid.cellWidths, grid.cellHeights,
       s.lights, s.exaggeration, offsets),
-    openness: s.ambient > 0 ? computeOpenness(elev, valid, w, h, grid.cellWidths,
-      grid.cellHeights, s.exaggeration, OPENNESS_RADIUS) : null,
-    texture: s.texture > 0 ? grid.texture || computeTextureField(grid, s) : null
+    texture: s.texture > 0 ? grid.texture || computeTextureField(grid, s) : null,
+    ambientShade: s.ambient > 0 ? computeAmbientShadeField(grid, s, offsets) : null,
+    sky: s.ambient > 0 ? computeSkyView(elev, valid, w, h, grid.cellWidths,
+      grid.cellHeights, s.exaggeration * AMBIENT_EXAGGERATION, SKY_RADIUS, s.azimuth) : null
   };
+}
+
+// The ambientShade field of computeShadingFields(), which reaches as far as
+// the shade field (the hillshade panel recomputes it with that field)
+// @offsets optional, from getLightOffsets()
+export function computeAmbientShadeField(grid, s, offsets) {
+  return computeHillshade(grid.elev, grid.valid, grid.width, grid.height, grid.cellWidths,
+    grid.cellHeights, s.lights, s.exaggeration * AMBIENT_EXAGGERATION,
+    offsets === undefined ? getLightOffsets(grid, s) : offsets);
+}
+
+function getLightOffsets(grid, s) {
+  return s.lightAdjust > 0 ? computeLightAdjustment(grid.elev, grid.valid, grid.width,
+    grid.height, s.azimuth, s.lightAdjust, LIGHT_ADJUSTMENT_SIGMA) : null;
 }
 
 // The texture field of computeShadingFields()
@@ -167,8 +185,7 @@ export function combineShadingFields(fields, grid, s) {
   }
   tones = getHillshadeTones(shade, valid, s.style, s.toneOpts);
   if (s.ambient > 0) {
-    applyAmbientTones(tones, fields.openness, land, s.ambient,
-      getToneMaxOpacity(s.style, s.toneOpts));
+    mixAmbientTones(tones, getAmbientToneField(fields, grid, s), land, Math.min(1, s.ambient));
   }
   // after the tone curve, so max-opacity= and gamma= don't affect it
   if (s.texture > 0) {
@@ -176,6 +193,14 @@ export function combineShadingFields(fields, grid, s) {
       s.texture, Math.min(1, s.texture * s.textureHighlights));
   }
   return removeThinHighlights(tones, valid, grid.width, grid.height);
+}
+
+function getAmbientToneField(fields, grid, s) {
+  var light = combineAmbientLight(Float32Array.from(fields.ambientShade), fields.sky, grid.valid);
+  if (s.aerial > 0) {
+    applyAerialPerspective(light, grid.elev, grid.valid, s.aerial, s.aerialRange);
+  }
+  return getAmbientTones(light, grid.valid, s.style, s.toneOpts, getAmbientMaxLight(s.lights, s.azimuth));
 }
 
 // a flattened sea stays flat, rather than shading along the coast
@@ -189,7 +214,7 @@ export function getShadingReach(s) {
     reach = Math.max(reach, getLightAdjustmentReach(LIGHT_ADJUSTMENT_SIGMA));
   }
   if (s.ambient > 0) {
-    reach = Math.max(reach, getOpennessReach(OPENNESS_RADIUS));
+    reach = Math.max(reach, getSkyViewReach(SKY_RADIUS));
   }
   if (s.texture > 0) {
     reach = Math.max(reach, getTextureShadingReach(getTextureScaleSetting(s)));

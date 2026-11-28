@@ -2867,7 +2867,7 @@ export function getOptionParser() {
       describe: 'terrain smoothing level, from 0 (off) to 4 (default is 0)'
     })
     .option('ambient', {
-      describe: 'darkening of terrain with a partial view of the sky, 0-1 (default is 0.5)',
+      describe: 'shading by light from the sky: darker valleys and rounder forms, 0-1 (default is 0.5)',
       type: 'number'
     })
     .option('light-adjust', {
