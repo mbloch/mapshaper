@@ -375,14 +375,14 @@ export function getToneMaxOpacity(style, opts) {
 //   (see getHillshadeMaxShade()); without it there are no highlights
 // @opts.highlightScale optional share of the full highlight that the
 //   brightest slope gets instead (see getHillshadeHighlightScale())
-// @opts.shadeScale optional factor applied to @shade first (see
-//   getOpaqueShadeScale())
 // @opts.highlightMaxShade optional, below @opts.maxShade: highlights are drawn
 //   as under a light whose brightest slope has this shade, on the slopes as
 //   near the light as they are under that light. A low light, under which
 //   most slopes facing it are brighter than flat ground, then highlights the
 //   same range of slopes as a higher one, and slopes between those and flat
 //   ground are left clear.
+// @opts.shadeScale optional factor applied to @shade first (see
+//   getOpaqueShadeScale())
 // @opts.basePosition for the opaque style: where the base color is on the
 //   ramp, as a share of its lightness (see getHillshadeBasePosition())
 export function getHillshadeTones(shade, valid, style, opts) {
@@ -835,7 +835,12 @@ function getPlaneSkyView(dirs, slope, aspect) {
 // Unlike the tone curve of getHillshadeTones(), which follows a slope's angle
 // to the light, this keeps darkening as light is lost, so shaded slopes that
 // see the sky stay lighter than the valleys below them.
-// @maxLight getAmbientMaxLight()
+// @maxLight getAmbientMaxLight() of the lights at DEFAULT_ALTITUDE, so that
+//   the curve is the same at every altitude, and follows the light as the
+//   opaque tones do with @opts.shadeScale. (Fitted to each altitude's
+//   brightest slope, it was gentle and gray under a low light, which lights
+//   slopes facing it several times as well as flat ground, and harsh under a
+//   high light, which lights none much better.)
 // @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale,
 //   @opts.shadeScale as in getHillshadeTones()
 export function getAmbientTones(light, valid, style, opts, maxLight) {
@@ -870,6 +875,21 @@ export function mixAmbientTones(tones, ambientTones, valid, ambient) {
     tones[i] += k * (ambientTones[i] - tones[i]);
   }
   return tones;
+}
+
+// The opaque tone of flat open ground (shade 1, and the light of
+// combineAmbientLight() 1), which is 0 at DEFAULT_ALTITUDE and follows the
+// light elsewhere (see getOpaqueShadeScale())
+// @toneOpts see getHillshadeTones()
+// @ambient the ambient= setting
+// @maxLight see getAmbientTones()
+export function getFlatGroundTone(toneOpts, ambient, maxLight) {
+  var one = new Float32Array([1]);
+  var tones = getHillshadeTones(one, null, 'opaque', toneOpts);
+  if (ambient > 0) {
+    mixAmbientTones(tones, getAmbientTones(one, null, 'opaque', toneOpts, maxLight), null, Math.min(1, ambient));
+  }
+  return Math.max(-1, Math.min(1, tones[0]));
 }
 
 // OKLab lightness of an sRGB gray (0-255)

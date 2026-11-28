@@ -64,15 +64,17 @@ export function getShadingAmounts(raster, baseColor) {
     }
     amounts = decodeShadowStyleShading(pixels, colors.shadow, colors.highlight);
   } else if (hillshade && params.shadow_color && params.highlight_color && (baseColor || params.base_color)) {
+    // base_color is flat ground's, which is the ramp's only at the default
+    // altitude
     stops = {
       shadow: readColor(params.shadow_color),
-      base: baseColor || readColor(params.base_color),
+      base: baseColor || readColor(params.ramp_base_color || params.base_color),
       highlight: readColor(params.highlight_color)
     };
     amounts = decodeOpaqueHillshadeShading(pixels, stops);
     colors = getOpaqueHillshadeStackingColors(stops, OPAQUE_MAX_SHADOW, OPAQUE_MAX_HIGHLIGHT);
   } else {
-    base = baseColor || (hillshade ? readColor(params.base_color) : null);
+    base = baseColor || (hillshade ? readColor(params.ramp_base_color || params.base_color) : null);
     if (!base) {
       base = guessBaseColor(pixels);
       if (!base) stop('The source has no visible pixels');

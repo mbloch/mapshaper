@@ -9,8 +9,8 @@ import { getRasterWindow } from './gui-raster-window';
 import { clearRasterHillshadePreview, setRasterHillshadePreview } from './gui-hillshade-preview';
 import {
   HILLSHADE_BELOW_ZERO, HILLSHADE_COLOR_ROWS, HILLSHADE_LIGHTINGS, HILLSHADE_SLIDERS, HILLSHADE_SMOOTHING_LEVELS,
-  formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeCommand,
-  getHillshadeOptions, getHillshadeSliderValue
+  formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeColorChange, getHillshadeCommand,
+  getHillshadeOptions, getHillshadeSliderValue, getShownHillshadeColors
 } from './gui-hillshade-settings';
 
 // While a slider is dragged, the most pixels that are shaded at full
@@ -21,23 +21,6 @@ var WINDOW_MAX_PIXELS = 1e6;
 var DRAFT_MAX_PIXELS = 1e6;
 // work that takes longer than this shows a spinner
 var BUSY_DELAY = 250;
-
-// The colors of the settings as -hillshade uses them, including derived ones
-// and the default shadow color as ambient= darkens it, by color setting
-function getHillshadeColors(settings) {
-  var opts = getHillshadeOptions(settings, 1);
-  var stops = internal.getHillshadeRampColors(readColor(opts.shadow_color), readColor(opts.base_color),
-    readColor(opts.highlight_color), settings.ambient);
-  return {
-    base_color: internal.formatColor(stops.base),
-    shadow_color: internal.formatColor(stops.shadow),
-    highlight_color: internal.formatColor(stops.highlight)
-  };
-}
-
-function readColor(hex) {
-  return hex ? internal.parseColor(hex) : null;
-}
 
 // The 'hillshade' mode: controls that preview an opaque -hillshade on an
 // elevation raster. The map shows the hillshade in place of the elevation
@@ -181,8 +164,9 @@ export function HillshadeTool(gui) {
   }
 
   // A drag in the picker previews on the map, as a drag of a slider does.
-  // A derived color shows "auto" in its field, and the picker has an Auto
-  // button that goes back to it (as a blank field or a typed "auto" does).
+  // The field shows the color under the current light, chosen or derived; a
+  // derived color's picker has an Auto button that goes back to deriving it
+  // (as a blank field or a typed "auto" does).
   function addColorRow(parentEl, o) {
     var row = El('div').addClass('label-style-row raster-tone-slider-row raster-blend-color-row').appendTo(parentEl);
     var control = {row: row};
@@ -197,25 +181,25 @@ export function HillshadeTool(gui) {
         var str = control.input.node().value.trim();
         var hex = toSixDigitHex(str);
         if (hex) {
-          setSetting(o.name, hex.toLowerCase(), true);
+          setColor(o.name, hex.toLowerCase(), true);
         } else if (o.derived && (str === '' || str.toLowerCase() == 'auto') && settings[o.name]) {
-          setSetting(o.name, null, true);
+          setColor(o.name, null, true);
         }
-        showColor(o.name);
+        showColor(o.name, getShownHillshadeColors(settings));
         releaseFocus();
       });
     makeColorField(row, control.chit, control.input);
     settingPicker = true;
     control.picker = new ColorPicker(row, {
       buttons: o.derived ? [{label: 'Auto', onClick: function() {
-        if (settings[o.name]) setSetting(o.name, null, true);
+        if (settings[o.name]) setColor(o.name, null, true);
       }}] : [],
       presetRows: layerColorPresetRows,
       onPreview: function(hex) {
-        if (!settingPicker) setSetting(o.name, hex.toLowerCase(), false);
+        if (!settingPicker) setColor(o.name, hex.toLowerCase(), false);
       },
       onChange: function(hex) {
-        setSetting(o.name, hex.toLowerCase(), true);
+        setColor(o.name, hex.toLowerCase(), true);
       }
     });
     settingPicker = false;
@@ -226,7 +210,18 @@ export function HillshadeTool(gui) {
   //   rather than part of a drag
   // @btn the button that made the change, if any
   function setSetting(key, val, exact, btn) {
-    settings[key] = val;
+    var change = {};
+    change[key] = val;
+    changeSettings(change, exact, btn);
+  }
+
+  // @hex the color the field is to show, or null for a derived color
+  function setColor(name, hex, exact) {
+    changeSettings(getHillshadeColorChange(settings, name, hex), exact);
+  }
+
+  function changeSettings(change, exact, btn) {
+    Object.assign(settings, change);
     busyButton = btn || null;
     if (state) state.version++;
     updateControls();
@@ -234,13 +229,14 @@ export function HillshadeTool(gui) {
   }
 
   function updateControls() {
+    var shown = getShownHillshadeColors(settings);
     HILLSHADE_SLIDERS.forEach(function(slider) {
       var control = sliderControls[slider.name];
       control.input.node().value = settings[slider.name];
       showSliderValue(slider);
     });
     HILLSHADE_COLOR_ROWS.forEach(function(o) {
-      showColor(o.name);
+      showColor(o.name, shown);
     });
     Object.keys(buttonGroups).forEach(function(key) {
       Object.keys(buttonGroups[key]).forEach(function(val) {
@@ -260,13 +256,14 @@ export function HillshadeTool(gui) {
       state ? state.autoExaggeration : 1));
   }
 
-  function showColor(name) {
+  // @shown from getShownHillshadeColors()
+  function showColor(name, shown) {
     var control = colorControls[name];
-    var hex = settings[name] || getHillshadeColors(settings)[name];
+    var hex = shown[name];
     settingPicker = true;
     control.picker.setColor(hex);
     settingPicker = false;
-    control.input.node().value = settings[name] ? hex : 'auto';
+    control.input.node().value = hex;
     control.chit.css('background-color', hex);
   }
 

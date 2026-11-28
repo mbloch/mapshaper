@@ -595,6 +595,20 @@ export function getHillshadeColorRamp(stops) {
   return {r: r, g: g, b: b, steps: steps};
 }
 
+// The color of getHillshadeColorRamp() at @tone, as writeHillshadeRgba() looks
+// it up
+// @stops from getHillshadeRampColors()
+// Returns {r, g, b}
+export function getHillshadeRampColorAt(stops, tone) {
+  var steps = SEGMENT_SIZE;
+  var k = Math.round((1 + Math.max(-1, Math.min(1, tone))) * steps);
+  var color = k <= steps ?
+    getOklchInterpolator(formatRgb(stops.shadow), formatRgb(stops.base))(k / steps).color :
+    getOklchInterpolator(formatRgb(stops.base), formatRgb(stops.highlight))(k / steps - 1).color;
+  var rgb = parseColor(color);
+  return {r: rgb.r, g: rgb.g, b: rgb.b};
+}
+
 // Where the base color is on the ramp from the shadow color to the
 // highlight color, when it is derived from them. A slope tilted a little
 // toward the light then gets as much lighter as one tilted away gets darker:
@@ -627,18 +641,25 @@ export function getHillshadeRampColors(shadow, base, highlight, ambient) {
     toRgb(DEFAULT_HILLSHADE_BASE);
   var dark = shadow ? toRgb(shadow) : !base && !highlight ? toRgb(DEFAULT_HILLSHADE_SHADOW) :
     getHillshadeShadowColor(mid, 1);
-  var darkening = getAmbientDarkening(ambient);
-  if (!shadow && darkening > 0) {
-    dark = scaleLightness(dark, 1 / (1 + darkening));
-  }
+  if (!shadow) dark = darkenAmbientShadow(dark, ambient);
   return {shadow: dark, base: mid, highlight: light};
 }
 
-// How much ambient= above its default of 0.5 strengthens shadows whose color
-// or opacity is not chosen: a share of the shadow color's lightness, or of
-// max-opacity=, up to 0.15 at ambient=1
+// A shadow color as ambient= darkens or lightens it (see getAmbientDarkening())
+// @rgb {r, g, b}
+// @inverse undoes the change instead
+export function darkenAmbientShadow(rgb, ambient, inverse) {
+  var darkening = getAmbientDarkening(ambient);
+  if (!darkening) return toRgb(rgb);
+  return scaleLightness(rgb, inverse ? 1 + darkening : 1 / (1 + darkening));
+}
+
+// How much ambient= strengthens shadows whose color or opacity is not chosen,
+// as a share of the shadow color's lightness, or of max-opacity=: 0 at the
+// default of 0.5, rising to 0.15 at ambient=1 and falling to -0.15 (weaker
+// shadows) at ambient=0. 0 if @ambient is missing.
 export function getAmbientDarkening(ambient) {
-  return ambient > 0.5 ? Math.min(1, ambient * 2 - 1) * 0.15 : 0;
+  return ambient >= 0 ? Math.max(-1, Math.min(1, ambient * 2 - 1)) * 0.15 : 0;
 }
 
 function scaleLightness(rgb, k) {

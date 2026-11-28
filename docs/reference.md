@@ -2197,7 +2197,7 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `opaque`  Opaque grayscale shading. By default, shading is transparent black and white.
 
-`azimuth=` `altitude=`  Direction and height of the main light, in degrees (defaults are 315 and 45). In opaque shading, the highlights cover the same slopes at any altitude, and flat ground gets lighter as the light rises and darker as it falls. In transparent shading, flat ground stays clear; the highlights cover the same slopes at altitudes up to 45, and are weaker above 45.
+`azimuth=` `altitude=`  Direction and height of the main light, in degrees (defaults are 315 and 45). In opaque shading, the highlights cover the same slopes at any altitude, and flat ground gets lighter as the light rises and darker as it falls (unless `base-color=` sets its color). In transparent shading, flat ground stays clear; the highlights cover the same slopes at altitudes up to 45, and are weaker above 45.
 
 `lighting=`  How the main light is supplemented by fainter lights from other directions. `hard` uses the main light alone, for the most contrast. `balanced` (the default) softens shadows by adding fill lights from multiple angles. `soft` adds lights above and below the main light, and low fill lights from the sides, which brighten slopes facing away from the main light for more midtones.
 
@@ -2205,7 +2205,7 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `smoothing=`  Terrain smoothing level, from 0 (off) to 4 (default is 0). Smoothing removes small landforms and noise while keeping ridges and valleys sharp; higher levels remove larger landforms. Level 1 often looks a little cleaner than no smoothing, especially with high-resolution elevation data. To use the same smoothed terrain for other purposes, such as contours, use [`-smooth-terrain`](#-smooth-terrain) instead.
 
-`ambient=`  Shading by light from the sky, for darker valleys and rounder forms, like relief rendered in a 3D program such as Blender, 0-1 (default is 0.5). Valleys and hollows, which see less of the sky, get darker, and shaded slopes that see the sky stay lighter than the valleys below them. 0 turns it off, which is faster. Above 0.5, it also darkens the default shadow color (opaque) or raises the default `max-opacity=` (transparent), but not a color or opacity you choose.
+`ambient=`  Shading by light from the sky, for darker valleys and rounder forms, like relief rendered in a 3D program such as Blender, 0-1 (default is 0.5). Valleys and hollows, which see less of the sky, get darker, and shaded slopes that see the sky stay lighter than the valleys below them. 0 turns it off, which is faster. Values above 0.5 also darken the default shadow color (opaque) or raise the default `max-opacity=` (transparent), and values below 0.5 lighten or lower them, but not a color or opacity you choose.
 
 `texture=`  Opacity of texture shading, 0-1 (default is 0).
 
@@ -2213,7 +2213,7 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `max-opacity=` `highlights=`  For transparent shading, opacity of the darkest shadows (default is 0.55), and of the brightest highlights relative to it (default is 1).
 
-`shadow-color=` `highlight-color=` `base-color=`  Colors of shadows, highlights and (with `opaque`) flat ground lit from 45 degrees; `base-color=` implies `opaque`.
+`shadow-color=` `highlight-color=` `base-color=`  Colors of shadows, highlights and (with `opaque`) flat ground; `base-color=` implies `opaque`. `base-color=` is the color of flat ground under the light of the other options (`altitude=`, `lighting=`, `ambient=`). Without it, flat ground is #d7d7d7 lit from 45 degrees, and gets lighter as the light rises and darker as it falls. A color that the shading can't give flat ground (a light color under a low light with a dark `shadow-color=`, say) comes out as close as it can.
 
 `gamma=`  Shape of the tone curve; below 1 strengthens faint shading (default is 0.7).
 

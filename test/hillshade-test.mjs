@@ -1656,6 +1656,72 @@ describe('mapshaper-hillshade.mjs', function () {
         /base-color/);
     })
 
+    describe('base-color= at other altitudes', function () {
+      // the color of a plain beside a ridge, and the derivation
+      async function plain(opts) {
+        var catalog = await runOnDataset(makeElevationDataset(80, 40, function(x) {
+          return Math.max(0, 300 - Math.abs(x - 40) * 30);
+        }), '-hillshade ' + opts);
+        var raster = catalog.getLayers()[0].layer.raster;
+        var i = (20 * 80 + 4) * 4;
+        return {rgb: Array.from(raster.grid.samples.subarray(i, i + 3)), d: raster.derivation};
+      }
+      function near(rgb, hex) {
+        var c = internal.parseColor(hex);
+        return [c.r, c.g, c.b].every(function(v, j) { return Math.abs(v - rgb[j]) <= 1; });
+      }
+
+      it('is the color of flat ground under the light given', async function () {
+        for (var opts of ['altitude=15', 'altitude=30 ambient=0', 'altitude=50 ambient=1',
+          'altitude=20 lighting=soft gamma=1.2', 'altitude=30 shadow-color=#605040']) {
+          var p = await plain('base-color=#c8b8a0 ' + opts);
+          assert(near(p.rgb, '#c8b8a0'), opts + ': ' + p.rgb);
+          assert.equal(p.d.base_color, '#c8b8a0');
+        }
+      })
+
+      it('comes as close as the ramp can to a color it can\'t give', async function () {
+        // a dark chosen shadow pulls flat ground under a low light toward it
+        var p = await plain('base-color=#c8b8a0 shadow-color=#403020 altitude=15 ambient=0');
+        assert(internal.rgbToOklab(internal.parseColor(p.d.ramp_base_color)).l > 0.97, p.d.ramp_base_color);
+        assert(p.rgb[0] < 200);
+      })
+
+      it('records the ramp\'s base color for -blend, apart from the settings', async function () {
+        var p = await plain('base-color=#c8b8a0 altitude=15');
+        assert(internal.rgbToOklab(internal.parseColor(p.d.ramp_base_color)).l >
+          internal.rgbToOklab(internal.parseColor('#c8b8a0')).l);
+        assert.equal(internal.formatHillshadeSettings(p.d).indexOf('ramp'), -1);
+        assert.equal((await plain('base-color=#c8b8a0')).d.ramp_base_color, '#c8b8a0');
+      })
+
+      it('without it, flat ground follows the light, and its color is recorded, so that the settings reproduce the hillshade', async function () {
+        var p = await plain('opaque altitude=15');
+        assert.equal(p.d.ramp_base_color, '#d7d7d7');
+        assert(p.rgb[0] < 200 && near(p.rgb, p.d.base_color));
+        var again = await plain(internal.formatHillshadeSettings(p.d));
+        assert(near(p.rgb, again.d.base_color) && near(again.rgb, p.d.base_color));
+        // flat ground near the shadow color changes less than the base color
+        var base = internal.parseColor(again.d.ramp_base_color);
+        assert([base.r, base.g, base.b].every(function(v) { return Math.abs(v - 215) <= 2; }));
+      })
+
+      it('-blend reads the hillshade with the ramp\'s colors', async function () {
+        async function amounts(opts) {
+          var catalog = await runOnDataset(makeElevationDataset(80, 40, function(x) {
+            return Math.max(0, 300 - Math.abs(x - 40) * 30);
+          }), '-hillshade ' + opts);
+          return internal.getShadingAmounts(catalog.getLayers()[0].layer.raster).amounts;
+        }
+        var auto = await amounts('opaque altitude=15 ambient=0');
+        var given = await amounts('base-color=' + (await plain('opaque altitude=15 ambient=0')).d.base_color +
+          ' altitude=15 ambient=0');
+        var i = 20 * 80 + 4;
+        assert(auto[i] < -0.1);
+        assert(Math.abs(given[i] - auto[i]) < 0.02, given[i] + ' ' + auto[i]);
+      })
+    })
+
     it('opaque records the colors it used, and no opacities', async function () {
       var d = (await runOnDataset(makeElevationDataset(10, 10, slope), '-hillshade opaque'))
         .getLayers()[0].layer.raster.derivation;

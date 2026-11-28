@@ -1,6 +1,7 @@
 v0.8.15
-* Improved -hillshade `ambient=`, which now shades the terrain in a more realistic way, for darker valleys and rounder forms.
-
+* Improved -hillshade `ambient=`, which now shades the terrain in a more realistic way, for darker valleys and rounder forms. It now follows `altitude=` like the sun shading, instead of making a low light flat and gray and a high light harsh. Values below 0.5 now lighten the default shadow color (and lower the default `max-opacity=`), as values above 0.5 darken it.
+* -hillshade `base-color=` is the color of flat ground under the given light (`altitude=`, `lighting=`, `ambient=`). Previously it was the color of flat ground lit from 45 degrees.
+* [web] The hillshade panel's color fields always show colors (instead of "auto"), as they are under the current light. Base is the color of flat ground, which changes with Altitude and Ambient; a typed color is the color under the current light, and changes with the light too.
 v0.8.14
 * Better shadow removal by -deshadow
 * [web] Only layers in the current frame are pre-selected in the Export dialog.

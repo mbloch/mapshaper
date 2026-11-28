@@ -12,8 +12,10 @@ import {
   DEFAULT_AZIMUTH,
   DEFAULT_GAMMA,
   DEFAULT_LIGHTING,
+  getAmbientMaxLight,
   getAutoExaggeration,
   getFittedVerticalScale,
+  getFlatGroundTone,
   getHillshadeHighlightScale,
   getHillshadeLights,
   getHillshadeMaxShade,
@@ -28,7 +30,8 @@ import { runHillshadeStages } from '../rasters/mapshaper-hillshade-runner';
 import { formatThresholdRange, getSmoothingSettings, parseSmoothingLevel } from '../rasters/mapshaper-terrain-smoothing-options';
 import { formatVerticalUnits, getVerticalUnitMeters } from '../rasters/mapshaper-vertical-units';
 import { formatColor, parseColor } from '../color/color-utils';
-import { getAmbientDarkening, getHillshadeBasePosition, getHillshadeColorRamp, getHillshadeRampColors } from '../rasters/mapshaper-raster-color';
+import { getAmbientDarkening, getHillshadeBasePosition, getHillshadeColorRamp, getHillshadeRampColorAt, getHillshadeRampColors } from '../rasters/mapshaper-raster-color';
+import { oklabToRgb, rgbToOklab } from '../color/oklab';
 import { runningInBrowser } from '../mapshaper-env';
 import { message, stop, verbose, warnOnce } from '../utils/mapshaper-logging';
 var METERS_PER_DEGREE = 6371008.8 * Math.PI / 180;
@@ -150,46 +153,33 @@ function setAltitudeToneOpts(toneOpts, style, refMaxShade) {
 export function getHillshadeShading(opts, terrain) {
   var style = getHillshadeStyle(opts);
   var smoothing = opts.smoothing == null ? 0 : parseSmoothingLevel(opts.smoothing, 'smoothing=', 0);
-  var altitude = opts.altitude >= 0 ? opts.altitude : DEFAULT_ALTITUDE;
-  var ambient = opts.ambient >= 0 ? opts.ambient : DEFAULT_AMBIENT;
-  var stops = null, colors, exaggeration, azimuth, lighting, lights, toneOpts, params;
-  if (altitude > 90) stop('altitude= should be from 0 to 90 degrees');
+  var setup = getHillshadeToneSetup(opts, style);
+  var ambient = setup.ambient, toneOpts = setup.toneOpts;
+  var stops = null, colors, flat, exaggeration, params;
   colors = {
     shadow: readToneColor(opts.shadow_color, 'shadow-color'),
     highlight: readToneColor(opts.highlight_color, 'highlight-color'),
     ramp: null
   };
   if (style == 'opaque') {
-    stops = getHillshadeRampColors(colors.shadow, readToneColor(opts.base_color, 'base-color'),
-      colors.highlight, ambient);
+    flat = readToneColor(opts.base_color, 'base-color');
+    stops = getHillshadeRampColors(colors.shadow,
+      flat ? findRampBaseColor(flat, colors.shadow, colors.highlight, setup) : null, colors.highlight, ambient);
     colors.ramp = getHillshadeColorRamp(stops);
+    toneOpts.basePosition = getHillshadeBasePosition(stops);
   }
   exaggeration = opts.exaggeration > 0 ? opts.exaggeration : getAutoExaggeration(terrain.cells.median);
-  azimuth = opts.azimuth == null ? DEFAULT_AZIMUTH : opts.azimuth;
-  lighting = opts.lighting || DEFAULT_LIGHTING;
-  lights = getHillshadeLights(azimuth, altitude, lighting);
-  if (!lights) {
-    stop('lighting= should be one of: ' + getLightingSchemeNames().join(', '));
-  }
-  toneOpts = {
-    maxOpacity: opts.max_opacity >= 0 ? opts.max_opacity :
-      Math.min(1, getDefaultMaxOpacity(style) * (1 + getAmbientDarkening(ambient))),
-    highlightRatio: opts.highlights >= 0 ? opts.highlights : getDefaultHighlightRatio(),
-    gamma: opts.gamma > 0 ? opts.gamma : DEFAULT_GAMMA,
-    maxShade: getHillshadeMaxShade(lights),
-    basePosition: stops ? getHillshadeBasePosition(stops) : null
-  };
-  setAltitudeToneOpts(toneOpts, style, altitude == DEFAULT_ALTITUDE ? null :
-    getHillshadeMaxShade(getHillshadeLights(azimuth, DEFAULT_ALTITUDE, lighting)));
-  params = Object.assign({opaque: style == 'opaque', azimuth: azimuth, altitude: altitude,
-    lighting: lighting, exaggeration: exaggeration,
+  params = Object.assign({opaque: style == 'opaque', azimuth: setup.azimuth, altitude: setup.altitude,
+    lighting: setup.lighting, exaggeration: exaggeration,
     max_opacity: stops ? null : toneOpts.maxOpacity,
     highlights: stops ? null : toneOpts.highlightRatio,
     gamma: toneOpts.gamma,
-    // the opaque style's colors as used, including derived ones
+    // the opaque style's colors as used, including derived ones; base_color
+    // is flat ground's, ramp_base_color the ramp's (see findRampBaseColor())
     shadow_color: stops ? opts.shadow_color || formatColor(stops.shadow) : opts.shadow_color || null,
     highlight_color: stops ? opts.highlight_color || formatColor(stops.highlight) : opts.highlight_color || null,
-    base_color: stops ? opts.base_color || formatColor(stops.base) : null,
+    base_color: stops ? opts.base_color || formatColor(getFlatGroundColor(stops, setup)) : null,
+    ramp_base_color: stops ? formatColor(stops.base) : null,
     min_elevation: opts.min_elevation != null ? opts.min_elevation : null,
     smoothing: smoothing,
     light_adjust: opts.light_adjust || 0, ambient: ambient,
@@ -204,11 +194,12 @@ export function getHillshadeShading(opts, terrain) {
     colors: colors,
     params: params,
     settings: {
-      lights: lights,
-      azimuth: azimuth,
+      lights: setup.lights,
+      azimuth: setup.azimuth,
       exaggeration: exaggeration,
       lightAdjust: opts.light_adjust || 0,
       ambient: ambient,
+      ambientMaxLight: setup.ambientMaxLight,
       aerial: opts.aerial || 0,
       texture: opts.texture || 0,
       textureDetail: params.texture_detail,
@@ -220,6 +211,188 @@ export function getHillshadeShading(opts, terrain) {
       toneOpts: toneOpts
     }
   };
+}
+
+// The lights and tones of -hillshade's options, apart from the colors
+// Returns {altitude, ambient, azimuth, lighting, lights, toneOpts}: toneOpts
+//   (see getHillshadeTones()) without basePosition, which depends on the colors
+function getHillshadeToneSetup(opts, style) {
+  var altitude = opts.altitude >= 0 ? opts.altitude : DEFAULT_ALTITUDE;
+  var ambient = opts.ambient >= 0 ? opts.ambient : DEFAULT_AMBIENT;
+  var azimuth = opts.azimuth == null ? DEFAULT_AZIMUTH : opts.azimuth;
+  var lighting = opts.lighting || DEFAULT_LIGHTING;
+  var lights, toneOpts;
+  if (altitude > 90) stop('altitude= should be from 0 to 90 degrees');
+  lights = getHillshadeLights(azimuth, altitude, lighting);
+  if (!lights) {
+    stop('lighting= should be one of: ' + getLightingSchemeNames().join(', '));
+  }
+  toneOpts = {
+    maxOpacity: opts.max_opacity >= 0 ? opts.max_opacity :
+      Math.min(1, getDefaultMaxOpacity(style) * (1 + getAmbientDarkening(ambient))),
+    highlightRatio: opts.highlights >= 0 ? opts.highlights : getDefaultHighlightRatio(),
+    gamma: opts.gamma > 0 ? opts.gamma : DEFAULT_GAMMA,
+    maxShade: getHillshadeMaxShade(lights)
+  };
+  setAltitudeToneOpts(toneOpts, style, altitude == DEFAULT_ALTITUDE ? null :
+    getHillshadeMaxShade(getHillshadeLights(azimuth, DEFAULT_ALTITUDE, lighting)));
+  return {altitude: altitude, ambient: ambient, azimuth: azimuth, lighting: lighting,
+    lights: lights, toneOpts: toneOpts,
+    ambientMaxLight: ambient > 0 ?
+      getAmbientMaxLight(getHillshadeLights(azimuth, DEFAULT_ALTITUDE, lighting), azimuth) : null};
+}
+
+// The color of flat open ground in an opaque hillshade
+// @stops from getHillshadeRampColors()
+// @setup from getHillshadeToneSetup()
+function getFlatGroundColor(stops, setup) {
+  var toneOpts = Object.assign({}, setup.toneOpts, {basePosition: getHillshadeBasePosition(stops)});
+  return getHillshadeRampColorAt(stops, getFlatGroundTone(toneOpts, setup.ambient, setup.ambientMaxLight));
+}
+
+var rampBaseCache = {key: null, value: null};
+
+// base-color= is the color of flat open ground under the light of the other
+// options, which is the ramp's base color (see getHillshadeRampColors()) only
+// where flat ground's tone is 0, as at DEFAULT_ALTITUDE. Elsewhere this finds
+// the base color that gives flat ground @flat, by Newton's method in OKLab,
+// with the response of flat ground to the base color measured by a probe
+// along each axis. The ramp's colors are whole RGB values, so it stops within
+// rounding of @flat, or at the nearest color the ramp can give flat ground: a
+// light enough color would need a base lighter than white, and the ramp's
+// hues run the short way around from the shadow color to the base color.
+// @flat {r, g, b}; @shadow, @highlight {r, g, b} or null
+// @setup from getHillshadeToneSetup()
+// Returns {r, g, b}
+function findRampBaseColor(flat, shadow, highlight, setup) {
+  var key = JSON.stringify([flat, shadow, highlight, setup.lights, setup.ambient, setup.toneOpts]);
+  var target = toLabArray(rgbToOklab(flat));
+  var base = toByteRgb(flat);
+  var y = getFlat(base), best = {rgb: base, d: getDistance(y)};
+  var i, k, lab, moves, responses, step, next, ny, nd;
+  if (rampBaseCache.key == key) return rampBaseCache.value;
+  for (i = 0; i < 12 && best.d > 1e-6; i++) {
+    lab = toLabArray(rgbToOklab(base));
+    moves = [];
+    responses = [];
+    for (k = 0; k < 3; k++) {
+      addProbe(lab, k);
+    }
+    step = solveLinear3(moves, responses, subtractArrays(target, y));
+    if (!step) break;
+    // halved while it overshoots
+    for (k = 0, next = null; k < 4; k++) {
+      next = labArrayToByteRgb(lab.map(function(v, j) { return v + step[j]; }));
+      ny = getFlat(next);
+      nd = getDistance(ny);
+      if (nd < best.d) break;
+      step = step.map(function(v) { return v / 2; });
+      next = null;
+    }
+    if (!next) break;
+    base = next;
+    y = ny;
+    best = {rgb: base, d: nd};
+  }
+  rampBaseCache = {key: key, value: best.rgb};
+  return best.rgb;
+
+  function getFlat(rgb) {
+    return toLabArray(rgbToOklab(getFlatGroundColor(getHillshadeRampColors(shadow, rgb, highlight,
+      setup.ambient), setup)));
+  }
+
+  function getDistance(labArr) {
+    var e = subtractArrays(target, labArr);
+    return Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+  }
+
+  // a move of the base color along axis @k (away from the edge of the gamut,
+  // if it stops one way), and the move of flat ground it makes
+  function addProbe(lab, k) {
+    var dir, p, move;
+    for (dir = 1; dir >= -1; dir -= 2) {
+      p = lab.slice();
+      p[k] += dir * 0.02;
+      move = subtractArrays(toLabArray(rgbToOklab(labArrayToByteRgb(p))), lab);
+      if (Math.abs(move[k]) > 0.008) {
+        moves.push(move);
+        responses.push(subtractArrays(getFlat(labArrayToByteRgb(p)), y));
+        return;
+      }
+    }
+    moves.push([0, 0, 0]);
+    responses.push([0, 0, 0]);
+  }
+}
+
+// The move of the base color that moves flat ground by @target, if the
+// responses to @moves (three moves and three responses, each [l, a, b]) are
+// linear: the combination of the moves whose responses add up to @target
+function solveLinear3(moves, responses, target) {
+  var c = solveCramer(responses, target);
+  if (!c) return null;
+  return [0, 1, 2].map(function(j) {
+    return c[0] * moves[0][j] + c[1] * moves[1][j] + c[2] * moves[2][j];
+  });
+}
+
+// Solves c0 * @cols[0] + c1 * @cols[1] + c2 * @cols[2] = @v
+function solveCramer(cols, v) {
+  var d = det3(cols[0], cols[1], cols[2]);
+  if (!(Math.abs(d) > 1e-12)) return null;
+  return [det3(v, cols[1], cols[2]) / d, det3(cols[0], v, cols[2]) / d, det3(cols[0], cols[1], v) / d];
+}
+
+function det3(a, b, c) {
+  return a[0] * (b[1] * c[2] - b[2] * c[1]) - b[0] * (a[1] * c[2] - a[2] * c[1]) +
+    c[0] * (a[1] * b[2] - a[2] * b[1]);
+}
+
+function subtractArrays(p, q) {
+  return [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+}
+
+function toLabArray(lab) {
+  return [lab.l, lab.a, lab.b];
+}
+
+function toByteRgb(o) {
+  var round = function(v) { return Math.max(0, Math.min(255, Math.round(v))); };
+  return {r: round(o.r), g: round(o.g), b: round(o.b)};
+}
+
+function labArrayToByteRgb(arr) {
+  return toByteRgb(oklabToRgb({l: arr[0], a: arr[1], b: arr[2]}));
+}
+
+// For the hillshade panel, which shows the colors of an opaque hillshade
+// under its light: the color of flat open ground, and the ramp's shadow and
+// highlight colors
+// @opts -hillshade options; the colors are given separately
+// @base the ramp's base color, @shadow, @highlight: hex or null (see
+//   getHillshadeRampColors())
+// Returns {base_color, shadow_color, highlight_color}, as hex
+export function getOpaqueHillshadeColors(opts, base, shadow, highlight) {
+  var setup = getHillshadeToneSetup(opts, 'opaque');
+  var stops = getHillshadeRampColors(readHexColor(shadow), readHexColor(base), readHexColor(highlight),
+    setup.ambient);
+  return {
+    base_color: formatColor(getFlatGroundColor(stops, setup)),
+    shadow_color: formatColor(stops.shadow),
+    highlight_color: formatColor(stops.highlight)
+  };
+}
+
+// The ramp's base color that gives flat open ground the color @flat under the
+// light of @opts (see findRampBaseColor()); colors are hex
+export function findHillshadeRampBase(opts, flat, shadow, highlight) {
+  return formatColor(findRampBaseColor(parseColor(flat), readHexColor(shadow), readHexColor(highlight),
+    getHillshadeToneSetup(opts, 'opaque')));
+}
+
+function readHexColor(hex) {
+  return hex ? parseColor(hex) : null;
 }
 
 // The hillshade panel gets the shading settings for every frame of a drag,
@@ -235,7 +408,7 @@ function getTerrainTextureGain(terrain) {
 }
 
 // derivation entries that aren't options
-var UNFORMATTED_PARAMS = ['type', 'sourceId'];
+var UNFORMATTED_PARAMS = ['type', 'sourceId', 'ramp_base_color'];
 
 // Formats the settings recorded in a hillshade's derivation as command
 // options, so they can be pasted into a command

@@ -107,6 +107,8 @@ export function getSmoothingReach(s) {
 
 // @s.lights, @s.azimuth, @s.exaggeration
 // @s.lightAdjust, @s.aerial, @s.texture, @s.ambient: 0 for off
+// @s.ambientMaxLight the maxLight of getAmbientTones(), if @s.ambient > 0
+//   (without it, that of @s.lights, which is right only at DEFAULT_ALTITUDE)
 // @s.aerialRange from getAerialRange() on the whole grid, if @s.aerial > 0
 // @s.minElevation optional
 // @s.style, @s.toneOpts see getHillshadeTones()
@@ -200,7 +202,8 @@ function getAmbientToneField(fields, grid, s) {
   if (s.aerial > 0) {
     applyAerialPerspective(light, grid.elev, grid.valid, s.aerial, s.aerialRange);
   }
-  return getAmbientTones(light, grid.valid, s.style, s.toneOpts, getAmbientMaxLight(s.lights, s.azimuth));
+  return getAmbientTones(light, grid.valid, s.style, s.toneOpts,
+    s.ambientMaxLight > 0 ? s.ambientMaxLight : getAmbientMaxLight(s.lights, s.azimuth));
 }
 
 // a flattened sea stays flat, rather than shading along the coast

@@ -14,7 +14,14 @@
 //   (light from the south) are at its ends
 // - the shadow and highlight colors are derived from the base color (with
 //   its hue), as the command derives them, or chosen
+// - the colors are the ramp's under the default light, so that a chosen color
+//   changes with the light as a derived one does: base_color is the ramp's
+//   base color (flat ground at 45 degrees), and shadow_color a chosen shadow
+//   color before ambient= darkens or lightens it. The color fields show the
+//   colors under the panel's light, which the command gets (see
+//   getShownHillshadeColors()).
 // - below_zero is 'shade' or 'flatten', which writes min-elevation=0
+import { internal } from './gui-core';
 
 export var HILLSHADE_LIGHTINGS = [
   {value: 'hard', label: 'Hard'},
@@ -68,12 +75,82 @@ export var HILLSHADE_COLOR_ROWS = [
 
 var COMPASS_POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
+// typed_colors: color setting -> {hex, key}, the colors as typed or picked,
+// which are shown as long as the settings they depend on are unchanged (see
+// getColorKey()), rather than the colors they give, which can differ by
+// rounding
 export function getDefaultHillshadeSettings() {
-  var settings = {lighting: 'balanced', smoothing: 0, below_zero: 'shade'};
+  var settings = {lighting: 'balanced', smoothing: 0, below_zero: 'shade', typed_colors: {}};
   HILLSHADE_SLIDERS.forEach(function(slider) {
     settings[slider.name] = slider.value;
   });
   return Object.assign(settings, DEFAULT_HILLSHADE_COLORS);
+}
+
+// The colors of the color fields: flat open ground's, and the ramp's shadow
+// and highlight colors, under the panel's light
+// Returns {base_color, shadow_color, highlight_color}, as hex
+export function getShownHillshadeColors(settings) {
+  var shown = internal.getOpaqueHillshadeColors(getLightOptions(settings), settings.base_color,
+    getShownShadowColor(settings), settings.highlight_color);
+  var typed = settings.typed_colors || {};
+  var key = getColorKey(settings);
+  Object.keys(typed).forEach(function(name) {
+    if (typed[name].key == key) shown[name] = typed[name].hex;
+  });
+  return shown;
+}
+
+// The settings that change for a color field to show @hex (null for a
+// derived color)
+export function getHillshadeColorChange(settings, name, hex) {
+  var change = {};
+  var typed = Object.assign({}, settings.typed_colors);
+  var next;
+  if (!hex) {
+    change[name] = null;
+  } else if (name == 'base_color') {
+    change[name] = internal.findHillshadeRampBase(getLightOptions(settings), hex,
+      getShownShadowColor(settings), settings.highlight_color);
+  } else if (name == 'shadow_color') {
+    change[name] = internal.formatColor(internal.darkenAmbientShadow(internal.parseColor(hex), settings.ambient, true));
+  } else {
+    change[name] = hex;
+  }
+  delete typed[name];
+  next = Object.assign({}, settings, change, {typed_colors: typed});
+  // a color the ramp can't give (see findRampBaseColor()) shows as the
+  // nearest it can
+  if (hex && colorsAreNear(getShownHillshadeColors(next)[name], hex)) {
+    typed[name] = {hex: hex, key: getColorKey(next)};
+  }
+  change.typed_colors = typed;
+  return change;
+}
+
+function colorsAreNear(hex1, hex2) {
+  var a = internal.parseColor(hex1), b = internal.parseColor(hex2);
+  return Math.abs(a.r - b.r) <= 1 && Math.abs(a.g - b.g) <= 1 && Math.abs(a.b - b.b) <= 1;
+}
+
+// a chosen shadow color under the panel's light
+function getShownShadowColor(settings) {
+  return settings.shadow_color ?
+    internal.formatColor(internal.darkenAmbientShadow(internal.parseColor(settings.shadow_color), settings.ambient)) :
+    null;
+}
+
+// The options the shown colors depend on
+function getLightOptions(settings) {
+  return {azimuth: getCompassDegrees(settings.azimuth), altitude: settings.altitude,
+    lighting: settings.lighting, gamma: settings.gamma, ambient: settings.ambient};
+}
+
+// The settings the shown colors depend on, apart from the azimuth, which
+// changes them only by rounding
+function getColorKey(settings) {
+  return JSON.stringify([settings.altitude, settings.lighting, settings.gamma, settings.ambient,
+    settings.base_color, settings.shadow_color, settings.highlight_color]);
 }
 
 export function getHillshadeSlider(name) {
@@ -120,15 +197,16 @@ export function getHillshadeOptions(settings, autoExaggeration) {
   var defaults = getDefaultHillshadeSettings();
   var opts = {};
   var azimuth = getCompassDegrees(settings.azimuth);
-  var shadow = settings.shadow_color, highlight = settings.highlight_color;
+  var shadow = settings.shadow_color, highlight = settings.highlight_color, shown;
   if (settings.base_color == defaults.base_color && !shadow && !highlight) {
     opts.opaque = true;
   } else {
     // base-color= implies opaque; a shadow or highlight color without it
     // would put the base between them
-    opts.base_color = settings.base_color;
-    if (shadow) opts.shadow_color = shadow;
-    if (highlight) opts.highlight_color = highlight;
+    shown = getShownHillshadeColors(settings);
+    opts.base_color = shown.base_color;
+    if (shadow) opts.shadow_color = shown.shadow_color;
+    if (highlight) opts.highlight_color = shown.highlight_color;
   }
   if (azimuth != getCompassDegrees(defaults.azimuth)) opts.azimuth = azimuth;
   ['altitude', 'lighting'].forEach(function(key) {

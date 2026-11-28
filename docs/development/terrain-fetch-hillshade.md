@@ -356,7 +356,31 @@ same pattern as other mapshaper commands.
     ramp, while flat ground moves along it: lighter as the light rises,
     darker as it falls, and the base color only at 45 degrees. That's also
     what real light does. `-blend` reads the base color as no change, so a
-    blend lightens or darkens flat ground in the same way.
+    blend lightens or darkens flat ground in the same way. (Fixing flat
+    ground at the base color instead, as the transparent style does, was
+    tried and rejected: it lightened the whole scene under a low light and
+    darkened it under a high one, the opposite of real light.)
+    `base-color=` is the color of flat open ground under the given light,
+    not the ramp's base color: `findRampBaseColor()` finds the ramp's base
+    (by Newton's method in OKLab) that gives flat ground that color, so a
+    color chosen in the hillshade panel under a low light is the color of
+    flat ground there. The derivation records both (`base_color`, which
+    pastes back as `base-color=`, and `ramp_base_color`, which `-blend`
+    decodes the hillshade with). Some colors are out of reach: under a low
+    light flat ground is partway from the base color to the shadow color, so
+    a dark chosen shadow can need a base lighter than white, and the ramp's
+    hues run the short way around from shadow to base; under a high light
+    flat ground can reach the highlight color (at 70 degrees and above with
+    the default lights and `ambient=`). Those come out as close as the ramp
+    can.
+    The hillshade panel shows the colors under its light: Base is flat
+    ground's color, Shadow and Highlight the ramp's ends. It keeps the
+    ramp's colors under the default light (the base color at 45 degrees,
+    and a chosen shadow color before `ambient=` darkens or lightens it;
+    see `getAmbientDarkening()`: from 0 at 0.5 to 0.15 of the shadow's
+    lightness at 1, and -0.15 at 0), so a chosen
+    color changes with the light as a derived one does, and writes the
+    shown colors to the command.
   - Transparent: flat ground stays clear, since the hillshade is an overlay
     and a veil would change every tint color under it. Above 45 degrees the
     highlights are scaled down by the angle between flat ground and the
@@ -443,7 +467,16 @@ same pattern as other mapshaper commands.
 - `light-adjust=`, `ambient=`, `texture=`, `aerial=` (experimental) lighting refinements,
   described under Lighting experiments. `ambient=` defaults to 0.5, the
   others to 0 (off). `ambient=` has since been reimplemented as shading by
-  light from the sky (see `computeSkyView()` and `getAmbientTones()`).
+  light from the sky (see `computeSkyView()` and `getAmbientTones()`). Its
+  tone curve is fitted to the brightest slope under the lights at 45
+  degrees and kept at other altitudes, so it follows the light as the
+  opaque tones do. Fitted to each altitude's brightest slope, it undid the
+  change of light: at 10 degrees, where slopes facing the sun get nearly
+  three times the light of flat ground, the scene went gray and flat, and at
+  80 degrees, where no slope gets much more than flat ground, it went harsh
+  (the spread between the 10th and 90th percentile tones of
+  `test/data/geotiff/sedona-elev.tif` was
+  0.28 at 10 degrees, 0.95 at 45 and 1.61 at 80; now 0.50, 0.95, 1.07).
 - Two styles: shadow (the default) and opaque (the `opaque` flag). They were
   chosen with `style=shadow` or `style=opaque` until there were only two;
   `-blend` and `-sharpen` still read `style=opaque` in the settings of
