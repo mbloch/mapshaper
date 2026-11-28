@@ -10,8 +10,8 @@ description: A step-by-step guide to making shaded relief maps in Mapshaper's we
 Mapshaper now has a set of tools for making shaded relief maps:
 
 - the `-fetch` command downloads elevation data and imagery
-- the **hillshade** interactive panel and `-hillshade` command turn an elevation raster into a hillshade
 - the `-deshadow` command removes shadows from aerial imagery
+- the **hillshade** interactive panel and `-hillshade` command turn an elevation raster into a hillshade
 - the **adjust colors** panel and `-tone` command modify the colors and contrast of image layers
 - the **blend hillshade** panel and `-blend` command combine a hillshade with imagery or a tinted raster
 - the **color palette** panel and `-classify` command color an elevation raster with hypsometric tints
