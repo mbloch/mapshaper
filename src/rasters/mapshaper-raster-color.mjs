@@ -645,7 +645,7 @@ export function getHillshadeRampColors(shadow, base, highlight, ambient) {
   return {shadow: dark, base: mid, highlight: light};
 }
 
-// A shadow color as ambient= darkens or lightens it (see getAmbientDarkening())
+// A shadow color as ambient= darkens it (see getAmbientDarkening())
 // @rgb {r, g, b}
 // @inverse undoes the change instead
 export function darkenAmbientShadow(rgb, ambient, inverse) {
@@ -654,12 +654,16 @@ export function darkenAmbientShadow(rgb, ambient, inverse) {
   return scaleLightness(rgb, inverse ? 1 + darkening : 1 / (1 + darkening));
 }
 
-// How much ambient= strengthens shadows whose color or opacity is not chosen,
-// as a share of the shadow color's lightness, or of max-opacity=: 0 at the
-// default of 0.5, rising to 0.15 at ambient=1 and falling to -0.15 (weaker
-// shadows) at ambient=0. 0 if @ambient is missing.
+// How much shading strengthens shadows whose color or opacity is not chosen,
+// as a share of the shadow color's lightness, or of max-opacity=. The same at
+// every ambient= setting, so that ambient= changes only occlusion: shadows
+// that also darkened with ambient= washed out ambient=0 and made ambient=1
+// harsh everywhere, rather than deeper where the terrain is occluded. 0 if
+// @ambient is missing.
+var AMBIENT_SHADOW_DARKENING = 0.075;
+
 export function getAmbientDarkening(ambient) {
-  return ambient >= 0 ? Math.max(-1, Math.min(1, ambient * 2 - 1)) * 0.15 : 0;
+  return ambient >= 0 ? AMBIENT_SHADOW_DARKENING : 0;
 }
 
 function scaleLightness(rgb, k) {

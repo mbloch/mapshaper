@@ -444,10 +444,11 @@ describe('mapshaper-blend.mjs', function () {
     });
 
     it('opaque hillshades leave flat ground unchanged', async function () {
-      var catalog = await run(makeDataset(30, 30, function(x, y) { return x < 15 ? 0 : (x - 15) * 40; }, [40, 160, 60]),
+      // the slope is beyond the sky search, so it hides none of the flat ground's sky
+      var catalog = await run(makeDataset(80, 30, function(x, y) { return x < 65 ? 0 : (x - 65) * 40; }, [40, 160, 60]),
         '-hillshade opaque target=dem name=hs smoothing=off ambient=0 -blend source=hs target=img');
       var out = findLayer(catalog, 'img').raster.grid.samples;
-      var i = 15 * 30 + 3;
+      var i = 15 * 80 + 3;
       assert.deepEqual(Array.from(out.subarray(i * 3, i * 3 + 3)), [40, 160, 60]);
     });
 

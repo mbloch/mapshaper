@@ -2867,7 +2867,7 @@ export function getOptionParser() {
       describe: 'terrain smoothing level, from 0 (off) to 4 (default is 0)'
     })
     .option('ambient', {
-      describe: 'shading by light from the sky: darker valleys and rounder forms, 0-1 (default is 0.5)',
+      describe: 'darkening of places that see less of the sky, such as valleys and canyons, 0-1 (default is 0.5)',
       type: 'number'
     })
     .option('light-adjust', {
@@ -2898,7 +2898,7 @@ export function getOptionParser() {
       describe: 'color of flat ground under the given light, for opaque shading (default is #d7d7d7 lit from 45 degrees); implies opaque'
     })
     .option('max-opacity', {
-      describe: 'opacity of the darkest shadows, if not opaque; 0-1 (default is 0.55)',
+      describe: 'opacity of the darkest shadows, if not opaque; 0-1 (default is 0.59)',
       type: 'number'
     })
     .option('highlights', {
@@ -2912,7 +2912,7 @@ export function getOptionParser() {
       describe: 'color of highlights (default is white)'
     })
     .option('gamma', {
-      describe: 'shape of the tone curve; below 1 strengthens faint shading (default is 0.7)',
+      describe: 'strength of faint shading, such as low-relief detail; below 1 strengthens it, above 1 weakens it (default is 1)',
       type: 'number'
     })
     .option('band', {

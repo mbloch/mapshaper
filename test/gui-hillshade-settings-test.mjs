@@ -81,10 +81,12 @@ describe('gui-hillshade-settings.mjs', function () {
   })
 
   it('chosen shadow and highlight colors are written with the base color', function () {
-    assert.equal(command({shadow_color: '#203040', highlight_color: '#fff0c0'}),
+    var settings = getDefaultHillshadeSettings();
+    Object.assign(settings, getHillshadeColorChange(settings, 'shadow_color', '#203040'));
+    assert.equal(getHillshadeCommand(settings, 1.5), '-hillshade base-color=#d7d7d7 shadow-color=#203040');
+    Object.assign(settings, getHillshadeColorChange(settings, 'highlight_color', '#fff0c0'));
+    assert.equal(getHillshadeCommand(settings, 1.5),
       '-hillshade base-color=#d7d7d7 shadow-color=#203040 highlight-color=#fff0c0');
-    assert.equal(command({shadow_color: '#203040'}),
-      '-hillshade base-color=#d7d7d7 shadow-color=#203040');
   })
 
   describe('colors under the panel\'s light', function () {
@@ -98,14 +100,13 @@ describe('gui-hillshade-settings.mjs', function () {
     it('the fields show flat ground\'s color as Base, and the ramp\'s shadow and highlight colors', function () {
       var settings = getDefaultHillshadeSettings();
       assert.deepEqual(getShownHillshadeColors(settings),
-        {base_color: '#d7d7d7', shadow_color: '#686868', highlight_color: '#ffffff'});
+        {base_color: '#d7d7d7', shadow_color: '#5e5e5e', highlight_color: '#ffffff'});
       var low = getShownHillshadeColors(Object.assign(settings, {altitude: 15}));
       var high = getShownHillshadeColors(Object.assign(settings, {altitude: 60}));
       assert(lightness(low.base_color) < lightness('#d7d7d7'));
       assert(lightness(high.base_color) > lightness('#d7d7d7'));
-      assert.equal(low.shadow_color, '#686868');
-      assert(lightness(getShownHillshadeColors(Object.assign(settings, {ambient: 1})).shadow_color) <
-        lightness('#686868'));
+      assert.equal(low.shadow_color, '#5e5e5e');
+      assert.equal(getShownHillshadeColors(Object.assign(settings, {ambient: 1})).shadow_color, '#5e5e5e');
     })
 
     it('a typed base color is flat ground\'s under the current light, and changes with the light', async function () {
@@ -119,15 +120,15 @@ describe('gui-hillshade-settings.mjs', function () {
       assert.equal(getHillshadeCommand(settings, 1.5), '-hillshade base-color=' + shown);
     })
 
-    it('a typed shadow color is the shadow under the current ambient=, and changes with it', function () {
+    it('a typed shadow color stays as typed when ambient= changes', function () {
       var settings = typeColor(Object.assign(getDefaultHillshadeSettings(), {ambient: 1}), 'shadow_color', '#403020');
       assert.equal(getShownHillshadeColors(settings).shadow_color, '#403020');
       assert.equal(getHillshadeCommand(settings, 1.5), '-hillshade base-color=#d7d7d7 shadow-color=#403020 ambient=1');
       settings.ambient = 0.5;
-      assert(lightness(getShownHillshadeColors(settings).shadow_color) > lightness('#403020'));
+      assert.equal(getShownHillshadeColors(settings).shadow_color, '#403020');
       typeColor(settings, 'shadow_color', null);
       assert.strictEqual(settings.shadow_color, null);
-      assert.equal(getShownHillshadeColors(settings).shadow_color, '#686868');
+      assert.equal(getShownHillshadeColors(settings).shadow_color, '#5e5e5e');
     })
 
     it('a color the ramp can\'t give shows as the nearest it can', function () {
@@ -159,8 +160,10 @@ describe('gui-hillshade-settings.mjs', function () {
   })
 
   it('the command runs', async function () {
-    var d = await getDerivation(command({base_color: '#e0d6c4', shadow_color: '#403830',
-      azimuth: 400, exaggeration: 0.5, texture: 0.3}));
+    var settings = Object.assign(getDefaultHillshadeSettings(), {base_color: '#e0d6c4',
+      azimuth: 400, exaggeration: 0.5, texture: 0.3});
+    Object.assign(settings, getHillshadeColorChange(settings, 'shadow_color', '#403830'));
+    var d = await getDerivation(getHillshadeCommand(settings, 1.5));
     assert.strictEqual(d.opaque, true);
     assert.equal(d.base_color, '#e0d6c4');
     assert.equal(d.shadow_color, '#403830');

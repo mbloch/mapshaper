@@ -12,7 +12,6 @@ import {
   DEFAULT_AZIMUTH,
   DEFAULT_GAMMA,
   DEFAULT_LIGHTING,
-  getAmbientMaxLight,
   getAutoExaggeration,
   getFittedVerticalScale,
   getFlatGroundTone,
@@ -199,7 +198,6 @@ export function getHillshadeShading(opts, terrain) {
       exaggeration: exaggeration,
       lightAdjust: opts.light_adjust || 0,
       ambient: ambient,
-      ambientMaxLight: setup.ambientMaxLight,
       aerial: opts.aerial || 0,
       texture: opts.texture || 0,
       textureDetail: params.texture_detail,
@@ -228,8 +226,9 @@ function getHillshadeToneSetup(opts, style) {
     stop('lighting= should be one of: ' + getLightingSchemeNames().join(', '));
   }
   toneOpts = {
+    // rounded, so that the printed settings reproduce it
     maxOpacity: opts.max_opacity >= 0 ? opts.max_opacity :
-      Math.min(1, getDefaultMaxOpacity(style) * (1 + getAmbientDarkening(ambient))),
+      Math.min(1, Math.round(getDefaultMaxOpacity(style) * (1 + getAmbientDarkening(ambient)) * 100) / 100),
     highlightRatio: opts.highlights >= 0 ? opts.highlights : getDefaultHighlightRatio(),
     gamma: opts.gamma > 0 ? opts.gamma : DEFAULT_GAMMA,
     maxShade: getHillshadeMaxShade(lights)
@@ -237,9 +236,7 @@ function getHillshadeToneSetup(opts, style) {
   setAltitudeToneOpts(toneOpts, style, altitude == DEFAULT_ALTITUDE ? null :
     getHillshadeMaxShade(getHillshadeLights(azimuth, DEFAULT_ALTITUDE, lighting)));
   return {altitude: altitude, ambient: ambient, azimuth: azimuth, lighting: lighting,
-    lights: lights, toneOpts: toneOpts,
-    ambientMaxLight: ambient > 0 ?
-      getAmbientMaxLight(getHillshadeLights(azimuth, DEFAULT_ALTITUDE, lighting), azimuth) : null};
+    lights: lights, toneOpts: toneOpts};
 }
 
 // The color of flat open ground in an opaque hillshade
@@ -247,7 +244,7 @@ function getHillshadeToneSetup(opts, style) {
 // @setup from getHillshadeToneSetup()
 function getFlatGroundColor(stops, setup) {
   var toneOpts = Object.assign({}, setup.toneOpts, {basePosition: getHillshadeBasePosition(stops)});
-  return getHillshadeRampColorAt(stops, getFlatGroundTone(toneOpts, setup.ambient, setup.ambientMaxLight));
+  return getHillshadeRampColorAt(stops, getFlatGroundTone(toneOpts));
 }
 
 var rampBaseCache = {key: null, value: null};
@@ -261,6 +258,9 @@ var rampBaseCache = {key: null, value: null};
 // rounding of @flat, or at the nearest color the ramp can give flat ground: a
 // light enough color would need a base lighter than white, and the ramp's
 // hues run the short way around from the shadow color to the base color.
+// There the Newton steps run into the edge of the gamut, where clamping turns
+// them, so they can stop at a corner (e.g. #ffff00 where #ffffff is nearer),
+// and a search along the RGB axes finishes.
 // @flat {r, g, b}; @shadow, @highlight {r, g, b} or null
 // @setup from getHillshadeToneSetup()
 // Returns {r, g, b}
@@ -294,8 +294,33 @@ function findRampBaseColor(flat, shadow, highlight, setup) {
     y = ny;
     best = {rgb: base, d: nd};
   }
+  // farther than a level or so of rounding
+  if (best.d > 0.004) best = searchRgb(best);
   rampBaseCache = {key: key, value: best.rgb};
   return best.rgb;
+
+  function searchRgb(start) {
+    var channels = ['r', 'g', 'b'];
+    var cur = start, size, moved, c, dir, rgb, d;
+    for (size = 64; size >= 1; size /= 2) {
+      do {
+        moved = false;
+        for (c = 0; c < 3; c++) {
+          for (dir = -1; dir <= 1; dir += 2) {
+            rgb = Object.assign({}, cur.rgb);
+            rgb[channels[c]] = Math.max(0, Math.min(255, rgb[channels[c]] + dir * size));
+            if (rgb[channels[c]] == cur.rgb[channels[c]]) continue;
+            d = getDistance(getFlat(rgb));
+            if (d < cur.d) {
+              cur = {rgb: rgb, d: d};
+              moved = true;
+            }
+          }
+        }
+      } while (moved);
+    }
+    return cur;
+  }
 
   function getFlat(rgb) {
     return toLabArray(rgbToOklab(getFlatGroundColor(getHillshadeRampColors(shadow, rgb, highlight,

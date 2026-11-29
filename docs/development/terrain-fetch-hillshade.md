@@ -371,16 +371,15 @@ same pattern as other mapshaper commands.
     a dark chosen shadow can need a base lighter than white, and the ramp's
     hues run the short way around from shadow to base; under a high light
     flat ground can reach the highlight color (at 70 degrees and above with
-    the default lights and `ambient=`). Those come out as close as the ramp
-    can.
+    the default lights). Those come out as close as the ramp can.
+    Flat open ground sees the whole sky, so `ambient=` doesn't change its
+    color.
     The hillshade panel shows the colors under its light: Base is flat
     ground's color, Shadow and Highlight the ramp's ends. It keeps the
     ramp's colors under the default light (the base color at 45 degrees,
-    and a chosen shadow color before `ambient=` darkens or lightens it;
-    see `getAmbientDarkening()`: from 0 at 0.5 to 0.15 of the shadow's
-    lightness at 1, and -0.15 at 0), so a chosen
-    color changes with the light as a derived one does, and writes the
-    shown colors to the command.
+    and a chosen shadow color before the shading darkens it; see
+    `getAmbientDarkening()`), so a chosen base color changes with the light
+    as a derived one does, and writes the shown colors to the command.
   - Transparent: flat ground stays clear, since the hillshade is an overlay
     and a veil would change every tint color under it. Above 45 degrees the
     highlights are scaled down by the angle between flat ground and the
@@ -403,20 +402,34 @@ same pattern as other mapshaper commands.
 - `lighting=` the lights around the main azimuth, as relative azimuth and
   weight. Multiple lights reduce harsh shadows and keep landforms facing away
   from the main light legible.
-  - `balanced` (default): -90° 0.1, -45° 0.2, 0° 0.4, +45° 0.2, +90° 0.1.
-    Slopes turned equally far either way from the main light get the same
-    light. It replaced a lopsided default (-90° 0.15, -45° 0.2, 0° 0.45,
-    +45° 0.2), whose combined light came from about 12° counterclockwise of
-    the main azimuth, so that west-facing slopes were much brighter than
-    north-facing ones under a 315° light.
+  All the lights of a scheme are at `altitude=`, and the weights are
+  normalized so that flat ground gets 1. Because the side lights' horizontal
+  parts partly cancel, a scheme's blended light comes from higher up than
+  the main light: at 45 degrees, about 57° for `balanced` and 65° for
+  `soft`.
+  - `balanced` (default): -90° 0.1, -45° 0.2, 0° 0.3, +45° 0.2, +90° 0.1
+    (the main light was 0.4 until v0.8.15). Slopes turned equally far
+    either way from the main light get the same light. Steep walls facing
+    the light get a little less of it than flat ground (0.95 of it for a
+    70° wall at 45 degrees), which drew a dark line around the tops of
+    mesas when the shading came from the lights alone. Lowering half the
+    main light and the ±45° lights (to 0.5 and 0.7 of its altitude) lit the
+    walls better, but with the sky's share of the light (see `ambient=`)
+    the line is no longer strong, so they were dropped. It replaced a lopsided default (-90°
+    0.15, -45° 0.2, 0° 0.45, +45° 0.2), whose combined light came from
+    about 12° counterclockwise of the main azimuth, so that west-facing
+    slopes were much brighter than north-facing ones under a 315° light.
   - `hard`: the main light alone.
-  - `soft`: -135° 0.05, -90° 0.1, -45° 0.2, 0° 0.3, +45° 0.2, +90° 0.1,
-    +135° 0.05. The ±135° lights reach slopes facing away from the main light,
-    which the other schemes leave nearly black. On Denali and Hood it moves
-    2–3% of pixels out of near-black and lowers local contrast by about 12%.
-    Lights added between existing ones (e.g. every 30°) change almost
-    nothing: Lambert shading is linear, so lights only differ from their
-    combined direction where a slope faces away from one of them.
+  - `soft`: -90° 0.1, -45° 0.2, +45° 0.2, +90° 0.1, `balanced` without its
+    main light. The blend is higher and has less directional contrast: at
+    45 degrees a 70° slope facing the light gets 0.79 of flat ground's light
+    (0.95 with `balanced`), and a 45° slope facing away 0.37 (0.26), so
+    sunny slopes get more tone and canyons look deeper. Earlier versions
+    spread the main light over three altitudes and added low lights at
+    ±110° (and before that ±135°) to reach slopes facing away from the
+    main light. Lights added between existing ones (e.g. every 30°) change
+    almost nothing: Lambert shading is linear, so lights only differ from
+    their combined direction where a slope faces away from one of them.
   - Undocumented, for experiments: a list of `azimuth:weight[:altitude]`
     entries, e.g. `lighting=-45:0.3,0:0.4,45:0.3`. Azimuths are relative to
     `azimuth=`; altitude defaults to `altitude=`. With opposing lights (e.g.
@@ -466,17 +479,35 @@ same pattern as other mapshaper commands.
   `-hillshade` options until `-smooth-terrain` took them over.
 - `light-adjust=`, `ambient=`, `texture=`, `aerial=` (experimental) lighting refinements,
   described under Lighting experiments. `ambient=` defaults to 0.5, the
-  others to 0 (off). `ambient=` has since been reimplemented as shading by
-  light from the sky (see `computeSkyView()` and `getAmbientTones()`). Its
-  tone curve is fitted to the brightest slope under the lights at 45
-  degrees and kept at other altitudes, so it follows the light as the
-  opaque tones do. Fitted to each altitude's brightest slope, it undid the
-  change of light: at 10 degrees, where slopes facing the sun get nearly
-  three times the light of flat ground, the scene went gray and flat, and at
-  80 degrees, where no slope gets much more than flat ground, it went harsh
-  (the spread between the 10th and 90th percentile tones of
-  `test/data/geotiff/sedona-elev.tif` was
-  0.28 at 10 degrees, 0.95 at 45 and 1.61 at 80; now 0.50, 0.95, 1.07).
+  others to 0 (off). The shading has since been reimplemented as light from
+  the sun and the sky (see Sky light, below, `computeSkyView()` and
+  `getAmbientTones()`), with `ambient=` setting how much of the sky light a
+  hidden sky takes away. Its
+  tone curve is fixed: light 1.25 times that of flat ground gets the full
+  highlight (`AMBIENT_MAX_LIGHT`, about the brightest slope under the former
+  `balanced` lights at 45 degrees) under any `altitude=` and `lighting=`,
+  so it follows the light as the opaque tones do. It was fitted to the
+  brightest slope under the actual lights, which undid the change of light:
+  at 10 degrees, where slopes facing the sun get nearly three times the
+  light of flat ground, the scene went gray and flat, and at 80 degrees,
+  where no slope gets much more than flat ground, it went harsh (the spread
+  between the 10th and 90th percentile tones of
+  `test/data/geotiff/sedona-elev.tif` was 0.28 at 10 degrees, 0.95 at 45
+  and 1.61 at 80; fitted at 45 degrees, 0.50, 0.95, 1.07). Lighting did the
+  same: `hard`, and `balanced` once its lights were lowered (below), light
+  their brightest slope 1.39 times as well as flat ground, against 1.26 for
+  the former `balanced`, so their curve was gentler and their shadows
+  lighter. Its highlights aren't clipped at the full highlight: tones above
+  a knee, 0.6 of the full highlight (`AMBIENT_HIGHLIGHT_KNEE`), approach it
+  exponentially. Clipped, the brightest sunny slopes became flat
+  white patches: at `ambient=0.5`, 42% of the lit pixels of Mount Hood, 14%
+  of Sedona's, 7% of Canyonlands' and 4% of the Alps' (50%, 20%, 10%, 7% at
+  1). The rolloff keeps their detail and leaves the median lit tone of the
+  Alps and Canyonlands unchanged; Mount Hood's falls from 0.88 to about
+  0.8. Knees of 0.5 and 0.7 were also tried; lower dulls sunny slopes more.
+  Shade and sky are computed at twice the exaggeration
+  (`AMBIENT_EXAGGERATION`), since these tones have less contrast than
+  those of the former tone curve.
 - Two styles: shadow (the default) and opaque (the `opaque` flag). They were
   chosen with `style=shadow` or `style=opaque` until there were only two;
   `-blend` and `-sharpen` still read `style=opaque` in the settings of
@@ -531,10 +562,19 @@ same pattern as other mapshaper commands.
   strong, unrelated color. With all three colors given nothing is derived.
   The defaults are `#686868` → `#d7d7d7` → `#ffffff`: the shadow color
   that a `#dfdfdf` base got by the 80% rule, with the base darkened to 75%
-  of the way to white, for more highlight headroom.
+  of the way to white, for more highlight headroom. The shading darkens a
+  derived shadow color, and raises a default `max-opacity=`, by 0.075 of
+  its lightness or opacity (`getAmbientDarkening()`), so the default shadow
+  is `#5e5e5e` and the default `max-opacity=` 0.59 (rounded to two
+  decimals, so printed settings reproduce it). The share once grew with
+  `ambient=`, from -0.15 at 0 through 0 at 0.5 to 0.15 at 1, and then from
+  0 at 0 to 0.15 at 1; but that tied the strength of every shadow to the
+  setting for occlusion, so `ambient=0` looked washed out and `ambient=1`
+  dark and contrasty everywhere. It is now the share of the default
+  `ambient=0.5` at any setting.
   The weight 0.8 is 1 / `getHillshadeMaxShade()` with the former default
   lights (the brightest slope was 1.25 times as bright as flat ground; 1.21
-  with `lighting=balanced`). It is fixed so that `altitude=` and `lighting=`
+  with `lighting=balanced` until its lights were lowered). It is fixed so that `altitude=` and `lighting=`
   don't change the colors. This gives
   the shadow half of the ramp four times the lightness range of the
   highlight half, as the highlight tones are scaled four times as much:
@@ -569,8 +609,8 @@ same pattern as other mapshaper commands.
   visible patches around the Rhône delta and in southern Brittany. Leaving
   the sea out of smoothing, the way nodata is, barely helped (0.65%), since
   the cause is FPS refitting rather than averaging with the sea.
-- `max-opacity=` 0-1 opacity of the darkest shadows (default 0.55; shadow
-  style only).
+- `max-opacity=` 0-1 opacity of the darkest shadows (default 0.59, 0.55
+  raised by the shading's darkening; see `base-color=`; shadow style only).
 - `highlights=` opacity of the brightest highlights (a slope facing the light),
   as a ratio of `max-opacity=` (shadow style only; default 1). It was
   raised from 0.6 to 1 while highlights were scaled to a single light's
@@ -592,8 +632,10 @@ same pattern as other mapshaper commands.
   0.30-0.40); 0.5 balances at about 0.38. Over light backgrounds highlights
   have little room to lighten, so the lower value costs little there. The highlight
   range is scaled to this maximum, not clipped; the product is capped at 1.
-  The brightest highlight goes to the slope facing the blend of lights
-  (`getHillshadeMaxShade()`), which is 1.21 times as bright as flat ground
+  The full highlight goes to light 1.25 times that of flat ground
+  (`AMBIENT_MAX_LIGHT`; see `ambient=`), under any lights. Before the sky
+  light, it went to the slope facing the blend of lights
+  (`getHillshadeMaxShade()`), which was 1.21 times as bright as flat ground
   with the default lights at 45° (1.25 with the former default). The range was first scaled to a single
   light's 1.41, which no slope reaches under the blend: highlights topped out
   at about 0.65 of full strength, and in the opaque style sunny slopes stayed
@@ -608,8 +650,27 @@ same pattern as other mapshaper commands.
   light and cool shadow. In the shadow style, the alpha of an rgba() color
   scales the opacity of its tones; the opaque style ignores alpha. The
   defaults differ in the opaque style (see `base-color=`).
-- `gamma=` steepness of the tone curve where slopes meet flat ground
-  (default 0.7). Applies to both styles. The tone curve
+- `gamma=` strength of faint shading (default 1, which leaves the tones
+  alone). Applies to both styles. Tones within about 0.1 of the full
+  shadow or highlight (`FAINT_TONE`) are scaled by about 1 / gamma, through
+  a curve that returns to the identity beyond them and keeps the full tone
+  at 1: `x + c w (1 - e^(-x / w))`, normalized, with `c = 1 / gamma - 1`
+  and `w = 0.1`, applied to shadows and highlights separately, as shares
+  of `max-opacity=` and the full highlight (`getFaintToneCurve()`).
+  Low-relief terrain shades mostly within that range and mountains mostly
+  beyond it, so gamma sets how much lowland detail shows beside mountains.
+  On a Yellowstone frame with mountains on one side and low terrain on the
+  rest (3DEP 1 m, 2040 × 1469), the ratio of the mean tone strength of
+  low-relief pixels to that of steep ones was 0.13 at gamma 0.5, 0.11 at
+  0.7, 0.09 at 1 and 0.08 at 1.4, while the steep pixels changed little
+  (0.47, 0.45, 0.43, 0.42). Scaling all midtones, as a power curve or the
+  former tone curve's gamma did, strengthened the mountains about as much
+  as the lowlands. The hillshade panel's slider is logarithmic, from 1/3
+  to 3 with 1 in the middle.
+  - Until v0.8.15, `gamma=` (default 0.7) was the steepness of the tone
+  curve where slopes meet flat ground. That tone curve no longer shades
+  the output, which uses the tones of light from the sun and sky (see
+  `ambient=`), and the default 0.7 had no counterpart there. The tone curve
   (`getToneCurves()`) makes lightness a cubic spline of the angle between a
   slope and the brightest slope: the highlight color at 0°, the base color
   on flat ground (34° from the brightest slope with the default lights) and
@@ -679,20 +740,22 @@ map units are assumed to be meters, with a warning.
    by the center value, so shading stops cleanly at nodata.
 5. Accumulate weighted Lambertian shading for each light, normalized by the
    value of flat ground.
-6. Optionally apply aerial perspective (`aerial=`).
-7. Apply the tone curve, then optionally darken where the sky is hidden
-   (`ambient=`) and add texture shading (`texture=`).
-8. Remove bright lines one pixel wide (`removeThinHighlights()`), with a
+6. Compute the sky each pixel sees (`computeSkyView()`), and mix its light
+   with the shading (`combineAmbientLight()`; see Sky light).
+7. Optionally apply aerial perspective (`aerial=`).
+8. Convert light to tones (`getAmbientTones()`), and optionally add texture
+   shading (`texture=`).
+9. Remove bright lines one pixel wide (`removeThinHighlights()`), with a
    morphological opening of the tones by a 2x2 square.
-9. Write RGBA (`uint8`). Invalid pixels are transparent.
+10. Write RGBA (`uint8`). Invalid pixels are transparent.
 
-Without step 8, ridge crests often get a one-pixel line brighter than both
+Without step 9, ridge crests often get a one-pixel line brighter than both
 faces, which reads as a knife edge. Horn's 3x3 window at a crest blends the two
 faces into a gentler slope; when the lit face is steeper than the brightest
 slope (about 34 degrees with the default lights), the blend is closer to the
-brightest slope than either face. `ambient=` adds to it: the crest's horizon
-drops away on both sides, so it is lightened, and the pixels just below it are
-darkened, because their uphill horizon is the crest. On the Glacier National
+brightest slope than either face. Sky light adds to it: the crest sees the
+whole sky, and the pixels just below it see less, because their uphill
+horizon is the crest. On the Glacier National
 Park 3DEP 1 m frame (default settings, which then included `smoothing=1`), pixels at least 16 gray levels brighter
 than both neighbors across some direction fell from 0.56% to 0.13%; 90% of
 pixels are unchanged, and the image darkens by 0.3 gray levels on average.
@@ -704,6 +767,42 @@ pixels wide at each step); a 3x3 opening makes the terrain blotchy; not letting
 The output is a 4-band RGBA image (`interpretation: 'image'`, display scaling
 `none`), which uses the raster renderer's fast 8-bit path and keeps
 transparency in SVG export (PNG is chosen automatically for images with alpha).
+
+### Sky light
+
+Shading is light from the lights of `lighting=` plus light from the sky,
+as a share of the light on flat open ground (`combineAmbientLight()`):
+
+```
+light = 0.55 * shade + 0.45 * max(0, 1 - 2 * ambient * (1 - sky) + 0.6 * skyTilt)
+```
+
+`sky` is the cosine-weighted share of the sky a pixel sees above its
+horizon, in 16 directions, at steps that grow to 38 pixels within a
+radius of 48 (`computeSkyView()`, `getHorizonSteps()`); sky below
+the horizontal counts down to the pixel's own plane, so flat ground and
+open planar slopes get 1, and valleys and hollows less. The sky is
+brighter toward the light, 1.6 times as bright at the main azimuth and 0.4
+opposite (`SKY_TILT`); `skyTilt` is the light that tilt adds, positive on
+slopes facing the light, negative on slopes facing away and 0 on flat open
+ground. The sky's share, 0.45 (`SKY_SHARE`), is what keeps slopes facing
+away from the sun lighter than the valleys below them, and rounds forms.
+
+`ambient=` scales the sky a pixel doesn't see: at 0.5 it loses that light,
+as it physically would; at 1, twice as much, and at 0 none. Only pixels
+that don't see the whole sky change, so canyons and valleys darken while
+open terrain keeps its light: on a canyon frame (12.7 m pixels), raising
+`ambient=` from 0.5 to 1 moved the mean tone of canyon floors from -0.38
+to -0.58, and the 90th-percentile tone of open ground from 0.38 to 0.36.
+Raising the sky's share with the setting instead darkened canyons too,
+but dimmed the highlights of open slopes as much.
+
+The radius was 24 at first (steps to 19 pixels); at 24, the floors of
+canyons wider than about 50 pixels saw most of the sky and stayed light.
+The sky view is computed at every setting (the tilt still applies at
+`ambient=0`), in workers on larger rasters. On an 840 × 725 canyon DEM,
+`-hillshade workers=0` took 0.96 s, against 0.65 s for the previous
+version, which searched 24 pixels.
 
 ### Generalization
 
@@ -1051,15 +1150,16 @@ more duplicated work. Margins, including 2 spare pixels:
    largest texture scale, which grows with the grid. It has its own tiles,
    because the layout minimizes the largest tile: with a 120-pixel margin in
    every stage, a 2000-pixel grid would get few tiles.
-3. Shading to signed tones (`shadeTerrain()`): 28 pixels (openness and
-   sharpening), reading the texture field from the previous stage.
+3. Shading to signed tones (`shadeTerrain()`): 42 pixels (the sky view and
+   the thin-highlight filter), reading the texture field from the previous
+   stage.
 
 The main thread reads the elevations, computes the two values that need the
 whole grid (the elevation range of `aerial=`), and writes
 the RGBA output.
 
 The reach of each algorithm is computed from its settings, next to it
-(`getFpsReach()`, `getOpennessReach()` and so on). Two kinds of mocha tests
+(`getFpsReach()`, `getSkyViewReach()` and so on). Two kinds of mocha tests
 check it, so a change to an algorithm that widens its reach fails a test
 instead of leaving seams. One compares tiled and whole results for each
 option. The other changes one pixel and checks that the result changes no
@@ -1111,13 +1211,14 @@ which leaves less need for a transparent overlay.
 
 To follow a slider, the shading stage is split in two
 (`mapshaper-hillshade-stages.mjs`). `computeShadingFields()` computes the
-neighborhood work: the shade (the lights and refinements), the openness of
-`ambient=` and the texture field of `texture=`. These depend only on the
-smoothed terrain, the light (`azimuth=`, `altitude=`, `lighting=`,
-`light-adjust=`) and the exaggeration. `combineShadingFields()` then turns
-them into signed tones pixel by pixel: `aerial=`, the tone curve
-(`gamma=`, `max-opacity=`, `highlights=`, the colors' base position), the
-strengths of ambient and texture, and the 1-pixel thin-highlight filter.
+neighborhood work: the shade (the lights and refinements), the sky and its
+tilt (`computeSkyView()`) and the texture field of `texture=`. These depend
+only on the smoothed terrain, the light (`azimuth=`, `altitude=`,
+`lighting=`, `light-adjust=`; the sky only on `azimuth=`) and the
+exaggeration. `combineShadingFields()` then turns them into signed tones
+pixel by pixel: the sky light (`ambient=`), `aerial=`, the tones (`gamma=`,
+`max-opacity=`, `highlights=`), the strength of texture, and the 1-pixel
+thin-highlight filter.
 `shadeTerrain()` is the two in a row, so the command is unchanged. The
 fields can be computed on the worker pool (`runShadingFieldsStage()`, a
 `fields` stage, and a `texture` stage on larger tiles) and combined on the
@@ -1129,14 +1230,15 @@ The panel reads the elevations once (`readHillshadeTerrain()`) and gets the
 command's settings from its options (`getHillshadeShading()`), so it shades
 exactly as the command would. It keeps the smoothed terrain for each
 smoothing level and the fields with the settings they were computed for.
-A setting that only recombines (colors, strengths, gamma, aerial) redraws
-at once. While a slider is dragged, only the part of the raster in view is
+A setting that only recombines (colors, ambient, texture strength, gamma,
+aerial) redraws at once. While a slider is dragged, only the part of the raster in view is
 shaded, at full resolution, and drawn over the last full image. If that
 part is larger than 1 million pixels, a box of 1 million pixels with the
 shape of the view is shaded in the middle of it, with a thin frame. A light
 or exaggeration slider reshades the box (with a margin for the reach of
-the shade), and the latest openness and texture fields are cropped and
-reused, even if they were computed for another exaggeration. On a
+the shade), and the latest sky and texture fields are cropped and
+reused, even if they were computed for another azimuth or exaggeration
+(before the first sky fields, the draft is lit as if open to the sky). On a
 reprojected map, where a box of the raster isn't a box on the map, the
 drag preview is made instead from every k-th pixel of the terrain, so
 that it has about 1 million pixels. When the slider is let go of, or a button is
@@ -1152,10 +1254,11 @@ elevation layer is not changed until Apply.
 Some options are left out of the panel: `light-adjust=`, `texture-detail=`,
 `texture-highlights=`, `min-elevation=` and `band=`. An opaque
 hillshade's shadow and highlight colors are derived from the base color
-("auto") until one is chosen, and the two strength sliders fade from the
-base color to them (`getHillshadeShadowColor()` and
-`getHillshadeHighlightColor()`); a shadow strength above 1 darkens the
-shadow color further.
+until one is chosen (`getHillshadeShadowColor()` and
+`getHillshadeHighlightColor()`); the color fields always show the colors,
+as they are under the panel's light (see `base-color=`). The Gamma slider
+is logarithmic: its position p, from -1 to 1, gives gamma 3^p
+(`getHillshadeSliderValue()`).
 
 ## -smooth-terrain
 

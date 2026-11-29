@@ -17,7 +17,7 @@
 // - the colors are the ramp's under the default light, so that a chosen color
 //   changes with the light as a derived one does: base_color is the ramp's
 //   base color (flat ground at 45 degrees), and shadow_color a chosen shadow
-//   color before ambient= darkens or lightens it. The color fields show the
+//   color before ambient= darkens it. The color fields show the
 //   colors under the panel's light, which the command gets (see
 //   getShownHillshadeColors()).
 // - below_zero is 'shade' or 'flatten', which writes min-elevation=0
@@ -46,6 +46,8 @@ export var HILLSHADE_BELOW_ZERO = [
 // @fields the slider changes the fields of shading, which take longer to
 //   compute than the settings that combine them (see computeShadingFields())
 // @snap distance from the default within which the slider settles on it
+// @scale optional: the setting is @scale to the power of the slider's
+//   position (min, max, step and snap are positions; value is the setting)
 export var HILLSHADE_SLIDERS = [
   {name: 'azimuth', label: 'Azimuth', section: 'light', min: 135, max: 495, step: 1, value: 315, snap: 3, fields: true},
   {name: 'altitude', label: 'Altitude', section: 'light', min: 10, max: 80, step: 1, value: 45, snap: 1, fields: true},
@@ -53,7 +55,7 @@ export var HILLSHADE_SLIDERS = [
   {name: 'ambient', label: 'Ambient', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5},
   {name: 'texture', label: 'Texture', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
   {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
-  {name: 'gamma', label: 'Gamma', section: 'effects', min: 0.3, max: 1.5, step: 0.01, value: 0.7}
+  {name: 'gamma', label: 'Gamma', section: 'effects', min: -1, max: 1, step: 0.01, value: 1, scale: 3, snap: 0.02}
 ];
 
 // null is a color derived from the base color
@@ -157,12 +159,19 @@ export function getHillshadeSlider(name) {
   return HILLSHADE_SLIDERS.find(function(slider) { return slider.name == name; }) || null;
 }
 
-// A value from a slider, rounded to its step and settled on the default if
-// it is close
-export function getHillshadeSliderValue(slider, val) {
-  var v = Math.round(val / slider.step) * slider.step;
-  if (slider.snap && Math.abs(v - slider.value) < slider.snap) v = slider.value;
-  return +v.toFixed(2);
+// The setting at a slider's position @pos, rounded to its step and settled on
+// the default if it is close
+export function getHillshadeSliderValue(slider, pos) {
+  var v = Math.round(pos / slider.step) * slider.step;
+  var def = getHillshadeSliderPosition(slider, slider.value);
+  if (slider.snap && Math.abs(v - def) < slider.snap) v = def;
+  return +(slider.scale ? Math.pow(slider.scale, v) : v).toFixed(2);
+}
+
+// The position of a slider that gives the setting @val
+export function getHillshadeSliderPosition(slider, val) {
+  if (!slider.scale) return val;
+  return val > 0 ? Math.max(slider.min, Math.min(slider.max, Math.log(val) / Math.log(slider.scale))) : slider.min;
 }
 
 // e.g. "315° NW"

@@ -11,7 +11,7 @@ import { blurFloatChannel, getBlurReach } from './mapshaper-box-blur';
 export var DEFAULT_AZIMUTH = 315;
 export var DEFAULT_ALTITUDE = 45;
 export var DEFAULT_MAX_OPACITY = 0.55;
-export var DEFAULT_GAMMA = 0.7;
+export var DEFAULT_GAMMA = 1;
 export var DEFAULT_HIGHLIGHT_RATIO = 1;
 // Where the shadow style's tone curve puts flat ground, as a share of the
 // lightness from full shadow to the brightest highlight (see getToneCurves()).
@@ -25,15 +25,18 @@ export var DEFAULT_LIGHTING = 'balanced';
 // light, weight, optional altitude as a share of the main light's]
 var LIGHTING_SCHEMES = {
   // side lights balanced around the main light, so that slopes turned the
-  // same amount either way from it get the same light
-  balanced: [[-90, 0.1], [-45, 0.2], [0, 0.4], [45, 0.2], [90, 0.1]],
+  // same amount either way from it get the same light. Their blend comes from
+  // higher up than the main light, so steep walls facing the light get a
+  // little less light than flat ground; with the sky's share of the light (see
+  // combineAmbientLight()), this no longer draws a strong dark line around the
+  // tops of mesas.
+  balanced: [[-90, 0.1], [-45, 0.2], [0, 0.3], [45, 0.2], [90, 0.1]],
   hard: [[0, 1]],
-  // the main light spread over three altitudes, so that steep slopes facing
-  // it stay light, and low side lights reaching around to the slopes facing
-  // away from it, for more midtones. Fill lights that light flat ground more
-  // than sunny slopes squeeze the highlights into a narrow range of slopes,
-  // which darkens steep sunny slopes.
-  soft: [[-110, 0.175, 0.5], [-45, 0.1, 0.7], [0, 0.2, 0.4], [0, 0.15], [0, 0.175, 1.4], [45, 0.1, 0.7], [110, 0.175, 0.5]]
+  // balanced's side lights, without its main light: their blend comes from
+  // the main light's azimuth, but from higher up still, so steep slopes facing
+  // the light get more tone, slopes facing away get more light, and canyons
+  // look deeper
+  soft: [[-90, 0.1], [-45, 0.2], [45, 0.2], [90, 0.1]]
 };
 
 // Light falls off over this many degrees as a surface turns away from it,
@@ -363,6 +366,13 @@ export function getToneMaxOpacity(style, opts) {
   return o.maxOpacity >= 0 ? Math.min(1, o.maxOpacity) : getDefaultMaxOpacity(style);
 }
 
+// Opacity of the brightest highlights, as getHillshadeTones() uses it
+function getToneMaxHighlight(style, opts) {
+  var o = opts || {};
+  var ratio = style == 'opaque' ? 1 : o.highlightRatio >= 0 ? o.highlightRatio : getDefaultHighlightRatio();
+  return Math.min(1, getToneMaxOpacity(style, o) * ratio) * (o.highlightScale >= 0 ? o.highlightScale : 1);
+}
+
 // Applies the tone curve to shading (see getToneCurves()). Tones are signed
 // opacities: negative for shadows, positive for highlights, 0 on flat ground.
 // @style 'shadow' or 'opaque'; opaque tones run from -1 to 1, the ends of the
@@ -391,8 +401,7 @@ export function getHillshadeTones(shade, valid, style, opts) {
   var tones = new Float32Array(n);
   var opaque = style == 'opaque';
   var maxOpacity = getToneMaxOpacity(style, o);
-  var ratio = opaque ? 1 : o.highlightRatio >= 0 ? o.highlightRatio : getDefaultHighlightRatio();
-  var maxHighlight = Math.min(1, maxOpacity * ratio) * (o.highlightScale >= 0 ? o.highlightScale : 1);
+  var maxHighlight = getToneMaxHighlight(style, o);
   var gamma = o.gamma > 0 ? o.gamma : DEFAULT_GAMMA;
   var litRange = o.maxShade > 1 ? o.maxShade - 1 : 0;
   var curves = getToneCurves(o.maxShade > 1 ? o.maxShade : 1, gamma,
@@ -640,39 +649,49 @@ function getHorizonSteps(radius) {
   return steps;
 }
 
-// The share of light from the sky in ambient='s light (flat open ground gets
-// 1 - AMBIENT_SKY_SHARE from the lights, AMBIENT_SKY_SHARE from the sky)
-var AMBIENT_SKY_SHARE = 0.45;
+// The share of the light from the sky (flat open ground gets 1 - SKY_SHARE
+// from the lights, SKY_SHARE from the sky)
+var SKY_SHARE = 0.45;
 var SKY_DIRECTIONS = 16;
 // The sky is brighter toward the light: 1 + SKY_TILT at its azimuth, 1 -
 // SKY_TILT opposite
 var SKY_TILT = 0.6;
-// ambient='s lightness, as OKLab lightness of sRGB grays: from no light,
-// through flat ground, to the brightest open slope, which gets the full
-// highlight, as in getHillshadeTones(); and the lightness of the darkest and
-// lightest tones of getHillshadeTones()' opaque ramp, which the tones are
-// measured against
+// The light of combineAmbientLight() that gets the full highlight
+// (AMBIENT_TOP_L): about that of the brightest open slope under the former
+// default lights at DEFAULT_ALTITUDE. It is fixed, so that the tone curve is
+// the same under any lighting= and altitude=, and follows the light as the
+// opaque tones do with shadeScale. (Fitted to the brightest slope, it was
+// gentle and gray where one is lit much better than flat ground, as under a
+// low light or lighting=hard, and harsh where none is, as under a high light.)
+var AMBIENT_MAX_LIGHT = 1.25;
+// Shading's lightness, as OKLab lightness of sRGB grays: from no light,
+// through flat ground, to AMBIENT_MAX_LIGHT, which gets the full highlight, as
+// in getHillshadeTones(); and the lightness of the darkest and lightest tones
+// of getHillshadeTones()' opaque ramp, which the tones are measured against
 var AMBIENT_DARK_L = getGrayLightness(74);
 var AMBIENT_FLAT_L = getGrayLightness(215);
 var TONE_DARK_L = getGrayLightness(104);
 var TONE_LIGHT_L = 1;
 var AMBIENT_TOP_L = TONE_LIGHT_L;
 
-// Light from the sky, for ambient=: the cosine-weighted share of the sky a
-// pixel sees above the horizon, in SKY_DIRECTIONS directions out to @radius
-// pixels, with the sky brighter toward @azimuth (see SKY_TILT). Sky below the
-// horizontal counts, down to the pixel's own plane: flat ground and open
+// Light from the sky: the cosine-weighted share of the sky a pixel sees above
+// the horizon, in SKY_DIRECTIONS directions out to @radius pixels. Sky below
+// the horizontal counts, down to the pixel's own plane: flat ground and open
 // planar slopes are 1 under an even sky, and valleys and hollows less.
 // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
+// Returns {sky, skyTilt}: the light of an even sky, and the light added per
+//   unit of tilt toward @azimuth (see SKY_TILT), which is 0 on flat open
+//   ground
 export function computeSkyView(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius, azimuth) {
-  var out = new Float32Array(width * height);
+  var sky = new Float32Array(width * height);
+  var skyTilt = new Float32Array(width * height);
   var zf = exaggeration > 0 ? exaggeration : 1;
   var steps = getHorizonSteps(radius);
   var dirs = getSkyDirections(azimuth);
   var samples = getSkySamples(dirs, steps);
   var units = new Float64Array(dirs.length);
   var x, y, i, d, s, ym, yp, xm, xp, row, sx, sy, cw, ch, p, xa, ya, a, b;
-  var dzdx, dzdy, len, nx, ny, nz, z0, maxTan, t, z, dn, sum;
+  var dzdx, dzdy, len, nx, ny, nz, z0, maxTan, t, z, dn, slice, sum, tiltSum;
   for (y = 0; y < height; y++) {
     ym = (y > 0 ? y - 1 : 0) * width;
     yp = (y < height - 1 ? y + 1 : y) * width;
@@ -701,6 +720,7 @@ export function computeSkyView(elev, valid, width, height, cellWidths, cellHeigh
       ny = dzdy / len;
       nz = 1 / len;
       sum = 0;
+      tiltSum = 0;
       for (d = 0; d < dirs.length; d++) {
         dn = nx * dirs[d].x + ny * dirs[d].y;
         // the horizon, or the plane of the pixel if that is higher
@@ -718,12 +738,15 @@ export function computeSkyView(elev, valid, width, height, cellWidths, cellHeigh
           t = (z - z0) / (p.k * units[d]);
           if (t > maxTan) maxTan = t;
         }
-        sum += dirs[d].weight * getSkySliceAtTangent(dn, nz, maxTan);
+        slice = getSkySliceAtTangent(dn, nz, maxTan);
+        sum += slice;
+        tiltSum += dirs[d].tilt * slice;
       }
-      out[i] = Math.max(0, sum * 2 / dirs.length);
+      sky[i] = sum * 2 / dirs.length;
+      skyTilt[i] = tiltSum * 2 / dirs.length;
     }
   }
-  return out;
+  return {sky: sky, skyTilt: skyTilt};
 
   function neighbor(id) {
     return valid && !valid[id] ? z0 : elev[id];
@@ -738,7 +761,7 @@ export function getSkyViewReach(radius) {
 }
 
 // Compass directions of computeSkyView(), as unit vectors (x east, y north)
-// with the sky's brightness in that direction
+// with the change of the sky's brightness in that direction per unit of tilt
 function getSkyDirections(azimuth) {
   var dirs = [], a;
   for (var d = 0; d < SKY_DIRECTIONS; d++) {
@@ -746,22 +769,17 @@ function getSkyDirections(azimuth) {
     dirs.push({
       x: Math.sin(a * Math.PI / 180),
       y: Math.cos(a * Math.PI / 180),
-      weight: 1 + SKY_TILT * Math.cos((a - azimuth) * Math.PI / 180)
+      tilt: Math.cos((a - azimuth) * Math.PI / 180)
     });
   }
   return dirs;
 }
 
-// The light a surface gets from a slice of the sky above elevation angle @e0
-// (radians), in one direction: the integral of the cosine of the angle to the
-// normal over the slice. @dn is the normal's component in that direction, @nz
-// its vertical component. Flat ground under an open sky gets 1/2.
-function getSkySlice(dn, nz, e0) {
-  var sin = Math.sin(e0);
-  return dn * ((Math.PI / 2 - e0) / 2 - Math.sin(2 * e0) / 4) + nz * (1 - sin * sin) / 2;
-}
-
-// getSkySlice() with the tangent of @e0, which saves all but one trig call
+// The light a surface gets from a slice of the sky above the elevation angle
+// whose tangent is @tan, in one direction: the integral of the cosine of the
+// angle to the normal over the slice. @dn is the normal's component in that
+// direction, @nz its vertical component. Flat ground under an open sky gets
+// 1/2.
 function getSkySliceAtTangent(dn, nz, tan) {
   var c2 = 1 / (1 + tan * tan); // cos^2
   return dn * ((Math.PI / 2 - Math.atan(tan)) / 2 - tan * c2 / 2) + nz * c2 / 2;
@@ -786,109 +804,97 @@ function getSkySamples(dirs, steps) {
   });
 }
 
-// The light of ambient=, as a share of the light on flat open ground, from the
+// The light of shading, as a share of the light on flat open ground, from the
 // shade of computeHillshade() and the sky of computeSkyView(), both at the
-// exaggeration of ambient=. Written to @shade.
-export function combineAmbientLight(shade, sky, valid) {
+// exaggeration of shading. The sky a pixel doesn't see is scaled by twice the
+// ambient= setting @ambient: none is lost at 0, and twice as much at 1. Only
+// pixels that don't see the whole sky change, so canyons and valleys darken
+// and open terrain keeps its light (a larger sky share at higher settings
+// darkened canyons too, but dimmed the highlights of open slopes as much).
+// Pixels outside @mask see the whole sky, as flat open ground does, and so do
+// all pixels if @sky is null. Written to @shade.
+export function combineAmbientLight(shade, sky, skyTilt, mask, ambient) {
+  var gain = 2 * (ambient > 0 ? Math.min(1, ambient) : 0);
   for (var i = 0; i < shade.length; i++) {
-    if (valid && !valid[i]) continue;
-    shade[i] = (1 - AMBIENT_SKY_SHARE) * shade[i] + AMBIENT_SKY_SHARE * sky[i];
+    if (mask && !mask[i]) continue;
+    shade[i] = (1 - SKY_SHARE) * shade[i] + SKY_SHARE * (sky ?
+      Math.max(0, 1 - gain * Math.max(0, 1 - sky[i]) + SKY_TILT * skyTilt[i]) : 1);
   }
   return shade;
 }
 
-var ambientMaxLightCache = {key: null, value: 1};
+// Where highlights start to roll off, as a share of the full highlight. 0.7
+// and 0.5 were also tried: lower dulls sunny slopes more.
+var AMBIENT_HIGHLIGHT_KNEE = 0.6;
 
-// The light of combineAmbientLight() on the brightest open planar slope
-export function getAmbientMaxLight(lights, azimuth) {
-  var key = JSON.stringify([lights, azimuth]);
-  var shade, dirs, max, slope, aspect, v;
-  if (ambientMaxLightCache.key == key) return ambientMaxLightCache.value;
-  shade = getPlaneShadeFunction(lights);
-  dirs = getSkyDirections(azimuth);
-  max = 1;
-  for (slope = 0; slope <= 90; slope += 2) {
-    for (aspect = 0; aspect < 360; aspect += 5) {
-      v = (1 - AMBIENT_SKY_SHARE) * (shade ? shade(slope, aspect) : 0) +
-        AMBIENT_SKY_SHARE * getPlaneSkyView(dirs, slope, aspect);
-      if (v > max) max = v;
-    }
-  }
-  ambientMaxLightCache = {key: key, value: max};
-  return max;
-}
-
-// computeSkyView() of a plane under an open sky
-function getPlaneSkyView(dirs, slope, aspect) {
-  var D = Math.PI / 180;
-  var nz = Math.cos(slope * D), sum = 0, dn;
-  for (var d = 0; d < dirs.length; d++) {
-    dn = Math.sin(slope * D) * Math.cos(Math.atan2(dirs[d].x, dirs[d].y) - aspect * D);
-    sum += dirs[d].weight * getSkySlice(dn, nz, Math.atan2(-dn, nz));
-  }
-  return sum * 2 / dirs.length;
-}
-
-// Signed tones of ambient= (see getHillshadeTones()): lightness is a power of
+// Signed tones of shading (see getHillshadeTones()): lightness is a power of
 // the light of combineAmbientLight(), from AMBIENT_DARK_L with no light through
-// AMBIENT_FLAT_L on flat ground to AMBIENT_TOP_L on the brightest open slope.
+// AMBIENT_FLAT_L on flat ground to AMBIENT_TOP_L at AMBIENT_MAX_LIGHT.
 // Unlike the tone curve of getHillshadeTones(), which follows a slope's angle
 // to the light, this keeps darkening as light is lost, so shaded slopes that
-// see the sky stay lighter than the valleys below them.
-// @maxLight getAmbientMaxLight() of the lights at DEFAULT_ALTITUDE, so that
-//   the curve is the same at every altitude, and follows the light as the
-//   opaque tones do with @opts.shadeScale. (Fitted to each altitude's
-//   brightest slope, it was gentle and gray under a low light, which lights
-//   slopes facing it several times as well as flat ground, and harsh under a
-//   high light, which lights none much better.)
+// see the sky stay lighter than the valleys below them. Highlights above
+// AMBIENT_HIGHLIGHT_KNEE approach the full highlight exponentially rather than
+// being clipped, which flattened bright sunny slopes into white patches (42%
+// of the lit pixels of Mount Hood). gamma= then scales faint tones (see
+// FAINT_TONE).
 // @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale,
 //   @opts.shadeScale as in getHillshadeTones()
-export function getAmbientTones(light, valid, style, opts, maxLight) {
+// @opts.gamma below 1 strengthens faint shading, above 1 weakens it (default
+//   DEFAULT_GAMMA, which leaves it)
+export function getAmbientTones(light, valid, style, opts) {
   var o = opts || {};
   var tones = new Float32Array(light.length);
   var maxOpacity = getToneMaxOpacity(style, o);
-  var ratio = style == 'opaque' ? 1 : o.highlightRatio >= 0 ? o.highlightRatio : getDefaultHighlightRatio();
-  var maxHighlight = Math.min(1, maxOpacity * ratio) * (o.highlightScale >= 0 ? o.highlightScale : 1);
+  var maxHighlight = getToneMaxHighlight(style, o);
+  var knee = maxHighlight * AMBIENT_HIGHLIGHT_KNEE;
+  var span = maxHighlight - knee;
   var shadeScale = o.shadeScale > 0 ? o.shadeScale : 1;
-  var power = maxLight > 1 ?
-    Math.log((AMBIENT_TOP_L - AMBIENT_DARK_L) / (AMBIENT_FLAT_L - AMBIENT_DARK_L)) / Math.log(maxLight) : 1;
-  var i, l;
+  var power = Math.log((AMBIENT_TOP_L - AMBIENT_DARK_L) / (AMBIENT_FLAT_L - AMBIENT_DARK_L)) /
+    Math.log(AMBIENT_MAX_LIGHT);
+  var faint = getFaintToneCurve(o.gamma > 0 ? o.gamma : DEFAULT_GAMMA);
+  var i, l, t;
   for (i = 0; i < light.length; i++) {
     if (valid && !valid[i]) continue;
     l = AMBIENT_DARK_L + (AMBIENT_FLAT_L - AMBIENT_DARK_L) * Math.pow(Math.max(0, light[i] * shadeScale), power);
-    tones[i] = l < AMBIENT_FLAT_L ?
-      -Math.min(1, (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L)) * maxOpacity :
-      Math.min(1, (l - AMBIENT_FLAT_L) / (TONE_LIGHT_L - AMBIENT_FLAT_L)) * maxHighlight;
+    if (l < AMBIENT_FLAT_L) {
+      t = Math.min(1, (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L));
+      t = -(faint ? faint(t) : t) * maxOpacity;
+    } else {
+      t = (l - AMBIENT_FLAT_L) / (TONE_LIGHT_L - AMBIENT_FLAT_L) * maxHighlight;
+      if (t > knee) t = span > 0 ? knee + span * (1 - Math.exp((knee - t) / span)) : knee;
+      if (faint && maxHighlight > 0) t = faint(t / maxHighlight) * maxHighlight;
+    }
+    tones[i] = t;
   }
   return tones;
 }
 
-// Mixes @ambientTones into @tones by the ambient= setting: up to 0.5, by
-// twice @ambient; above 0.5, the difference between them grows further, to
-// 1.5 times as much at 1 (the tones are clamped when they are written). Twice
-// as much was harsh, as it doubles the extra contrast of the steeper light as
-// well.
-export function mixAmbientTones(tones, ambientTones, valid, ambient) {
-  var k = ambient > 0.5 ? ambient + 0.5 : ambient * 2;
-  for (var i = 0; i < tones.length; i++) {
-    if (valid && !valid[i]) continue;
-    tones[i] += k * (ambientTones[i] - tones[i]);
-  }
-  return tones;
+// The tones gamma= scales: those within about this share of the full shadow
+// or highlight of flat ground. Low-relief terrain shades mostly within it,
+// mountains mostly beyond it, so gamma= sets how much lowland detail shows
+// beside mountains. (Scaling all midtones, as a power curve or the former tone
+// curve's gamma did, strengthened the mountains about as much.)
+var FAINT_TONE = 0.1;
+
+// A curve of tones from 0 to 1 (a share of the full shadow or highlight) whose
+// slope at 0 is about 1 / @gamma, returning to about 1 beyond FAINT_TONE, with
+// 1 kept at 1: x + c w (1 - e^(-x / w)), scaled. null at gamma 1.
+function getFaintToneCurve(gamma) {
+  var c = 1 / gamma - 1;
+  var w = FAINT_TONE;
+  var norm = 1 + c * w * (1 - Math.exp(-1 / w));
+  if (c === 0) return null;
+  return function(x) {
+    return (x + c * w * (1 - Math.exp(-x / w))) / norm;
+  };
 }
 
-// The opaque tone of flat open ground (shade 1, and the light of
-// combineAmbientLight() 1), which is 0 at DEFAULT_ALTITUDE and follows the
-// light elsewhere (see getOpaqueShadeScale())
+// The opaque tone of flat open ground (the light of combineAmbientLight() 1),
+// which is 0 at DEFAULT_ALTITUDE and follows the light elsewhere (see
+// getOpaqueShadeScale())
 // @toneOpts see getHillshadeTones()
-// @ambient the ambient= setting
-// @maxLight see getAmbientTones()
-export function getFlatGroundTone(toneOpts, ambient, maxLight) {
-  var one = new Float32Array([1]);
-  var tones = getHillshadeTones(one, null, 'opaque', toneOpts);
-  if (ambient > 0) {
-    mixAmbientTones(tones, getAmbientTones(one, null, 'opaque', toneOpts, maxLight), null, Math.min(1, ambient));
-  }
+export function getFlatGroundTone(toneOpts) {
+  var tones = getAmbientTones(new Float32Array([1]), null, 'opaque', toneOpts);
   return Math.max(-1, Math.min(1, tones[0]));
 }
 
@@ -1010,7 +1016,7 @@ export function getTextureMedianSlope(elev, valid, width, height, cellWidths, ce
 // the darkest values of the four 2x2 squares that contain it). Crest pixels
 // otherwise come out brighter than both faces of a ridge, which reads as a
 // knife edge: the 3x3 gradient of computeHillshade() blends the faces into a
-// slope closer to the brightest one, and ambient='s sky light lightens the
+// slope closer to the brightest one, and the sky's light lightens the
 // crest and darkens the pixels below it. Features two or more pixels wide and edges
 // between light and dark areas are unchanged, and no pixel gets brighter.
 // Invalid pixels and pixels outside the grid are ignored.

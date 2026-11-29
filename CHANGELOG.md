@@ -1,7 +1,12 @@
 v0.8.15
-* Improved -hillshade `ambient=`, which now shades the terrain in a more realistic way, for darker valleys and rounder forms. It now follows `altitude=` like the sun shading, instead of making a low light flat and gray and a high light harsh. Values below 0.5 now lighten the default shadow color (and lower the default `max-opacity=`), as values above 0.5 darken it.
-* -hillshade `base-color=` is the color of flat ground under the given light (`altitude=`, `lighting=`, `ambient=`). Previously it was the color of flat ground lit from 45 degrees.
-* [web] The hillshade panel's color fields always show colors (instead of "auto"), as they are under the current light. Base is the color of flat ground, which changes with Altitude and Ambient; a typed color is the color under the current light, and changes with the light too.
+* Improved -hillshade shading, which now lights the terrain with the sky as well as the sun, in a more realistic way: shaded slopes that see the sky stay lighter than the valleys below them, and forms look rounder. It follows `altitude=` like the sun shading, instead of making a low light flat and gray and a high light harsh, and works the same way with every `lighting=`. Bright sunny slopes keep their detail instead of turning flat white. The default shadow color is a little darker (`#5e5e5e`, was `#686868`), and the default `max-opacity=` a little higher (0.59, was 0.55).
+* -hillshade `ambient=` sets how much places that see less of the sky, such as valleys and canyons, are darkened, with little effect on open terrain. At 0.5 (the default) a pixel loses the sky light the terrain hides from it; higher values exaggerate the loss. It no longer changes the default shadow color or `max-opacity=`.
+* -hillshade `gamma=` sets the strength of faint shading, such as low-relief detail beside mountains, relative to major landforms. The default is now 1 (previously 0.7, when it shaped the whole tone curve).
+* -hillshade `lighting=soft` uses `balanced`'s fill lights without its main light, so the light comes from higher up: sunny slopes get more tone, slopes facing away get more light, and canyons look deeper.
+* -hillshade `base-color=` is the color of flat ground under the given light (`altitude=` and `lighting=`). Previously it was the color of flat ground lit from 45 degrees.
+* [web] The hillshade panel's color fields always show colors (instead of "auto"), as they are under the current light. Base is the color of flat ground, which changes with Altitude and Lighting; a typed base color is the color under the current light, and changes with the light too.
+* [web] The hillshade panel's Gamma slider runs from 0.33 to 3, with 1 in the middle.
+
 v0.8.14
 * Better shadow removal by -deshadow
 * [web] Only layers in the current frame are pre-selected in the Export dialog.

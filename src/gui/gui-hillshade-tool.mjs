@@ -10,7 +10,7 @@ import { clearRasterHillshadePreview, setRasterHillshadePreview } from './gui-hi
 import {
   HILLSHADE_BELOW_ZERO, HILLSHADE_COLOR_ROWS, HILLSHADE_LIGHTINGS, HILLSHADE_SLIDERS, HILLSHADE_SMOOTHING_LEVELS,
   formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeColorChange, getHillshadeCommand,
-  getHillshadeOptions, getHillshadeSliderValue, getShownHillshadeColors
+  getHillshadeOptions, getHillshadeSliderPosition, getHillshadeSliderValue, getShownHillshadeColors
 } from './gui-hillshade-settings';
 
 // While a slider is dragged, the most pixels that are shaded at full
@@ -232,7 +232,7 @@ export function HillshadeTool(gui) {
     var shown = getShownHillshadeColors(settings);
     HILLSHADE_SLIDERS.forEach(function(slider) {
       var control = sliderControls[slider.name];
-      control.input.node().value = settings[slider.name];
+      control.input.node().value = getHillshadeSliderPosition(slider, settings[slider.name]);
       showSliderValue(slider);
     });
     HILLSHADE_COLOR_ROWS.forEach(function(o) {
@@ -402,12 +402,12 @@ export function HillshadeTool(gui) {
   function getFieldKeys(shading) {
     var s = shading.settings;
     var terrainKey = getTerrainKey(shading);
-    var shadeKey = [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration].join(',');
+    var skyKey = [terrainKey, s.azimuth, s.exaggeration].join(',');
     return {
-      shade: shadeKey,
+      shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration].join(','),
       texture: s.texture > 0 ? [terrainKey, s.exaggeration].join(',') : null,
-      ambientShade: s.ambient > 0 ? shadeKey : null,
-      sky: s.ambient > 0 ? [terrainKey, s.azimuth, s.exaggeration].join(',') : null
+      sky: skyKey,
+      skyTilt: skyKey
     };
   }
 
@@ -503,7 +503,7 @@ export function HillshadeTool(gui) {
     if (needs.length > 0) {
       result = await internal.runShadingFieldsStage(grid, Object.assign({}, s, {
         texture: needs.includes('texture') ? s.texture : 0,
-        ambient: needs.includes('ambientShade') || needs.includes('sky') ? s.ambient : 0
+        skipSky: !needs.includes('sky')
       }), {});
       needs.forEach(function(name) {
         st.fields[name] = {key: keys[name], data: result[name]};
@@ -512,17 +512,16 @@ export function HillshadeTool(gui) {
     return {
       shade: st.fields.shade.data,
       texture: keys.texture ? st.fields.texture.data : null,
-      ambientShade: keys.ambientShade ? st.fields.ambientShade.data : null,
-      sky: keys.sky ? st.fields.sky.data : null
+      sky: st.fields.sky.data,
+      skyTilt: st.fields.skyTilt.data
     };
   }
 
   // Settings for combining the fields of a draft, without the effects whose
-  // fields it lacks
+  // fields it lacks (combineShadingFields() does without the sky fields)
   function getDraftSettings(s, current) {
     return Object.assign({}, s, {
-      texture: current.texture ? s.texture : 0,
-      ambient: current.sky && current.ambientShade ? s.ambient : 0
+      texture: current.texture ? s.texture : 0
     });
   }
 
@@ -555,7 +554,7 @@ export function HillshadeTool(gui) {
     var reach, tile, grid, current, tones, core, rgba;
     if (!win) return;
     // the shading reach without the fields, which are copied
-    reach = internal.getShadingReach(Object.assign({}, s, {texture: 0, ambient: 0}));
+    reach = internal.getShadingReach(Object.assign({}, s, {texture: 0, skipSky: true}));
     tile = {
       xa: Math.max(0, win.x0 - reach), ya: Math.max(0, win.y0 - reach),
       xb: Math.min(full.width, win.x1 + reach), yb: Math.min(full.height, win.y1 + reach)
@@ -571,14 +570,9 @@ export function HillshadeTool(gui) {
     current = {
       shade: st.fields.shade && st.fields.shade.key == keys.shade ?
         cropArray(st.fields.shade.data, full.width, tile) :
-        internal.computeShadingFields(grid, Object.assign({}, s, {texture: 0, ambient: 0})).shade
+        internal.computeShadeField(grid, s)
     };
-    if (keys.ambientShade) {
-      current.ambientShade = st.fields.ambientShade && st.fields.ambientShade.key == keys.ambientShade ?
-        cropArray(st.fields.ambientShade.data, full.width, tile) :
-        internal.computeAmbientShadeField(grid, s);
-    }
-    ['texture', 'sky'].forEach(function(name) {
+    ['texture', 'sky', 'skyTilt'].forEach(function(name) {
       var o = st.fields[name];
       if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
       current[name] = cropArray(o.data, full.width, tile);
@@ -610,11 +604,8 @@ export function HillshadeTool(gui) {
     var grid, current;
     grid = st.draftFactor > 1 ?
       reduced[shading.smoothing] || (reduced[shading.smoothing] = reduceGrid(full, st.draftFactor)) : full;
-    current = {shade: getDraftShade(st, grid, shading, 'shade', keys.shade)};
-    if (keys.ambientShade) {
-      current.ambientShade = getDraftShade(st, grid, shading, 'ambientShade', keys.ambientShade);
-    }
-    ['texture', 'sky'].forEach(function(name) {
+    current = {shade: getDraftShade(st, grid, shading, keys.shade)};
+    ['texture', 'sky', 'skyTilt'].forEach(function(name) {
       var o = st.fields[name];
       if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
       current[name] = getDraftField(st, name, o.data);
@@ -624,18 +615,15 @@ export function HillshadeTool(gui) {
       shading.style, shading.colors), st.draftFactor), null);
   }
 
-  // The shade or ambientShade field, reshaded on the reduced terrain
-  function getDraftShade(st, grid, shading, name, key) {
-    var s = shading.settings;
-    var o = st.draftFields[name];
-    if (st.draftFactor == 1 && st.fields[name] && st.fields[name].key == key) {
-      return st.fields[name].data;
+  // The shade field, reshaded on the reduced terrain
+  function getDraftShade(st, grid, shading, key) {
+    var o = st.draftFields.shade;
+    if (st.draftFactor == 1 && st.fields.shade && st.fields.shade.key == key) {
+      return st.fields.shade.data;
     }
     if (!o || o.key != key) {
-      o = st.draftFields[name] = {key: key, data: name == 'shade' ?
-        internal.computeHillshade(grid.elev, grid.valid, grid.width, grid.height,
-          grid.cellWidths, grid.cellHeights, s.lights, s.exaggeration) :
-        internal.computeAmbientShadeField(grid, Object.assign({}, s, {lightAdjust: 0}))};
+      o = st.draftFields.shade = {key: key,
+        data: internal.computeShadeField(grid, Object.assign({}, shading.settings, {lightAdjust: 0}))};
     }
     return o.data;
   }

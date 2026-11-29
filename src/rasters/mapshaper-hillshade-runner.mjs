@@ -85,7 +85,7 @@ export async function runSmoothingStage(grid, smoothing, opts) {
 
 // Computes the fields that shading combines (see computeShadingFields()), for
 // the hillshade panel, which recombines them as other settings change
-// Returns {shade, texture, ambientShade, sky}
+// Returns {shade, texture, sky, skyTilt}
 export async function runShadingFieldsStage(grid, shading, opts) {
   var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
   var others = Object.assign({}, shading, {texture: 0});
@@ -95,7 +95,7 @@ export async function runShadingFieldsStage(grid, shading, opts) {
   var pool = poolSize > 0 ? await startWorkerPool(HILLSHADE_WORKER_SCRIPT, poolSize) : null;
   var fields;
   try {
-    fields = await runStage(pool, 'fields', grid, others, tiles, ['shade', 'ambientShade', 'sky']);
+    fields = await runStage(pool, 'fields', grid, others, tiles, ['shade', 'sky', 'skyTilt']);
     fields.texture = shading.texture > 0 ?
       (await runStage(pool, 'texture', grid, shading, textureTiles, ['texture'])).texture : null;
     return fields;
