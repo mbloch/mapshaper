@@ -578,21 +578,37 @@ function fitChroma(L, A, B, rgb) {
 // The colors of opaque shaded relief: a ramp from the shadow color (tone -1,
 // full shadow) through the base color (tone 0, flat ground) to the highlight
 // color (tone 1, the brightest slope), interpolated in OKLCH.
+// Tones below -1 (texture= can darken past full shadow) darken the shadow
+// color to black, at the rate of lightness of the ramp's shadow half.
 // @stops from getHillshadeRampColors()
-// Returns {r, g, b, steps}: tone t is at index Math.round((t + 1) * steps)
+// Returns {r, g, b, steps, depth, dark}: tone t is at index
+//   Math.round((t + 1) * steps); depth is how far below -1 black is (0 if
+//   the base is no lighter than the shadow), and tone t below -1 is at index
+//   Math.round((-1 - t) / depth * steps) of dark {r, g, b}
 export function getHillshadeColorRamp(stops) {
   var steps = SEGMENT_SIZE;
   var r = new Uint8Array(steps * 2 + 1), g = new Uint8Array(steps * 2 + 1), b = new Uint8Array(steps * 2 + 1);
+  var dark = {r: new Uint8Array(steps + 1), g: new Uint8Array(steps + 1), b: new Uint8Array(steps + 1)};
   var toBase = getOklchInterpolator(formatRgb(stops.shadow), formatRgb(stops.base));
   var toHighlight = getOklchInterpolator(formatRgb(stops.base), formatRgb(stops.highlight));
-  var i, rgb;
+  var shadow = oklabToOklch(rgbToOklab(stops.shadow));
+  var lb = rgbToOklab(stops.base).l;
+  var i, rgb, k;
   for (i = 0; i <= steps * 2; i++) {
     rgb = parseColor(i <= steps ? toBase(i / steps).color : toHighlight(i / steps - 1).color);
     r[i] = rgb.r;
     g[i] = rgb.g;
     b[i] = rgb.b;
   }
-  return {r: r, g: g, b: b, steps: steps};
+  for (i = 0; i <= steps; i++) {
+    k = 1 - i / steps;
+    rgb = toRgb(oklchToRgb({l: shadow.l * k, c: shadow.c * k, h: shadow.h}));
+    dark.r[i] = rgb.r;
+    dark.g[i] = rgb.g;
+    dark.b[i] = rgb.b;
+  }
+  return {r: r, g: g, b: b, steps: steps, dark: dark,
+    depth: lb > shadow.l ? shadow.l / (lb - shadow.l) : 0};
 }
 
 // The color of getHillshadeColorRamp() at @tone, as writeHillshadeRgba() looks

@@ -474,7 +474,8 @@ function getHermiteValue(t, y0, m0, y1, m1) {
   return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * m1;
 }
 
-// @tones from getHillshadeTones(), clamped to the -1 to 1 range
+// @tones signed tones, from -1 (full shadow) to 1; texture= can take them
+//   lower, to opaque shadow, or past the shadow color toward black
 // @style 'shadow': shadows and highlights with alpha; flat ground is clear
 //        'opaque': each tone's color in @colors.ramp
 // @colors optional {shadow, highlight, ramp}: for the shadow style, shadow
@@ -491,7 +492,13 @@ export function writeHillshadeRgba(tones, valid, style, colors) {
   for (i = 0, j = 0; i < n; i++, j += 4) {
     if (valid && !valid[i]) continue;
     t = tones[i];
-    if (ramp) {
+    if (ramp && t < -1 && ramp.depth > 0) {
+      k = Math.round(Math.min(1, (-1 - t) / ramp.depth) * ramp.steps);
+      out[j] = ramp.dark.r[k];
+      out[j + 1] = ramp.dark.g[k];
+      out[j + 2] = ramp.dark.b[k];
+      out[j + 3] = 255;
+    } else if (ramp) {
       k = Math.round((1 + (t < -1 ? -1 : t > 1 ? 1 : t)) * ramp.steps);
       out[j] = ramp.r[k];
       out[j + 1] = ramp.g[k];
@@ -986,30 +993,65 @@ export function getTextureMaxScale(width, height) {
 var TEXTURE_MIN_MAX_SCALE = 24;
 var TEXTURE_MAX_SCALE_FRACTION = 1 / 16;
 
-// Multiplier of texture shading for terrain gentler than mountains, which
-// otherwise gets little texture at any texture= (4% median opacity on a
-// rolling plain at texture=1, against 40-50% in mountains). Mountains get 1.
-// @medianSlope from getTextureMedianSlope()
+// Multiplies texture shading, in place, where the terrain is gentler than
+// mountains, which otherwise gets little texture at any texture= (4% median
+// opacity on a rolling plain at texture=1, against 40-50% in mountains).
+// Mountains get 1. The multiplier comes from the average gradient around each
+// pixel: one multiplier for the whole DEM, from its median gradient, made the
+// drainages of the mountains of a mixed DEM uniformly dark.
+// @valid pixels whose gradients count (a flattened sea doesn't)
+// @gainSlope from getTextureGainSlope()
+// @maxSigma the largest scale of computeTextureShading()
+export function applyTextureGain(texture, elev, valid, width, height, cellWidths, cellHeights, gainSlope, maxSigma) {
+  var slopes = getAverageGradients(elev, valid, width, height, cellWidths, cellHeights,
+    maxSigma * TEXTURE_GAIN_RADIUS);
+  var g;
+  for (var i = 0; i < texture.length; i++) {
+    g = slopes[i] > 0 ? gainSlope / slopes[i] : TEXTURE_MAX_GAIN;
+    texture[i] *= Math.max(1, Math.min(TEXTURE_MAX_GAIN, g));
+  }
+  return texture;
+}
+
+// Gradients (rise over run), averaged in a blur of @sigma pixels
+// @valid pixels whose gradients count
+function getAverageGradients(elev, valid, width, height, cellWidths, cellHeights, sigma) {
+  var slopes = new Float32Array(width * height);
+  var weights = valid ? toWeights(valid) : null;
+  var x, y, i, xa, xb, ya, yb, dx, dy;
+  for (y = 0, i = 0; y < height; y++) {
+    for (x = 0; x < width; x++, i++) {
+      if (valid && !valid[i]) continue;
+      xa = x > 0 && (!valid || valid[i - 1]) ? i - 1 : i;
+      xb = x < width - 1 && (!valid || valid[i + 1]) ? i + 1 : i;
+      ya = y > 0 && (!valid || valid[i - width]) ? i - width : i;
+      yb = y < height - 1 && (!valid || valid[i + width]) ? i + width : i;
+      dx = xb > xa ? (elev[xb] - elev[xa]) / ((xb - xa) * cellWidths[y]) : 0;
+      dy = yb > ya ? (elev[yb] - elev[ya]) / ((yb - ya) / width * cellHeights[y]) : 0;
+      slopes[i] = Math.sqrt(dx * dx + dy * dy);
+    }
+  }
+  return blurFloatChannel(slopes, weights, width, height, sigma);
+}
+
+// How far, in pixels, values travel in applyTextureGain()
+export function getTextureGainReach(maxSigma) {
+  return getBlurReach(maxSigma * TEXTURE_GAIN_RADIUS) + 1;
+}
+
+// The gradient below which applyTextureGain() multiplies the texture
 // @autoExaggeration getAutoExaggeration() of the DEM; the exaggeration in use
 //   isn't included, so that exaggeration= still scales the texture
-export function getTextureGain(medianSlope, autoExaggeration) {
-  var slope = medianSlope * autoExaggeration;
-  if (!(slope > 0)) return TEXTURE_MAX_GAIN;
-  return Math.max(1, Math.min(TEXTURE_MAX_GAIN, TEXTURE_GAIN_SLOPE / slope));
+export function getTextureGainSlope(autoExaggeration) {
+  return TEXTURE_GAIN_SLOPE / autoExaggeration;
 }
 
-// an exaggerated median gradient below this gets a gain above 1
+// an exaggerated average gradient below this gets a gain above 1
 var TEXTURE_GAIN_SLOPE = 0.25;
 var TEXTURE_MAX_GAIN = 8;
-
-// Median gradient (rise over run) of a DEM, leaving out flat pixels, so that
-// a sea flattened to one elevation doesn't count as gentle terrain
-export function getTextureMedianSlope(elev, valid, width, height, cellWidths, cellHeights) {
-  var grads = getSampledGradients(elev, valid, width, height, cellWidths, cellHeights);
-  var first = 0;
-  while (first < grads.length && grads[first] === 0) first++;
-  return first < grads.length ? grads[first + Math.floor((grads.length - first) / 2)] : 0;
-}
+// the radius of the average gradient, as a share of the largest scale of the
+// texture: wide enough that the gain varies smoothly across a valley
+var TEXTURE_GAIN_RADIUS = 0.5;
 
 // Removes bright lines one pixel wide from signed tones, in place: a
 // morphological opening with a 2x2 square (each pixel gets the brightest of
@@ -1056,18 +1098,27 @@ export function removeThinHighlights(tones, valid, width, height) {
 // How far, in pixels, values travel in removeThinHighlights()
 export var THIN_HIGHLIGHT_REACH = 1;
 
-// Darkens drainages and lightens ridges, as shadow and highlight layers of up
-// to @opacity and @highlightOpacity over the hillshade's signed tones. Over a
-// tone of the same sign this is exact compositing; over the opposite tone it
-// cancels that tone first.
-export function applyTextureTones(tones, texture, valid, opacity, highlightOpacity) {
+// Drainage shading lowers tones by TEXTURE_DEPTH * log(1 + TEXTURE_DRAINAGE_GAIN
+// * -texture) at full strength. It keeps growing with the depth of a
+// drainage: a curve that levels off (tanh) turned the lower parts of deep
+// valleys into bands of one dark tone. Compositing it as a shadow layer
+// flattened canyons to the shadow color.
+var TEXTURE_DEPTH = 0.75;
+var TEXTURE_DRAINAGE_GAIN = 2;
+
+// Darkens drainages and lightens ridges. Drainage shading of up to @strength
+// lowers each tone by the same amount, so the hillshade's form shows through
+// it, and can take tones below -1, past full shadow (see
+// writeHillshadeRgba()). Ridges get a highlight layer of up to
+// @highlightOpacity over the tones: over a highlight this is exact
+// compositing; over a shadow it cancels the shadow first.
+export function applyTextureTones(tones, texture, valid, strength, highlightOpacity) {
   var a, t, i;
   for (i = 0; i < tones.length; i++) {
     if (valid && !valid[i] || texture[i] === 0) continue;
     t = tones[i];
     if (texture[i] < 0) {
-      a = opacity * -Math.tanh(texture[i]);
-      tones[i] = t - a * (1 + Math.min(t, 0));
+      tones[i] = t - strength * TEXTURE_DEPTH * Math.log1p(-TEXTURE_DRAINAGE_GAIN * texture[i]);
     } else if (highlightOpacity > 0) {
       a = highlightOpacity * Math.tanh(texture[i]);
       tones[i] = t + a * (1 - Math.max(t, 0));

@@ -1048,19 +1048,39 @@ good values are known.
   `min-elevation=`, pixels at or below the minimum are left out, so a
   flattened sea stays transparent instead of darkening along the coast.
 - `texture=o` (0-1, default 0) darkens drainages using texture shading after
-  Leland Brown (2010), as a shadow layer whose maximum opacity is `o`:
-  `a = o * tanh(-T)` where `T < 0`, and `T` is a fractional Laplacian of the
-  elevations, positive on ridges and negative in drainages. Ridges are left
-  alone. The layer is combined with the hillshade's signed tones after the
-  tone curve and sharpening, `tone -= a * (1 + min(tone, 0))`, so
-  `max-opacity=` and `gamma=` lighten the directional hillshade without
-  affecting the texture (`max-opacity=0` shows the texture alone). Over
-  shadows this is exact compositing of two shadow layers; over a highlight
-  it cancels the highlight, then darkens.
+  Leland Brown (2010). `T` is a fractional Laplacian of the elevations,
+  positive on ridges and negative in drainages. Ridges are left alone. Where
+  `T < 0` it lowers the hillshade's signed tones after the tones are
+  computed, `tone -= 0.75 * o * log(1 + 2 * -T)` (`TEXTURE_DEPTH`,
+  `TEXTURE_DRAINAGE_GAIN`), so `max-opacity=` and `gamma=` lighten the
+  directional hillshade without affecting the texture (`max-opacity=0`
+  shows the texture alone). Tones can fall below -1: opaque shading then
+  darkens the shadow color toward black, at the lightness rate of the
+  ramp's shadow half (black at about -2.2 with the default colors;
+  `getHillshadeColorRamp()`), and transparent shading reaches full opacity.
+  `-blend` reads the darker colors as stronger shading.
+  - The darkening keeps growing with the depth of a drainage. It was
+    `0.75 * o * tanh(-T)`, which levels off: on `yellowstone.tif` (2040 ×
+    1469) at `texture=1`, `tanh` was above 0.9 for 17% of drainage pixels
+    (33% in the mountains of the west half, 61% in one crop), so the lower
+    parts of mountain valleys turned into bands of one dark tone, with an
+    abrupt edge. Doubling `T` under a `tanh` gave the mountains back their
+    strength but saturated more; the logarithm darkens them about as much on
+    average (in that crop, with the local gain below: mean 0.57, against
+    0.60 for `tanh(2T)` and 0.38 for `tanh(T)`) with no plateau.
+  - Until v0.8.15 the texture was composited as a shadow layer of opacity
+    `a = o * tanh(-T)`, `tone -= a * (1 + min(tone, 0))`. That converges on -1 as `a`
+    nears 1 and scales the hillshade's own contrast by `1 - a`, so at high
+    values whole canyons flattened to the shadow color. On Canyonlands
+    (8 m pixels) at `texture=1`, `lighting=soft`, `ambient=0`, the tones
+    where the texture was strong (`a > 0.8 o`) had a standard deviation of
+    0.15; lowering them by the same amount gives 0.35 at the same mean
+    darkness (0.75 was chosen to match it). Compositing toward black
+    instead turned canyons black.
   - `texture-highlights=r` (default 0) lightens ridges with the positive half
     of `T`, as a highlight layer of up to `min(1, o * r)` opacity in
     `highlight-color=`: `tone += a * (1 - max(tone, 0))`, the mirror of the
-    shadow rule. Alps with `texture=0.5`: shadow/highlight 19.8%/2.7% at
+    former shadow rule. Alps with `texture=0.5`: shadow/highlight 19.8%/2.7% at
     `r=0`, 17.7%/3.9% at 0.5, 16.3%/5.7% at 1. Over light backgrounds, most
     of the visible effect is cancelling shadow on the shaded sides of crests.
   - Earlier versions multiplied the shade value before the tone curve, so
@@ -1089,14 +1109,20 @@ good values are known.
     hierarchy, but also broad gray washes over basins.
   - Gentle terrain got almost no texture: at `texture=1`, the median opacity
     of drainages was 0.04 in low hills against 0.42 in the Alps. A gain
-    (`getTextureGain()`) multiplies `T` by `0.25 / (m * e)`, between 1 and 8,
-    where `m` is the median slope, leaving out flat pixels so a flattened sea
-    doesn't count as gentle, and `e` is the automatic exaggeration. Mountains
-    get a gain of 1. The user's `exaggeration=` still scales `T`, since `e`
-    is the automatic value.
+    (`applyTextureGain()`) multiplies `T` by `0.25 / (m * e)`, between 1 and 8,
+    where `m` is the average gradient around the pixel (a blur of the
+    gradients with a radius of half the largest texture scale, leaving out a
+    flattened sea) and `e` is the automatic exaggeration. Mountains get a
+    gain of 1. The user's `exaggeration=` still scales `T`, since `e` is the
+    automatic value.
+  - The gain was first one value for the whole DEM, from its median
+    gradient. A DEM of mountains and plains got the plains' gain everywhere:
+    `yellowstone.tif` got 4.7, which saturated the mountains' drainages (see
+    above). With the local gain, the mountains get 1 and the plains about 6.
   - Measured with `bench/texture/measure.mjs` (git-ignored) on five DEMs (the
-    Alps, the Dolomites, Hood, low hills and the Canyonlands): mean darkening
-    of the drainages at `texture=1` is now 0.17-0.24 on all five.
+    Alps, the Dolomites, Hood, low hills and the Canyonlands), with the
+    global gain and `tanh`: mean darkening of the drainages at `texture=1`
+    was 0.17-0.24 on all five.
   - Brown stretches the result by percentiles of the extent, which would
     make adjacent extents render differently. Instead the differences are
     divided by the pixel size and multiplied by the exaggeration, like a
@@ -1147,7 +1173,8 @@ more duplicated work. Margins, including 2 spare pixels:
    `fps-levels=2`. Two-level smoothing works on 2x2 blocks, so its tiles start
    on even rows and columns.
 2. Texture (`computeTextureField()`; only with `texture=`): the reach of the
-   largest texture scale, which grows with the grid. It has its own tiles,
+   largest texture scale, which grows with the grid (the blur of the gain's
+   average gradient reaches less far). It has its own tiles,
    because the layout minimizes the largest tile: with a 120-pixel margin in
    every stage, a 2000-pixel grid would get few tiles.
 3. Shading to signed tones (`shadeTerrain()`): 42 pixels (the sky view and
@@ -1223,8 +1250,9 @@ thin-highlight filter.
 fields can be computed on the worker pool (`runShadingFieldsStage()`, a
 `fields` stage, and a `texture` stage on larger tiles) and combined on the
 whole grid, which gives the same result as combining in tiles. The texture's
-cap and gain come from the whole grid and are cached on the terrain, so a
-preview of part of the grid gets the same texture.
+cap comes from the size of the whole grid, and the slope of its gain from
+the DEM's automatic exaggeration, so a preview of part of the grid gets the
+same texture.
 
 The panel reads the elevations once (`readHillshadeTerrain()`) and gets the
 command's settings from its options (`getHillshadeShading()`), so it shades

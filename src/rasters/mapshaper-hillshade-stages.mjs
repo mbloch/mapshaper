@@ -1,5 +1,6 @@
 import {
   applyAerialPerspective,
+  applyTextureGain,
   applyTextureTones,
   combineAmbientLight,
   computeHillshade,
@@ -9,6 +10,7 @@ import {
   getAmbientTones,
   getLightAdjustmentReach,
   getSkyViewReach,
+  getTextureGainReach,
   getTextureShadingReach,
   removeThinHighlights,
   restoreLowElevations,
@@ -108,7 +110,7 @@ export function getSmoothingReach(s) {
 // @s.aerialRange from getAerialRange() on the whole grid, if @s.aerial > 0
 // @s.minElevation optional
 // @s.style, @s.toneOpts see getHillshadeTones()
-// @s.textureDetail, @s.textureHighlights, @s.textureMaxScale, @s.textureGain
+// @s.textureDetail, @s.textureHighlights, @s.textureMaxScale, @s.textureGainSlope
 // @grid.texture optional texture field from computeTextureField(), which has a
 //   much longer reach than the rest of shading, so it can be computed on
 //   larger tiles
@@ -121,7 +123,7 @@ export function shadeTerrain(grid, s) {
 // of its time. They depend only on these settings, so the hillshade panel
 // computes them once and recombines them as other settings change:
 // @s.lights, @s.azimuth, @s.exaggeration, @s.lightAdjust, @s.minElevation,
-// @s.textureDetail, @s.textureMaxScale, @s.textureGain, and whether
+// @s.textureDetail, @s.textureMaxScale, @s.textureGainSlope, and whether
 // @s.texture is above 0.
 // @s.skipSky optional: leaves out the sky fields, for the hillshade panel
 // Returns {shade, texture, sky, skyTilt}: texture is null unless
@@ -153,14 +155,26 @@ function getLightOffsets(grid, s) {
 
 // The texture field of computeShadingFields()
 export function computeTextureField(grid, s) {
-  return computeTextureShading(grid.elev, getLandMask(grid, s), grid.width, grid.height,
-    getRowCellSizes(grid), s.exaggeration * (s.textureGain > 0 ? s.textureGain : 1),
-    s.textureDetail, getTextureScaleSetting(s));
+  var land = getLandMask(grid, s);
+  var maxScale = getTextureScaleSetting(s);
+  var texture = computeTextureShading(grid.elev, land, grid.width, grid.height,
+    getRowCellSizes(grid), s.exaggeration, s.textureDetail, maxScale);
+  if (s.textureGainSlope > 0) {
+    applyTextureGain(texture, grid.elev, land, grid.width, grid.height, grid.cellWidths,
+      grid.cellHeights, s.textureGainSlope, maxScale);
+  }
+  return texture;
 }
 
 // Reach of computeTextureField()
 export function getTextureReach(s) {
-  return getTextureShadingReach(getTextureScaleSetting(s)) + REACH_MARGIN;
+  return getTextureFieldReach(s) + REACH_MARGIN;
+}
+
+function getTextureFieldReach(s) {
+  var maxScale = getTextureScaleSetting(s);
+  var reach = getTextureShadingReach(maxScale);
+  return s.textureGainSlope > 0 ? Math.max(reach, getTextureGainReach(maxScale)) : reach;
 }
 
 function getTextureScaleSetting(s) {
@@ -204,7 +218,7 @@ export function getShadingReach(s) {
     reach = Math.max(reach, getSkyViewReach(SKY_RADIUS));
   }
   if (s.texture > 0) {
-    reach = Math.max(reach, getTextureShadingReach(getTextureScaleSetting(s)));
+    reach = Math.max(reach, getTextureFieldReach(s));
   }
   return reach + THIN_HIGHLIGHT_REACH + REACH_MARGIN;
 }

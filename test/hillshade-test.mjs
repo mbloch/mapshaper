@@ -445,10 +445,16 @@ describe('mapshaper-hillshade.mjs', function () {
       assert(oklch(rgba, 0).c > 0.03);
     })
 
-    it('opaque style: tones beyond -1 and 1 get the end colors', function () {
+    it('opaque style: tones below -1 darken the shadow color to black; tones above 1 get the highlight color', function () {
       var colors = opaqueColors('#305440', '#fcffe7', '#9dba98');
-      var rgba = internal.writeHillshadeRgba(Float32Array.from([-1.5, 1.5]), null, 'opaque', colors);
-      assert.deepEqual(Array.from(rgba), [0x30, 0x54, 0x40, 255, 0xfc, 0xff, 0xe7, 255]);
+      var depth = colors.ramp.depth;
+      var rgba = internal.writeHillshadeRgba(Float32Array.from([-1 - depth / 2, -1 - depth * 2, 1.5]), null, 'opaque', colors);
+      var half = internal.rgbToOklab({r: rgba[0], g: rgba[1], b: rgba[2]});
+      var shadow = internal.rgbToOklab(internal.parseColor('#305440'));
+      assert(depth > 0);
+      assert(Math.abs(half.l - shadow.l / 2) < 0.01, String(half.l));
+      assert(rgba[1] > rgba[0] && rgba[1] > rgba[2]); // still green
+      assert.deepEqual(Array.from(rgba.subarray(4)), [0, 0, 0, 255, 0xfc, 0xff, 0xe7, 255]);
     })
 
     it('opaque colors: given colors are used as they are', function () {
@@ -828,21 +834,27 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.equal(internal.getTextureMaxScale(3200, 800), 100);
     });
 
-    it('boosts gentle terrain, up to a limit, and leaves mountains alone', function () {
-      assert.equal(internal.getTextureGain(0.5, 1), 1);
-      assert.equal(internal.getTextureGain(0.1, 2.5), 1);
-      assert.equal(internal.getTextureGain(0.05, 1), 5);
-      assert.equal(internal.getTextureGain(0.001, 1), 8);
-      assert.equal(internal.getTextureGain(0, 1), 8);
+    it('boosts gentle terrain from the slope around each pixel, and leaves mountains alone', function () {
+      var w = 120, h = 20;
+      var cells = constantCells(h, 10);
+      // a gradient of 1 on the west half, 0.05 on the east half
+      var elev = makeElevation(w, h, function(x) { return x < 60 ? x * 10 : 590 + (x - 59) * 0.5; });
+      var texture = new Float32Array(w * h).fill(1);
+      internal.applyTextureGain(texture, elev, null, w, h, cells, cells, 0.25, 8);
+      assert.equal(texture[10 * w + 10], 1);
+      assert(Math.abs(texture[10 * w + 110] - 5) < 0.01);
+      assert(texture[10 * w + 65] > 1 && texture[10 * w + 65] < 5); // a gradual change
     });
 
-    it('the median slope leaves out flat pixels, such as a flattened sea', function () {
-      var w = 40, h = 40;
+    it('the slope around a pixel leaves out pixels outside the mask, such as a flattened sea', function () {
+      var w = 60, h = 20;
       var cells = constantCells(h, 10);
-      // a slope of 0.2 on the east half, a sea at 0 on the west half and beyond
-      var elev = makeElevation(w, h, function(x) { return x < 25 ? 0 : (x - 25) * 2; });
-      assert(Math.abs(internal.getTextureMedianSlope(elev, null, w, h, cells, cells) - 0.2) < 1e-6);
-      assert.equal(internal.getTextureMedianSlope(new Float32Array(w * h), null, w, h, cells, cells), 0);
+      // a sea at 0 on the west half, a gradient of 0.05 on the east half
+      var elev = makeElevation(w, h, function(x) { return x < 30 ? 0 : (x - 29) * 0.5; });
+      var land = new Uint8Array(w * h).map(function(v, i) { return i % w >= 30 ? 1 : 0; });
+      var texture = new Float32Array(w * h).fill(1);
+      internal.applyTextureGain(texture, elev, land, w, h, cells, cells, 0.25, 8);
+      assert(Math.abs(texture[10 * w + 30] - 5) < 0.01);
     });
 
     it('-hillshade texture= gets more texture from gentle terrain', async function () {
@@ -853,22 +865,34 @@ describe('mapshaper-hillshade.mjs', function () {
       var opts = internal.parseCommands('-hillshade texture=1 exaggeration=1')[0].options;
       var terrain = internal.readHillshadeTerrain(dataset.layers[0], dataset, opts);
       var s = internal.getHillshadeShading(opts, terrain).settings;
-      var plain = internal.computeTextureField(terrain.grid, Object.assign({}, s, {textureGain: 1}));
+      var plain = internal.computeTextureField(terrain.grid, Object.assign({}, s, {textureGainSlope: null}));
       var boosted = internal.computeTextureField(terrain.grid, s);
-      assert(s.textureGain > 1);
+      var gain = boosted[30 * 60 + 30] / plain[30 * 60 + 30];
+      assert(s.textureGainSlope > 0);
       assert.equal(s.textureMaxScale, 24);
-      assert(Math.abs(boosted[30 * 60 + 30] - plain[30 * 60 + 30] * s.textureGain) < 1e-4);
+      assert(gain > 1 && gain <= 8);
     });
   })
 
   describe('applyTextureTones()', function () {
-    it('darkens drainages up to its opacity and leaves ridges alone', function () {
-      var a = 0.5 * Math.tanh(1);
+    it('lowers every tone of a drainage by the same amount, past full shadow, and leaves ridges alone', function () {
       // flat ground, shadow, full shadow, highlight, ridge
       var tones = new Float32Array([0, -0.4, -1, 0.3, 0.3]);
       internal.applyTextureTones(tones, new Float32Array([-1, -1, -1, -1, 2]), null, 0.5);
+      var d = -tones[0];
+      assert(d > 0);
       assert.deepEqual(Array.from(tones).map(function(v) { return +v.toFixed(4); }),
-        [-a, -(1 - 0.6 * (1 - a)), -1, 0.3 - a, 0.3].map(function(v) { return +v.toFixed(4); }));
+        [-d, -0.4 - d, -1 - d, 0.3 - d, 0.3].map(function(v) { return +v.toFixed(4); }));
+      var full = new Float32Array([0]);
+      internal.applyTextureTones(full, new Float32Array([-1]), null, 1);
+      assert(Math.abs(full[0] + 2 * d) < 1e-6);
+    })
+
+    it('keeps darkening deeper drainages, without leveling off', function () {
+      var tones = new Float32Array([0, 0, 0]);
+      internal.applyTextureTones(tones, new Float32Array([-2, -4, -8]), null, 1);
+      assert(tones[1] - tones[0] < -0.3);
+      assert(tones[2] - tones[1] < -0.3);
     })
 
     it('lightens ridges up to the highlight opacity', function () {
@@ -876,8 +900,9 @@ describe('mapshaper-hillshade.mjs', function () {
       // flat ground, highlight, shadow, drainage
       var tones = new Float32Array([0, 0.5, -0.3, 0]);
       internal.applyTextureTones(tones, new Float32Array([1, 1, 1, -1]), null, 0.5, 0.4);
-      assert.deepEqual(Array.from(tones).map(function(v) { return +v.toFixed(4); }),
-        [h, 0.5 + h * 0.5, -0.3 + h, -0.5 * Math.tanh(1)].map(function(v) { return +v.toFixed(4); }));
+      assert.deepEqual(Array.from(tones.subarray(0, 3)).map(function(v) { return +v.toFixed(4); }),
+        [h, 0.5 + h * 0.5, -0.3 + h].map(function(v) { return +v.toFixed(4); }));
+      assert(tones[3] < 0);
     })
   })
 

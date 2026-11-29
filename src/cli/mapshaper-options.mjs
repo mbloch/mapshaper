@@ -2875,7 +2875,7 @@ export function getOptionParser() {
       type: 'number'
     })
     .option('texture', {
-      describe: 'max opacity of texture shading (after Leland Brown), 0-1 (default is 0)',
+      describe: 'strength of texture shading (after Leland Brown), which darkens drainages, 0-1 (default is 0)',
       type: 'number'
     })
     .option('texture-highlights', {

@@ -2207,7 +2207,7 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `ambient=`  How much places that see less of the sky, such as valleys, canyons and hollows, are darkened, 0-1 (default is 0.5). The shading lights the terrain with the sky as well as the sun, like relief rendered in a 3D program such as Blender: the sky is brightest toward the sun, and shaded slopes that see it stay lighter than the valleys below them. At 0.5, a pixel loses the sky light that the terrain hides from it; higher values exaggerate the loss, and lower values reduce it, to none at 0. Open terrain changes little.
 
-`texture=`  Opacity of texture shading, 0-1 (default is 0).
+`texture=`  Strength of texture shading (after Leland Brown), which darkens drainages, 0-1 (default is 0). It darkens the hillshade evenly, so slopes stay visible in darkened valleys, and can make shadows darker than the shadow color.
 
 `aerial=`  Aerial perspective: reduce contrast at low elevations, 0-1 (default is 0).
 

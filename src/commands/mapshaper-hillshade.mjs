@@ -20,9 +20,8 @@ import {
   getHillshadeMaxShade,
   getLightingSchemeNames,
   getOpaqueShadeScale,
-  getTextureGain,
+  getTextureGainSlope,
   getTextureMaxScale,
-  getTextureMedianSlope,
   raiseLowElevations
 } from '../rasters/mapshaper-hillshade';
 import { runHillshadeStages } from '../rasters/mapshaper-hillshade-runner';
@@ -203,7 +202,7 @@ export function getHillshadeShading(opts, terrain) {
       textureDetail: params.texture_detail,
       textureHighlights: params.texture_highlights,
       textureMaxScale: opts.texture > 0 ? getTextureMaxScale(terrain.grid.width, terrain.grid.height) : null,
-      textureGain: opts.texture > 0 ? getTerrainTextureGain(terrain) : null,
+      textureGainSlope: opts.texture > 0 ? getTextureGainSlope(getAutoExaggeration(terrain.cells.median)) : null,
       minElevation: terrain.minElevation,
       style: style,
       toneOpts: toneOpts
@@ -418,18 +417,6 @@ export function findHillshadeRampBase(opts, flat, shadow, highlight) {
 
 function readHexColor(hex) {
   return hex ? parseColor(hex) : null;
-}
-
-// The hillshade panel gets the shading settings for every frame of a drag,
-// so the slope statistics are kept with the terrain
-function getTerrainTextureGain(terrain) {
-  var g = terrain.grid;
-  if (terrain.textureGain == null) {
-    terrain.textureGain = getTextureGain(
-      getTextureMedianSlope(g.elev, g.valid, g.width, g.height, g.cellWidths, g.cellHeights),
-      getAutoExaggeration(terrain.cells.median));
-  }
-  return terrain.textureGain;
 }
 
 // derivation entries that aren't options

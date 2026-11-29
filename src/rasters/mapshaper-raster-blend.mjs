@@ -305,7 +305,8 @@ export function decodeOpaqueHillshadeShading(pixels, stops) {
     if (a === undefined) {
       l = getLightness(pixels[j], pixels[j + 1], pixels[j + 2]);
       if (l < lb) {
-        a = lb > ls ? -Math.min(1, (lb - l) / (lb - ls)) * maxShadow : 0;
+        // colors darker than the shadow color (from texture=) shade more
+        a = lb > ls ? -(lb - l) / (lb - ls) * maxShadow : 0;
       } else {
         a = lh > lb ? Math.min(1, (l - lb) / (lh - lb)) * maxHighlight : 0;
       }
