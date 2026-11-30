@@ -106,7 +106,10 @@ tuned for stacking blends at the same strength.
 **Opaque style.** A pixel lies on the shadow, base, highlight ramp. Its
 position (its tone) is found from its OKLab lightness, which changes evenly
 along each half of the ramp, from the base color's toward the shadow or
-highlight color's (`decodeOpaqueHillshadeShading()`). The tones are then
+highlight color's (`decodeOpaqueHillshadeShading()`). The base is flat
+ground's color (`base_color`), so flat ground is no change at any
+altitude, as in a transparent hillshade, rather than the ramp's base, which
+under a high light made every plain a highlight. The tones are then
 given the opacities of a transparent hillshade with the default
 `max-opacity=` and `highlights=` (0.55 for both the darkest shadows and the
 brightest highlights), so that the two styles blend alike, whatever the

@@ -175,7 +175,8 @@ export function getHillshadeShading(opts, terrain) {
     max_opacity: stops ? null : toneOpts.maxOpacity,
     highlights: stops ? null : toneOpts.highlightRatio,
     // the opaque style's colors as used, including derived ones; base_color
-    // is flat ground's, ramp_base_color the ramp's (see findRampBaseColor())
+    // is flat ground's (which -blend reads as no change), ramp_base_color the
+    // ramp's (see findRampBaseColor())
     shadow_color: stops ? opts.shadow_color || formatColor(stops.shadow) : opts.shadow_color || null,
     highlight_color: stops ? opts.highlight_color || formatColor(stops.highlight) : opts.highlight_color || null,
     base_color: stops ? opts.base_color || formatColor(getFlatGroundColor(stops, setup)) : null,

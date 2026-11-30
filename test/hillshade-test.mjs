@@ -1751,7 +1751,7 @@ describe('mapshaper-hillshade.mjs', function () {
         assert(p.rgb[0] < 200);
       })
 
-      it('records the ramp\'s base color for -blend, apart from the settings', async function () {
+      it('records the ramp\'s base color, apart from the settings', async function () {
         var p = await plain('base-color=#c8b8a0 altitude=15');
         assert(internal.rgbToOklab(internal.parseColor(p.d.ramp_base_color)).l >
           internal.rgbToOklab(internal.parseColor('#c8b8a0')).l);
@@ -1767,17 +1767,19 @@ describe('mapshaper-hillshade.mjs', function () {
         assert(near(p.rgb, again.d.base_color) && near(again.rgb, p.d.base_color));
       })
 
-      it('-blend reads the hillshade with the ramp\'s colors', async function () {
+      it('-blend reads flat ground as no change, at any altitude', async function () {
         async function amounts(opts) {
           var catalog = await runOnDataset(makeElevationDataset(80, 40, ridge), '-hillshade ' + opts);
           return internal.getShadingAmounts(catalog.getLayers()[0].layer.raster).amounts;
         }
-        var auto = await amounts('opaque altitude=15 high-relief=0');
-        var given = await amounts('base-color=' + (await plain('opaque altitude=15 high-relief=0')).d.base_color +
-          ' altitude=15 high-relief=0');
         var i = 20 * 80 + 4;
-        assert(auto[i] < -0.1);
-        assert(Math.abs(given[i] - auto[i]) < 0.02, given[i] + ' ' + auto[i]);
+        for (var alt of [15, 70]) {
+          var auto = await amounts('opaque high-relief=0 altitude=' + alt);
+          var given = await amounts('base-color=' + (await plain('opaque high-relief=0 altitude=' + alt)).d.base_color +
+            ' high-relief=0 altitude=' + alt);
+          assert(Math.abs(auto[i]) < 0.03, alt + ': ' + auto[i]);
+          assert(Math.abs(given[i] - auto[i]) < 0.02, given[i] + ' ' + auto[i]);
+        }
       })
     })
 

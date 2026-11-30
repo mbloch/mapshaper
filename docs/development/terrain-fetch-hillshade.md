@@ -355,18 +355,20 @@ same pattern as other mapshaper commands.
     altitude, and the shadow and highlight colors stay at the ends of the
     ramp, while flat ground moves along it: lighter as the light rises,
     darker as it falls, and the base color only at 45 degrees. That's also
-    what real light does. `-blend` reads the base color as no change, so a
-    blend lightens or darkens flat ground in the same way. (Fixing flat
-    ground at the base color instead, as the transparent style does, was
-    tried and rejected: it lightened the whole scene under a low light and
-    darkened it under a high one, the opposite of real light.)
+    what real light does. (Fixing flat ground at the base color instead, as
+    the transparent style does, was tried and rejected: it lightened the
+    whole scene under a low light and darkened it under a high one, the
+    opposite of real light.) `-blend` reads flat ground's color as no
+    change, as in a transparent hillshade. It used to read the ramp's base
+    color as no change, so that a blend lightened or darkened flat ground
+    as the hillshade does, but then flat ground under a high light was a
+    highlight, and a highlight tint colored every plain.
     `base-color=` is the color of flat open ground under the given light,
     not the ramp's base color: `findRampBaseColor()` finds the ramp's base
     (by Newton's method in OKLab) that gives flat ground that color, so a
     color chosen in the hillshade panel under a low light is the color of
     flat ground there. The derivation records both (`base_color`, which
-    pastes back as `base-color=`, and `ramp_base_color`, which `-blend`
-    decodes the hillshade with). Some colors are out of reach: under a low
+    pastes back as `base-color=`, and `ramp_base_color`). Some colors are out of reach: under a low
     light flat ground is partway from the base color to the shadow color, so
     a dark chosen shadow can need a base lighter than white, and the ramp's
     hues run the short way around from shadow to base; under a high light
