@@ -50,7 +50,7 @@
       <div class="docs-breadcrumbs"><a href="/docs/">Docs</a> &rsaquo; Guides &rsaquo; Shaded relief</div>
       <h1 id="shaded-relief">Shaded relief</h1>
 <p><img src="/docs/images/shaded-relief-intro.jpg" alt="Aerial imagery of a river canyon in Canyonlands, Utah, blended with a hillshade"></p>
-<p>Mapshaper now has a set of tools for making shaded relief maps:</p>
+<p>Mapshaper has a set of new tools for making shaded relief maps:</p>
 <ul>
 <li>the <code>-fetch</code> command downloads elevation data and imagery</li>
 <li>the <code>-deshadow</code> command removes shadows from aerial imagery</li>
@@ -167,10 +167,10 @@
 <p><img src="/docs/images/shaded-relief-smoothing-compare.jpg" alt="Glaciated mountains in the Chugach range of Alaska, with no smoothing in the upper left and smoothing 4 in the lower right, divided by a diagonal line; the smoothed side has less fine detail, while the main ridges and valleys stay sharp"></p>
 <h4 id="effects">Effects</h4>
 <ul>
-<li><strong>Ambient</strong> darkens valleys, canyons and other places with a restricted view of the sky, adding depth to the image.</li>
+<li><strong>High relief</strong> darkens valleys, canyons and other places with a restricted view of the sky, adding depth to the image.</li>
+<li><strong>Low relief</strong> controls the prominence of subtle terrain relative to major landforms.</li>
 <li><strong>Texture</strong> adds <a href="https://www.textureshading.com/Home.html"><em>texture shading</em></a>, which emphasizes the pattern of ridges and valleys in uneven terrain.</li>
 <li><strong>Aerial</strong> reduces contrast at low elevations, so that lowlands fade and high mountains stand out.</li>
-<li><strong>Gamma</strong> controls the prominence of subtle terrain relative to major landforms. Values below 1 strengthen faint shading.</li>
 </ul>
 <h2 id="blend-a-hillshade-with-imagery">Blend a hillshade with imagery</h2>
 <h3 id="step-one-prepare-the-imagery">Step one: prepare the imagery</h3>
@@ -236,7 +236,7 @@
 <p>Most imagery benefits from color adjustment before blending. Select the imagery layer and choose <strong>adjust colors</strong> from its options menu to open the <strong>Color &amp; tone</strong> panel.</p>
 <h3 id="step-two-blend-the-hillshade-with-the-image">Step two: blend the hillshade with the image</h3>
 <p>Select the imagery layer and choose <strong>blend hillshade</strong> from its options menu. The item appears when there&#39;s a hillshade in the same map frame. The panel controls how the hillshade&#39;s shadows and highlights are combined with the image.</p>
-<p><img src="/docs/images/shaded-relief-blend-panel.jpg" alt="The Blend hillshade panel, with Strength, Chroma and Color settings for shadows and highlights, beside a preview of aerial imagery of a glaciated volcano blended with a hillshade"></p>
+<p><img src="/docs/images/shaded-relief-blend-panel.jpg" alt="The Blend hillshade panel, with Strength, Chroma and Color settings for shadows and highlights, beside a preview of aerial imagery of rugged mountains with snowfields and lakes blended with a hillshade"></p>
 <p>The <strong>Shadows</strong> and <strong>Highlights</strong> sections of the panel each have three settings. <strong>Strength</strong> sets the intensity of the shading. <strong>Chroma</strong> controls how the shading affects the image&#39;s colors. At 0, it works like an overlay of translucent black shadows and white highlights, which dulls shadowed areas and makes highlights look hazy; at 1, it works like a luminosity blend mode, changing lightness but keeping the image&#39;s color saturation. <strong>Color</strong> tints the shading wherever chroma is below 1.</p>
 <p><img src="/docs/images/shaded-relief-blend-result.jpg" alt="A river canyon in three diagonal bands: a hillshade in the upper left, the blend of the hillshade with aerial imagery in the middle, and the aerial imagery alone in the lower right"></p>
 <h2 id="blend-a-hillshade-with-hypsometric-tints">Blend a hillshade with hypsometric tints</h2>

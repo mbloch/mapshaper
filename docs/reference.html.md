@@ -2197,25 +2197,25 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `opaque`  Opaque grayscale shading. By default, shading is transparent black and white.
 
-`azimuth=` `altitude=`  Direction and height of the main light, in degrees (defaults are 315 and 45). In opaque shading, the highlights cover the same slopes at any altitude, and flat ground gets lighter as the light rises and darker as it falls. In transparent shading, flat ground stays clear; the highlights cover the same slopes at altitudes up to 45, and are weaker above 45.
+`azimuth=` `altitude=`  Direction and height of the main light, in degrees (defaults are 315 and 45). In opaque shading, the highlights cover the same slopes at any altitude, and flat ground gets lighter as the light rises and darker as it falls (unless `base-color=` sets its color). In transparent shading, flat ground stays clear; the highlights cover the same slopes at altitudes up to 45, and are weaker above 45.
 
-`lighting=`  How the main light is supplemented by fainter lights from other directions. `hard` uses the main light alone, for the most contrast. `balanced` (the default) softens shadows by adding fill lights from multiple angles. `soft` adds lights above and below the main light, and low fill lights from the sides, which brighten slopes facing away from the main light for more midtones.
+`lighting=`  How the main light is supplemented by fainter lights from other directions. `hard` uses the main light alone, for the most contrast. `balanced` (the default) softens shadows by adding fill lights from multiple angles. `soft` uses the fill lights without the main light, so the light comes from higher up: sunny slopes get more tone, slopes facing away from the main light get more light, and canyons look deeper.
 
 `exaggeration=`  Vertical exaggeration (default depends on the map scale).
 
 `smoothing=`  Terrain smoothing level, from 0 (off) to 4 (default is 0). Smoothing removes small landforms and noise while keeping ridges and valleys sharp; higher levels remove larger landforms. Level 1 often looks a little cleaner than no smoothing, especially with high-resolution elevation data. To use the same smoothed terrain for other purposes, such as contours, use [`-smooth-terrain`](#-smooth-terrain) instead.
 
-`ambient=`  Darkening of terrain with a partial view of the sky, 0-1 (default is 0.5).
+`high-relief=`  How much places with partial views of the sky, such as valleys, mountain slopes and canyons, are darkened, 0-1 (default is 0.5).
 
-`texture=`  Opacity of texture shading, 0-1 (default is 0).
+`low-relief=`  Strength of shading on gentle terrain, 0-1 (default is 0.5).
+
+`texture=`  Strength of texture shading (after Leland Brown), which darkens drainages, 0-1 (default is 0). It darkens the hillshade evenly, so slopes stay visible in darkened valleys, and can make shadows darker than the shadow color.
 
 `aerial=`  Aerial perspective: reduce contrast at low elevations, 0-1 (default is 0).
 
-`max-opacity=` `highlights=`  For transparent shading, opacity of the darkest shadows (default is 0.55), and of the brightest highlights relative to it (default is 1).
+`max-opacity=` `highlights=`  For transparent shading, opacity of the darkest shadows (default is 0.59), and of the brightest highlights relative to it (default is 1).
 
-`shadow-color=` `highlight-color=` `base-color=`  Colors of shadows, highlights and (with `opaque`) flat ground lit from 45 degrees; `base-color=` implies `opaque`.
-
-`gamma=`  Shape of the tone curve; below 1 strengthens faint shading (default is 0.7).
+`shadow-color=` `highlight-color=` `base-color=`  Colors of shadows, highlights and (with `opaque`) flat ground; `base-color=` implies `opaque`. `base-color=` is the color of flat ground under the light of the other options (`altitude=` and `lighting=`). Without it, flat ground is #d7d7d7 lit from 45 degrees, and gets lighter as the light rises and darker as it falls. A color that the shading can't give flat ground (a light color under a low light with a dark `shadow-color=`, say) comes out as close as it can.
 
 `band=`  Band containing elevation values, numbered from 1 (default is 1).
 

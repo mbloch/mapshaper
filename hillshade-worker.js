@@ -124,23 +124,8 @@
   }
 
   var DEFAULT_MAX_OPACITY = 0.55;
-  var DEFAULT_GAMMA = 0.7;
+  var DEFAULT_LOW_RELIEF = 0.5;
   var DEFAULT_HIGHLIGHT_RATIO = 1;
-  // Where the shadow style's tone curve puts flat ground, as a share of the
-  // lightness from full shadow to the brightest highlight (see getToneCurves()).
-  // Fixed, so that highlights= and max-opacity= scale the tones without
-  // changing the curve's shape.
-  var SHADOW_STYLE_BASE_POSITION = 2 / 3;
-  // ambient= darkening per unit of weight, as a share of the max opacity;
-  // chosen so that the default keeps about the valley shadows of the earlier
-  // version, which darkened the shading instead of the tones
-  var AMBIENT_TONE_SCALE = 2;
-  // How much more ambient= takes from highlights than from shadows and flat
-  // ground, as if sky light were a larger share of the light. A highlight spans
-  // less shading per unit of opacity than a shadow, so 1 takes about 2.4 times
-  // less light from sunlit slopes than from shaded ones; about 2.4 takes the same
-  // amount, which grays out sunlit valleys.
-  var AMBIENT_HIGHLIGHT_FACTOR = 1.8;
 
   // Light falls off over this many degrees as a surface turns away from it,
   // like light from a source of some width; light that stopped at once would
@@ -168,9 +153,13 @@
   // @lights from getHillshadeLights()
   // @azimuthOffsets optional Float32Array, per-pixel rotation of every light, in
   //   radians clockwise (see computeLightAdjustment())
-  function computeHillshade(elev, valid, width, height, cellWidths, cellHeights, lights, exaggeration, azimuthOffsets) {
+  // @lowRelief optional low-relief= setting, 0-1: above 0.5 steepens gentle
+  //   slopes, below 0.5 flattens them (see getLowReliefSlope())
+  function computeHillshade(elev, valid, width, height, cellWidths, cellHeights, lights, exaggeration, azimuthOffsets, lowRelief) {
     var out = new Float32Array(width * height);
     var zf = exaggeration > 0 ? exaggeration : 1;
+    var gain = lowRelief >= 0 && lowRelief != DEFAULT_LOW_RELIEF ? lowRelief / DEFAULT_LOW_RELIEF - 1 : 0;
+    var reliefSlope2 = gain ? Math.pow(getLowReliefSlope(gain), 2) : 0;
     var flat = 0;
     var prepared = lights.map(function(light) {
       var zenith = (90 - light.altitude) * Math.PI / 180;
@@ -189,7 +178,7 @@
     var n = prepared.length;
     var y, x, i, ym, yp, xm, xp, c, a, b, cc, d, f, g, h, k;
     var dzdx, dzdy, slope2, cosSlope, sinSlope, aspectCos, aspectSin, mag, sum, p, j;
-    var cd, sd, rc;
+    var cd, sd, rc, gf;
     for (y = 0; y < height; y++) {
       ym = (y > 0 ? y - 1 : 0) * width;
       yp = (y < height - 1 ? y + 1 : y) * width;
@@ -214,6 +203,12 @@
         dzdx = ((cc + 2 * f + k) - (a + 2 * d + g)) / sx;
         dzdy = ((g + 2 * h + k) - (a + 2 * b + cc)) / sy;
         slope2 = dzdx * dzdx + dzdy * dzdy;
+        if (gain) {
+          gf = 1 + gain / (1 + slope2 / reliefSlope2);
+          dzdx *= gf;
+          dzdy *= gf;
+          slope2 *= gf * gf;
+        }
         cosSlope = 1 / Math.sqrt(1 + slope2);
         sinSlope = Math.sqrt(slope2) * cosSlope;
         mag = Math.sqrt(slope2);
@@ -247,6 +242,21 @@
     }
   }
 
+  // low-relief= scales the gradient of computeHillshade() by 1 + @gain /
+  // (1 + g^2 / s^2), where @gain is low-relief / DEFAULT_LOW_RELIEF - 1, g the
+  // gradient at the exaggeration of shading and s this, so gentle slopes are
+  // scaled by about 1 + @gain (0 to 2) and steep ones keep their shading.
+  // Low-relief terrain is mostly gentle and mountains mostly steep, so it sets
+  // how much lowland detail shows beside mountains. A curve of the tones
+  // instead (scaling faint tones) lifted the sunny side of smooth forms into a
+  // bright, flat disk, since faint tones are also those of steep slopes facing
+  // across the light. Steepening, a wider transition than 10 degrees steepened
+  // mountains too; flattening, a narrower one barely weakened low relief, which
+  // has little shading to take away.
+  function getLowReliefSlope(gain) {
+    return Math.tan((gain > 0 ? 10 : 30) * Math.PI / 180);
+  }
+
   function getDefaultMaxOpacity(style) {
     return style == 'opaque' ? 1 : DEFAULT_MAX_OPACITY;
   }
@@ -262,121 +272,11 @@
     return o.maxOpacity >= 0 ? Math.min(1, o.maxOpacity) : getDefaultMaxOpacity(style);
   }
 
-  // Applies the tone curve to shading (see getToneCurves()). Tones are signed
-  // opacities: negative for shadows, positive for highlights, 0 on flat ground.
-  // @style 'shadow' or 'opaque'; opaque tones run from -1 to 1, the ends of the
-  //   color ramp, and ignore the opacities
-  // @opts.maxOpacity 0-1, opacity of the darkest shadows
-  // @opts.highlightRatio opacity of the brightest highlights, as a fraction of
-  //   maxOpacity; the result is capped at 1
-  // @opts.gamma steepness of the tone curve at flat ground
-  // @opts.maxShade shade of the brightest slope, which gets the full highlight
-  //   (see getHillshadeMaxShade()); without it there are no highlights
-  // @opts.highlightScale optional share of the full highlight that the
-  //   brightest slope gets instead (see getHillshadeHighlightScale())
-  // @opts.shadeScale optional factor applied to @shade first (see
-  //   getOpaqueShadeScale())
-  // @opts.highlightMaxShade optional, below @opts.maxShade: highlights are drawn
-  //   as under a light whose brightest slope has this shade, on the slopes as
-  //   near the light as they are under that light. A low light, under which
-  //   most slopes facing it are brighter than flat ground, then highlights the
-  //   same range of slopes as a higher one, and slopes between those and flat
-  //   ground are left clear.
-  // @opts.basePosition for the opaque style: where the base color is on the
-  //   ramp, as a share of its lightness (see getHillshadeBasePosition())
-  function getHillshadeTones(shade, valid, style, opts) {
+  // Opacity of the brightest highlights, as getHillshadeTones() uses it
+  function getToneMaxHighlight(style, opts) {
     var o = opts || {};
-    var n = shade.length;
-    var tones = new Float32Array(n);
-    var opaque = style == 'opaque';
-    var maxOpacity = getToneMaxOpacity(style, o);
-    var ratio = opaque ? 1 : o.highlightRatio >= 0 ? o.highlightRatio : getDefaultHighlightRatio();
-    var maxHighlight = Math.min(1, maxOpacity * ratio) * (o.highlightScale >= 0 ? o.highlightScale : 1);
-    var gamma = o.gamma > 0 ? o.gamma : DEFAULT_GAMMA;
-    var litRange = o.maxShade > 1 ? o.maxShade - 1 : 0;
-    var curves = getToneCurves(o.maxShade > 1 ? o.maxShade : 1, gamma,
-      opaque ? o.basePosition : SHADOW_STYLE_BASE_POSITION);
-    var shadowCurve = curves.shadow;
-    var highlightCurve = curves.highlight;
-    var shadeScale = o.shadeScale > 0 ? o.shadeScale : 1;
-    // shade as under the highlights' light, which has the same angles to slopes
-    var litScale = 1;
-    var i, s;
-    if (o.highlightMaxShade > 1 && o.highlightMaxShade < o.maxShade) {
-      litScale = o.highlightMaxShade / o.maxShade;
-      litRange = o.highlightMaxShade - 1;
-      highlightCurve = getToneCurves(o.highlightMaxShade, gamma,
-        opaque ? o.basePosition : SHADOW_STYLE_BASE_POSITION).highlight;
-    }
-    for (i = 0; i < n; i++) {
-      if (valid && !valid[i]) continue;
-      s = shade[i] * shadeScale;
-      if (s < 1) {
-        tones[i] = -shadowCurve(1 - s) * maxOpacity;
-      } else if (s * litScale > 1 && litRange > 0) {
-        tones[i] = highlightCurve((s * litScale - 1) / litRange) * maxHighlight;
-      }
-    }
-    return tones;
-  }
-
-  // The tone curve: lightness is a cubic spline of the angle between a slope and
-  // the brightest slope, falling from the highlight color at 0 degrees to the
-  // base color on flat ground to the shadow color at 90 degrees, with flat ends.
-  // Lightness changes at the same rate on both sides of flat ground, so the edge
-  // between highlights and shadows is soft, where a curve that starts steeply
-  // at flat ground concentrates contrast there in a visible ring. That rate is the average rate (the whole lightness range over 90 degrees)
-  // divided by gamma, so gamma 1 is even, and lower gammas give more contrast to
-  // gentle slopes. The rate is capped where the spline would stop falling
-  // steadily.
-  // @maxShade see getHillshadeMaxShade()
-  // @basePosition 0-1, lightness of flat ground, as a share of the range from
-  //   the darkest shadow to the brightest highlight (default 0.8)
-  // Returns {shadow, highlight}: functions of the inputs of getHillshadeTones()'
-  //   curves, 1 - shade and (shade - 1) / (maxShade - 1)
-  function getToneCurves(maxShade, gamma, basePosition) {
-    var b = basePosition >= 0 ? Math.min(0.95, Math.max(0.05, basePosition)) : 0.8;
-    var flatAngle = Math.acos(1 / maxShade) * 180 / Math.PI;
-    var rate = 1 / 90 / gamma;
-    if (flatAngle > 0) rate = Math.min(rate, 3 * (1 - b) / flatAngle);
-    rate = Math.min(rate, 3 * b / (90 - flatAngle));
-    var lightness = function(s) {
-      var deg = Math.acos(Math.min(1, s / maxShade)) * 180 / Math.PI;
-      if (deg >= 90) return 0;
-      return deg < flatAngle ?
-        getHermiteValue(deg / flatAngle, 1, 0, b, -rate * flatAngle) :
-        getHermiteValue((deg - flatAngle) / (90 - flatAngle), b, -rate * (90 - flatAngle), 0, 0);
-    };
-    return {
-      shadow: getTabulatedCurve(function(d) {
-        return Math.max(0, (b - lightness(1 - d)) / b);
-      }),
-      highlight: getTabulatedCurve(function(t) {
-        return Math.max(0, (lightness(1 + t * (maxShade - 1)) - b) / (1 - b));
-      })
-    };
-  }
-
-  // Cubic Hermite interpolation at @t (0-1) between values @y0 and @y1, with
-  // slopes @m0 and @m1 per unit of @t
-  function getHermiteValue(t, y0, m0, y1, m1) {
-    var t2 = t * t, t3 = t2 * t;
-    return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * m1;
-  }
-
-  // Returns a function mapping 0-1 to 0-1. Curves are tabulated because
-  // computing them for every pixel is slow.
-  function getTabulatedCurve(f) {
-    var steps = 1024;
-    var table = new Float32Array(steps + 1);
-    for (var i = 0; i <= steps; i++) {
-      table[i] = f(i / steps);
-    }
-    return function(d) {
-      var x = (d > 1 ? 1 : d) * steps;
-      var i = Math.floor(x);
-      return i >= steps ? table[steps] : table[i] + (table[i + 1] - table[i]) * (x - i);
-    };
+    var ratio = style == 'opaque' ? 1 : o.highlightRatio >= 0 ? o.highlightRatio : getDefaultHighlightRatio();
+    return Math.min(1, getToneMaxOpacity(style, o) * ratio) * (o.highlightScale >= 0 ? o.highlightScale : 1);
   }
 
   // After smoothing: resets pixels that were at @min before smoothing (smoothing
@@ -458,54 +358,9 @@
     return valid && !valid[i] ? fallback : elev[i];
   }
 
-  // Ambient light that varies with how open the terrain is to the sky: lower
-  // in valleys and hollows, higher on ridges and summits, regardless of the
-  // light direction. Approximates the sky-view factor by finding the highest
-  // horizon angle in 8 directions, out to @radius pixels.
-  // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
-  // Returns brightness values on the same scale as computeHillshade(): flat
-  // open ground is 1
-  function computeOpenness(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius) {
-    var n = width * height;
-    var out = new Float32Array(n);
-    var zf = exaggeration > 0 ? exaggeration : 1;
-    var steps = getOpennessSteps(radius);
-    var dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
-    var x, y, i, d, s, k, xx, yy, j, z0, maxTan, t, dist, sum, cw, ch, unit;
-    for (y = 0; y < height; y++) {
-      cw = cellWidths[y];
-      ch = cellHeights[y];
-      for (x = 0; x < width; x++) {
-        i = y * width + x;
-        if (valid && !valid[i]) continue;
-        z0 = elev[i];
-        sum = 0;
-        for (d = 0; d < 8; d++) {
-          unit = Math.sqrt(dirs[d][0] * dirs[d][0] * cw * cw + dirs[d][1] * dirs[d][1] * ch * ch);
-          maxTan = -Infinity;
-          for (s = 0; s < steps.length; s++) {
-            k = steps[s];
-            xx = x + dirs[d][0] * k;
-            yy = y + dirs[d][1] * k;
-            if (xx < 0 || yy < 0 || xx >= width || yy >= height) break;
-            j = yy * width + xx;
-            if (valid && !valid[j]) break;
-            dist = k * unit;
-            t = (elev[j] - z0) * zf / dist;
-            if (t > maxTan) maxTan = t;
-          }
-          // sine of the horizon angle; a ridge's horizon is below horizontal
-          sum += maxTan > -Infinity ? maxTan / Math.sqrt(1 + maxTan * maxTan) : 0;
-        }
-        out[i] = 1 - sum / 8;
-      }
-    }
-    return out;
-  }
-
-  // Distances to sample along each direction: every pixel nearby, then
-  // increasingly sparse
-  function getOpennessSteps(radius) {
+  // Distances computeSkyView() samples along each direction, out to @radius
+  // pixels: every pixel nearby, then increasingly sparse
+  function getHorizonSteps(radius) {
     var steps = [];
     var k = 1;
     while (k <= radius) {
@@ -515,33 +370,219 @@
     return steps;
   }
 
-  // Darkens tones where the sky is hidden, as a shadow layer of opacity
-  // @weight * AMBIENT_TONE_SCALE * @maxOpacity * (1 - openness). Openness is 1
-  // on flat ground and on planar slopes, so these are left alone; valleys
-  // darken, and ridges (openness above 1) lighten. Applied to tones rather than
-  // to shading, because highlights span a much narrower range of shading than
-  // shadows: darkening the shading took most of the highlights from sunlit
-  // slopes in valleys, and darkened shaded slopes much less.
-  // Over a shadow this is exact compositing. A highlight is reduced
-  // AMBIENT_HIGHLIGHT_FACTOR times as fast, and any darkening left once it is
-  // gone becomes a shadow. Ridges are lightened as in applyTextureTones().
-  function applyAmbientTones(tones, openness, valid, weight, maxOpacity) {
-    var scale = weight * AMBIENT_TONE_SCALE * maxOpacity;
-    var h = AMBIENT_HIGHLIGHT_FACTOR;
-    var a, t;
-    for (var i = 0; i < tones.length; i++) {
-      if (valid && !valid[i]) continue;
-      a = scale * (1 - openness[i]);
-      t = tones[i];
-      if (a > 0 && t > 0) {
-        tones[i] = t >= a * h ? t - a * h : t / h - a;
-      } else if (a > 0) {
-        tones[i] = t - a * (1 + t);
-      } else {
-        tones[i] = t - a * (1 - Math.max(t, 0));
+  // The share of the light from the sky (flat open ground gets 1 - SKY_SHARE
+  // from the lights, SKY_SHARE from the sky)
+  var SKY_SHARE = 0.45;
+  var SKY_DIRECTIONS = 16;
+  // The sky is brighter toward the light: 1 + SKY_TILT at its azimuth, 1 -
+  // SKY_TILT opposite
+  var SKY_TILT = 0.6;
+  // The light of combineAmbientLight() that gets the full highlight
+  // (AMBIENT_TOP_L): about that of the brightest open slope under the former
+  // default lights at DEFAULT_ALTITUDE. It is fixed, so that the tone curve is
+  // the same under any lighting= and altitude=, and follows the light as the
+  // opaque tones do with shadeScale. (Fitted to the brightest slope, it was
+  // gentle and gray where one is lit much better than flat ground, as under a
+  // low light or lighting=hard, and harsh where none is, as under a high light.)
+  var AMBIENT_MAX_LIGHT = 1.25;
+  // Shading's lightness, as OKLab lightness of sRGB grays: from no light,
+  // through flat ground, to AMBIENT_MAX_LIGHT, which gets the full highlight, as
+  // in getHillshadeTones(); and the lightness of the darkest and lightest tones
+  // of getHillshadeTones()' opaque ramp, which the tones are measured against
+  var AMBIENT_DARK_L = getGrayLightness(74);
+  var AMBIENT_FLAT_L = getGrayLightness(215);
+  var TONE_DARK_L = getGrayLightness(104);
+  var TONE_LIGHT_L = 1;
+  var AMBIENT_TOP_L = TONE_LIGHT_L;
+
+  // Light from the sky: the cosine-weighted share of the sky a pixel sees above
+  // the horizon, in SKY_DIRECTIONS directions out to @radius pixels. Sky below
+  // the horizontal counts, down to the pixel's own plane: flat ground and open
+  // planar slopes are 1 under an even sky, and valleys and hollows less.
+  // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
+  // Returns {sky, skyTilt}: the light of an even sky, and the light added per
+  //   unit of tilt toward @azimuth (see SKY_TILT), which is 0 on flat open
+  //   ground
+  function computeSkyView(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius, azimuth) {
+    var sky = new Float32Array(width * height);
+    var skyTilt = new Float32Array(width * height);
+    var zf = exaggeration > 0 ? exaggeration : 1;
+    var steps = getHorizonSteps(radius);
+    var dirs = getSkyDirections(azimuth);
+    var samples = getSkySamples(dirs, steps);
+    var units = new Float64Array(dirs.length);
+    var x, y, i, d, s, ym, yp, xm, xp, row, sx, sy, cw, ch, p, xa, ya, a, b;
+    var dzdx, dzdy, len, nx, ny, nz, z0, maxTan, t, z, dn, slice, sum, tiltSum;
+    for (y = 0; y < height; y++) {
+      ym = (y > 0 ? y - 1 : 0) * width;
+      yp = (y < height - 1 ? y + 1 : y) * width;
+      row = y * width;
+      cw = cellWidths[y];
+      ch = cellHeights[y];
+      sx = 8 * cw / zf;
+      sy = 8 * ch / zf;
+      // ground distance of a step in each direction, over the exaggeration
+      for (d = 0; d < dirs.length; d++) {
+        units[d] = Math.sqrt(dirs[d].x * dirs[d].x * cw * cw + dirs[d].y * dirs[d].y * ch * ch) / zf;
+      }
+      for (x = 0; x < width; x++) {
+        i = row + x;
+        if (valid && !valid[i]) continue;
+        xm = x > 0 ? x - 1 : 0;
+        xp = x < width - 1 ? x + 1 : x;
+        z0 = elev[i];
+        // the normal, as in computeHillshade(): x east, y north, z up
+        dzdx = ((neighbor(ym + xp) + 2 * neighbor(row + xp) + neighbor(yp + xp)) -
+          (neighbor(ym + xm) + 2 * neighbor(row + xm) + neighbor(yp + xm))) / sx;
+        dzdy = ((neighbor(yp + xm) + 2 * neighbor(yp + x) + neighbor(yp + xp)) -
+          (neighbor(ym + xm) + 2 * neighbor(ym + x) + neighbor(ym + xp))) / sy;
+        len = Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1);
+        nx = -dzdx / len;
+        ny = dzdy / len;
+        nz = 1 / len;
+        sum = 0;
+        tiltSum = 0;
+        for (d = 0; d < dirs.length; d++) {
+          dn = nx * dirs[d].x + ny * dirs[d].y;
+          // the horizon, or the plane of the pixel if that is higher
+          maxTan = -dn / nz;
+          for (s = 0; s < steps.length; s++) {
+            p = samples[d][s];
+            xa = x + p.x0;
+            ya = y + p.y0;
+            if (xa < 0 || ya < 0 || xa + p.dx >= width || ya + p.dy >= height) break;
+            a = ya * width + xa;
+            b = a + p.dy * width;
+            if (valid && !(valid[a] && valid[a + p.dx] && valid[b] && valid[b + p.dx])) break;
+            z = (elev[a] * (1 - p.fx) + elev[a + p.dx] * p.fx) * (1 - p.fy) +
+              (elev[b] * (1 - p.fx) + elev[b + p.dx] * p.fx) * p.fy;
+            t = (z - z0) / (p.k * units[d]);
+            if (t > maxTan) maxTan = t;
+          }
+          slice = getSkySliceAtTangent(dn, nz, maxTan);
+          sum += slice;
+          tiltSum += dirs[d].tilt * slice;
+        }
+        sky[i] = sum * 2 / dirs.length;
+        skyTilt[i] = tiltSum * 2 / dirs.length;
       }
     }
+    return {sky: sky, skyTilt: skyTilt};
+
+    function neighbor(id) {
+      return valid && !valid[id] ? z0 : elev[id];
+    }
+  }
+
+  // Compass directions of computeSkyView(), as unit vectors (x east, y north)
+  // with the change of the sky's brightness in that direction per unit of tilt
+  function getSkyDirections(azimuth) {
+    var dirs = [], a;
+    for (var d = 0; d < SKY_DIRECTIONS; d++) {
+      a = 360 * d / SKY_DIRECTIONS;
+      dirs.push({
+        x: Math.sin(a * Math.PI / 180),
+        y: Math.cos(a * Math.PI / 180),
+        tilt: Math.cos((a - azimuth) * Math.PI / 180)
+      });
+    }
+    return dirs;
+  }
+
+  // The light a surface gets from a slice of the sky above the elevation angle
+  // whose tangent is @tan, in one direction: the integral of the cosine of the
+  // angle to the normal over the slice. @dn is the normal's component in that
+  // direction, @nz its vertical component. Flat ground under an open sky gets
+  // 1/2.
+  function getSkySliceAtTangent(dn, nz, tan) {
+    var c2 = 1 / (1 + tan * tan); // cos^2
+    return dn * ((Math.PI / 2 - Math.atan(tan)) / 2 - tan * c2 / 2) + nz * c2 / 2;
+  }
+
+  // The samples of computeSkyView()'s horizon search, for each direction and
+  // distance: the pixel offset of the upper left of the four pixels the
+  // elevation is interpolated from (x0, y0; y down), the offsets of the other
+  // column and row (dx, dy: 0 where the sample falls on a pixel), the bilinear
+  // weights (fx, fy) and the distance in steps (k). Whole-pixel offsets of a
+  // pixel are the same for every pixel.
+  function getSkySamples(dirs, steps) {
+    return dirs.map(function(dir) {
+      return steps.map(function(k) {
+        var x = dir.x * k, y = -dir.y * k;
+        var x0 = Math.floor(x + 1e-9), y0 = Math.floor(y + 1e-9);
+        var fx = Math.max(0, x - x0), fy = Math.max(0, y - y0);
+        if (fx < 1e-9) fx = 0;
+        if (fy < 1e-9) fy = 0;
+        return {x0: x0, y0: y0, dx: fx > 0 ? 1 : 0, dy: fy > 0 ? 1 : 0, fx: fx, fy: fy, k: k};
+      });
+    });
+  }
+
+  // The light of shading, as a share of the light on flat open ground, from the
+  // shade of computeHillshade() and the sky of computeSkyView(), both at the
+  // exaggeration of shading. The sky a pixel doesn't see is scaled by twice the
+  // high-relief= setting @ambient: none is lost at 0, and twice as much at 1. Only
+  // pixels that don't see the whole sky change, so canyons and valleys darken
+  // and open terrain keeps its light (a larger sky share at higher settings
+  // darkened canyons too, but dimmed the highlights of open slopes as much).
+  // Pixels outside @mask see the whole sky, as flat open ground does, and so do
+  // all pixels if @sky is null. Written to @shade.
+  function combineAmbientLight(shade, sky, skyTilt, mask, ambient) {
+    var gain = 2 * (ambient > 0 ? Math.min(1, ambient) : 0);
+    for (var i = 0; i < shade.length; i++) {
+      if (mask && !mask[i]) continue;
+      shade[i] = (1 - SKY_SHARE) * shade[i] + SKY_SHARE * (sky ?
+        Math.max(0, 1 - gain * Math.max(0, 1 - sky[i]) + SKY_TILT * skyTilt[i]) : 1);
+    }
+    return shade;
+  }
+
+  // Where highlights start to roll off, as a share of the full highlight. 0.7
+  // and 0.5 were also tried: lower dulls sunny slopes more.
+  var AMBIENT_HIGHLIGHT_KNEE = 0.6;
+
+  // Signed tones of shading (see getHillshadeTones()): lightness is a power of
+  // the light of combineAmbientLight(), from AMBIENT_DARK_L with no light through
+  // AMBIENT_FLAT_L on flat ground to AMBIENT_TOP_L at AMBIENT_MAX_LIGHT.
+  // Unlike the tone curve of getHillshadeTones(), which follows a slope's angle
+  // to the light, this keeps darkening as light is lost, so shaded slopes that
+  // see the sky stay lighter than the valleys below them. Highlights above
+  // AMBIENT_HIGHLIGHT_KNEE approach the full highlight exponentially rather than
+  // being clipped, which flattened bright sunny slopes into white patches (42%
+  // of the lit pixels of Mount Hood). low-relief= acts on the slopes instead
+  // (see getLowReliefSlope()).
+  // @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale,
+  //   @opts.shadeScale as in getHillshadeTones()
+  function getAmbientTones(light, valid, style, opts) {
+    var o = opts || {};
+    var tones = new Float32Array(light.length);
+    var maxOpacity = getToneMaxOpacity(style, o);
+    var maxHighlight = getToneMaxHighlight(style, o);
+    var knee = maxHighlight * AMBIENT_HIGHLIGHT_KNEE;
+    var span = maxHighlight - knee;
+    var shadeScale = o.shadeScale > 0 ? o.shadeScale : 1;
+    var power = Math.log((AMBIENT_TOP_L - AMBIENT_DARK_L) / (AMBIENT_FLAT_L - AMBIENT_DARK_L)) /
+      Math.log(AMBIENT_MAX_LIGHT);
+    var i, l, t;
+    for (i = 0; i < light.length; i++) {
+      if (valid && !valid[i]) continue;
+      l = AMBIENT_DARK_L + (AMBIENT_FLAT_L - AMBIENT_DARK_L) * Math.pow(Math.max(0, light[i] * shadeScale), power);
+      if (l < AMBIENT_FLAT_L) {
+        t = Math.min(1, (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L));
+        t = -t * maxOpacity;
+      } else {
+        t = (l - AMBIENT_FLAT_L) / (TONE_LIGHT_L - AMBIENT_FLAT_L) * maxHighlight;
+        if (t > knee) t = span > 0 ? knee + span * (1 - Math.exp((knee - t) / span)) : knee;
+      }
+      tones[i] = t;
+    }
     return tones;
+  }
+
+  // OKLab lightness of an sRGB gray (0-255)
+  function getGrayLightness(gray) {
+    var c = gray / 255;
+    return Math.cbrt(c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
   }
 
   // Aerial perspective, as in Swiss manual relief shading: contrast falls with
@@ -604,13 +645,58 @@
   // brings typical relief (France at zoom 7) to about 1 at the 98th percentile
   var TEXTURE_SCALE = 0.125;
 
+  // Multiplies texture shading, in place, where the terrain is gentler than
+  // mountains, which otherwise gets little texture at any texture= (4% median
+  // opacity on a rolling plain at texture=1, against 40-50% in mountains).
+  // Mountains get 1. The multiplier comes from the average gradient around each
+  // pixel: one multiplier for the whole DEM, from its median gradient, made the
+  // drainages of the mountains of a mixed DEM uniformly dark.
+  // @valid pixels whose gradients count (a flattened sea doesn't)
+  // @gainSlope from getTextureGainSlope()
+  // @maxSigma the largest scale of computeTextureShading()
+  function applyTextureGain(texture, elev, valid, width, height, cellWidths, cellHeights, gainSlope, maxSigma) {
+    var slopes = getAverageGradients(elev, valid, width, height, cellWidths, cellHeights,
+      maxSigma * TEXTURE_GAIN_RADIUS);
+    var g;
+    for (var i = 0; i < texture.length; i++) {
+      g = slopes[i] > 0 ? gainSlope / slopes[i] : TEXTURE_MAX_GAIN;
+      texture[i] *= Math.max(1, Math.min(TEXTURE_MAX_GAIN, g));
+    }
+    return texture;
+  }
+
+  // Gradients (rise over run), averaged in a blur of @sigma pixels
+  // @valid pixels whose gradients count
+  function getAverageGradients(elev, valid, width, height, cellWidths, cellHeights, sigma) {
+    var slopes = new Float32Array(width * height);
+    var weights = valid ? toWeights(valid) : null;
+    var x, y, i, xa, xb, ya, yb, dx, dy;
+    for (y = 0, i = 0; y < height; y++) {
+      for (x = 0; x < width; x++, i++) {
+        if (valid && !valid[i]) continue;
+        xa = x > 0 && (!valid || valid[i - 1]) ? i - 1 : i;
+        xb = x < width - 1 && (!valid || valid[i + 1]) ? i + 1 : i;
+        ya = y > 0 && (!valid || valid[i - width]) ? i - width : i;
+        yb = y < height - 1 && (!valid || valid[i + width]) ? i + width : i;
+        dx = xb > xa ? (elev[xb] - elev[xa]) / ((xb - xa) * cellWidths[y]) : 0;
+        dy = yb > ya ? (elev[yb] - elev[ya]) / ((yb - ya) / width * cellHeights[y]) : 0;
+        slopes[i] = Math.sqrt(dx * dx + dy * dy);
+      }
+    }
+    return blurFloatChannel(slopes, weights, width, height, sigma);
+  }
+  var TEXTURE_MAX_GAIN = 8;
+  // the radius of the average gradient, as a share of the largest scale of the
+  // texture: wide enough that the gain varies smoothly across a valley
+  var TEXTURE_GAIN_RADIUS = 0.5;
+
   // Removes bright lines one pixel wide from signed tones, in place: a
   // morphological opening with a 2x2 square (each pixel gets the brightest of
   // the darkest values of the four 2x2 squares that contain it). Crest pixels
   // otherwise come out brighter than both faces of a ridge, which reads as a
   // knife edge: the 3x3 gradient of computeHillshade() blends the faces into a
-  // slope closer to the brightest one, and ambient= lightens the crest and
-  // darkens the pixels below it. Features two or more pixels wide and edges
+  // slope closer to the brightest one, and the sky's light lightens the
+  // crest and darkens the pixels below it. Features two or more pixels wide and edges
   // between light and dark areas are unchanged, and no pixel gets brighter.
   // Invalid pixels and pixels outside the grid are ignored.
   function removeThinHighlights(tones, valid, width, height) {
@@ -646,18 +732,26 @@
     return tones;
   }
 
-  // Darkens drainages and lightens ridges, as shadow and highlight layers of up
-  // to @opacity and @highlightOpacity over the hillshade's signed tones. Over a
-  // tone of the same sign this is exact compositing; over the opposite tone it
-  // cancels that tone first.
-  function applyTextureTones(tones, texture, valid, opacity, highlightOpacity) {
+  // Drainage shading lowers tones by TEXTURE_DEPTH * log(1 + TEXTURE_DRAINAGE_GAIN
+  // * -texture) at full strength. It keeps growing with the depth of a
+  // drainage: a curve that levels off (tanh) turned the lower parts of deep
+  // valleys into bands of one dark tone. Compositing it as a shadow layer
+  // flattened canyons to the shadow color.
+  var TEXTURE_DEPTH = 0.75;
+
+  // Darkens drainages and lightens ridges. Drainage shading of up to @strength
+  // lowers each tone by the same amount, so the hillshade's form shows through
+  // it, and can take tones below -1, past full shadow (see
+  // writeHillshadeRgba()). Ridges get a highlight layer of up to
+  // @highlightOpacity over the tones: over a highlight this is exact
+  // compositing; over a shadow it cancels the shadow first.
+  function applyTextureTones(tones, texture, valid, strength, highlightOpacity) {
     var a, t, i;
     for (i = 0; i < tones.length; i++) {
       if (valid && !valid[i] || texture[i] === 0) continue;
       t = tones[i];
       if (texture[i] < 0) {
-        a = opacity * -Math.tanh(texture[i]);
-        tones[i] = t - a * (1 + Math.min(t, 0));
+        tones[i] = t - strength * TEXTURE_DEPTH * Math.log1p(-2 * texture[i]);
       } else if (highlightOpacity > 0) {
         a = highlightOpacity * Math.tanh(texture[i]);
         tones[i] = t + a * (1 - Math.max(t, 0));
@@ -1179,7 +1273,11 @@
 
   // Experimental lighting parameters, in raster pixels
   var LIGHT_ADJUSTMENT_SIGMA = 10;
-  var OPENNESS_RADIUS = 24;
+  // At 24, the floors of canyons wider than about 50 pixels saw most of the sky
+  var SKY_RADIUS = 48;
+  // Terrain is shaded at this multiple of the exaggeration: the tones of
+  // getAmbientTones() have less contrast than those of the tone curve
+  var AMBIENT_EXAGGERATION = 2;
   // for settings without textureMaxScale (see getTextureMaxScale())
   var DEFAULT_TEXTURE_MAX_SCALE = 24;
 
@@ -1228,12 +1326,12 @@
     return {elev: out, thresholds: thresholds};
   }
 
-  // @s.lights, @s.azimuth, @s.exaggeration
-  // @s.lightAdjust, @s.ambient, @s.aerial, @s.texture: 0 for off
+  // @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief, @s.ambient
+  // @s.lightAdjust, @s.aerial, @s.texture: 0 for off
   // @s.aerialRange from getAerialRange() on the whole grid, if @s.aerial > 0
   // @s.minElevation optional
   // @s.style, @s.toneOpts see getHillshadeTones()
-  // @s.textureDetail, @s.textureHighlights, @s.textureMaxScale, @s.textureGain
+  // @s.textureDetail, @s.textureHighlights, @s.textureMaxScale, @s.textureGainSlope
   // @grid.texture optional texture field from computeTextureField(), which has a
   //   much longer reach than the rest of shading, so it can be computed on
   //   larger tiles
@@ -1245,32 +1343,49 @@
   // The parts of shading that read neighboring pixels, and so take nearly all
   // of its time. They depend only on these settings, so the hillshade panel
   // computes them once and recombines them as other settings change:
-  // @s.lights, @s.azimuth, @s.exaggeration, @s.lightAdjust, @s.minElevation,
-  // @s.textureDetail, @s.textureMaxScale, @s.textureGain, and whether
-  // @s.ambient and @s.texture are above 0.
-  // Returns {shade, openness, texture}: openness is null unless @s.ambient > 0,
-  //   and texture null unless @s.texture > 0 (@grid.texture, if given)
+  // @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief (the shade field only),
+  // @s.lightAdjust, @s.minElevation,
+  // @s.textureDetail, @s.textureMaxScale, @s.textureGainSlope, and whether
+  // @s.texture is above 0.
+  // @s.skipSky optional: leaves out the sky fields, for the hillshade panel
+  // Returns {shade, texture, sky, skyTilt}: texture is null unless
+  //   @s.texture > 0 (@grid.texture, if given); shade and the fields of
+  //   computeSkyView() are at the exaggeration of shading
   function computeShadingFields(grid, s) {
-    var elev = grid.elev, valid = grid.valid, w = grid.width, h = grid.height;
-    var offsets;
-    if (s.lightAdjust > 0) {
-      offsets = computeLightAdjustment(elev, valid, w, h, s.azimuth, s.lightAdjust,
-        LIGHT_ADJUSTMENT_SIGMA);
-    }
+    var sky = s.skipSky ? null : computeSkyView(grid.elev, grid.valid, grid.width, grid.height,
+      grid.cellWidths, grid.cellHeights, s.exaggeration * AMBIENT_EXAGGERATION, SKY_RADIUS, s.azimuth);
     return {
-      shade: computeHillshade(elev, valid, w, h, grid.cellWidths, grid.cellHeights,
-        s.lights, s.exaggeration, offsets),
-      openness: s.ambient > 0 ? computeOpenness(elev, valid, w, h, grid.cellWidths,
-        grid.cellHeights, s.exaggeration, OPENNESS_RADIUS) : null,
-      texture: s.texture > 0 ? grid.texture || computeTextureField(grid, s) : null
+      shade: computeShadeField(grid, s),
+      texture: s.texture > 0 ? grid.texture || computeTextureField(grid, s) : null,
+      sky: sky ? sky.sky : null,
+      skyTilt: sky ? sky.skyTilt : null
     };
+  }
+
+  // The shade field of computeShadingFields()
+  // @offsets optional, from getLightOffsets()
+  function computeShadeField(grid, s, offsets) {
+    return computeHillshade(grid.elev, grid.valid, grid.width, grid.height, grid.cellWidths,
+      grid.cellHeights, s.lights, s.exaggeration * AMBIENT_EXAGGERATION,
+      getLightOffsets(grid, s) , s.lowRelief);
+  }
+
+  function getLightOffsets(grid, s) {
+    return s.lightAdjust > 0 ? computeLightAdjustment(grid.elev, grid.valid, grid.width,
+      grid.height, s.azimuth, s.lightAdjust, LIGHT_ADJUSTMENT_SIGMA) : null;
   }
 
   // The texture field of computeShadingFields()
   function computeTextureField(grid, s) {
-    return computeTextureShading(grid.elev, getLandMask(grid, s), grid.width, grid.height,
-      getRowCellSizes(grid), s.exaggeration * (s.textureGain > 0 ? s.textureGain : 1),
-      s.textureDetail, getTextureScaleSetting(s));
+    var land = getLandMask(grid, s);
+    var maxScale = getTextureScaleSetting(s);
+    var texture = computeTextureShading(grid.elev, land, grid.width, grid.height,
+      getRowCellSizes(grid), s.exaggeration, s.textureDetail, maxScale);
+    if (s.textureGainSlope > 0) {
+      applyTextureGain(texture, grid.elev, land, grid.width, grid.height, grid.cellWidths,
+        grid.cellHeights, s.textureGainSlope, maxScale);
+    }
+    return texture;
   }
 
   function getTextureScaleSetting(s) {
@@ -1279,21 +1394,20 @@
 
   // Combines the fields of computeShadingFields() into signed tones, pixel by
   // pixel, apart from removeThinHighlights(), which reaches one pixel. The
-  // fields are not modified.
+  // fields are not modified. Without the sky fields (a draft of the hillshade
+  // panel), the terrain is lit as if open to the sky everywhere.
   // @grid the grid the fields were computed on
   function combineShadingFields(fields, grid, s) {
-    var elev = grid.elev, valid = grid.valid;
-    var shade = fields.shade, land, tones;
-    land = s.ambient > 0 || s.texture > 0 ? getLandMask(grid, s) : valid;
+    var valid = grid.valid;
+    var land = getLandMask(grid, s);
+    var light = combineAmbientLight(Float32Array.from(fields.shade), fields.sky, fields.skyTilt,
+      land, s.ambient);
+    var tones;
     if (s.aerial > 0) {
-      shade = applyAerialPerspective(Float32Array.from(shade), elev, valid, s.aerial, s.aerialRange);
+      applyAerialPerspective(light, grid.elev, valid, s.aerial, s.aerialRange);
     }
-    tones = getHillshadeTones(shade, valid, s.style, s.toneOpts);
-    if (s.ambient > 0) {
-      applyAmbientTones(tones, fields.openness, land, s.ambient,
-        getToneMaxOpacity(s.style, s.toneOpts));
-    }
-    // after the tone curve, so max-opacity= and gamma= don't affect it
+    tones = getAmbientTones(light, valid, s.style, s.toneOpts);
+    // after the tone curve, so max-opacity= doesn't affect it
     if (s.texture > 0) {
       applyTextureTones(tones, fields.texture, land,
         s.texture, Math.min(1, s.texture * s.textureHighlights));

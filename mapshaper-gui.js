@@ -30431,6 +30431,12 @@
   //   (light from the south) are at its ends
   // - the shadow and highlight colors are derived from the base color (with
   //   its hue), as the command derives them, or chosen
+  // - the colors are the ramp's under the default light, so that a chosen color
+  //   changes with the light as a derived one does: base_color is the ramp's
+  //   base color (flat ground at 45 degrees), and shadow_color a chosen shadow
+  //   color before high-relief= darkens it. The color fields show the
+  //   colors under the panel's light, which the command gets (see
+  //   getShownHillshadeColors()).
   // - below_zero is 'shade' or 'flatten', which writes min-elevation=0
 
   var HILLSHADE_LIGHTINGS = [
@@ -30456,14 +30462,16 @@
   // @fields the slider changes the fields of shading, which take longer to
   //   compute than the settings that combine them (see computeShadingFields())
   // @snap distance from the default within which the slider settles on it
+  // @scale optional: the setting is @scale to the power of the slider's
+  //   position (min, max, step and snap are positions; value is the setting)
   var HILLSHADE_SLIDERS = [
     {name: 'azimuth', label: 'Azimuth', section: 'light', min: 135, max: 495, step: 1, value: 315, snap: 3, fields: true},
     {name: 'altitude', label: 'Altitude', section: 'light', min: 10, max: 80, step: 1, value: 45, snap: 1, fields: true},
     {name: 'exaggeration', label: 'Exaggeration', section: 'terrain', min: -2, max: 2, step: 0.05, value: 0, snap: 0.05, fields: true},
-    {name: 'ambient', label: 'Ambient', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5},
+    {name: 'high_relief', label: 'High relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5},
+    {name: 'low_relief', label: 'Low relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5, fields: true},
     {name: 'texture', label: 'Texture', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
-    {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
-    {name: 'gamma', label: 'Gamma', section: 'effects', min: 0.3, max: 1.5, step: 0.01, value: 0.7}
+    {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0}
   ];
 
   // null is a color derived from the base color
@@ -30485,24 +30493,101 @@
 
   var COMPASS_POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
+  // typed_colors: color setting -> {hex, key}, the colors as typed or picked,
+  // which are shown as long as the settings they depend on are unchanged (see
+  // getColorKey()), rather than the colors they give, which can differ by
+  // rounding
   function getDefaultHillshadeSettings() {
-    var settings = {lighting: 'balanced', smoothing: 0, below_zero: 'shade'};
+    var settings = {lighting: 'balanced', smoothing: 0, below_zero: 'shade', typed_colors: {}};
     HILLSHADE_SLIDERS.forEach(function(slider) {
       settings[slider.name] = slider.value;
     });
     return Object.assign(settings, DEFAULT_HILLSHADE_COLORS);
   }
 
+  // The colors of the color fields: flat open ground's, and the ramp's shadow
+  // and highlight colors, under the panel's light
+  // Returns {base_color, shadow_color, highlight_color}, as hex
+  function getShownHillshadeColors(settings) {
+    var shown = internal.getOpaqueHillshadeColors(getLightOptions(settings), settings.base_color,
+      getShownShadowColor(settings), settings.highlight_color);
+    var typed = settings.typed_colors || {};
+    var key = getColorKey(settings);
+    Object.keys(typed).forEach(function(name) {
+      if (typed[name].key == key) shown[name] = typed[name].hex;
+    });
+    return shown;
+  }
+
+  // The settings that change for a color field to show @hex (null for a
+  // derived color)
+  function getHillshadeColorChange(settings, name, hex) {
+    var change = {};
+    var typed = Object.assign({}, settings.typed_colors);
+    var next;
+    if (!hex) {
+      change[name] = null;
+    } else if (name == 'base_color') {
+      change[name] = internal.findHillshadeRampBase(getLightOptions(settings), hex,
+        getShownShadowColor(settings), settings.highlight_color);
+    } else if (name == 'shadow_color') {
+      change[name] = internal.formatColor(internal.darkenAmbientShadow(internal.parseColor(hex), settings.high_relief, true));
+    } else {
+      change[name] = hex;
+    }
+    delete typed[name];
+    next = Object.assign({}, settings, change, {typed_colors: typed});
+    // a color the ramp can't give (see findRampBaseColor()) shows as the
+    // nearest it can
+    if (hex && colorsAreNear(getShownHillshadeColors(next)[name], hex)) {
+      typed[name] = {hex: hex, key: getColorKey(next)};
+    }
+    change.typed_colors = typed;
+    return change;
+  }
+
+  function colorsAreNear(hex1, hex2) {
+    var a = internal.parseColor(hex1), b = internal.parseColor(hex2);
+    return Math.abs(a.r - b.r) <= 1 && Math.abs(a.g - b.g) <= 1 && Math.abs(a.b - b.b) <= 1;
+  }
+
+  // a chosen shadow color under the panel's light
+  function getShownShadowColor(settings) {
+    return settings.shadow_color ?
+      internal.formatColor(internal.darkenAmbientShadow(internal.parseColor(settings.shadow_color), settings.high_relief)) :
+      null;
+  }
+
+  // The options the shown colors depend on
+  function getLightOptions(settings) {
+    return {azimuth: getCompassDegrees(settings.azimuth), altitude: settings.altitude,
+      lighting: settings.lighting, high_relief: settings.high_relief};
+  }
+
+  // The settings the shown colors depend on, apart from the azimuth, which
+  // changes them only by rounding
+  function getColorKey(settings) {
+    return JSON.stringify([settings.altitude, settings.lighting, settings.high_relief,
+      settings.base_color, settings.shadow_color, settings.highlight_color]);
+  }
+
   function getHillshadeSlider(name) {
     return HILLSHADE_SLIDERS.find(function(slider) { return slider.name == name; }) || null;
   }
 
-  // A value from a slider, rounded to its step and settled on the default if
-  // it is close
-  function getHillshadeSliderValue(slider, val) {
-    var v = Math.round(val / slider.step) * slider.step;
-    if (slider.snap && Math.abs(v - slider.value) < slider.snap) v = slider.value;
-    return +v.toFixed(2);
+  // The setting at a slider's position @pos, rounded to its step and settled on
+  // the default if it is close
+  function getHillshadeSliderValue(slider, pos) {
+    var v = Math.round(pos / slider.step) * slider.step;
+    var def = getHillshadeSliderPosition(slider, slider.value);
+    if (slider.snap && Math.abs(v - def) < slider.snap) v = def;
+    return +(slider.scale ? Math.pow(slider.scale, v) : v).toFixed(2);
+  }
+
+  // The position of a slider that gives the setting @val
+  function getHillshadeSliderPosition(slider, val) {
+    if (!slider.scale) return val;
+    return val > 0 ? Math.max(slider.min, Math.min(slider.max, Math.log(val) / Math.log(slider.scale))) : slider.min;
   }
 
   // e.g. "315° NW"
@@ -30537,15 +30622,16 @@
     var defaults = getDefaultHillshadeSettings();
     var opts = {};
     var azimuth = getCompassDegrees(settings.azimuth);
-    var shadow = settings.shadow_color, highlight = settings.highlight_color;
+    var shadow = settings.shadow_color, highlight = settings.highlight_color, shown;
     if (settings.base_color == defaults.base_color && !shadow && !highlight) {
       opts.opaque = true;
     } else {
       // base-color= implies opaque; a shadow or highlight color without it
       // would put the base between them
-      opts.base_color = settings.base_color;
-      if (shadow) opts.shadow_color = shadow;
-      if (highlight) opts.highlight_color = highlight;
+      shown = getShownHillshadeColors(settings);
+      opts.base_color = shown.base_color;
+      if (shadow) opts.shadow_color = shown.shadow_color;
+      if (highlight) opts.highlight_color = shown.highlight_color;
     }
     if (azimuth != getCompassDegrees(defaults.azimuth)) opts.azimuth = azimuth;
     ['altitude', 'lighting'].forEach(function(key) {
@@ -30556,7 +30642,7 @@
     }
     if (settings.smoothing != defaults.smoothing) opts.smoothing = settings.smoothing;
     if (settings.below_zero == 'flatten') opts.min_elevation = 0;
-    ['ambient', 'texture', 'aerial', 'gamma'].forEach(function(key) {
+    ['high_relief', 'low_relief', 'texture', 'aerial'].forEach(function(key) {
       if (settings[key] != defaults[key]) opts[key] = settings[key];
     });
     return opts;
@@ -30588,16 +30674,6 @@
   // work that takes longer than this shows a spinner
   var BUSY_DELAY = 250;
 
-  // The shadow and highlight colors derived from a base color, as -hillshade derives them
-  var derivedColorFns = {
-    shadow: function(baseHex) {
-      return internal.formatColor(internal.getHillshadeShadowColor(internal.parseColor(baseHex), 1, null));
-    },
-    highlight: function(baseHex) {
-      return internal.formatColor(internal.getHillshadeHighlightColor(internal.parseColor(baseHex), 1, null));
-    }
-  };
-
   // The 'hillshade' mode: controls that preview an opaque -hillshade on an
   // elevation raster. The map shows the hillshade in place of the elevation
   // layer, which is not changed until Apply runs -hillshade, which is what goes
@@ -30607,7 +30683,7 @@
   // The panel reads the elevations once, and keeps what takes time to compute:
   // the smoothed terrain for each smoothing level and Bathymetry setting, and
   // the fields of shading (see computeShadingFields()), which depend only on the
-  // light, the exaggeration and the terrain. Other settings recombine the
+  // light, the exaggeration, Low relief and the terrain. Other settings recombine the
   // fields. While a slider is dragged, the part of the raster in view is shaded
   // at full resolution, or if that's more than WINDOW_MAX_PIXELS, a box of that
   // many pixels in the middle of the view, drawn over the last full image (see
@@ -30740,8 +30816,9 @@
     }
 
     // A drag in the picker previews on the map, as a drag of a slider does.
-    // A derived color shows "auto" in its field, and the picker has an Auto
-    // button that goes back to it (as a blank field or a typed "auto" does).
+    // The field shows the color under the current light, chosen or derived; a
+    // derived color's picker has an Auto button that goes back to deriving it
+    // (as a blank field or a typed "auto" does).
     function addColorRow(parentEl, o) {
       var row = El('div').addClass('label-style-row raster-tone-slider-row raster-blend-color-row').appendTo(parentEl);
       var control = {row: row};
@@ -30756,25 +30833,25 @@
           var str = control.input.node().value.trim();
           var hex = toSixDigitHex(str);
           if (hex) {
-            setSetting(o.name, hex.toLowerCase(), true);
+            setColor(o.name, hex.toLowerCase(), true);
           } else if (o.derived && (str === '' || str.toLowerCase() == 'auto') && settings[o.name]) {
-            setSetting(o.name, null, true);
+            setColor(o.name, null, true);
           }
-          showColor(o.name);
+          showColor(o.name, getShownHillshadeColors(settings));
           releaseFocus();
         });
       makeColorField(row, control.chit, control.input);
       settingPicker = true;
       control.picker = new ColorPicker(row, {
         buttons: o.derived ? [{label: 'Auto', onClick: function() {
-          if (settings[o.name]) setSetting(o.name, null, true);
+          if (settings[o.name]) setColor(o.name, null, true);
         }}] : [],
         presetRows: layerColorPresetRows,
         onPreview: function(hex) {
-          if (!settingPicker) setSetting(o.name, hex.toLowerCase(), false);
+          if (!settingPicker) setColor(o.name, hex.toLowerCase(), false);
         },
         onChange: function(hex) {
-          setSetting(o.name, hex.toLowerCase(), true);
+          setColor(o.name, hex.toLowerCase(), true);
         }
       });
       settingPicker = false;
@@ -30785,7 +30862,18 @@
     //   rather than part of a drag
     // @btn the button that made the change, if any
     function setSetting(key, val, exact, btn) {
-      settings[key] = val;
+      var change = {};
+      change[key] = val;
+      changeSettings(change, exact, btn);
+    }
+
+    // @hex the color the field is to show, or null for a derived color
+    function setColor(name, hex, exact) {
+      changeSettings(getHillshadeColorChange(settings, name, hex), exact);
+    }
+
+    function changeSettings(change, exact, btn) {
+      Object.assign(settings, change);
       busyButton = btn || null;
       if (state) state.version++;
       updateControls();
@@ -30793,13 +30881,14 @@
     }
 
     function updateControls() {
+      var shown = getShownHillshadeColors(settings);
       HILLSHADE_SLIDERS.forEach(function(slider) {
         var control = sliderControls[slider.name];
-        control.input.node().value = settings[slider.name];
+        control.input.node().value = getHillshadeSliderPosition(slider, settings[slider.name]);
         showSliderValue(slider);
       });
       HILLSHADE_COLOR_ROWS.forEach(function(o) {
-        showColor(o.name);
+        showColor(o.name, shown);
       });
       Object.keys(buttonGroups).forEach(function(key) {
         Object.keys(buttonGroups[key]).forEach(function(val) {
@@ -30819,14 +30908,14 @@
         state ? state.autoExaggeration : 1));
     }
 
-    function showColor(name) {
+    // @shown from getShownHillshadeColors()
+    function showColor(name, shown) {
       var control = colorControls[name];
-      var o = HILLSHADE_COLOR_ROWS.find(function(o) { return o.name == name; });
-      var hex = settings[name] || derivedColorFns[o.derived](settings.base_color);
+      var hex = shown[name];
       settingPicker = true;
       control.picker.setColor(hex);
       settingPicker = false;
-      control.input.node().value = settings[name] ? hex : 'auto';
+      control.input.node().value = hex;
       control.chit.css('background-color', hex);
     }
 
@@ -30965,10 +31054,12 @@
     function getFieldKeys(shading) {
       var s = shading.settings;
       var terrainKey = getTerrainKey(shading);
+      var skyKey = [terrainKey, s.azimuth, s.exaggeration].join(',');
       return {
-        shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration].join(','),
-        openness: s.ambient > 0 ? [terrainKey, s.exaggeration].join(',') : null,
-        texture: s.texture > 0 ? [terrainKey, s.exaggeration].join(',') : null
+        shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration, s.lowRelief].join(','),
+        texture: s.texture > 0 ? [terrainKey, s.exaggeration].join(',') : null,
+        sky: skyKey,
+        skyTilt: skyKey
       };
     }
 
@@ -31063,8 +31154,8 @@
       var result;
       if (needs.length > 0) {
         result = await internal.runShadingFieldsStage(grid, Object.assign({}, s, {
-          ambient: needs.includes('openness') ? s.ambient : 0,
-          texture: needs.includes('texture') ? s.texture : 0
+          texture: needs.includes('texture') ? s.texture : 0,
+          skipSky: !needs.includes('sky')
         }), {});
         needs.forEach(function(name) {
           st.fields[name] = {key: keys[name], data: result[name]};
@@ -31072,9 +31163,18 @@
       }
       return {
         shade: st.fields.shade.data,
-        openness: keys.openness ? st.fields.openness.data : null,
-        texture: keys.texture ? st.fields.texture.data : null
+        texture: keys.texture ? st.fields.texture.data : null,
+        sky: st.fields.sky.data,
+        skyTilt: st.fields.skyTilt.data
       };
+    }
+
+    // Settings for combining the fields of a draft, without the effects whose
+    // fields it lacks (combineShadingFields() does without the sky fields)
+    function getDraftSettings(s, current) {
+      return Object.assign({}, s, {
+        texture: current.texture ? s.texture : 0
+      });
     }
 
     // The preview while a slider is dragged. Full-size work waits until the
@@ -31095,7 +31195,7 @@
 
     // The part of the raster in view, or a box of WINDOW_MAX_PIXELS in the
     // middle of it, shaded at full resolution over the last full image. A
-    // slider that changes the light or the exaggeration reshades the box; the
+    // slider that changes the light, the exaggeration or Low relief reshades the box; the
     // other fields are copied from the latest ones, even if they were computed
     // for another exaggeration. A field that hasn't been computed is left out
     // until renderExact() has computed it.
@@ -31106,7 +31206,7 @@
       var reach, tile, grid, current, tones, core, rgba;
       if (!win) return;
       // the shading reach without the fields, which are copied
-      reach = internal.getShadingReach(Object.assign({}, s, {ambient: 0, texture: 0}));
+      reach = internal.getShadingReach(Object.assign({}, s, {texture: 0, skipSky: true}));
       tile = {
         xa: Math.max(0, win.x0 - reach), ya: Math.max(0, win.y0 - reach),
         xb: Math.min(full.width, win.x1 + reach), yb: Math.min(full.height, win.y1 + reach)
@@ -31122,18 +31222,14 @@
       current = {
         shade: st.fields.shade && st.fields.shade.key == keys.shade ?
           cropArray(st.fields.shade.data, full.width, tile) :
-          internal.computeShadingFields(grid, Object.assign({}, s, {ambient: 0, texture: 0})).shade
+          internal.computeShadeField(grid, s)
       };
-      ['openness', 'texture'].forEach(function(name) {
+      ['texture', 'sky', 'skyTilt'].forEach(function(name) {
         var o = st.fields[name];
         if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
         current[name] = cropArray(o.data, full.width, tile);
       });
-      s = Object.assign({}, s, {
-        ambient: current.openness ? s.ambient : 0,
-        texture: current.texture ? s.texture : 0
-      });
-      tones = internal.combineShadingFields(current, grid, s);
+      tones = internal.combineShadingFields(current, grid, getDraftSettings(s, current));
       core = {xa: win.x0 - tile.xa, ya: win.y0 - tile.ya, xb: win.x1 - tile.xa, yb: win.y1 - tile.ya};
       rgba = internal.writeHillshadeRgba(cropArray(tones, grid.width, core),
         grid.valid ? cropArray(grid.valid, grid.width, core) : null, shading.style, shading.colors);
@@ -31150,7 +31246,7 @@
     // An image made from reduced copies of the smoothed terrain and the fields,
     // while a slider is dragged on a map that shows the raster in other
     // coordinates, where a box of the raster wouldn't be a box on the map.
-    // A slider that changes the light or the exaggeration reshades the reduced
+    // A slider that changes the light, the exaggeration or Low relief reshades the reduced
     // terrain; the other fields are reduced copies of the latest ones, as in
     // renderWindowDraft().
     function renderReducedDraft(st, shading, full) {
@@ -31161,29 +31257,25 @@
       grid = st.draftFactor > 1 ?
         reduced[shading.smoothing] || (reduced[shading.smoothing] = reduceGrid(full, st.draftFactor)) : full;
       current = {shade: getDraftShade(st, grid, shading, keys.shade)};
-      ['openness', 'texture'].forEach(function(name) {
+      ['texture', 'sky', 'skyTilt'].forEach(function(name) {
         var o = st.fields[name];
         if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
         current[name] = getDraftField(st, name, o.data);
       });
-      s = Object.assign({}, s, {
-        ambient: current.openness ? s.ambient : 0,
-        texture: current.texture ? s.texture : 0
-      });
       showPreview(st, makePreviewRaster(st.terrain.source, internal.writeHillshadeRgba(
-        internal.combineShadingFields(current, grid, s), grid.valid, shading.style, shading.colors),
-        st.draftFactor), null);
+        internal.combineShadingFields(current, grid, getDraftSettings(s, current)), grid.valid,
+        shading.style, shading.colors), st.draftFactor), null);
     }
 
+    // The shade field, reshaded on the reduced terrain
     function getDraftShade(st, grid, shading, key) {
-      var s = shading.settings;
       var o = st.draftFields.shade;
       if (st.draftFactor == 1 && st.fields.shade && st.fields.shade.key == key) {
         return st.fields.shade.data;
       }
       if (!o || o.key != key) {
-        o = st.draftFields.shade = {key: key, data: internal.computeHillshade(grid.elev, grid.valid,
-          grid.width, grid.height, grid.cellWidths, grid.cellHeights, s.lights, s.exaggeration)};
+        o = st.draftFields.shade = {key: key,
+          data: internal.computeShadeField(grid, Object.assign({}, shading.settings, {lightAdjust: 0}))};
       }
       return o.data;
     }
