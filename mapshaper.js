@@ -14441,19 +14441,22 @@
     }
   }
 
-  // Assumes conformal projections; consider returning average of vertical and
-  // horizontal scale factors.
+  // Measured along the x axis, which is the scale everywhere in a conformal
+  // projection; in others (e.g. equal-area ones) the scale along y can differ.
   // x, y: a point location in projected coordinates
+  // vertical (optional): measure along the y axis instead
   // Returns k, the ratio of coordinate distance to distance on the ground
   // Returns NaN if the scale factor can't be calculated, e.g. if a CRS without
   // an inverse has no location at x, y (such as a gap in an interrupted projection)
-  function getScaleFactorAtXY(x, y, crs) {
+  function getScaleFactorAtXY(x, y, crs, vertical) {
     var meters = 1;
-    var lp, lp2, k;
+    var lp, lp2, k, p;
+    vertical = !!vertical;
     if (isInvertibleCRS(crs)) {
       lp = mproj$1.pj_inv_deg({x: x, y: y}, crs);
-      lp2 = mproj$1.pj_inv_deg({x: x + meters / crs.to_meter, y: y}, crs);
-    } else if (numericScaleCache.crs == crs && numericScaleCache.x === x && numericScaleCache.y === y) {
+      lp2 = mproj$1.pj_inv_deg(offsetXY(x, y, meters / crs.to_meter, vertical), crs);
+    } else if (numericScaleCache.crs == crs && numericScaleCache.x === x && numericScaleCache.y === y &&
+        numericScaleCache.vertical === vertical) {
       return numericScaleCache.k;
     } else {
       // Forward projections can be noisy at the scale of centimeters (Markley's
@@ -14461,16 +14464,23 @@
       // to be accurate to a meter, over a 10 km step: k is good to about 1e-4.
       meters = 10000;
       lp = invertNumerically(x, y, crs, null, 1 / crs.to_meter);
-      lp2 = lp && invertNumerically(x + meters / crs.to_meter, y, crs, lp, 1 / crs.to_meter);
+      p = offsetXY(x, y, meters / crs.to_meter, vertical);
+      lp2 = lp && invertNumerically(p.x, p.y, crs, lp, 1 / crs.to_meter);
       k = lp2 ? meters / geom.greatCircleDistance(lp.lam, lp.phi, lp2.lam, lp2.phi) : NaN;
       // the GUI asks again on every redraw of the map
-      numericScaleCache = {crs: crs, x: x, y: y, k: k};
+      numericScaleCache = {crs: crs, x: x, y: y, vertical: vertical, k: k};
       return k;
     }
     return meters / geom.greatCircleDistance(lp.lam, lp.phi, lp2.lam, lp2.phi);
   }
 
   var numericScaleCache = {};
+
+  // A vertical step goes toward y = 0, so that it stays inside projections
+  // whose edge is a pole line
+  function offsetXY(x, y, d, vertical) {
+    return vertical ? {x: x, y: y > 0 ? y - d : y + d} : {x: x + d, y: y};
+  }
 
   // Finds the lng/lat location of projected point x, y using only the forward
   // projection, for a CRS that has no inverse.
@@ -92752,6 +92762,46 @@ ${css.join('\n')}
     };
   }
 
+  // Blurs each row whose pixels are much narrower on the ground than they are
+  // tall, in place, so that its detail along the row is no finer than the
+  // spacing of the rows. Otherwise, as near the poles of an equal-area world
+  // projection, each row resolves relief that its neighbors don't, and shades
+  // as noise. The blur matches a box as wide as a pixel is tall.
+  // @cellWidths, @cellHeights per-row ground size of a pixel
+  function matchRowResolution(elev, valid, width, height, cellWidths, cellHeights) {
+    var row = new Float64Array(width);
+    var y, x, i, j, r, sigma, radius, weights, sum, wsum, k, v;
+    for (y = 0; y < height; y++) {
+      r = cellWidths[y] > 0 ? cellHeights[y] / cellWidths[y] : Infinity;
+      if (!(r > MIN_ROW_FILTER_RATIO)) continue;
+      r = Math.min(r, MAX_ROW_FILTER_RATIO);
+      sigma = Math.sqrt((r * r - 1) / 12);
+      radius = Math.ceil(sigma * 3);
+      weights = new Float64Array(radius + 1);
+      for (k = 0; k <= radius; k++) weights[k] = Math.exp(-k * k / (2 * sigma * sigma));
+      i = y * width;
+      for (x = 0; x < width; x++) row[x] = elev[i + x];
+      for (x = 0; x < width; x++) {
+        if (valid && !valid[i + x]) continue;
+        sum = 0;
+        wsum = 0;
+        for (k = -radius; k <= radius; k++) {
+          j = x + k;
+          if (j < 0 || j >= width || valid && !valid[i + j]) continue;
+          v = weights[k < 0 ? -k : k];
+          sum += row[j] * v;
+          wsum += v;
+        }
+        elev[i + x] = sum / wsum;
+      }
+    }
+  }
+
+  // Pixels up to this much taller than wide are left alone
+  var MIN_ROW_FILTER_RATIO = 1.5;
+  // Rows beyond the edge of a projection can have pixels of no width
+  var MAX_ROW_FILTER_RATIO = 64;
+
   // Raises elevations below @min to @min, in place. Returns a mask of the
   // raised pixels, or null if none were raised.
   function raiseLowElevations(elev, valid, min) {
@@ -93367,6 +93417,7 @@ ${css.join('\n')}
     getTextureShadingReach: getTextureShadingReach,
     getToneMaxOpacity: getToneMaxOpacity,
     isOpaqueHillshade: isOpaqueHillshade,
+    matchRowResolution: matchRowResolution,
     raiseLowElevations: raiseLowElevations,
     removeThinHighlights: removeThinHighlights,
     renderHillshadeRgba: renderHillshadeRgba,
@@ -95747,6 +95798,7 @@ ${css.join('\n')}
     unitMeters = getElevationScale(lyr, source, band, valid, cells,
       'its relief was scaled to a typical steepness', 'To adjust it, use exaggeration=. To shade it to scale');
     elev = readElevationBand(source, band, unitMeters);
+    matchRowResolution(elev, valid, source.width, source.height, cells.widths, cells.heights);
     if (opts.min_elevation != null) {
       // min-elevation= is in the raster's own units, like the values -info shows
       minElevation = opts.min_elevation * unitMeters;
@@ -96210,7 +96262,9 @@ ${css.join('\n')}
   }
 
   // Ground size of a pixel in meters, for each row: the size in map units,
-  // converted to meters and corrected by the projection's scale factor.
+  // converted to meters and corrected by the projection's scale factors along x
+  // and y at the center of the row, which differ in non-conformal projections.
+  // Shear away from the central meridian isn't corrected.
   // A size given with pixel-size= at import takes the place of a CRS.
   // Returns {widths, heights, median, unknown}; unknown is true for a raster in
   // pixel coordinates, whose sizes are in pixels.
@@ -96224,7 +96278,7 @@ ${css.join('\n')}
     var centerX = (bbox[0] + bbox[2]) / 2;
     var unitMeters = grid.horizontalUnitMeters > 0 ? grid.horizontalUnitMeters : null;
     var unknown = !crs && !unitMeters && !!grid.pixelCoordinates;
-    var y, rowY, k, lastK, kx;
+    var y, rowY, k, lastK, ky, lastKy, kx;
     if (!crs && !unitMeters && !unknown) {
       warnOnce('The raster\'s coordinate system is unknown; assuming that its coordinates are in meters');
     }
@@ -96244,10 +96298,17 @@ ${css.join('\n')}
         k = getScaleFactorAtXY(centerX, rowY, crs);
         if (!(k > 0 && isFinite(k))) k = lastK || 1;
         lastK = k;
+        ky = getScaleFactorAtXY(centerX, rowY, crs, true);
+        if (!(ky > 0 && isFinite(ky))) ky = lastKy || NaN;
+        lastKy = ky;
         widths[y] = unitsX * crs.to_meter / k;
-        heights[y] = unitsY * crs.to_meter / k;
+        heights[y] = unitsY * crs.to_meter / ky;
       }
     }
+    // rows beyond the edge of a projection (e.g. past a pole line) before the
+    // first row with a scale factor along y take that row's height
+    for (y = 0; y < h && !(heights[y] > 0); y++);
+    heights.fill(y < h ? heights[y] : unitsY * (crs ? crs.to_meter || 1 : 1), 0, y);
     return {widths: widths, heights: heights, median: getMedian$1(widths), unknown: unknown};
   }
 
@@ -118117,7 +118178,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.15";
+  var version = "0.8.16";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
