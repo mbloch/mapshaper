@@ -17,7 +17,7 @@
 // - the colors are the ramp's under the default light, so that a chosen color
 //   changes with the light as a derived one does: base_color is the ramp's
 //   base color (flat ground at 45 degrees), and shadow_color a chosen shadow
-//   color before ambient= darkens it. The color fields show the
+//   color before high-relief= darkens it. The color fields show the
 //   colors under the panel's light, which the command gets (see
 //   getShownHillshadeColors()).
 // - below_zero is 'shade' or 'flatten', which writes min-elevation=0
@@ -52,10 +52,10 @@ export var HILLSHADE_SLIDERS = [
   {name: 'azimuth', label: 'Azimuth', section: 'light', min: 135, max: 495, step: 1, value: 315, snap: 3, fields: true},
   {name: 'altitude', label: 'Altitude', section: 'light', min: 10, max: 80, step: 1, value: 45, snap: 1, fields: true},
   {name: 'exaggeration', label: 'Exaggeration', section: 'terrain', min: -2, max: 2, step: 0.05, value: 0, snap: 0.05, fields: true},
-  {name: 'ambient', label: 'Ambient', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5},
+  {name: 'high_relief', label: 'High relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5},
+  {name: 'low_relief', label: 'Low relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5, fields: true},
   {name: 'texture', label: 'Texture', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
-  {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
-  {name: 'gamma', label: 'Gamma', section: 'effects', min: -1, max: 1, step: 0.01, value: 1, scale: 3, snap: 0.02}
+  {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0}
 ];
 
 // null is a color derived from the base color
@@ -115,7 +115,7 @@ export function getHillshadeColorChange(settings, name, hex) {
     change[name] = internal.findHillshadeRampBase(getLightOptions(settings), hex,
       getShownShadowColor(settings), settings.highlight_color);
   } else if (name == 'shadow_color') {
-    change[name] = internal.formatColor(internal.darkenAmbientShadow(internal.parseColor(hex), settings.ambient, true));
+    change[name] = internal.formatColor(internal.darkenAmbientShadow(internal.parseColor(hex), settings.high_relief, true));
   } else {
     change[name] = hex;
   }
@@ -138,20 +138,20 @@ function colorsAreNear(hex1, hex2) {
 // a chosen shadow color under the panel's light
 function getShownShadowColor(settings) {
   return settings.shadow_color ?
-    internal.formatColor(internal.darkenAmbientShadow(internal.parseColor(settings.shadow_color), settings.ambient)) :
+    internal.formatColor(internal.darkenAmbientShadow(internal.parseColor(settings.shadow_color), settings.high_relief)) :
     null;
 }
 
 // The options the shown colors depend on
 function getLightOptions(settings) {
   return {azimuth: getCompassDegrees(settings.azimuth), altitude: settings.altitude,
-    lighting: settings.lighting, gamma: settings.gamma, ambient: settings.ambient};
+    lighting: settings.lighting, high_relief: settings.high_relief};
 }
 
 // The settings the shown colors depend on, apart from the azimuth, which
 // changes them only by rounding
 function getColorKey(settings) {
-  return JSON.stringify([settings.altitude, settings.lighting, settings.gamma, settings.ambient,
+  return JSON.stringify([settings.altitude, settings.lighting, settings.high_relief,
     settings.base_color, settings.shadow_color, settings.highlight_color]);
 }
 
@@ -226,7 +226,7 @@ export function getHillshadeOptions(settings, autoExaggeration) {
   }
   if (settings.smoothing != defaults.smoothing) opts.smoothing = settings.smoothing;
   if (settings.below_zero == 'flatten') opts.min_elevation = 0;
-  ['ambient', 'texture', 'aerial', 'gamma'].forEach(function(key) {
+  ['high_relief', 'low_relief', 'texture', 'aerial'].forEach(function(key) {
     if (settings[key] != defaults[key]) opts[key] = settings[key];
   });
   return opts;

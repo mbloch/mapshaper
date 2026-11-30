@@ -10,8 +10,8 @@ import {
   writeHillshadeRgba,
   DEFAULT_ALTITUDE,
   DEFAULT_AZIMUTH,
-  DEFAULT_GAMMA,
   DEFAULT_LIGHTING,
+  DEFAULT_LOW_RELIEF,
   getAutoExaggeration,
   getFittedVerticalScale,
   getFlatGroundTone,
@@ -153,6 +153,7 @@ export function getHillshadeShading(opts, terrain) {
   var smoothing = opts.smoothing == null ? 0 : parseSmoothingLevel(opts.smoothing, 'smoothing=', 0);
   var setup = getHillshadeToneSetup(opts, style);
   var ambient = setup.ambient, toneOpts = setup.toneOpts;
+  var lowRelief = opts.low_relief >= 0 ? opts.low_relief : DEFAULT_LOW_RELIEF;
   var stops = null, colors, flat, exaggeration, params;
   colors = {
     shadow: readToneColor(opts.shadow_color, 'shadow-color'),
@@ -171,7 +172,6 @@ export function getHillshadeShading(opts, terrain) {
     lighting: setup.lighting, exaggeration: exaggeration,
     max_opacity: stops ? null : toneOpts.maxOpacity,
     highlights: stops ? null : toneOpts.highlightRatio,
-    gamma: toneOpts.gamma,
     // the opaque style's colors as used, including derived ones; base_color
     // is flat ground's, ramp_base_color the ramp's (see findRampBaseColor())
     shadow_color: stops ? opts.shadow_color || formatColor(stops.shadow) : opts.shadow_color || null,
@@ -180,7 +180,7 @@ export function getHillshadeShading(opts, terrain) {
     ramp_base_color: stops ? formatColor(stops.base) : null,
     min_elevation: opts.min_elevation != null ? opts.min_elevation : null,
     smoothing: smoothing,
-    light_adjust: opts.light_adjust || 0, ambient: ambient,
+    light_adjust: opts.light_adjust || 0, high_relief: ambient, low_relief: lowRelief,
     texture: opts.texture || 0,
     texture_detail: opts.texture > 0 ? opts.texture_detail || DEFAULT_TEXTURE_DETAIL : null,
     texture_highlights: opts.texture > 0 ? opts.texture_highlights || 0 : null,
@@ -195,6 +195,7 @@ export function getHillshadeShading(opts, terrain) {
       lights: setup.lights,
       azimuth: setup.azimuth,
       exaggeration: exaggeration,
+      lowRelief: lowRelief,
       lightAdjust: opts.light_adjust || 0,
       ambient: ambient,
       aerial: opts.aerial || 0,
@@ -215,7 +216,7 @@ export function getHillshadeShading(opts, terrain) {
 //   (see getHillshadeTones()) without basePosition, which depends on the colors
 function getHillshadeToneSetup(opts, style) {
   var altitude = opts.altitude >= 0 ? opts.altitude : DEFAULT_ALTITUDE;
-  var ambient = opts.ambient >= 0 ? opts.ambient : DEFAULT_AMBIENT;
+  var ambient = opts.high_relief >= 0 ? opts.high_relief : DEFAULT_AMBIENT;
   var azimuth = opts.azimuth == null ? DEFAULT_AZIMUTH : opts.azimuth;
   var lighting = opts.lighting || DEFAULT_LIGHTING;
   var lights, toneOpts;
@@ -229,7 +230,6 @@ function getHillshadeToneSetup(opts, style) {
     maxOpacity: opts.max_opacity >= 0 ? opts.max_opacity :
       Math.min(1, Math.round(getDefaultMaxOpacity(style) * (1 + getAmbientDarkening(ambient)) * 100) / 100),
     highlightRatio: opts.highlights >= 0 ? opts.highlights : getDefaultHighlightRatio(),
-    gamma: opts.gamma > 0 ? opts.gamma : DEFAULT_GAMMA,
     maxShade: getHillshadeMaxShade(lights)
   };
   setAltitudeToneOpts(toneOpts, style, altitude == DEFAULT_ALTITUDE ? null :
@@ -473,9 +473,6 @@ function validateHillshadeGrid(grid, opts) {
   if (opts.highlights != null && !(opts.highlights >= 0)) {
     stop('highlights= should be 0 or more');
   }
-  if (opts.gamma != null && !(opts.gamma > 0)) {
-    stop('gamma= should be a positive number');
-  }
   if (opts.light_adjust != null && !(opts.light_adjust >= 0 && opts.light_adjust <= 60)) {
     stop('light-adjust= should be from 0 to 60 degrees');
   }
@@ -491,9 +488,9 @@ function validateHillshadeGrid(grid, opts) {
   if (opts.workers != null && !(opts.workers >= 0 && opts.workers <= 64)) {
     stop('workers= should be from 0 to 64');
   }
-  ['ambient', 'aerial', 'texture'].forEach(function(name) {
+  ['high_relief', 'low_relief', 'aerial', 'texture'].forEach(function(name) {
     if (opts[name] != null && !(opts[name] >= 0 && opts[name] <= 1)) {
-      stop(name + '= should be from 0 to 1');
+      stop(name.replace('_', '-') + '= should be from 0 to 1');
     }
   });
 }

@@ -647,7 +647,7 @@ var DEFAULT_HILLSHADE_HIGHLIGHT = {r: 255, g: 255, b: 255};
 // too. A missing shadow color is derived from the base color (see
 // getHillshadeShadowColor()), or #686868 if all three are missing.
 // @shadow, @base, @highlight {r, g, b} or null
-// @ambient optional ambient= setting, which darkens a missing shadow color
+// @ambient optional high-relief= setting, which darkens a missing shadow color
 //   (see getAmbientDarkening())
 // Returns {shadow, base, highlight}, as {r, g, b} objects
 export function getHillshadeRampColors(shadow, base, highlight, ambient) {
@@ -661,7 +661,7 @@ export function getHillshadeRampColors(shadow, base, highlight, ambient) {
   return {shadow: dark, base: mid, highlight: light};
 }
 
-// A shadow color as ambient= darkens it (see getAmbientDarkening())
+// A shadow color as high-relief= darkens it (see getAmbientDarkening())
 // @rgb {r, g, b}
 // @inverse undoes the change instead
 export function darkenAmbientShadow(rgb, ambient, inverse) {
@@ -672,8 +672,8 @@ export function darkenAmbientShadow(rgb, ambient, inverse) {
 
 // How much shading strengthens shadows whose color or opacity is not chosen,
 // as a share of the shadow color's lightness, or of max-opacity=. The same at
-// every ambient= setting, so that ambient= changes only occlusion: shadows
-// that also darkened with ambient= washed out ambient=0 and made ambient=1
+// every high-relief= setting, so that it changes only occlusion: shadows
+// that also darkened with it washed out high-relief=0 and made high-relief=1
 // harsh everywhere, rather than deeper where the terrain is occluded. 0 if
 // @ambient is missing.
 var AMBIENT_SHADOW_DARKENING = 0.075;

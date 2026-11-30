@@ -2205,7 +2205,9 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `smoothing=`  Terrain smoothing level, from 0 (off) to 4 (default is 0). Smoothing removes small landforms and noise while keeping ridges and valleys sharp; higher levels remove larger landforms. Level 1 often looks a little cleaner than no smoothing, especially with high-resolution elevation data. To use the same smoothed terrain for other purposes, such as contours, use [`-smooth-terrain`](#-smooth-terrain) instead.
 
-`ambient=`  How much places that see less of the sky, such as valleys, canyons and hollows, are darkened, 0-1 (default is 0.5). The shading lights the terrain with the sky as well as the sun, like relief rendered in a 3D program such as Blender: the sky is brightest toward the sun, and shaded slopes that see it stay lighter than the valleys below them. At 0.5, a pixel loses the sky light that the terrain hides from it; higher values exaggerate the loss, and lower values reduce it, to none at 0. Open terrain changes little.
+`high-relief=`  How much places with partial views of the sky, such as valleys, mountain slopes and canyons, are darkened, 0-1 (default is 0.5).
+
+`low-relief=`  Strength of shading on gentle terrain, 0-1 (default is 0.5).
 
 `texture=`  Strength of texture shading (after Leland Brown), which darkens drainages, 0-1 (default is 0). It darkens the hillshade evenly, so slopes stay visible in darkened valleys, and can make shadows darker than the shadow color.
 
@@ -2214,8 +2216,6 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 `max-opacity=` `highlights=`  For transparent shading, opacity of the darkest shadows (default is 0.59), and of the brightest highlights relative to it (default is 1).
 
 `shadow-color=` `highlight-color=` `base-color=`  Colors of shadows, highlights and (with `opaque`) flat ground; `base-color=` implies `opaque`. `base-color=` is the color of flat ground under the light of the other options (`altitude=` and `lighting=`). Without it, flat ground is #d7d7d7 lit from 45 degrees, and gets lighter as the light rises and darker as it falls. A color that the shading can't give flat ground (a light color under a low light with a dark `shadow-color=`, say) comes out as close as it can.
-
-`gamma=`  Strength of faint shading, such as the detail of low-relief terrain, relative to major landforms (default is 1). Values below 1 strengthen it, and values above 1 weaken it.
 
 `band=`  Band containing elevation values, numbered from 1 (default is 1).
 

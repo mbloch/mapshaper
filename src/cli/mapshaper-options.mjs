@@ -2866,8 +2866,12 @@ export function getOptionParser() {
     .option('smoothing', {
       describe: 'terrain smoothing level, from 0 (off) to 4 (default is 0)'
     })
-    .option('ambient', {
+    .option('high-relief', {
       describe: 'darkening of places that see less of the sky, such as valleys and canyons, 0-1 (default is 0.5)',
+      type: 'number'
+    })
+    .option('low-relief', {
+      describe: 'strength of shading on gentle slopes, such as low-relief detail beside mountains, 0-1 (default is 0.5)',
       type: 'number'
     })
     .option('light-adjust', {
@@ -2910,10 +2914,6 @@ export function getOptionParser() {
     })
     .option('highlight-color', {
       describe: 'color of highlights (default is white)'
-    })
-    .option('gamma', {
-      describe: 'strength of faint shading, such as low-relief detail; below 1 strengthens it, above 1 weakens it (default is 1)',
-      type: 'number'
     })
     .option('band', {
       describe: 'band containing elevation values (default is 1)',

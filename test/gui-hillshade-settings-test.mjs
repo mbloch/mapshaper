@@ -32,7 +32,7 @@ describe('gui-hillshade-settings.mjs', function () {
   it('defaults are -hillshade opaque\'s defaults, and give a plain -hillshade opaque', async function () {
     var settings = getDefaultHillshadeSettings();
     var d = await getDerivation('-hillshade opaque');
-    ['azimuth', 'altitude', 'lighting', 'ambient', 'gamma',
+    ['azimuth', 'altitude', 'lighting', 'high_relief', 'low_relief',
       'smoothing', 'texture', 'aerial', 'base_color'].forEach(function(key) {
       assert.strictEqual(settings[key], d[key], key);
     });
@@ -41,9 +41,9 @@ describe('gui-hillshade-settings.mjs', function () {
   })
 
   it('changed settings become options', function () {
-    assert.equal(command({lighting: 'soft', smoothing: 2, ambient: 0.3, texture: 0.4, aerial: 0.2, gamma: 0.9,
+    assert.equal(command({lighting: 'soft', smoothing: 2, high_relief: 0.3, low_relief: 0.7, texture: 0.4, aerial: 0.2,
       altitude: 30}),
-    '-hillshade opaque altitude=30 lighting=soft smoothing=2 ambient=0.3 texture=0.4 aerial=0.2 gamma=0.9');
+    '-hillshade opaque altitude=30 lighting=soft smoothing=2 high-relief=0.3 low-relief=0.7 texture=0.4 aerial=0.2');
   })
 
   it('azimuth is written in compass degrees', function () {
@@ -73,7 +73,7 @@ describe('gui-hillshade-settings.mjs', function () {
     var azimuth = getHillshadeSlider('azimuth');
     assert.equal(getHillshadeSliderValue(azimuth, 313), 315);
     assert.equal(getHillshadeSliderValue(azimuth, 310), 310);
-    assert.equal(getHillshadeSliderValue(getHillshadeSlider('ambient'), 0.333), 0.33);
+    assert.equal(getHillshadeSliderValue(getHillshadeSlider('high_relief'), 0.333), 0.33);
   })
 
   it('another base color becomes base-color=, and the other colors are derived from it', function () {
@@ -106,7 +106,7 @@ describe('gui-hillshade-settings.mjs', function () {
       assert(lightness(low.base_color) < lightness('#d7d7d7'));
       assert(lightness(high.base_color) > lightness('#d7d7d7'));
       assert.equal(low.shadow_color, '#5e5e5e');
-      assert.equal(getShownHillshadeColors(Object.assign(settings, {ambient: 1})).shadow_color, '#5e5e5e');
+      assert.equal(getShownHillshadeColors(Object.assign(settings, {high_relief: 1})).shadow_color, '#5e5e5e');
     })
 
     it('a typed base color is flat ground\'s under the current light, and changes with the light', async function () {
@@ -120,11 +120,11 @@ describe('gui-hillshade-settings.mjs', function () {
       assert.equal(getHillshadeCommand(settings, 1.5), '-hillshade base-color=' + shown);
     })
 
-    it('a typed shadow color stays as typed when ambient= changes', function () {
-      var settings = typeColor(Object.assign(getDefaultHillshadeSettings(), {ambient: 1}), 'shadow_color', '#403020');
+    it('a typed shadow color stays as typed when high-relief= changes', function () {
+      var settings = typeColor(Object.assign(getDefaultHillshadeSettings(), {high_relief: 1}), 'shadow_color', '#403020');
       assert.equal(getShownHillshadeColors(settings).shadow_color, '#403020');
-      assert.equal(getHillshadeCommand(settings, 1.5), '-hillshade base-color=#d7d7d7 shadow-color=#403020 ambient=1');
-      settings.ambient = 0.5;
+      assert.equal(getHillshadeCommand(settings, 1.5), '-hillshade base-color=#d7d7d7 shadow-color=#403020 high-relief=1');
+      settings.high_relief = 0.5;
       assert.equal(getShownHillshadeColors(settings).shadow_color, '#403020');
       typeColor(settings, 'shadow_color', null);
       assert.strictEqual(settings.shadow_color, null);
@@ -132,7 +132,7 @@ describe('gui-hillshade-settings.mjs', function () {
     })
 
     it('a color the ramp can\'t give shows as the nearest it can', function () {
-      var settings = typeColor(Object.assign(getDefaultHillshadeSettings(), {altitude: 15, ambient: 0}),
+      var settings = typeColor(Object.assign(getDefaultHillshadeSettings(), {altitude: 15, high_relief: 0}),
         'shadow_color', '#403020');
       typeColor(settings, 'base_color', '#c8b8a0');
       assert(lightness(getShownHillshadeColors(settings).base_color) < lightness('#c8b8a0'));
@@ -140,8 +140,8 @@ describe('gui-hillshade-settings.mjs', function () {
   })
 
   it('Flatten below 0 writes min-elevation=0', async function () {
-    assert.equal(command({below_zero: 'flatten', smoothing: 1, ambient: 0.3}),
-      '-hillshade opaque smoothing=1 min-elevation=0 ambient=0.3');
+    assert.equal(command({below_zero: 'flatten', smoothing: 1, high_relief: 0.3}),
+      '-hillshade opaque smoothing=1 min-elevation=0 high-relief=0.3');
     assert.equal(command({below_zero: 'shade'}), '-hillshade opaque');
     assert.strictEqual((await getDerivation(command({below_zero: 'flatten'}))).min_elevation, 0);
   })

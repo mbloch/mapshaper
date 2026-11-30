@@ -31,7 +31,7 @@ var BUSY_DELAY = 250;
 // The panel reads the elevations once, and keeps what takes time to compute:
 // the smoothed terrain for each smoothing level and Bathymetry setting, and
 // the fields of shading (see computeShadingFields()), which depend only on the
-// light, the exaggeration and the terrain. Other settings recombine the
+// light, the exaggeration, Low relief and the terrain. Other settings recombine the
 // fields. While a slider is dragged, the part of the raster in view is shaded
 // at full resolution, or if that's more than WINDOW_MAX_PIXELS, a box of that
 // many pixels in the middle of the view, drawn over the last full image (see
@@ -404,7 +404,7 @@ export function HillshadeTool(gui) {
     var terrainKey = getTerrainKey(shading);
     var skyKey = [terrainKey, s.azimuth, s.exaggeration].join(',');
     return {
-      shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration].join(','),
+      shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration, s.lowRelief].join(','),
       texture: s.texture > 0 ? [terrainKey, s.exaggeration].join(',') : null,
       sky: skyKey,
       skyTilt: skyKey
@@ -543,7 +543,7 @@ export function HillshadeTool(gui) {
 
   // The part of the raster in view, or a box of WINDOW_MAX_PIXELS in the
   // middle of it, shaded at full resolution over the last full image. A
-  // slider that changes the light or the exaggeration reshades the box; the
+  // slider that changes the light, the exaggeration or Low relief reshades the box; the
   // other fields are copied from the latest ones, even if they were computed
   // for another exaggeration. A field that hasn't been computed is left out
   // until renderExact() has computed it.
@@ -594,7 +594,7 @@ export function HillshadeTool(gui) {
   // An image made from reduced copies of the smoothed terrain and the fields,
   // while a slider is dragged on a map that shows the raster in other
   // coordinates, where a box of the raster wouldn't be a box on the map.
-  // A slider that changes the light or the exaggeration reshades the reduced
+  // A slider that changes the light, the exaggeration or Low relief reshades the reduced
   // terrain; the other fields are reduced copies of the latest ones, as in
   // renderWindowDraft().
   function renderReducedDraft(st, shading, full) {

@@ -12,6 +12,7 @@ export var DEFAULT_AZIMUTH = 315;
 export var DEFAULT_ALTITUDE = 45;
 export var DEFAULT_MAX_OPACITY = 0.55;
 export var DEFAULT_GAMMA = 1;
+export var DEFAULT_LOW_RELIEF = 0.5;
 export var DEFAULT_HIGHLIGHT_RATIO = 1;
 // Where the shadow style's tone curve puts flat ground, as a share of the
 // lightness from full shadow to the brightest highlight (see getToneCurves()).
@@ -259,9 +260,13 @@ function getSampledGradients(elev, valid, width, height, cellWidths, cellHeights
 // @lights from getHillshadeLights()
 // @azimuthOffsets optional Float32Array, per-pixel rotation of every light, in
 //   radians clockwise (see computeLightAdjustment())
-export function computeHillshade(elev, valid, width, height, cellWidths, cellHeights, lights, exaggeration, azimuthOffsets) {
+// @lowRelief optional low-relief= setting, 0-1: above 0.5 steepens gentle
+//   slopes, below 0.5 flattens them (see getLowReliefSlope())
+export function computeHillshade(elev, valid, width, height, cellWidths, cellHeights, lights, exaggeration, azimuthOffsets, lowRelief) {
   var out = new Float32Array(width * height);
   var zf = exaggeration > 0 ? exaggeration : 1;
+  var gain = lowRelief >= 0 && lowRelief != DEFAULT_LOW_RELIEF ? lowRelief / DEFAULT_LOW_RELIEF - 1 : 0;
+  var reliefSlope2 = gain ? Math.pow(getLowReliefSlope(gain), 2) : 0;
   var flat = 0;
   var prepared = lights.map(function(light) {
     var zenith = (90 - light.altitude) * Math.PI / 180;
@@ -280,7 +285,7 @@ export function computeHillshade(elev, valid, width, height, cellWidths, cellHei
   var n = prepared.length;
   var y, x, i, ym, yp, xm, xp, c, a, b, cc, d, f, g, h, k;
   var dzdx, dzdy, slope2, cosSlope, sinSlope, aspectCos, aspectSin, mag, sum, p, j;
-  var cd, sd, rc;
+  var cd, sd, rc, gf;
   for (y = 0; y < height; y++) {
     ym = (y > 0 ? y - 1 : 0) * width;
     yp = (y < height - 1 ? y + 1 : y) * width;
@@ -305,6 +310,12 @@ export function computeHillshade(elev, valid, width, height, cellWidths, cellHei
       dzdx = ((cc + 2 * f + k) - (a + 2 * d + g)) / sx;
       dzdy = ((g + 2 * h + k) - (a + 2 * b + cc)) / sy;
       slope2 = dzdx * dzdx + dzdy * dzdy;
+      if (gain) {
+        gf = 1 + gain / (1 + slope2 / reliefSlope2);
+        dzdx *= gf;
+        dzdy *= gf;
+        slope2 *= gf * gf;
+      }
       cosSlope = 1 / Math.sqrt(1 + slope2);
       sinSlope = Math.sqrt(slope2) * cosSlope;
       mag = Math.sqrt(slope2);
@@ -336,6 +347,21 @@ export function computeHillshade(elev, valid, width, height, cellWidths, cellHei
   function neighbor(id) {
     return valid && !valid[id] ? c : elev[id];
   }
+}
+
+// low-relief= scales the gradient of computeHillshade() by 1 + @gain /
+// (1 + g^2 / s^2), where @gain is low-relief / DEFAULT_LOW_RELIEF - 1, g the
+// gradient at the exaggeration of shading and s this, so gentle slopes are
+// scaled by about 1 + @gain (0 to 2) and steep ones keep their shading.
+// Low-relief terrain is mostly gentle and mountains mostly steep, so it sets
+// how much lowland detail shows beside mountains. A curve of the tones
+// instead (scaling faint tones) lifted the sunny side of smooth forms into a
+// bright, flat disk, since faint tones are also those of steep slopes facing
+// across the light. Steepening, a wider transition than 10 degrees steepened
+// mountains too; flattening, a narrower one barely weakened low relief, which
+// has little shading to take away.
+function getLowReliefSlope(gain) {
+  return Math.tan((gain > 0 ? 10 : 30) * Math.PI / 180);
 }
 
 // Writes shading as RGBA bytes. Invalid pixels are transparent.
@@ -814,7 +840,7 @@ function getSkySamples(dirs, steps) {
 // The light of shading, as a share of the light on flat open ground, from the
 // shade of computeHillshade() and the sky of computeSkyView(), both at the
 // exaggeration of shading. The sky a pixel doesn't see is scaled by twice the
-// ambient= setting @ambient: none is lost at 0, and twice as much at 1. Only
+// high-relief= setting @ambient: none is lost at 0, and twice as much at 1. Only
 // pixels that don't see the whole sky change, so canyons and valleys darken
 // and open terrain keeps its light (a larger sky share at higher settings
 // darkened canyons too, but dimmed the highlights of open slopes as much).
@@ -842,12 +868,10 @@ var AMBIENT_HIGHLIGHT_KNEE = 0.6;
 // see the sky stay lighter than the valleys below them. Highlights above
 // AMBIENT_HIGHLIGHT_KNEE approach the full highlight exponentially rather than
 // being clipped, which flattened bright sunny slopes into white patches (42%
-// of the lit pixels of Mount Hood). gamma= then scales faint tones (see
-// FAINT_TONE).
+// of the lit pixels of Mount Hood). low-relief= acts on the slopes instead
+// (see getLowReliefSlope()).
 // @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale,
 //   @opts.shadeScale as in getHillshadeTones()
-// @opts.gamma below 1 strengthens faint shading, above 1 weakens it (default
-//   DEFAULT_GAMMA, which leaves it)
 export function getAmbientTones(light, valid, style, opts) {
   var o = opts || {};
   var tones = new Float32Array(light.length);
@@ -858,42 +882,20 @@ export function getAmbientTones(light, valid, style, opts) {
   var shadeScale = o.shadeScale > 0 ? o.shadeScale : 1;
   var power = Math.log((AMBIENT_TOP_L - AMBIENT_DARK_L) / (AMBIENT_FLAT_L - AMBIENT_DARK_L)) /
     Math.log(AMBIENT_MAX_LIGHT);
-  var faint = getFaintToneCurve(o.gamma > 0 ? o.gamma : DEFAULT_GAMMA);
   var i, l, t;
   for (i = 0; i < light.length; i++) {
     if (valid && !valid[i]) continue;
     l = AMBIENT_DARK_L + (AMBIENT_FLAT_L - AMBIENT_DARK_L) * Math.pow(Math.max(0, light[i] * shadeScale), power);
     if (l < AMBIENT_FLAT_L) {
       t = Math.min(1, (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L));
-      t = -(faint ? faint(t) : t) * maxOpacity;
+      t = -t * maxOpacity;
     } else {
       t = (l - AMBIENT_FLAT_L) / (TONE_LIGHT_L - AMBIENT_FLAT_L) * maxHighlight;
       if (t > knee) t = span > 0 ? knee + span * (1 - Math.exp((knee - t) / span)) : knee;
-      if (faint && maxHighlight > 0) t = faint(t / maxHighlight) * maxHighlight;
     }
     tones[i] = t;
   }
   return tones;
-}
-
-// The tones gamma= scales: those within about this share of the full shadow
-// or highlight of flat ground. Low-relief terrain shades mostly within it,
-// mountains mostly beyond it, so gamma= sets how much lowland detail shows
-// beside mountains. (Scaling all midtones, as a power curve or the former tone
-// curve's gamma did, strengthened the mountains about as much.)
-var FAINT_TONE = 0.1;
-
-// A curve of tones from 0 to 1 (a share of the full shadow or highlight) whose
-// slope at 0 is about 1 / @gamma, returning to about 1 beyond FAINT_TONE, with
-// 1 kept at 1: x + c w (1 - e^(-x / w)), scaled. null at gamma 1.
-function getFaintToneCurve(gamma) {
-  var c = 1 / gamma - 1;
-  var w = FAINT_TONE;
-  var norm = 1 + c * w * (1 - Math.exp(-1 / w));
-  if (c === 0) return null;
-  return function(x) {
-    return (x + c * w * (1 - Math.exp(-x / w))) / norm;
-  };
 }
 
 // The opaque tone of flat open ground (the light of combineAmbientLight() 1),

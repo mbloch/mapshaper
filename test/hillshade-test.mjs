@@ -307,6 +307,29 @@ describe('mapshaper-hillshade.mjs', function () {
       assert(b < a);
     })
 
+    it('low relief scales the shading of gentle slopes and leaves steep slopes and flat ground', function () {
+      var lights = internal.getHillshadeLights(315, 45, 'hard');
+      function shade(slopeDeg, lowRelief) {
+        var t = Math.tan(slopeDeg * Math.PI / 180);
+        // facing away from the light
+        var elev = makeElevation(5, 5, function(x, y) { return -(x + y) * Math.SQRT1_2 * t; });
+        return internal.computeHillshade(elev, null, 5, 5, constantCells(5, 1), constantCells(5, 1),
+          lights, 1, null, lowRelief)[12];
+      }
+      var gentle = 1 - shade(2, 0.5);
+      assert(gentle > 0);
+      assert.equal(shade(2), shade(2, 0.5));
+      assert(1 - shade(2, 1) > gentle * 1.7);
+      assert(1 - shade(2, 0) < gentle * 0.1);
+      assert(Math.abs(shade(60, 1) - shade(60, 0.5)) < 0.05);
+      assert(Math.abs(shade(0, 1) - 1) < 1e-6);
+      // steeper slopes stay darker
+      [0, 1].forEach(function(lowRelief) {
+        var shades = [0, 5, 10, 20, 30, 40, 50].map(function(deg) { return shade(deg, lowRelief); });
+        assert(shades.every(function(s, i) { return i === 0 || s < shades[i - 1]; }));
+      });
+    })
+
     it('invalid pixels are skipped and do not create edges', function () {
       var w = 5, h = 5;
       var elev = makeElevation(w, h, function() { return 100; });
@@ -1133,9 +1156,9 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.deepEqual(Array.from(elev), [0, 1.5, -2, 9]);
     })
 
-    it('rejects out-of-range max-opacity= and gamma=', async function () {
+    it('rejects out-of-range max-opacity= and low-relief=', async function () {
       await assert.rejects(runOnDataset(makeElevationDataset(5, 5, slope), '-hillshade max-opacity=2'), /max-opacity/);
-      await assert.rejects(runOnDataset(makeElevationDataset(5, 5, slope), '-hillshade gamma=0'), /gamma/);
+      await assert.rejects(runOnDataset(makeElevationDataset(5, 5, slope), '-hillshade low-relief=1.5'), /low-relief/);
       await assert.rejects(runOnDataset(makeElevationDataset(5, 5, slope), '-hillshade workers=-1'), /workers/);
     })
 
@@ -1188,17 +1211,18 @@ describe('mapshaper-hillshade.mjs', function () {
     it('records lighting and smoothing options in the derivation', async function () {
       var catalog = await runOnDataset(makeElevationDataset(30, 30, function(x, y) {
         return 50 * Math.sin(x / 3) + y * 5;
-      }), '-hillshade light-adjust=30 ambient=0.3 texture=0.4 aerial=0.5 smoothing=3');
+      }), '-hillshade light-adjust=30 high-relief=0.3 low-relief=0.7 texture=0.4 aerial=0.5 smoothing=3');
       var d = catalog.getLayers()[0].layer.raster.derivation;
       assert.equal(d.light_adjust, 30);
-      assert.equal(d.ambient, 0.3);
+      assert.equal(d.high_relief, 0.3);
+      assert.equal(d.low_relief, 0.7);
       assert.equal(d.texture, 0.4);
       assert.equal(d.texture_detail, 0.5);
       assert.equal(d.aerial, 0.5);
       assert.strictEqual(d.smoothing, 3);
     })
 
-    describe('ambient=', function () {
+    describe('high-relief= and low-relief=', function () {
       this.timeout(20000);
       function ridges(x, y) {
         return 300 * Math.sin(x / 9) * Math.cos(y / 13) + 80 * Math.sin((x * 3 + y) / 4) - 60;
@@ -1208,35 +1232,40 @@ describe('mapshaper-hillshade.mjs', function () {
         return catalog.getLayers()[0].layer;
       }
 
-      it('is 0.5 by default', async function () {
-        assert.strictEqual((await hillshadeLayer('')).raster.derivation.ambient, 0.5);
+      it('are 0.5 by default', async function () {
+        var d = (await hillshadeLayer('')).raster.derivation;
+        assert.strictEqual(d.high_relief, 0.5);
+        assert.strictEqual(d.low_relief, 0.5);
       })
 
-      it('changes the shading', async function () {
+      it('change the shading', async function () {
         var samples = async function(opts) {
           return Buffer.from((await hillshadeLayer(opts)).raster.grid.samples);
         };
-        var plain = await samples('ambient=0');
-        assert(!plain.equals(await samples('')));
-        assert(!(await samples('')).equals(await samples('ambient=1')));
+        var plain = await samples('');
+        assert(!plain.equals(await samples('high-relief=0')));
+        assert(!plain.equals(await samples('high-relief=1')));
+        assert(!plain.equals(await samples('low-relief=0')));
+        assert(!plain.equals(await samples('low-relief=1')));
       })
 
       it('workers give the same output as the main thread', async function () {
-        var main = await hillshadeLayer('ambient=0.7 opaque workers=0');
-        var workers = await hillshadeLayer('ambient=0.7 opaque workers=3');
+        var main = await hillshadeLayer('high-relief=0.7 low-relief=0.8 opaque workers=0');
+        var workers = await hillshadeLayer('high-relief=0.7 low-relief=0.8 opaque workers=3');
         assert(Buffer.from(main.raster.grid.samples).equals(Buffer.from(workers.raster.grid.samples)));
       })
 
-      it('leaves the default shadow color and max-opacity alone', async function () {
-        var d = (await hillshadeLayer('opaque ambient=1')).raster.derivation;
+      it('leave the default shadow color and max-opacity alone', async function () {
+        var d = (await hillshadeLayer('opaque high-relief=1')).raster.derivation;
         assert.equal(d.base_color, '#d7d7d7');
         assert.equal(d.shadow_color, '#5e5e5e');
-        assert.equal((await hillshadeLayer('opaque ambient=0')).raster.derivation.shadow_color, '#5e5e5e');
-        assert.equal((await hillshadeLayer('opaque ambient=1 shadow-color=#403020')).raster.derivation.shadow_color,
+        assert.equal((await hillshadeLayer('opaque high-relief=0')).raster.derivation.shadow_color, '#5e5e5e');
+        assert.equal((await hillshadeLayer('opaque high-relief=1 shadow-color=#403020')).raster.derivation.shadow_color,
           '#403020');
-        assert.equal((await hillshadeLayer('ambient=1')).raster.derivation.max_opacity, 0.59);
-        assert.equal((await hillshadeLayer('ambient=0')).raster.derivation.max_opacity, 0.59);
-        assert.equal((await hillshadeLayer('ambient=1 max-opacity=0.4')).raster.derivation.max_opacity, 0.4);
+        assert.equal((await hillshadeLayer('high-relief=1')).raster.derivation.max_opacity, 0.59);
+        assert.equal((await hillshadeLayer('high-relief=0')).raster.derivation.max_opacity, 0.59);
+        assert.equal((await hillshadeLayer('high-relief=1 max-opacity=0.4')).raster.derivation.max_opacity, 0.4);
+        assert.equal((await hillshadeLayer('opaque low-relief=1')).raster.derivation.base_color, '#d7d7d7');
       })
     })
 
@@ -1274,7 +1303,8 @@ describe('mapshaper-hillshade.mjs', function () {
     it('rejects out-of-range lighting options and unknown smoothing methods', async function () {
       var dem = function() { return makeElevationDataset(5, 5, slope); };
       await assert.rejects(runOnDataset(dem(), '-hillshade light-adjust=90'), /light-adjust/);
-      await assert.rejects(runOnDataset(dem(), '-hillshade ambient=2'), /ambient/);
+      await assert.rejects(runOnDataset(dem(), '-hillshade high-relief=2'), /high-relief/);
+      await assert.rejects(runOnDataset(dem(), '-hillshade low-relief=-1'), /low-relief/);
       await assert.rejects(runOnDataset(dem(), '-hillshade texture=2'), /texture/);
       await assert.rejects(runOnDataset(dem(), '-hillshade texture=0.5 texture-detail=3'), /texture-detail/);
       await assert.rejects(runOnDataset(dem(), '-hillshade texture=0.5 texture-highlights=-1'), /texture-highlights/);
@@ -1616,8 +1646,8 @@ describe('mapshaper-hillshade.mjs', function () {
       var str = internal.formatHillshadeSettings(d);
       assert.equal(d.exaggeration, 1.5); // automatic, from about 111 m pixels
       assert.equal(str, 'azimuth=315 altitude=45 lighting=hard exaggeration=1.5' +
-        ' max-opacity=0.59 highlights=1 gamma=1 highlight-color=#fff0b4 smoothing=0' +
-        ' light-adjust=0 ambient=0.5 texture=0 aerial=0');
+        ' max-opacity=0.59 highlights=1 highlight-color=#fff0b4 smoothing=0' +
+        ' light-adjust=0 high-relief=0.5 low-relief=0.5 texture=0 aerial=0');
     })
 
     it('rejects an invalid lighting= value', async function () {
@@ -1676,8 +1706,8 @@ describe('mapshaper-hillshade.mjs', function () {
       }
 
       it('is the color of flat ground under the light given', async function () {
-        for (var opts of ['altitude=15', 'altitude=30 ambient=0', 'altitude=50 ambient=1',
-          'altitude=20 lighting=soft gamma=1.2', 'altitude=30 shadow-color=#605040']) {
+        for (var opts of ['altitude=15', 'altitude=30 high-relief=0', 'altitude=50 high-relief=1',
+          'altitude=20 lighting=soft low-relief=0.3', 'altitude=30 shadow-color=#605040']) {
           var p = await plain('base-color=#c8b8a0 ' + opts);
           assert(near(p.rgb, '#c8b8a0'), opts + ': ' + p.rgb);
           assert.equal(p.d.base_color, '#c8b8a0');
@@ -1686,7 +1716,7 @@ describe('mapshaper-hillshade.mjs', function () {
 
       it('comes as close as the ramp can to a color it can\'t give', async function () {
         // a dark chosen shadow pulls flat ground under a low light toward it
-        var p = await plain('base-color=#c8b8a0 shadow-color=#403020 altitude=15 ambient=0');
+        var p = await plain('base-color=#c8b8a0 shadow-color=#403020 altitude=15 high-relief=0');
         assert(internal.rgbToOklab(internal.parseColor(p.d.ramp_base_color)).l > 0.97, p.d.ramp_base_color);
         assert(p.rgb[0] < 200);
       })
@@ -1712,9 +1742,9 @@ describe('mapshaper-hillshade.mjs', function () {
           var catalog = await runOnDataset(makeElevationDataset(80, 40, ridge), '-hillshade ' + opts);
           return internal.getShadingAmounts(catalog.getLayers()[0].layer.raster).amounts;
         }
-        var auto = await amounts('opaque altitude=15 ambient=0');
-        var given = await amounts('base-color=' + (await plain('opaque altitude=15 ambient=0')).d.base_color +
-          ' altitude=15 ambient=0');
+        var auto = await amounts('opaque altitude=15 high-relief=0');
+        var given = await amounts('base-color=' + (await plain('opaque altitude=15 high-relief=0')).d.base_color +
+          ' altitude=15 high-relief=0');
         var i = 20 * 80 + 4;
         assert(auto[i] < -0.1);
         assert(Math.abs(given[i] - auto[i]) < 0.02, given[i] + ' ' + auto[i]);
@@ -1775,9 +1805,9 @@ describe('mapshaper-hillshade.mjs', function () {
 
     [
       '',
-      'opaque ambient=0 aerial=0.6',
+      'opaque high-relief=0 aerial=0.6',
       'base-color=#e0d6c4 texture=0.5 min-elevation=0 smoothing=2 azimuth=200 lighting=soft',
-      'max-opacity=0.8 highlights=0.4 gamma=1.2 exaggeration=3 texture=0.3 texture-highlights=0.5 workers=3'
+      'max-opacity=0.8 highlights=0.4 low-relief=0.3 exaggeration=3 texture=0.3 texture-highlights=0.5 workers=3'
     ].forEach(function(str) {
       it('gives the same image as -hillshade ' + str, async function () {
         var opts = internal.parseCommands('-hillshade ' + str)[0].options;
@@ -1786,8 +1816,8 @@ describe('mapshaper-hillshade.mjs', function () {
       })
     });
 
-    it('gives the same image as -hillshade ambient= above 0.5', async function () {
-      var str = 'ambient=0.8 opaque aerial=0.3';
+    it('gives the same image as -hillshade high-relief= and low-relief= above 0.5', async function () {
+      var str = 'high-relief=0.8 low-relief=0.9 opaque aerial=0.3';
       var opts = internal.parseCommands('-hillshade ' + str)[0].options;
       assert.deepEqual(await getPanelPixels(makeElevationDataset(240, 180, terrain), opts),
         await getCommandPixels(makeElevationDataset(240, 180, terrain), str));

@@ -372,7 +372,7 @@ same pattern as other mapshaper commands.
     hues run the short way around from shadow to base; under a high light
     flat ground can reach the highlight color (at 70 degrees and above with
     the default lights). Those come out as close as the ramp can.
-    Flat open ground sees the whole sky, so `ambient=` doesn't change its
+    Flat open ground sees the whole sky, so `high-relief=` doesn't change its
     color.
     The hillshade panel shows the colors under its light: Base is flat
     ground's color, Shadow and Highlight the ramp's ends. It keeps the
@@ -414,7 +414,7 @@ same pattern as other mapshaper commands.
     70° wall at 45 degrees), which drew a dark line around the tops of
     mesas when the shading came from the lights alone. Lowering half the
     main light and the ±45° lights (to 0.5 and 0.7 of its altitude) lit the
-    walls better, but with the sky's share of the light (see `ambient=`)
+    walls better, but with the sky's share of the light (see `high-relief=`)
     the line is no longer strong, so they were dropped. It replaced a lopsided default (-90°
     0.15, -45° 0.2, 0° 0.45, +45° 0.2), whose combined light came from
     about 12° counterclockwise of the main azimuth, so that west-facing
@@ -477,12 +477,14 @@ same pattern as other mapshaper commands.
   them.
 - The FPS settings that refine a level (`fps-*=`, `maximum-change=`) were
   `-hillshade` options until `-smooth-terrain` took them over.
-- `light-adjust=`, `ambient=`, `texture=`, `aerial=` (experimental) lighting refinements,
-  described under Lighting experiments. `ambient=` defaults to 0.5, the
-  others to 0 (off). The shading has since been reimplemented as light from
-  the sun and the sky (see Sky light, below, `computeSkyView()` and
-  `getAmbientTones()`), with `ambient=` setting how much of the sky light a
-  hidden sky takes away. Its
+- `light-adjust=`, `high-relief=` (formerly `ambient=`), `texture=`,
+  `aerial=` (experimental) lighting refinements, described under Lighting
+  experiments. `high-relief=` defaults to 0.5, the others to 0 (off). The
+  shading has since been reimplemented as light from the sun and the sky
+  (see Sky light, below, `computeSkyView()` and `getAmbientTones()`), with
+  `high-relief=` setting how much of the sky light a hidden sky takes away.
+  The places it darkens (valleys, canyons, hollows) are mostly in high
+  relief, which `low-relief=` complements. Its
   tone curve is fixed: light 1.25 times that of flat ground gets the full
   highlight (`AMBIENT_MAX_LIGHT`, about the brightest slope under the former
   `balanced` lights at 45 degrees) under any `altitude=` and `lighting=`,
@@ -500,7 +502,7 @@ same pattern as other mapshaper commands.
   lighter. Its highlights aren't clipped at the full highlight: tones above
   a knee, 0.6 of the full highlight (`AMBIENT_HIGHLIGHT_KNEE`), approach it
   exponentially. Clipped, the brightest sunny slopes became flat
-  white patches: at `ambient=0.5`, 42% of the lit pixels of Mount Hood, 14%
+  white patches: at `high-relief=0.5`, 42% of the lit pixels of Mount Hood, 14%
   of Sedona's, 7% of Canyonlands' and 4% of the Alps' (50%, 20%, 10%, 7% at
   1). The rolloff keeps their detail and leaves the median lit tone of the
   Alps and Canyonlands unchanged; Mount Hood's falls from 0.88 to about
@@ -567,11 +569,11 @@ same pattern as other mapshaper commands.
   its lightness or opacity (`getAmbientDarkening()`), so the default shadow
   is `#5e5e5e` and the default `max-opacity=` 0.59 (rounded to two
   decimals, so printed settings reproduce it). The share once grew with
-  `ambient=`, from -0.15 at 0 through 0 at 0.5 to 0.15 at 1, and then from
+  `high-relief=`, from -0.15 at 0 through 0 at 0.5 to 0.15 at 1, and then from
   0 at 0 to 0.15 at 1; but that tied the strength of every shadow to the
-  setting for occlusion, so `ambient=0` looked washed out and `ambient=1`
+  setting for occlusion, so `high-relief=0` looked washed out and `high-relief=1`
   dark and contrasty everywhere. It is now the share of the default
-  `ambient=0.5` at any setting.
+  `high-relief=0.5` at any setting.
   The weight 0.8 is 1 / `getHillshadeMaxShade()` with the former default
   lights (the brightest slope was 1.25 times as bright as flat ground; 1.21
   with `lighting=balanced` until its lights were lowered). It is fixed so that `altitude=` and `lighting=`
@@ -589,7 +591,7 @@ same pattern as other mapshaper commands.
   (a shadow tone of 0.5 was 90 with sRGB over `#b4b4b4`, 60 with OKLab over
   `#a1a1a1`, 80 over `#d3d3d3`), and mountain relief went nearly black; but
   full shadow was still black. The `#dfdfdf` base was chosen by eye, then
-  darkened to `#d7d7d7` with the spline tone curve (see `gamma=`). The
+  darkened to `#d7d7d7` with the spline tone curve (see `low-relief=`). The
   two-color forms are a quick way to color relief; matching a reference map
   usually takes all three colors, because a reference's midtones are often
   more saturated than any blend of its extremes (a Swiss relief measured
@@ -617,14 +619,14 @@ same pattern as other mapshaper commands.
   brightest slope, which no slope reaches under the blend of lights (see
   below), and returned to 0.6 once highlights reached full strength. It was
   lowered to 0.5 to suit typical aerial imagery, and raised to 1 with the
-  spline tone curve (see `gamma=`), which weakened highlights on gently lit
+  spline tone curve (see `low-relief=`), which weakened highlights on gently lit
   slopes: at 30° from the brightest slope, 1 gives about the opacity that
   0.5 gave with the former curve (0.11 against 0.10). Blended with seven
   imagery scenes (`-blend` defaults), highlights at 1 still added a fifth
   to a quarter as much light as shadows took away in the mountain scenes,
   and less over light rock; 0.75 and 1.25 also looked natural. It only
   scales the highlights: the tone curve's shape in this style doesn't
-  depend on it (see `gamma=`). Over a background of
+  depend on it (see `low-relief=`). Over a background of
   lightness v (0-1), a shadow of opacity a darkens it by a·v and a highlight
   lightens it by a·(1 - v), so highlights gain on darker backgrounds. Averaging
   each where it occurs, the two balanced on backgrounds of about 0.42 at 0.6
@@ -633,7 +635,7 @@ same pattern as other mapshaper commands.
   have little room to lighten, so the lower value costs little there. The highlight
   range is scaled to this maximum, not clipped; the product is capped at 1.
   The full highlight goes to light 1.25 times that of flat ground
-  (`AMBIENT_MAX_LIGHT`; see `ambient=`), under any lights. Before the sky
+  (`AMBIENT_MAX_LIGHT`; see `high-relief=`), under any lights. Before the sky
   light, it went to the slope facing the blend of lights
   (`getHillshadeMaxShade()`), which was 1.21 times as bright as flat ground
   with the default lights at 45° (1.25 with the former default). The range was first scaled to a single
@@ -650,27 +652,47 @@ same pattern as other mapshaper commands.
   light and cool shadow. In the shadow style, the alpha of an rgba() color
   scales the opacity of its tones; the opaque style ignores alpha. The
   defaults differ in the opaque style (see `base-color=`).
-- `gamma=` strength of faint shading (default 1, which leaves the tones
-  alone). Applies to both styles. Tones within about 0.1 of the full
-  shadow or highlight (`FAINT_TONE`) are scaled by about 1 / gamma, through
-  a curve that returns to the identity beyond them and keeps the full tone
-  at 1: `x + c w (1 - e^(-x / w))`, normalized, with `c = 1 / gamma - 1`
-  and `w = 0.1`, applied to shadows and highlights separately, as shares
-  of `max-opacity=` and the full highlight (`getFaintToneCurve()`).
-  Low-relief terrain shades mostly within that range and mountains mostly
-  beyond it, so gamma sets how much lowland detail shows beside mountains.
-  On a Yellowstone frame with mountains on one side and low terrain on the
-  rest (3DEP 1 m, 2040 × 1469), the ratio of the mean tone strength of
-  low-relief pixels to that of steep ones was 0.13 at gamma 0.5, 0.11 at
-  0.7, 0.09 at 1 and 0.08 at 1.4, while the steep pixels changed little
-  (0.47, 0.45, 0.43, 0.42). Scaling all midtones, as a power curve or the
-  former tone curve's gamma did, strengthened the mountains about as much
-  as the lowlands. The hillshade panel's slider is logarithmic, from 1/3
-  to 3 with 1 in the middle.
+- `low-relief=` strength of shading on gentle slopes, 0-1 (default 0.5,
+  which leaves the shading alone). Applies to both styles. Gentle slopes
+  are steepened (above 0.5) or flattened (below 0.5) before they are lit:
+  the gradient of the shade (at the exaggeration of shading, not the sky)
+  is scaled by `1 + k / (1 + g² / s²)`, with `k = low-relief / 0.5 - 1`
+  (-1 to 1), where g is the gradient and s the tangent of 10° when
+  steepening, 30° when flattening (`getLowReliefSlope()`). Flat ground is
+  scaled by `1 + k` (0 to 2) and steep slopes keep their shading, so it
+  sets how much lowland detail shows beside mountains. The scaled gradient
+  keeps rising with the gradient. Flat ground keeps its tone, so it
+  doesn't change the colors. It replaced `gamma=`, which scaled flat
+  ground by 1 / gamma, and is on the same scale as `high-relief=`, whose
+  occlusion mostly darkens high relief: 0 to 1, with the natural shading
+  at 0.5.
+  - At 1, the 2nd-98th percentile tones of low-relief terrain went from
+    -0.24/0.32 to -0.28/0.38, and at 0 to -0.12/0.16, while the median of
+    the Alps barely moved (-0.44 at 0.5, -0.45 at 1). At 0, gentle slopes
+    are nearly flat, but low-relief detail fades rather than vanishing,
+    since the 30° transition leaves moderate slopes some shading. Scaling
+    flat ground by 3 (gamma 1/3) left a bright spot and a crease on the
+    gentle top of a dome; a 20° transition there pinched the dome's sunniest
+    slopes into a star, and wider ones darkened mountains. When flattening,
+    30° weakened low relief more than 10° (-0.15/0.22 against -0.21/0.28
+    at a third of the gradient). Scaling the sky's gradient as well darkened
+    mountain valleys when steepening.
+  - Before this, gamma was a curve of the tones, scaling those within
+    about 0.1 of the full shadow or highlight by about 1 / gamma
+    (`x + c w (1 - e^(-x / w))`, normalized, with `c = 1 / gamma - 1` and
+    `w = 0.1`). On a dome at gamma 1/3 it lifted the sunny side into a
+    bright, flat disk with a sharp edge, and at 3 it changed little. Faint
+    tones are also those of steep slopes facing across the light, and
+    raising faint highlights raises the whole sunny side of a smooth form.
+    Keeping the full highlight at 1 means compressing brighter tones
+    somewhere, as a lift of all of them or a plateau near white. A curve
+    with its gain spread over a band of 0.25 and a soft shoulder near the
+    full highlight, rather than a uniform compression, made the disk larger
+    and darkened the Alps' median tone from -0.44 to -0.85.
   - Until v0.8.15, `gamma=` (default 0.7) was the steepness of the tone
   curve where slopes meet flat ground. That tone curve no longer shades
   the output, which uses the tones of light from the sun and sky (see
-  `ambient=`), and the default 0.7 had no counterpart there. The tone curve
+  `high-relief=`), and the default 0.7 had no counterpart there. The tone curve
   (`getToneCurves()`) makes lightness a cubic spline of the angle between a
   slope and the brightest slope: the highlight color at 0°, the base color
   on flat ground (34° from the brightest slope with the default lights) and
@@ -762,7 +784,7 @@ pixels are unchanged, and the image darkens by 0.3 gray levels on average.
 Rejected alternatives: lowering pixels brighter than both neighbors across one
 of four directions breaks staircased diagonal crests into dots (the line is two
 pixels wide at each step); a 3x3 opening makes the terrain blotchy; not letting
-`ambient=` lighten crests leaves the darkened pixels below them.
+`high-relief=` lighten crests leaves the darkened pixels below them.
 
 The output is a 4-band RGBA image (`interpretation: 'image'`, display scaling
 `none`), which uses the raster renderer's fast 8-bit path and keeps
@@ -788,11 +810,11 @@ slopes facing the light, negative on slopes facing away and 0 on flat open
 ground. The sky's share, 0.45 (`SKY_SHARE`), is what keeps slopes facing
 away from the sun lighter than the valleys below them, and rounds forms.
 
-`ambient=` scales the sky a pixel doesn't see: at 0.5 it loses that light,
+`high-relief=` scales the sky a pixel doesn't see: at 0.5 it loses that light,
 as it physically would; at 1, twice as much, and at 0 none. Only pixels
 that don't see the whole sky change, so canyons and valleys darken while
 open terrain keeps its light: on a canyon frame (12.7 m pixels), raising
-`ambient=` from 0.5 to 1 moved the mean tone of canyon floors from -0.38
+`high-relief=` from 0.5 to 1 moved the mean tone of canyon floors from -0.38
 to -0.58, and the 90th-percentile tone of open ground from 0.38 to 0.36.
 Raising the sky's share with the setting instead darkened canyons too,
 but dimmed the highlights of open slopes as much.
@@ -800,7 +822,7 @@ but dimmed the highlights of open slopes as much.
 The radius was 24 at first (steps to 19 pixels); at 24, the floors of
 canyons wider than about 50 pixels saw most of the sky and stayed light.
 The sky view is computed at every setting (the tilt still applies at
-`ambient=0`), in workers on larger rasters. On an 840 × 725 canyon DEM,
+`high-relief=0`), in workers on larger rasters. On an 840 × 725 canyon DEM,
 `-hillshade workers=0` took 0.96 s, against 0.65 s for the previous
 version, which searched 24 pixels.
 
@@ -1052,7 +1074,7 @@ good values are known.
   positive on ridges and negative in drainages. Ridges are left alone. Where
   `T < 0` it lowers the hillshade's signed tones after the tones are
   computed, `tone -= 0.75 * o * log(1 + 2 * -T)` (`TEXTURE_DEPTH`,
-  `TEXTURE_DRAINAGE_GAIN`), so `max-opacity=` and `gamma=` lighten the
+  `TEXTURE_DRAINAGE_GAIN`), so `max-opacity=` lightens the
   directional hillshade without affecting the texture (`max-opacity=0`
   shows the texture alone). Tones can fall below -1: opaque shading then
   darkens the shadow color toward black, at the lightness rate of the
@@ -1072,7 +1094,7 @@ good values are known.
     `a = o * tanh(-T)`, `tone -= a * (1 + min(tone, 0))`. That converges on -1 as `a`
     nears 1 and scales the hillshade's own contrast by `1 - a`, so at high
     values whole canyons flattened to the shadow color. On Canyonlands
-    (8 m pixels) at `texture=1`, `lighting=soft`, `ambient=0`, the tones
+    (8 m pixels) at `texture=1`, `lighting=soft`, `high-relief=0`, the tones
     where the texture was strong (`a > 0.8 o`) had a standard deviation of
     0.15; lowering them by the same amount gives 0.35 at the same mean
     darkness (0.75 was chosen to match it). Compositing toward black
@@ -1241,11 +1263,11 @@ To follow a slider, the shading stage is split in two
 neighborhood work: the shade (the lights and refinements), the sky and its
 tilt (`computeSkyView()`) and the texture field of `texture=`. These depend
 only on the smoothed terrain, the light (`azimuth=`, `altitude=`,
-`lighting=`, `light-adjust=`; the sky only on `azimuth=`) and the
-exaggeration. `combineShadingFields()` then turns them into signed tones
-pixel by pixel: the sky light (`ambient=`), `aerial=`, the tones (`gamma=`,
-`max-opacity=`, `highlights=`), the strength of texture, and the 1-pixel
-thin-highlight filter.
+`lighting=`, `light-adjust=`; the sky only on `azimuth=`), the
+exaggeration and, for the shade, `low-relief=`. `combineShadingFields()` then
+turns them into signed tones pixel by pixel: the sky light (`high-relief=`),
+`aerial=`, the tones (`max-opacity=`, `highlights=`), the strength of
+texture, and the 1-pixel thin-highlight filter.
 `shadeTerrain()` is the two in a row, so the command is unchanged. The
 fields can be computed on the worker pool (`runShadingFieldsStage()`, a
 `fields` stage, and a `texture` stage on larger tiles) and combined on the
@@ -1258,12 +1280,12 @@ The panel reads the elevations once (`readHillshadeTerrain()`) and gets the
 command's settings from its options (`getHillshadeShading()`), so it shades
 exactly as the command would. It keeps the smoothed terrain for each
 smoothing level and the fields with the settings they were computed for.
-A setting that only recombines (colors, ambient, texture strength, gamma,
+A setting that only recombines (colors, High relief, texture strength,
 aerial) redraws at once. While a slider is dragged, only the part of the raster in view is
 shaded, at full resolution, and drawn over the last full image. If that
 part is larger than 1 million pixels, a box of 1 million pixels with the
-shape of the view is shaded in the middle of it, with a thin frame. A light
-or exaggeration slider reshades the box (with a margin for the reach of
+shape of the view is shaded in the middle of it, with a thin frame. A light,
+exaggeration or Low relief slider reshades the box (with a margin for the reach of
 the shade), and the latest sky and texture fields are cropped and
 reused, even if they were computed for another azimuth or exaggeration
 (before the first sky fields, the draft is lit as if open to the sky). On a
@@ -1284,9 +1306,8 @@ Some options are left out of the panel: `light-adjust=`, `texture-detail=`,
 hillshade's shadow and highlight colors are derived from the base color
 until one is chosen (`getHillshadeShadowColor()` and
 `getHillshadeHighlightColor()`); the color fields always show the colors,
-as they are under the panel's light (see `base-color=`). The Gamma slider
-is logarithmic: its position p, from -1 to 1, gives gamma 3^p
-(`getHillshadeSliderValue()`).
+as they are under the panel's light (see `base-color=`). The High relief
+and Low relief sliders are `high-relief=` and `low-relief=`.
 
 ## -smooth-terrain
 

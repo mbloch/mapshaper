@@ -105,7 +105,7 @@ export function getSmoothingReach(s) {
   return reach + REACH_MARGIN;
 }
 
-// @s.lights, @s.azimuth, @s.exaggeration, @s.ambient
+// @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief, @s.ambient
 // @s.lightAdjust, @s.aerial, @s.texture: 0 for off
 // @s.aerialRange from getAerialRange() on the whole grid, if @s.aerial > 0
 // @s.minElevation optional
@@ -122,7 +122,8 @@ export function shadeTerrain(grid, s) {
 // The parts of shading that read neighboring pixels, and so take nearly all
 // of its time. They depend only on these settings, so the hillshade panel
 // computes them once and recombines them as other settings change:
-// @s.lights, @s.azimuth, @s.exaggeration, @s.lightAdjust, @s.minElevation,
+// @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief (the shade field only),
+// @s.lightAdjust, @s.minElevation,
 // @s.textureDetail, @s.textureMaxScale, @s.textureGainSlope, and whether
 // @s.texture is above 0.
 // @s.skipSky optional: leaves out the sky fields, for the hillshade panel
@@ -145,7 +146,7 @@ export function computeShadingFields(grid, s) {
 export function computeShadeField(grid, s, offsets) {
   return computeHillshade(grid.elev, grid.valid, grid.width, grid.height, grid.cellWidths,
     grid.cellHeights, s.lights, s.exaggeration * AMBIENT_EXAGGERATION,
-    offsets === undefined ? getLightOffsets(grid, s) : offsets);
+    offsets === undefined ? getLightOffsets(grid, s) : offsets, s.lowRelief);
 }
 
 function getLightOffsets(grid, s) {
