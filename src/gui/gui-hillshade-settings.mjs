@@ -58,6 +58,14 @@ export var HILLSHADE_SLIDERS = [
   {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0}
 ];
 
+// Sliders for -hillshade's hidden texture options, for tuning, shown with the
+// URL flag ?hillshade-testing. Written only with texture= above 0.
+export var HILLSHADE_TEST_SLIDERS = [
+  {name: 'texture_detail', label: 'Tex. detail', section: 'effects', min: 0.1, max: 1, step: 0.05, value: 0.6, fields: true},
+  {name: 'texture_curve', label: 'Tex. curve', section: 'effects', min: 0.3, max: 1, step: 0.05, value: 0.6},
+  {name: 'texture_highlights', label: 'Tex. lights', section: 'effects', min: 0, max: 1, step: 0.05, value: 0}
+];
+
 // null is a color derived from the base color
 export var DEFAULT_HILLSHADE_COLORS = {
   base_color: '#d7d7d7',
@@ -83,7 +91,7 @@ var COMPASS_POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 // rounding
 export function getDefaultHillshadeSettings() {
   var settings = {lighting: 'balanced', smoothing: 0, below_zero: 'shade', typed_colors: {}};
-  HILLSHADE_SLIDERS.forEach(function(slider) {
+  HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS).forEach(function(slider) {
     settings[slider.name] = slider.value;
   });
   return Object.assign(settings, DEFAULT_HILLSHADE_COLORS);
@@ -156,7 +164,9 @@ function getColorKey(settings) {
 }
 
 export function getHillshadeSlider(name) {
-  return HILLSHADE_SLIDERS.find(function(slider) { return slider.name == name; }) || null;
+  return HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS).find(function(slider) {
+    return slider.name == name;
+  }) || null;
 }
 
 // The setting at a slider's position @pos, rounded to its step and settled on
@@ -229,6 +239,12 @@ export function getHillshadeOptions(settings, autoExaggeration) {
   ['high_relief', 'low_relief', 'texture', 'aerial'].forEach(function(key) {
     if (settings[key] != defaults[key]) opts[key] = settings[key];
   });
+  if (settings.texture > 0) {
+    HILLSHADE_TEST_SLIDERS.forEach(function(slider) {
+      var key = slider.name;
+      if (settings[key] != null && settings[key] != defaults[key]) opts[key] = settings[key];
+    });
+  }
   return opts;
 }
 

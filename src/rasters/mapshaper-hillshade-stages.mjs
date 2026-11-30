@@ -110,7 +110,8 @@ export function getSmoothingReach(s) {
 // @s.aerialRange from getAerialRange() on the whole grid, if @s.aerial > 0
 // @s.minElevation optional
 // @s.style, @s.toneOpts see getHillshadeTones()
-// @s.textureDetail, @s.textureHighlights, @s.textureMaxScale, @s.textureGainSlope
+// @s.textureDetail, @s.textureHighlights, @s.textureCurve, @s.textureMaxScale,
+// @s.textureGainSlope
 // @grid.texture optional texture field from computeTextureField(), which has a
 //   much longer reach than the rest of shading, so it can be computed on
 //   larger tiles
@@ -200,7 +201,7 @@ export function combineShadingFields(fields, grid, s) {
   // after the tone curve, so max-opacity= doesn't affect it
   if (s.texture > 0) {
     applyTextureTones(tones, fields.texture, land,
-      s.texture, Math.min(1, s.texture * s.textureHighlights));
+      s.texture, Math.min(1, s.texture * s.textureHighlights), s.textureCurve);
   }
   return removeThinHighlights(tones, valid, grid.width, grid.height);
 }

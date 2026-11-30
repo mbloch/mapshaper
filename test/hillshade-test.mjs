@@ -1247,7 +1247,8 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.equal(d.high_relief, 0.3);
       assert.equal(d.low_relief, 0.7);
       assert.equal(d.texture, 0.4);
-      assert.equal(d.texture_detail, 0.5);
+      assert.equal(d.texture_detail, 0.6);
+      assert.equal(d.texture_curve, 0.6);
       assert.equal(d.aerial, 0.5);
       assert.strictEqual(d.smoothing, 3);
     })

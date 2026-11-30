@@ -1115,7 +1115,7 @@ good values are known.
   in the frequency domain (spectrum × |k|^α); we approximate that with a sum
   of differences of Gaussians at half-octave scales, weighted by σ^-α, which
   needs no FFT and reuses the nodata-aware box blur. `texture-detail=` is α
-  (default 0.5); higher values favor smaller landforms. Compared with
+  (default 0.6, was 0.5); higher values favor smaller landforms. Compared with
   ambient, it carves the whole valley hierarchy. Alps (France, zoom 7), with
   default ambient (the earlier, multiplicative version): 14.8% shadow and 2.9% highlight; adding `texture=0.5`
   gives 19.8% and 2.7%; `texture=0.5 max-opacity=0.3` gives 13.9% and 1.4%;
@@ -1157,6 +1157,18 @@ good values are known.
     well as from the result. Otherwise it acts as a deep basin, and coastal
     land got bright, banded halos.
   - It costs about 0.45 s on a 2400 × 2000 grid.
+  - Texture is a measure of concavity, which peaks at the foot of a valley
+    wall, where it meets a nearly flat floor (more so after smoothing), so
+    texture drew dark bands there, darker than the floor and the wall above.
+    Lower `texture-detail=` made them worse (thick, nearly black at 0.2),
+    since the broad scales put the deepest values there. `texture-curve=`
+    (hidden, default 0.6) raises the drainage darkening `d` to a power,
+    relative to 0.3 (`d' = 0.3 * (d / 0.3)^c`), which brings the deepest
+    values down toward the rest of the wall and strengthens faint drainages
+    a little. Chosen with `texture-detail=0.6` by eye on the Olympic
+    Mountains (55.7 m, `texture=0.91`). Shifting the zero point of the
+    texture, so that slightly convex ground got a little shadow, darkened
+    everything and left the bands.
 - `aerial=k` (0-1) reduces contrast at low elevations:
   `shade = 1 + (shade - 1) * (1 - k * (1 - t))`, where `t` is elevation
   normalized between its 2nd and 98th percentiles. High mountains keep full
@@ -1303,8 +1315,10 @@ The preview is drawn in place of the elevation layer (a stand-in layer from
 `gui-hillshade-preview.mjs`, which `drawRasterLayer()` uses), so the
 elevation layer is not changed until Apply.
 
-Some options are left out of the panel: `light-adjust=`, `texture-detail=`,
-`texture-highlights=`, `min-elevation=` and `band=`. An opaque
+Some options are left out of the panel: `light-adjust=`, `min-elevation=`
+and `band=`. `texture-detail=`, `texture-curve=` and `texture-highlights=`
+have sliders shown with the URL flag `?hillshade-testing`, for tuning. An
+opaque
 hillshade's shadow and highlight colors are derived from the base color
 until one is chosen (`getHillshadeShadowColor()` and
 `getHillshadeHighlightColor()`); the color fields always show the colors,

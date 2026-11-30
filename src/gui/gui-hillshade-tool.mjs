@@ -7,8 +7,10 @@ import { runGuiEditCommand } from './gui-edit-command';
 import { getShrinkFactor } from './gui-raster-shrink';
 import { getRasterWindow } from './gui-raster-window';
 import { clearRasterHillshadePreview, setRasterHillshadePreview } from './gui-hillshade-preview';
+import { GUI } from './gui-lib';
 import {
   HILLSHADE_BELOW_ZERO, HILLSHADE_COLOR_ROWS, HILLSHADE_LIGHTINGS, HILLSHADE_SLIDERS, HILLSHADE_SMOOTHING_LEVELS,
+  HILLSHADE_TEST_SLIDERS,
   formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeColorChange, getHillshadeCommand,
   getHillshadeOptions, getHillshadeSliderPosition, getHillshadeSliderValue, getShownHillshadeColors
 } from './gui-hillshade-settings';
@@ -119,7 +121,7 @@ export function HillshadeTool(gui) {
   }
 
   function addSliderRows(section, name) {
-    HILLSHADE_SLIDERS.filter(function(slider) {
+    getPanelSliders().filter(function(slider) {
       return slider.section == name;
     }).forEach(function(slider) {
       sliderControls[slider.name] = addSliderRow(section, slider);
@@ -230,7 +232,7 @@ export function HillshadeTool(gui) {
 
   function updateControls() {
     var shown = getShownHillshadeColors(settings);
-    HILLSHADE_SLIDERS.forEach(function(slider) {
+    getPanelSliders().forEach(function(slider) {
       var control = sliderControls[slider.name];
       control.input.node().value = getHillshadeSliderPosition(slider, settings[slider.name]);
       showSliderValue(slider);
@@ -405,7 +407,7 @@ export function HillshadeTool(gui) {
     var skyKey = [terrainKey, s.azimuth, s.exaggeration].join(',');
     return {
       shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration, s.lowRelief].join(','),
-      texture: s.texture > 0 ? [terrainKey, s.exaggeration].join(',') : null,
+      texture: s.texture > 0 ? [terrainKey, s.exaggeration, s.textureDetail].join(',') : null,
       sky: skyKey,
       skyTilt: skyKey
     };
@@ -760,6 +762,11 @@ function makeRgbaRaster(rgba, w, h, bbox, previewOpts) {
   };
   raster.view.preview = internal.createRasterPreview(raster, previewOpts);
   return raster;
+}
+
+function getPanelSliders() {
+  var val = GUI.getUrlVars()['hillshade-testing'];
+  return val === true || val == '1' ? HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS) : HILLSHADE_SLIDERS;
 }
 
 // The pixels of @rect {xa, ya, xb, yb} of @arr, a grid of @width columns

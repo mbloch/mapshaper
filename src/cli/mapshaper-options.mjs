@@ -2887,7 +2887,11 @@ export function getOptionParser() {
       type: 'number'
     })
     .option('texture-detail', {
-      // describe: 'texture shading exponent; higher values keep more detail (default is 0.5)',
+      // describe: 'texture shading exponent; higher values keep more detail (default is 0.6)',
+      type: 'number'
+    })
+    .option('texture-curve', {
+      // describe: 'power applied to the darkening of drainages; below 1 eases the darkest (default is 0.6)',
       type: 'number'
     })
     .option('aerial', {

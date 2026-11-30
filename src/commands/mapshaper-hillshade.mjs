@@ -35,7 +35,10 @@ import { runningInBrowser } from '../mapshaper-env';
 import { message, stop, verbose, warnOnce } from '../utils/mapshaper-logging';
 var METERS_PER_DEGREE = 6371008.8 * Math.PI / 180;
 var DEFAULT_AMBIENT = 0.5;
-var DEFAULT_TEXTURE_DETAIL = 0.5;
+var DEFAULT_TEXTURE_DETAIL = 0.6;
+// eases the darkest drainages, which made dark bands at the foot of valley
+// walls (see applyTextureTones())
+var DEFAULT_TEXTURE_CURVE = 0.6;
 
 // Returns a new layer; -hillshade replaces the target unless + is used
 // @resume optional function to call after each wait for workers
@@ -187,6 +190,7 @@ export function getHillshadeShading(opts, terrain) {
     texture: opts.texture || 0,
     texture_detail: opts.texture > 0 ? opts.texture_detail || DEFAULT_TEXTURE_DETAIL : null,
     texture_highlights: opts.texture > 0 ? opts.texture_highlights || 0 : null,
+    texture_curve: opts.texture > 0 ? opts.texture_curve || DEFAULT_TEXTURE_CURVE : null,
     aerial: opts.aerial || 0,
     band: opts.band || null});
   return {
@@ -205,6 +209,7 @@ export function getHillshadeShading(opts, terrain) {
       texture: opts.texture || 0,
       textureDetail: params.texture_detail,
       textureHighlights: params.texture_highlights,
+      textureCurve: params.texture_curve,
       textureMaxScale: opts.texture > 0 ? getTextureMaxScale(terrain.grid.width, terrain.grid.height) : null,
       textureGainSlope: opts.texture > 0 ? getTextureGainSlope(getAutoExaggeration(terrain.cells.median)) : null,
       minElevation: terrain.minElevation,
@@ -485,8 +490,12 @@ function validateHillshadeGrid(grid, opts) {
   if (opts.texture_highlights != null && !(opts.texture_highlights >= 0)) {
     stop('texture-highlights= should be 0 or more');
   }
-  if ((opts.texture_detail != null || opts.texture_highlights != null) && !(opts.texture > 0)) {
-    stop('texture-detail= and texture-highlights= require texture=');
+  if (opts.texture_curve != null && !(opts.texture_curve > 0 && opts.texture_curve <= 2)) {
+    stop('texture-curve= should be above 0, up to 2');
+  }
+  if ((opts.texture_detail != null || opts.texture_highlights != null || opts.texture_curve != null) &&
+      !(opts.texture > 0)) {
+    stop('texture-detail=, texture-highlights= and texture-curve= require texture=');
   }
   if (opts.workers != null && !(opts.workers >= 0 && opts.workers <= 64)) {
     stop('workers= should be from 0 to 64');

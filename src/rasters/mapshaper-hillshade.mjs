@@ -1147,6 +1147,8 @@ export var THIN_HIGHLIGHT_REACH = 1;
 // flattened canyons to the shadow color.
 var TEXTURE_DEPTH = 0.75;
 var TEXTURE_DRAINAGE_GAIN = 2;
+// drainage shading that a curve leaves unchanged
+var TEXTURE_CURVE_REF = 0.3;
 
 // Darkens drainages and lightens ridges. Drainage shading of up to @strength
 // lowers each tone by the same amount, so the hillshade's form shows through
@@ -1154,13 +1156,19 @@ var TEXTURE_DRAINAGE_GAIN = 2;
 // writeHillshadeRgba()). Ridges get a highlight layer of up to
 // @highlightOpacity over the tones: over a highlight this is exact
 // compositing; over a shadow it cancels the shadow first.
-export function applyTextureTones(tones, texture, valid, strength, highlightOpacity) {
-  var a, t, i;
+// @curve optional power applied to the drainage shading, relative to
+//   TEXTURE_CURVE_REF: below 1 eases the darkest drainages, such as the foot
+//   of valley walls, and strengthens faint ones
+export function applyTextureTones(tones, texture, valid, strength, highlightOpacity, curve) {
+  var a, t, i, d;
+  var eased = curve > 0 && curve != 1;
   for (i = 0; i < tones.length; i++) {
     if (valid && !valid[i] || texture[i] === 0) continue;
     t = tones[i];
     if (texture[i] < 0) {
-      tones[i] = t - strength * TEXTURE_DEPTH * Math.log1p(-TEXTURE_DRAINAGE_GAIN * texture[i]);
+      d = Math.log1p(-TEXTURE_DRAINAGE_GAIN * texture[i]);
+      if (eased) d = TEXTURE_CURVE_REF * Math.pow(d / TEXTURE_CURVE_REF, curve);
+      tones[i] = t - strength * TEXTURE_DEPTH * d;
     } else if (highlightOpacity > 0) {
       a = highlightOpacity * Math.tanh(texture[i]);
       tones[i] = t + a * (1 - Math.max(t, 0));
