@@ -55,6 +55,7 @@ function runWholeAndTiled(grid, stage, settings, tiles, key) {
       valid: internal.copyTile(grid.valid, grid.width, tile),
       width: tile.xb - tile.xa,
       height: tile.yb - tile.ya,
+      origin: {x: tile.xa, y: tile.ya},
       cellWidths: grid.cellWidths.slice(tile.ya, tile.yb),
       cellHeights: grid.cellHeights.slice(tile.ya, tile.yb)
     }})[key];

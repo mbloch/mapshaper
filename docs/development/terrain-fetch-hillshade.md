@@ -811,6 +811,20 @@ opposite (`SKY_TILT`); `skyTilt` is the light that tilt adds, positive on
 slopes facing the light, negative on slopes facing away and 0 on flat open
 ground. The sky's share, 0.45 (`SKY_SHARE`), is what keeps slopes facing
 away from the sun lighter than the valleys below them, and rounds forms.
+Since the tilt follows the cosine of the angle to the azimuth, it is the sum
+of an east and a north part, `skyTilt = sin(azimuth) * skyEast + cos(azimuth)
+* skyNorth`: `computeSkyView()` returns those two, which don't depend on the
+light, and `combineAmbientLight()` applies the azimuth. So the panel doesn't
+recompute the sky when the azimuth changes.
+
+`computeSkyView()` searches the horizons one direction and one distance at a
+time, over bands of 32 rows, reading the grid at a fixed offset. Searching 16
+directions from each pixel in turn missed the cache on most samples. On the
+2440 × 2243 Olympics DEM it now takes 4.0 s in one thread instead of 6.0 s,
+with the same result. Two things that didn't help: ending a pixel's search
+once no higher terrain within the radius could rise above its horizon (the
+highest point nearby is nearly always far above it), and a tighter inner
+loop (typed arrays, no bounds checks).
 
 `high-relief=` scales the sky a pixel doesn't see: at 0.5 it loses that light,
 as it physically would; at 1, twice as much, and at 0 none. Only pixels
@@ -1114,7 +1128,15 @@ good values are known.
     control. Brown filters
   in the frequency domain (spectrum × |k|^α); we approximate that with a sum
   of differences of Gaussians at half-octave scales, weighted by σ^-α, which
-  needs no FFT and reuses the nodata-aware box blur. `texture-detail=` is α
+  needs no FFT and reuses the nodata-aware box blur. Scales of 8 pixels and
+  more are blurred on copies of the grid averaged in blocks of 2, 4, 8 ...
+  pixels, leaving blurs of at least 4 pixels; the blurs of each copy are summed
+  there and interpolated to the full grid once. The blocks are aligned with
+  the whole grid, so tiles get the same result. On the Olympics DEM this took
+  0.55 s instead of 0.92 s, and moved the field by at most 1.6% of its 98th
+  percentile (0.2% on average); smaller reduced blurs strayed further (5% at
+  2 pixels). Grids without invalid pixels skip the weighted blur, which took
+  twice as long for the same result. `texture-detail=` is α
   (default 0.6, was 0.5); higher values favor smaller landforms. Compared with
   ambient, it carves the whole valley hierarchy. Alps (France, zoom 7), with
   default ambient (the earlier, multiplicative version): 14.8% shadow and 2.9% highlight; adding `texture=0.5`
@@ -1276,12 +1298,15 @@ To follow a slider, the shading stage is split in two
 (`mapshaper-hillshade-stages.mjs`). `computeShadingFields()` computes the
 neighborhood work: the shade (the lights and refinements), the sky and its
 tilt (`computeSkyView()`) and the texture field of `texture=`. These depend
-only on the smoothed terrain, the light (`azimuth=`, `altitude=`,
-`lighting=`, `light-adjust=`; the sky only on `azimuth=`), the
-exaggeration and, for the shade, `low-relief=`. `combineShadingFields()` then
-turns them into signed tones pixel by pixel: the sky light (`high-relief=`),
-`aerial=`, the tones (`max-opacity=`, `highlights=`), the strength of
-texture, and the 1-pixel thin-highlight filter.
+only on the smoothed terrain and: the shade on the light (`azimuth=`,
+`altitude=`, `lighting=`, `light-adjust=`), the exaggeration and
+`low-relief=`; the sky on the exaggeration; the texture on
+`texture-detail=` (it is computed at exaggeration 1, since it is
+proportional to the exaggeration). `combineShadingFields()` then
+turns them into signed tones pixel by pixel: the sky light (`high-relief=`,
+and the azimuth of its tilt), `aerial=`, the tones (`max-opacity=`,
+`highlights=`), the strength of texture and its exaggeration, and the 1-pixel
+thin-highlight filter.
 `shadeTerrain()` is the two in a row, so the command is unchanged. The
 fields can be computed on the worker pool (`runShadingFieldsStage()`, a
 `fields` stage, and a `texture` stage on larger tiles) and combined on the
@@ -1301,7 +1326,7 @@ part is larger than 1 million pixels, a box of 1 million pixels with the
 shape of the view is shaded in the middle of it, with a thin frame. A light,
 exaggeration or Low relief slider reshades the box (with a margin for the reach of
 the shade), and the latest sky and texture fields are cropped and
-reused, even if they were computed for another azimuth or exaggeration
+reused, even if the sky was computed for another exaggeration
 (before the first sky fields, the draft is lit as if open to the sky). On a
 reprojected map, where a box of the raster isn't a box on the map, the
 drag preview is made instead from every k-th pixel of the terrain, so
@@ -1309,7 +1334,12 @@ that it has about 1 million pixels. When the slider is let go of, or a button is
 clicked, the missing fields are computed at full size, on workers, and the
 preview is the same image that Apply makes (a browser test checks this).
 Only one full-size computation runs at a time; changes in the meantime
-start another when it is done.
+start another when it is done. The workers stay open while the panel is
+(`createHillshadeWorkerPool()`), rather than starting for each computation.
+On the Olympics DEM in Chromium (16 workers), a new azimuth recomputes only
+the shade, in about 30 ms, and a new exaggeration the shade and the sky, in
+about 0.5 s; then combining the fields and drawing take a few hundred ms on
+the main thread.
 
 The preview is drawn in place of the elevation layer (a stand-in layer from
 `gui-hillshade-preview.mjs`, which `drawRasterLayer()` uses), so the

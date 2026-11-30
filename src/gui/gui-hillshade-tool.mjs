@@ -23,6 +23,8 @@ var WINDOW_MAX_PIXELS = 1e6;
 var DRAFT_MAX_PIXELS = 1e6;
 // work that takes longer than this shows a spinner
 var BUSY_DELAY = 250;
+// the fields a draft copies rather than recomputes
+var SAVED_FIELDS = ['texture', 'sky', 'skyEast', 'skyNorth'];
 
 // The 'hillshade' mode: controls that preview an opaque -hillshade on an
 // elevation raster. The map shows the hillshade in place of the elevation
@@ -39,7 +41,8 @@ var BUSY_DELAY = 250;
 // many pixels in the middle of the view, drawn over the last full image (see
 // renderWindowDraft()). When the slider is let go of, the preview is made at
 // full size, with the fields recomputed for the new settings (see
-// renderExact()), which gives the same image as -hillshade.
+// renderExact()), which gives the same image as -hillshade. The workers that
+// compute them stay open until the panel closes.
 export function HillshadeTool(gui) {
   var parent = gui.container.findChild('.mshp-main-map');
   var panel = El('div').addClass('label-style-panel raster-tone-panel raster-hillshade-panel')
@@ -298,7 +301,8 @@ export function HillshadeTool(gui) {
       version: 0, // incremented with each change of the settings
       exactRunning: false,
       exactAgain: false,
-      busyTimer: null
+      busyTimer: null,
+      workers: internal.createHillshadeWorkerPool()
     } : null;
     updateControls();
     showNote(state ? '' : 'This layer can\'t be shaded.');
@@ -322,6 +326,8 @@ export function HillshadeTool(gui) {
       gui.dispatchEvent('map-needs-refresh');
     }
     targetLayer = null;
+    // a run in progress closes them when it is done (see requestExact())
+    if (state && !state.exactRunning) state.workers.close();
     state = null;
     releaseFocus();
     panel.hide();
@@ -404,12 +410,13 @@ export function HillshadeTool(gui) {
   function getFieldKeys(shading) {
     var s = shading.settings;
     var terrainKey = getTerrainKey(shading);
-    var skyKey = [terrainKey, s.azimuth, s.exaggeration].join(',');
+    var skyKey = [terrainKey, s.exaggeration].join(',');
     return {
       shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration, s.lowRelief].join(','),
-      texture: s.texture > 0 ? [terrainKey, s.exaggeration, s.textureDetail].join(',') : null,
+      texture: s.texture > 0 ? [terrainKey, s.textureDetail].join(',') : null,
       sky: skyKey,
-      skyTilt: skyKey
+      skyEast: skyKey,
+      skyNorth: skyKey
     };
   }
 
@@ -438,7 +445,10 @@ export function HillshadeTool(gui) {
     }).then(function(result) {
       st.exactRunning = false;
       clearTimeout(st.busyTimer);
-      if (st != state) return;
+      if (st != state) {
+        st.workers.close();
+        return;
+      }
       if (result != 'failed') showNote('');
       if (st.exactAgain) {
         st.exactAgain = false;
@@ -487,7 +497,8 @@ export function HillshadeTool(gui) {
     var grid = variant.smoothed[level];
     if (!grid) {
       grid = variant.smoothed[level] = internal.runSmoothingStage(terrain.grid,
-        internal.getSmoothingSettings(level, {}, terrain.cells.median, terrain.minElevation), {}
+        internal.getSmoothingSettings(level, {}, terrain.cells.median, terrain.minElevation),
+        {workerPool: st.workers}
       ).then(function(result) {
         return (variant.smoothed[level] = Object.assign({}, terrain.grid, {elev: result.elev}));
       });
@@ -506,7 +517,7 @@ export function HillshadeTool(gui) {
       result = await internal.runShadingFieldsStage(grid, Object.assign({}, s, {
         texture: needs.includes('texture') ? s.texture : 0,
         skipSky: !needs.includes('sky')
-      }), {});
+      }), {workerPool: st.workers});
       needs.forEach(function(name) {
         st.fields[name] = {key: keys[name], data: result[name]};
       });
@@ -515,7 +526,8 @@ export function HillshadeTool(gui) {
       shade: st.fields.shade.data,
       texture: keys.texture ? st.fields.texture.data : null,
       sky: st.fields.sky.data,
-      skyTilt: st.fields.skyTilt.data
+      skyEast: st.fields.skyEast.data,
+      skyNorth: st.fields.skyNorth.data
     };
   }
 
@@ -574,7 +586,7 @@ export function HillshadeTool(gui) {
         cropArray(st.fields.shade.data, full.width, tile) :
         internal.computeShadeField(grid, s)
     };
-    ['texture', 'sky', 'skyTilt'].forEach(function(name) {
+    SAVED_FIELDS.forEach(function(name) {
       var o = st.fields[name];
       if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
       current[name] = cropArray(o.data, full.width, tile);
@@ -607,7 +619,7 @@ export function HillshadeTool(gui) {
     grid = st.draftFactor > 1 ?
       reduced[shading.smoothing] || (reduced[shading.smoothing] = reduceGrid(full, st.draftFactor)) : full;
     current = {shade: getDraftShade(st, grid, shading, keys.shade)};
-    ['texture', 'sky', 'skyTilt'].forEach(function(name) {
+    SAVED_FIELDS.forEach(function(name) {
       var o = st.fields[name];
       if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
       current[name] = getDraftField(st, name, o.data);

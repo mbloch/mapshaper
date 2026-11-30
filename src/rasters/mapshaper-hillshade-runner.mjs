@@ -66,11 +66,12 @@ export function getHillshadeWorkerCount(requested, pixels) {
 }
 
 // Runs only the smoothing stage (for -smooth-terrain)
+// @opts.workerPool optional, from createHillshadeWorkerPool()
 // Returns {elev, thresholds, workers}
 export async function runSmoothingStage(grid, smoothing, opts) {
   var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
   var tiles = getTileLayout(grid.width, grid.height, maxWorkers, getSmoothingReach(smoothing), true);
-  var pool = maxWorkers > 0 ? await startWorkerPool(HILLSHADE_WORKER_SCRIPT, tiles.length) : null;
+  var pool = maxWorkers > 0 ? await getWorkerPool(opts, tiles.length) : null;
   var resume = opts.resume || function() {};
   var smoothed;
   resume();
@@ -78,30 +79,61 @@ export async function runSmoothingStage(grid, smoothing, opts) {
     smoothed = await runStage(pool, 'smooth', grid, smoothing, tiles, ['elev', 'thresholds']);
     resume();
   } finally {
-    if (pool) pool.close();
+    releaseWorkerPool(opts, pool);
   }
   return {elev: smoothed.elev, thresholds: smoothed.thresholds, workers: pool ? pool.size : 0};
 }
 
 // Computes the fields that shading combines (see computeShadingFields()), for
 // the hillshade panel, which recombines them as other settings change
-// Returns {shade, texture, sky, skyTilt}
+// @opts.workerPool optional, from createHillshadeWorkerPool()
+// Returns {shade, texture, sky, skyEast, skyNorth}
 export async function runShadingFieldsStage(grid, shading, opts) {
   var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
   var others = Object.assign({}, shading, {texture: 0});
   var tiles = getTileLayout(grid.width, grid.height, maxWorkers, getShadingReach(others), false);
   var textureTiles = getTextureTiles(grid, shading, maxWorkers);
   var poolSize = maxWorkers > 0 ? Math.max(tiles.length, textureTiles.length) : 0;
-  var pool = poolSize > 0 ? await startWorkerPool(HILLSHADE_WORKER_SCRIPT, poolSize) : null;
+  var pool = poolSize > 0 ? await getWorkerPool(opts, poolSize) : null;
   var fields;
   try {
-    fields = await runStage(pool, 'fields', grid, others, tiles, ['shade', 'sky', 'skyTilt']);
+    fields = await runStage(pool, 'fields', grid, others, tiles, ['shade', 'sky', 'skyEast', 'skyNorth']);
     fields.texture = shading.texture > 0 ?
       (await runStage(pool, 'texture', grid, shading, textureTiles, ['texture'])).texture : null;
     return fields;
   } finally {
-    if (pool) pool.close();
+    releaseWorkerPool(opts, pool);
   }
+}
+
+// Workers that stay open between runs of the stages, for the hillshade panel,
+// which recomputes fields as its settings change. The runs that share them
+// must not overlap. The pool is started when first needed, and started again
+// if a run needs more workers.
+// Returns {get(n), close()}: get() returns a pool of at least @n workers, or
+//   null if workers can't be started
+export function createHillshadeWorkerPool() {
+  var pool = null;
+  return {
+    get: async function(n) {
+      if (pool && pool.size >= n) return pool;
+      if (pool) pool.close();
+      pool = await startWorkerPool(HILLSHADE_WORKER_SCRIPT, n);
+      return pool;
+    },
+    close: function() {
+      if (pool) pool.close();
+      pool = null;
+    }
+  };
+}
+
+function getWorkerPool(opts, n) {
+  return opts.workerPool ? opts.workerPool.get(n) : startWorkerPool(HILLSHADE_WORKER_SCRIPT, n);
+}
+
+function releaseWorkerPool(opts, pool) {
+  if (pool && !opts.workerPool) pool.close();
 }
 
 // Texture shading reaches much farther than the rest of shading (see
@@ -142,6 +174,7 @@ function getTileGrid(grid, tile) {
     texture: grid.texture ? copyTile(grid.texture, grid.width, tile) : null,
     width: tile.xb - tile.xa,
     height: tile.yb - tile.ya,
+    origin: {x: tile.xa, y: tile.ya},
     cellWidths: grid.cellWidths.slice(tile.ya, tile.yb),
     cellHeights: grid.cellHeights.slice(tile.ya, tile.yb)
   };

@@ -752,74 +752,161 @@ var AMBIENT_TOP_L = TONE_LIGHT_L;
 // the horizontal counts, down to the pixel's own plane: flat ground and open
 // planar slopes are 1 under an even sky, and valleys and hollows less.
 // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
-// Returns {sky, skyTilt}: the light of an even sky, and the light added per
-//   unit of tilt toward @azimuth (see SKY_TILT), which is 0 on flat open
-//   ground
-export function computeSkyView(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius, azimuth) {
+// Returns {sky, skyEast, skyNorth}: the light of an even sky, and the light
+//   added per unit of tilt of the sky's brightness toward the east and the
+//   north (see SKY_TILT), which are 0 on flat open ground. They don't depend
+//   on the light, which combineAmbientLight() applies.
+// The horizons are searched one direction and distance at a time, over a band
+// of rows: reading the grid at a fixed offset, rather than in 16 directions
+// from each pixel, took about two thirds of the time.
+export function computeSkyView(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius) {
   var sky = new Float32Array(width * height);
-  var skyTilt = new Float32Array(width * height);
+  var skyEast = new Float32Array(width * height);
+  var skyNorth = new Float32Array(width * height);
   var zf = exaggeration > 0 ? exaggeration : 1;
   var steps = getHorizonSteps(radius);
-  var dirs = getSkyDirections(azimuth);
+  var dirs = getSkyDirections();
   var samples = getSkySamples(dirs, steps);
-  var units = new Float64Array(dirs.length);
-  var x, y, i, d, s, ym, yp, xm, xp, row, sx, sy, cw, ch, p, xa, ya, a, b;
-  var dzdx, dzdy, len, nx, ny, nz, z0, maxTan, t, z, dn, slice, sum, tiltSum;
-  for (y = 0; y < height; y++) {
+  var bandRows = Math.min(height, SKY_BAND_ROWS);
+  var size = bandRows * width;
+  var nx = new Float64Array(size), ny = new Float64Array(size), nz = new Float64Array(size);
+  var maxTan = new Float64Array(size);
+  var sum = new Float64Array(size), east = new Float64Array(size), north = new Float64Array(size);
+  // pixels whose horizon search hasn't reached an invalid pixel
+  var open = valid && hasInvalidPixel(valid) ? new Uint8Array(size) : null;
+  var y0, y1, n, d, s, j, dir, dn, slice, i0;
+  for (y0 = 0; y0 < height; y0 += bandRows) {
+    y1 = Math.min(height, y0 + bandRows);
+    n = (y1 - y0) * width;
+    i0 = y0 * width;
+    getSkyNormals(elev, valid, width, height, cellWidths, cellHeights, zf, y0, y1, nx, ny, nz);
+    sum.fill(0);
+    east.fill(0);
+    north.fill(0);
+    for (d = 0; d < dirs.length; d++) {
+      dir = dirs[d];
+      for (j = 0; j < n; j++) {
+        // the plane of the pixel, until the horizon rises above it
+        maxTan[j] = -(nx[j] * dir.x + ny[j] * dir.y) / nz[j];
+        if (open) open[j] = valid[i0 + j];
+      }
+      for (s = 0; s < steps.length; s++) {
+        if (open) {
+          searchValidHorizonStep(elev, valid, width, height, cellWidths, cellHeights, zf,
+            samples[d][s], dir, y0, y1, maxTan, open);
+        } else {
+          searchHorizonStep(elev, width, height, cellWidths, cellHeights, zf,
+            samples[d][s], dir, y0, y1, maxTan);
+        }
+      }
+      for (j = 0; j < n; j++) {
+        if (valid && !valid[i0 + j]) continue;
+        dn = nx[j] * dir.x + ny[j] * dir.y;
+        slice = getSkySliceAtTangent(dn, nz[j], maxTan[j]);
+        sum[j] += slice;
+        east[j] += dir.x * slice;
+        north[j] += dir.y * slice;
+      }
+    }
+    for (j = 0; j < n; j++) {
+      if (valid && !valid[i0 + j]) continue;
+      sky[i0 + j] = sum[j] * 2 / dirs.length;
+      skyEast[i0 + j] = east[j] * 2 / dirs.length;
+      skyNorth[i0 + j] = north[j] * 2 / dirs.length;
+    }
+  }
+  return {sky: sky, skyEast: skyEast, skyNorth: skyNorth};
+}
+
+// Raises @maxTan (indexed from row @y0) to the elevation angle of horizon
+// sample @p of each pixel of rows @y0 to @y1. Samples move outward, so a pixel
+// whose sample is outside the grid has no more samples inside it.
+function searchHorizonStep(elev, width, height, cellWidths, cellHeights, zf, p, dir, y0, y1, maxTan) {
+  var fx = p.fx, fy = p.fy, dx = p.dx, dyw = p.dy * width, offset = p.y0 * width + p.x0;
+  var xa = Math.max(0, -p.x0), xb = Math.min(width, width - p.x0 - p.dx);
+  var y, x, i, j, a, b, z, t, unit;
+  for (y = y0; y < y1; y++) {
+    if (y + p.y0 < 0 || y + p.y0 + p.dy >= height) continue;
+    unit = getHorizonSampleDistance(p, dir, cellWidths[y], cellHeights[y], zf);
+    for (x = xa, i = y * width + xa, j = i - y0 * width; x < xb; x++, i++, j++) {
+      a = i + offset;
+      b = a + dyw;
+      z = (elev[a] * (1 - fx) + elev[a + dx] * fx) * (1 - fy) +
+        (elev[b] * (1 - fx) + elev[b + dx] * fx) * fy;
+      t = (z - elev[i]) / unit;
+      if (t > maxTan[j]) maxTan[j] = t;
+    }
+  }
+}
+
+// searchHorizonStep() on a grid with invalid pixels, where a pixel's search
+// ends at the first sample that reads one. In one function with
+// searchHorizonStep(), the checks took a third of its time without them.
+// @open pixels whose search hasn't ended
+function searchValidHorizonStep(elev, valid, width, height, cellWidths, cellHeights, zf, p, dir, y0, y1, maxTan, open) {
+  var fx = p.fx, fy = p.fy, dx = p.dx, dyw = p.dy * width, offset = p.y0 * width + p.x0;
+  var xa = Math.max(0, -p.x0), xb = Math.min(width, width - p.x0 - p.dx);
+  var y, x, i, j, a, b, z, t, unit;
+  for (y = y0; y < y1; y++) {
+    if (y + p.y0 < 0 || y + p.y0 + p.dy >= height) continue;
+    unit = getHorizonSampleDistance(p, dir, cellWidths[y], cellHeights[y], zf);
+    for (x = xa, i = y * width + xa, j = i - y0 * width; x < xb; x++, i++, j++) {
+      if (!open[j]) continue;
+      a = i + offset;
+      b = a + dyw;
+      if (!(valid[a] && valid[a + dx] && valid[b] && valid[b + dx])) {
+        open[j] = 0;
+        continue;
+      }
+      z = (elev[a] * (1 - fx) + elev[a + dx] * fx) * (1 - fy) +
+        (elev[b] * (1 - fx) + elev[b + dx] * fx) * fy;
+      t = (z - elev[i]) / unit;
+      if (t > maxTan[j]) maxTan[j] = t;
+    }
+  }
+}
+
+// The ground distance of a horizon sample, over the exaggeration
+function getHorizonSampleDistance(p, dir, cw, ch, zf) {
+  return p.k * (Math.sqrt(dir.x * dir.x * cw * cw + dir.y * dir.y * ch * ch) / zf);
+}
+
+function hasInvalidPixel(valid) {
+  for (var i = 0; i < valid.length; i++) {
+    if (!valid[i]) return true;
+  }
+  return false;
+}
+
+// Rows per band of computeSkyView(); larger bands were no faster
+var SKY_BAND_ROWS = 32;
+
+// Unit normals of rows @y0 to @y1 (x east, y north, z up), as in
+// computeHillshade(), written to @nx, @ny, @nz from index 0
+function getSkyNormals(elev, valid, width, height, cellWidths, cellHeights, zf, y0, y1, nx, ny, nz) {
+  var x, y, i, j, ym, yp, xm, xp, row, sx, sy, z0, dzdx, dzdy, len;
+  for (y = y0, j = 0; y < y1; y++) {
     ym = (y > 0 ? y - 1 : 0) * width;
     yp = (y < height - 1 ? y + 1 : y) * width;
     row = y * width;
-    cw = cellWidths[y];
-    ch = cellHeights[y];
-    sx = 8 * cw / zf;
-    sy = 8 * ch / zf;
-    // ground distance of a step in each direction, over the exaggeration
-    for (d = 0; d < dirs.length; d++) {
-      units[d] = Math.sqrt(dirs[d].x * dirs[d].x * cw * cw + dirs[d].y * dirs[d].y * ch * ch) / zf;
-    }
-    for (x = 0; x < width; x++) {
+    sx = 8 * cellWidths[y] / zf;
+    sy = 8 * cellHeights[y] / zf;
+    for (x = 0; x < width; x++, j++) {
       i = row + x;
       if (valid && !valid[i]) continue;
       xm = x > 0 ? x - 1 : 0;
       xp = x < width - 1 ? x + 1 : x;
       z0 = elev[i];
-      // the normal, as in computeHillshade(): x east, y north, z up
       dzdx = ((neighbor(ym + xp) + 2 * neighbor(row + xp) + neighbor(yp + xp)) -
         (neighbor(ym + xm) + 2 * neighbor(row + xm) + neighbor(yp + xm))) / sx;
       dzdy = ((neighbor(yp + xm) + 2 * neighbor(yp + x) + neighbor(yp + xp)) -
         (neighbor(ym + xm) + 2 * neighbor(ym + x) + neighbor(ym + xp))) / sy;
       len = Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1);
-      nx = -dzdx / len;
-      ny = dzdy / len;
-      nz = 1 / len;
-      sum = 0;
-      tiltSum = 0;
-      for (d = 0; d < dirs.length; d++) {
-        dn = nx * dirs[d].x + ny * dirs[d].y;
-        // the horizon, or the plane of the pixel if that is higher
-        maxTan = -dn / nz;
-        for (s = 0; s < steps.length; s++) {
-          p = samples[d][s];
-          xa = x + p.x0;
-          ya = y + p.y0;
-          if (xa < 0 || ya < 0 || xa + p.dx >= width || ya + p.dy >= height) break;
-          a = ya * width + xa;
-          b = a + p.dy * width;
-          if (valid && !(valid[a] && valid[a + p.dx] && valid[b] && valid[b + p.dx])) break;
-          z = (elev[a] * (1 - p.fx) + elev[a + p.dx] * p.fx) * (1 - p.fy) +
-            (elev[b] * (1 - p.fx) + elev[b + p.dx] * p.fx) * p.fy;
-          t = (z - z0) / (p.k * units[d]);
-          if (t > maxTan) maxTan = t;
-        }
-        slice = getSkySliceAtTangent(dn, nz, maxTan);
-        sum += slice;
-        tiltSum += dirs[d].tilt * slice;
-      }
-      sky[i] = sum * 2 / dirs.length;
-      skyTilt[i] = tiltSum * 2 / dirs.length;
+      nx[j] = -dzdx / len;
+      ny[j] = dzdy / len;
+      nz[j] = 1 / len;
     }
   }
-  return {sky: sky, skyTilt: skyTilt};
 
   function neighbor(id) {
     return valid && !valid[id] ? z0 : elev[id];
@@ -834,15 +921,13 @@ export function getSkyViewReach(radius) {
 }
 
 // Compass directions of computeSkyView(), as unit vectors (x east, y north)
-// with the change of the sky's brightness in that direction per unit of tilt
-function getSkyDirections(azimuth) {
+function getSkyDirections() {
   var dirs = [], a;
   for (var d = 0; d < SKY_DIRECTIONS; d++) {
     a = 360 * d / SKY_DIRECTIONS;
     dirs.push({
       x: Math.sin(a * Math.PI / 180),
-      y: Math.cos(a * Math.PI / 180),
-      tilt: Math.cos((a - azimuth) * Math.PI / 180)
+      y: Math.cos(a * Math.PI / 180)
     });
   }
   return dirs;
@@ -886,12 +971,22 @@ function getSkySamples(dirs, steps) {
 // darkened canyons too, but dimmed the highlights of open slopes as much).
 // Pixels outside @mask see the whole sky, as flat open ground does, and so do
 // all pixels if @sky is null. Written to @shade.
-export function combineAmbientLight(shade, sky, skyTilt, mask, ambient) {
+// @sky {sky, skyEast, skyNorth} from computeSkyView(), or null
+// @azimuth the direction the sky is brightest toward
+export function combineAmbientLight(shade, sky, mask, ambient, azimuth) {
   var gain = 2 * (ambient > 0 ? Math.min(1, ambient) : 0);
+  var tiltEast = SKY_TILT * Math.sin(azimuth * Math.PI / 180);
+  var tiltNorth = SKY_TILT * Math.cos(azimuth * Math.PI / 180);
+  var open, east, north;
+  if (sky) {
+    open = sky.sky;
+    east = sky.skyEast;
+    north = sky.skyNorth;
+  }
   for (var i = 0; i < shade.length; i++) {
     if (mask && !mask[i]) continue;
     shade[i] = (1 - SKY_SHARE) * shade[i] + SKY_SHARE * (sky ?
-      Math.max(0, 1 - gain * Math.max(0, 1 - sky[i]) + SKY_TILT * skyTilt[i]) : 1);
+      Math.max(0, 1 - gain * Math.max(0, 1 - open[i]) + tiltEast * east[i] + tiltNorth * north[i]) : 1);
   }
   return shade;
 }
@@ -988,35 +1083,163 @@ export function getAerialRange(elev, valid) {
 // Elevation differences are divided by the pixel size, like a slope, so the
 // result does not depend on the extent or (with automatic exaggeration) the
 // zoom level.
+// The wider blurs are made on copies of the grid reduced by a power of two
+// (see getTextureScaleGroups()), whose blocks are aligned with the whole grid,
+// so that a tile of it gets the same result. That took a third less time,
+// and changed the field by under 2% of its 98th percentile.
 // @cellSizes ground size of a pixel in each row
-export function computeTextureShading(elev, valid, width, height, cellSizes, exaggeration, alpha, maxSigma) {
-  var n = width * height;
-  var out = new Float32Array(n);
-  var blurred = new Float32Array(n);
-  var weights = valid ? toWeights(valid) : null;
-  var sigma, w, x, y, i, k;
-  for (sigma = TEXTURE_MIN_SCALE; sigma <= maxSigma; sigma *= Math.SQRT2) {
+// @origin optional {x, y}: the position of this grid in the whole grid, if
+//   it is a tile
+export function computeTextureShading(elev, valid, width, height, cellSizes, exaggeration, alpha, maxSigma, origin) {
+  var out = new Float32Array(width * height);
+  // with no invalid pixels, the weighted blur took twice as long, for the same
+  // result
+  var weights = valid && hasInvalidPixel(valid) ? toWeights(valid) : null;
+  var grid = {elev: elev, weights: weights, width: width, height: height, cellSizes: cellSizes,
+    x0: origin ? origin.x : 0, y0: origin ? origin.y : 0};
+  getTextureScaleGroups(maxSigma).forEach(function(group) {
+    var scales = group.sigmas.map(function(sigma) {
+      return {sigma: sigma, weight: Math.pow(sigma, -alpha) * TEXTURE_SCALE * exaggeration};
+    });
+    if (group.factor == 1) {
+      addTextureScales(out, grid, scales);
+    } else {
+      addReducedTextureScales(out, grid, scales, group.factor);
+    }
+  });
+  return out;
+}
+
+// Adds the differences of Gaussians at @scales [{sigma, weight}] to @out
+function addTextureScales(out, grid, scales) {
+  var elev = grid.elev, width = grid.width, height = grid.height;
+  var blurred = new Float32Array(width * height);
+  var x, y, i, k;
+  scales.forEach(function(scale) {
     blurred.set(elev);
-    blurFloatChannel(blurred, weights, width, height, sigma);
-    w = Math.pow(sigma, -alpha) * TEXTURE_SCALE * exaggeration;
+    blurFloatChannel(blurred, grid.weights, width, height, scale.sigma);
     for (y = 0, i = 0; y < height; y++) {
-      k = w / cellSizes[y];
+      k = scale.weight / grid.cellSizes[y];
       for (x = 0; x < width; x++, i++) {
         out[i] += (elev[i] - blurred[i]) * k;
       }
     }
-  }
-  return out;
+  });
 }
 
-// How far, in pixels, values travel in computeTextureShading(): the reach of
-// its widest blur
-export function getTextureShadingReach(maxSigma) {
-  var reach = 0;
-  for (var sigma = TEXTURE_MIN_SCALE; sigma <= maxSigma; sigma *= Math.SQRT2) {
-    reach = Math.max(reach, getBlurReach(sigma));
+// addTextureScales(), with the blurs made on a copy of the grid reduced by
+// @factor, and summed there, then interpolated to the full grid
+function addReducedTextureScales(out, grid, scales, factor) {
+  var reduced = reduceTextureGrid(grid, factor);
+  var n = reduced.width * reduced.height;
+  var sum = new Float32Array(n), blurred = new Float32Array(n);
+  var total = 0;
+  scales.forEach(function(scale) {
+    blurred.set(reduced.elev);
+    blurFloatChannel(blurred, reduced.weights, reduced.width, reduced.height,
+      getReducedTextureSigma(scale.sigma, factor));
+    for (var j = 0; j < n; j++) sum[j] += blurred[j] * scale.weight;
+    total += scale.weight;
+  });
+  addInterpolatedTexture(out, grid, sum, total, reduced);
+}
+
+// Averages blocks of @factor x @factor pixels, aligned with the whole grid
+// Returns {elev, weights, width, height, bx0, by0}: weights is the share of
+//   each block's pixels that are valid (null if all are); bx0, by0 the
+//   index of the first block in the whole grid
+function reduceTextureGrid(grid, factor) {
+  var bx0 = Math.floor(grid.x0 / factor), by0 = Math.floor(grid.y0 / factor);
+  var rw = Math.floor((grid.x0 + grid.width - 1) / factor) - bx0 + 1;
+  var rh = Math.floor((grid.y0 + grid.height - 1) / factor) - by0 + 1;
+  var sums = new Float64Array(rw * rh), counts = new Float64Array(rw * rh);
+  var valids = grid.weights ? new Float64Array(rw * rh) : null;
+  var elev = new Float32Array(rw * rh);
+  var weights = valids ? new Float32Array(rw * rh) : null;
+  var x, y, i, j, row, w;
+  for (y = 0, i = 0; y < grid.height; y++) {
+    row = (Math.floor((y + grid.y0) / factor) - by0) * rw - bx0;
+    for (x = 0; x < grid.width; x++, i++) {
+      j = row + Math.floor((x + grid.x0) / factor);
+      w = valids ? grid.weights[i] : 1;
+      sums[j] += grid.elev[i] * w;
+      if (valids) valids[j] += w;
+      counts[j]++;
+    }
   }
-  return reach;
+  for (j = 0; j < elev.length; j++) {
+    w = valids ? valids[j] : counts[j];
+    elev[j] = w > 0 ? sums[j] / w : 0;
+    if (weights) weights[j] = valids[j] / counts[j];
+  }
+  return {elev: elev, weights: weights, width: rw, height: rh, bx0: bx0, by0: by0, factor: factor};
+}
+
+// Adds (@total * elevation - @sum) / pixel size to @out, with @sum
+// interpolated bilinearly from the centers of the blocks of @reduced
+function addInterpolatedTexture(out, grid, sum, total, reduced) {
+  var f = reduced.factor, rw = reduced.width, rh = reduced.height;
+  var offset = (f - 1) / 2;
+  var x, y, i, k, fx, fy, xa, xb, ya, yb, tx, ty, v;
+  for (y = 0, i = 0; y < grid.height; y++) {
+    fy = (y + grid.y0 - offset) / f - reduced.by0;
+    ya = Math.floor(fy);
+    ty = fy - ya;
+    yb = Math.min(rh - 1, Math.max(0, ya + 1)) * rw;
+    ya = Math.min(rh - 1, Math.max(0, ya)) * rw;
+    k = 1 / grid.cellSizes[y];
+    for (x = 0; x < grid.width; x++, i++) {
+      fx = (x + grid.x0 - offset) / f - reduced.bx0;
+      xa = Math.floor(fx);
+      tx = fx - xa;
+      xb = Math.min(rw - 1, Math.max(0, xa + 1));
+      xa = Math.min(rw - 1, Math.max(0, xa));
+      v = (sum[ya + xa] * (1 - tx) + sum[ya + xb] * tx) * (1 - ty) +
+        (sum[yb + xa] * (1 - tx) + sum[yb + xb] * tx) * ty;
+      out[i] += (total * grid.elev[i] - v) * k;
+    }
+  }
+}
+
+// The blur on a grid reduced by @factor that, after the averaging of its
+// blocks, comes to a blur of @sigma pixels of the full grid
+function getReducedTextureSigma(sigma, factor) {
+  return Math.sqrt(sigma * sigma - (factor * factor - 1) / 12) / factor;
+}
+
+// The scales of computeTextureShading(), grouped by the reduction of the grid
+// they are blurred on: the largest power of two that leaves a blur of at
+// least TEXTURE_MIN_REDUCED_SIGMA pixels
+// Returns [{factor, sigmas}]
+function getTextureScaleGroups(maxSigma) {
+  var groups = [], group = null, factor;
+  for (var sigma = TEXTURE_MIN_SCALE; sigma <= maxSigma; sigma *= Math.SQRT2) {
+    factor = 1;
+    while (sigma / (factor * 2) >= TEXTURE_MIN_REDUCED_SIGMA) factor *= 2;
+    if (!group || group.factor != factor) {
+      groups.push(group = {factor: factor, sigmas: []});
+    }
+    group.sigmas.push(sigma);
+  }
+  return groups;
+}
+
+// Smaller reduced blurs strayed further from the full blurs (up to 5% of the
+// 98th percentile of the field at 2, 1.6% at 4)
+var TEXTURE_MIN_REDUCED_SIGMA = 4;
+
+// How far, in pixels, values travel in computeTextureShading(): the reach of
+// its widest blur. On a reduced grid, that's in blocks, plus one for the
+// interpolation, one for a block cut by the edge of a tile, and one for the
+// block of the pixel itself.
+export function getTextureShadingReach(maxSigma) {
+  return getTextureScaleGroups(maxSigma).reduce(function(memo, group) {
+    var f = group.factor;
+    var sigma = group.sigmas[group.sigmas.length - 1];
+    var reach = f == 1 ? getBlurReach(sigma) :
+      f * (getBlurReach(getReducedTextureSigma(sigma, f)) + 3);
+    return Math.max(memo, reach);
+  }, 0);
 }
 
 var TEXTURE_MIN_SCALE = 0.7;
@@ -1059,7 +1282,7 @@ export function applyTextureGain(texture, elev, valid, width, height, cellWidths
 // @valid pixels whose gradients count
 function getAverageGradients(elev, valid, width, height, cellWidths, cellHeights, sigma) {
   var slopes = new Float32Array(width * height);
-  var weights = valid ? toWeights(valid) : null;
+  var weights = valid && hasInvalidPixel(valid) ? toWeights(valid) : null;
   var x, y, i, xa, xb, ya, yb, dx, dy;
   for (y = 0, i = 0; y < height; y++) {
     for (x = 0; x < width; x++, i++) {
@@ -1159,18 +1382,22 @@ var TEXTURE_CURVE_REF = 0.3;
 // @curve optional power applied to the drainage shading, relative to
 //   TEXTURE_CURVE_REF: below 1 eases the darkest drainages, such as the foot
 //   of valley walls, and strengthens faint ones
-export function applyTextureTones(tones, texture, valid, strength, highlightOpacity, curve) {
-  var a, t, i, d;
+// @scale optional multiplier of @texture (the exaggeration, for a field
+//   computed at exaggeration 1)
+export function applyTextureTones(tones, texture, valid, strength, highlightOpacity, curve, scale) {
+  var a, t, i, d, v;
   var eased = curve > 0 && curve != 1;
+  var k = scale > 0 ? scale : 1;
   for (i = 0; i < tones.length; i++) {
     if (valid && !valid[i] || texture[i] === 0) continue;
     t = tones[i];
-    if (texture[i] < 0) {
-      d = Math.log1p(-TEXTURE_DRAINAGE_GAIN * texture[i]);
+    v = texture[i] * k;
+    if (v < 0) {
+      d = Math.log1p(-TEXTURE_DRAINAGE_GAIN * v);
       if (eased) d = TEXTURE_CURVE_REF * Math.pow(d / TEXTURE_CURVE_REF, curve);
       tones[i] = t - strength * TEXTURE_DEPTH * d;
     } else if (highlightOpacity > 0) {
-      a = highlightOpacity * Math.tanh(texture[i]);
+      a = highlightOpacity * Math.tanh(v);
       tones[i] = t + a * (1 - Math.max(t, 0));
     }
   }

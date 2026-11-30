@@ -33,8 +33,9 @@ import {
 // overlapping tiles of the grid.
 //
 // A grid, or a tile of one, is {elev, valid, width, height, cellWidths,
-// cellHeights}: Float32Array elevations, an optional Uint8Array of valid
-// pixels, and the ground size of a pixel in each row (in elevation units).
+// cellHeights, origin}: Float32Array elevations, an optional Uint8Array of
+// valid pixels, the ground size of a pixel in each row (in elevation units),
+// and for a tile, its position {x, y} in the whole grid.
 // This module imports only pure raster modules, to keep the worker small.
 
 // Experimental lighting parameters, in raster pixels
@@ -123,22 +124,24 @@ export function shadeTerrain(grid, s) {
 // The parts of shading that read neighboring pixels, and so take nearly all
 // of its time. They depend only on these settings, so the hillshade panel
 // computes them once and recombines them as other settings change:
-// @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief (the shade field only),
-// @s.lightAdjust, @s.minElevation,
-// @s.textureDetail, @s.textureMaxScale, @s.textureGainSlope, and whether
-// @s.texture is above 0.
+// The shade field: @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief,
+// @s.lightAdjust. The sky fields: @s.exaggeration. The texture field (see
+// computeTextureField()): @s.textureDetail, @s.textureMaxScale,
+// @s.textureGainSlope, and whether @s.texture is above 0. All of them:
+// @s.minElevation.
 // @s.skipSky optional: leaves out the sky fields, for the hillshade panel
-// Returns {shade, texture, sky, skyTilt}: texture is null unless
+// Returns {shade, texture, sky, skyEast, skyNorth}: texture is null unless
 //   @s.texture > 0 (@grid.texture, if given); shade and the fields of
 //   computeSkyView() are at the exaggeration of shading
 export function computeShadingFields(grid, s) {
   var sky = s.skipSky ? null : computeSkyView(grid.elev, grid.valid, grid.width, grid.height,
-    grid.cellWidths, grid.cellHeights, s.exaggeration * AMBIENT_EXAGGERATION, SKY_RADIUS, s.azimuth);
+    grid.cellWidths, grid.cellHeights, s.exaggeration * AMBIENT_EXAGGERATION, SKY_RADIUS);
   return {
     shade: computeShadeField(grid, s),
     texture: s.texture > 0 ? grid.texture || computeTextureField(grid, s) : null,
     sky: sky ? sky.sky : null,
-    skyTilt: sky ? sky.skyTilt : null
+    skyEast: sky ? sky.skyEast : null,
+    skyNorth: sky ? sky.skyNorth : null
   };
 }
 
@@ -155,12 +158,13 @@ function getLightOffsets(grid, s) {
     grid.height, s.azimuth, s.lightAdjust, LIGHT_ADJUSTMENT_SIGMA) : null;
 }
 
-// The texture field of computeShadingFields()
+// The texture field of computeShadingFields(), at exaggeration 1: it is
+// proportional to the exaggeration, which combineShadingFields() applies
 export function computeTextureField(grid, s) {
   var land = getLandMask(grid, s);
   var maxScale = getTextureScaleSetting(s);
   var texture = computeTextureShading(grid.elev, land, grid.width, grid.height,
-    getRowCellSizes(grid), s.exaggeration, s.textureDetail, maxScale);
+    getRowCellSizes(grid), 1, s.textureDetail, maxScale, grid.origin);
   if (s.textureGainSlope > 0) {
     applyTextureGain(texture, grid.elev, land, grid.width, grid.height, grid.cellWidths,
       grid.cellHeights, s.textureGainSlope, maxScale);
@@ -191,8 +195,8 @@ function getTextureScaleSetting(s) {
 export function combineShadingFields(fields, grid, s) {
   var valid = grid.valid;
   var land = getLandMask(grid, s);
-  var light = combineAmbientLight(Float32Array.from(fields.shade), fields.sky, fields.skyTilt,
-    land, s.ambient);
+  var light = combineAmbientLight(Float32Array.from(fields.shade), fields.sky ? fields : null,
+    land, s.ambient, s.azimuth);
   var tones;
   if (s.aerial > 0) {
     applyAerialPerspective(light, grid.elev, valid, s.aerial, s.aerialRange);
@@ -201,7 +205,7 @@ export function combineShadingFields(fields, grid, s) {
   // after the tone curve, so max-opacity= doesn't affect it
   if (s.texture > 0) {
     applyTextureTones(tones, fields.texture, land,
-      s.texture, Math.min(1, s.texture * s.textureHighlights), s.textureCurve);
+      s.texture, Math.min(1, s.texture * s.textureHighlights), s.textureCurve, s.exaggeration);
   }
   return removeThinHighlights(tones, valid, grid.width, grid.height);
 }

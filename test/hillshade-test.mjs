@@ -807,20 +807,28 @@ describe('mapshaper-hillshade.mjs', function () {
 
   describe('computeSkyView()', function () {
     var w = 61, h = 61, cells = constantCells(h, 10);
-    function skyAt(fn, x, y, azimuth, key) {
-      var elev = makeElevation(w, h, fn);
-      return internal.computeSkyView(elev, null, w, h, cells, cells, 1, 24, azimuth || 315)[key || 'sky'][y * w + x];
+    function getSky(fn, valid) {
+      return internal.computeSkyView(makeElevation(w, h, fn), valid || null, w, h, cells, cells, 1, 24);
+    }
+    function skyAt(fn, x, y) {
+      return getSky(fn).sky[y * w + x];
+    }
+    // the light added by tilting the sky's brightness toward @azimuth
+    function tiltAt(fn, x, y, azimuth) {
+      var sky = getSky(fn), i = y * w + x, a = azimuth * Math.PI / 180;
+      return Math.sin(a) * sky.skyEast[i] + Math.cos(a) * sky.skyNorth[i];
     }
 
     it('is 1 on flat open ground, with no tilt', function () {
-      assert(Math.abs(skyAt(function() { return 0; }, 30, 30) - 1) < 1e-6);
-      assert(Math.abs(skyAt(function() { return 0; }, 30, 30, 315, 'skyTilt')) < 1e-6);
+      var flat = function() { return 0; };
+      assert(Math.abs(skyAt(flat, 30, 30) - 1) < 1e-6);
+      assert(Math.abs(getSky(flat).skyEast[30 * w + 30]) < 1e-6);
+      assert(Math.abs(getSky(flat).skyNorth[30 * w + 30]) < 1e-6);
     })
 
     it('is about 1 on an open planar slope, and lower at the bottom of a valley', function () {
-      // a light from the north brightens neither side of a slope facing west
-      var slope = skyAt(function(x) { return x * 10; }, 30, 30, 360);
-      var valley = skyAt(function(x) { return Math.abs(x - 30) * 10; }, 30, 30, 360);
+      var slope = skyAt(function(x) { return x * 10; }, 30, 30);
+      var valley = skyAt(function(x) { return Math.abs(x - 30) * 10; }, 30, 30);
       assert(Math.abs(slope - 1) < 0.02);
       assert(valley < 0.8);
     })
@@ -828,8 +836,19 @@ describe('mapshaper-hillshade.mjs', function () {
     it('tilts up on a slope facing the light, where the sky is brighter, and down on one facing away', function () {
       // rising to the east: a slope facing west
       var fn = function(x) { return x * 10; };
-      assert(skyAt(fn, 30, 30, 270, 'skyTilt') > 0.05);
-      assert(skyAt(fn, 30, 30, 90, 'skyTilt') < -0.05);
+      assert(tiltAt(fn, 30, 30, 270) > 0.05);
+      assert(tiltAt(fn, 30, 30, 90) < -0.05);
+      // a light from the north brightens neither side
+      assert(Math.abs(tiltAt(fn, 30, 30, 360)) < 1e-6);
+    })
+
+    it('ends a horizon search at an invalid pixel', function () {
+      // a wall to the east, behind a band of invalid pixels
+      var wall = function(x) { return x >= 45 ? 1000 : 0; };
+      var valid = new Uint8Array(w * h).fill(1);
+      for (var y = 0; y < h; y++) valid.fill(0, y * w + 35, y * w + 45);
+      assert(skyAt(wall, 30, 30) < 0.95);
+      assert(Math.abs(getSky(wall, valid).sky[30 * w + 30] - 1) < 1e-6);
     })
   })
 
@@ -1224,6 +1243,26 @@ describe('mapshaper-hillshade.mjs', function () {
           toneOpts: {}}, {workers: 2});
         assert.equal(r.workers, 2);
         assert.equal(r.tones.length, w * h);
+      });
+
+      it('a shared pool is kept open between runs, and gives the same fields', async function () {
+        var w = 200, h = 150;
+        var grid = {elev: makeElevation(w, h, ridges), valid: null, width: w, height: h,
+          cellWidths: constantCells(h, 100), cellHeights: constantCells(h, 100)};
+        var s = {lights: internal.getHillshadeLights(315, 45), azimuth: 315, exaggeration: 1,
+          texture: 0.5, textureDetail: 0.6};
+        var pool = internal.createHillshadeWorkerPool();
+        try {
+          var first = await internal.runShadingFieldsStage(grid, s, {workers: 2, workerPool: pool});
+          var workers = await pool.get(1);
+          assert(workers && workers.size >= 2);
+          var second = await internal.runShadingFieldsStage(grid, s, {workers: 2, workerPool: pool});
+          assert.equal(await pool.get(2), workers);
+          assert.deepEqual(second, first);
+          assert.deepEqual(first, await internal.runShadingFieldsStage(grid, s, {workers: 0}));
+        } finally {
+          pool.close();
+        }
       });
 
       it('is not recorded in the derivation', async function () {
@@ -1865,7 +1904,7 @@ describe('mapshaper-hillshade.mjs', function () {
       var fields = internal.computeShadingFields(grid, s);
       var copies = {shade: Float32Array.from(fields.shade),
         texture: Float32Array.from(fields.texture), sky: Float32Array.from(fields.sky),
-        skyTilt: Float32Array.from(fields.skyTilt)};
+        skyEast: Float32Array.from(fields.skyEast), skyNorth: Float32Array.from(fields.skyNorth)};
       internal.combineShadingFields(fields, grid, s);
       assert.deepEqual(fields, copies);
     })
