@@ -1,3 +1,6 @@
+v0.8.16
+* Fixed an issue that caused unevenness in hillshades created from DEMs projected to non-conformal projections (Equal Earth, for example).
+
 v0.8.15
 * Improved -hillshade shading. The terrain is lit both by light from the sky and by sunlight, in a more realistic way. The default shadow color of opaque hillshades is a little darker (`#5e5e5e`, was `#686868`).
 * -hillshade `high-relief=` (formerly `ambient=`) sets how much places that see less of the sky, such as valleys and canyons, are darkened, with little effect on open terrain.
