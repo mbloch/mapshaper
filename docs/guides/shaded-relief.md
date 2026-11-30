@@ -7,7 +7,7 @@ description: A step-by-step guide to making shaded relief maps in Mapshaper's we
 
 ![Aerial imagery of a river canyon in Canyonlands, Utah, blended with a hillshade](/docs/images/shaded-relief-intro.jpg)
 
-Mapshaper now has a set of tools for making shaded relief maps:
+Mapshaper has a set of new tools for making shaded relief maps:
 
 - the `-fetch` command downloads elevation data and imagery
 - the `-deshadow` command removes shadows from aerial imagery
@@ -114,10 +114,10 @@ The hillshade's tones run from a **Shadow** color through a **Base** color, whic
 
 #### Effects
 
-- **Ambient** darkens valleys, canyons and other places with a restricted view of the sky, adding depth to the image.
+- **High relief** darkens valleys, canyons and other places with a restricted view of the sky, adding depth to the image.
+- **Low relief** controls the prominence of subtle terrain relative to major landforms.
 - **Texture** adds [*texture shading*](https://www.textureshading.com/Home.html), which emphasizes the pattern of ridges and valleys in uneven terrain.
 - **Aerial** reduces contrast at low elevations, so that lowlands fade and high mountains stand out.
-- **Gamma** controls the prominence of subtle terrain relative to major landforms. Values below 1 strengthen faint shading.
 
 ## Blend a hillshade with imagery
 
@@ -164,7 +164,7 @@ Most imagery benefits from color adjustment before blending. Select the imagery 
 
 Select the imagery layer and choose **blend hillshade** from its options menu. The item appears when there's a hillshade in the same map frame. The panel controls how the hillshade's shadows and highlights are combined with the image.
 
-![The Blend hillshade panel, with Strength, Chroma and Color settings for shadows and highlights, beside a preview of aerial imagery of a glaciated volcano blended with a hillshade](/docs/images/shaded-relief-blend-panel.jpg)
+![The Blend hillshade panel, with Strength, Chroma and Color settings for shadows and highlights, beside a preview of aerial imagery of rugged mountains with snowfields and lakes blended with a hillshade](/docs/images/shaded-relief-blend-panel.jpg)
 
 The **Shadows** and **Highlights** sections of the panel each have three settings. **Strength** sets the intensity of the shading. **Chroma** controls how the shading affects the image's colors. At 0, it works like an overlay of translucent black shadows and white highlights, which dulls shadowed areas and makes highlights look hazy; at 1, it works like a luminosity blend mode, changing lightness but keeping the image's color saturation. **Color** tints the shading wherever chroma is below 1.
 
