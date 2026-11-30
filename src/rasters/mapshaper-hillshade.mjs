@@ -571,6 +571,46 @@ function getTabulatedCurve(f) {
   };
 }
 
+// Blurs each row whose pixels are much narrower on the ground than they are
+// tall, in place, so that its detail along the row is no finer than the
+// spacing of the rows. Otherwise, as near the poles of an equal-area world
+// projection, each row resolves relief that its neighbors don't, and shades
+// as noise. The blur matches a box as wide as a pixel is tall.
+// @cellWidths, @cellHeights per-row ground size of a pixel
+export function matchRowResolution(elev, valid, width, height, cellWidths, cellHeights) {
+  var row = new Float64Array(width);
+  var y, x, i, j, r, sigma, radius, weights, sum, wsum, k, v;
+  for (y = 0; y < height; y++) {
+    r = cellWidths[y] > 0 ? cellHeights[y] / cellWidths[y] : Infinity;
+    if (!(r > MIN_ROW_FILTER_RATIO)) continue;
+    r = Math.min(r, MAX_ROW_FILTER_RATIO);
+    sigma = Math.sqrt((r * r - 1) / 12);
+    radius = Math.ceil(sigma * 3);
+    weights = new Float64Array(radius + 1);
+    for (k = 0; k <= radius; k++) weights[k] = Math.exp(-k * k / (2 * sigma * sigma));
+    i = y * width;
+    for (x = 0; x < width; x++) row[x] = elev[i + x];
+    for (x = 0; x < width; x++) {
+      if (valid && !valid[i + x]) continue;
+      sum = 0;
+      wsum = 0;
+      for (k = -radius; k <= radius; k++) {
+        j = x + k;
+        if (j < 0 || j >= width || valid && !valid[i + j]) continue;
+        v = weights[k < 0 ? -k : k];
+        sum += row[j] * v;
+        wsum += v;
+      }
+      elev[i + x] = sum / wsum;
+    }
+  }
+}
+
+// Pixels up to this much taller than wide are left alone
+var MIN_ROW_FILTER_RATIO = 1.5;
+// Rows beyond the edge of a projection can have pixels of no width
+var MAX_ROW_FILTER_RATIO = 64;
+
 // Raises elevations below @min to @min, in place. Returns a mask of the
 // raised pixels, or null if none were raised.
 export function raiseLowElevations(elev, valid, min) {

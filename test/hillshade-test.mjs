@@ -993,6 +993,25 @@ describe('mapshaper-hillshade.mjs', function () {
     })
   })
 
+  describe('matchRowResolution()', function () {
+    it('blurs only rows whose pixels are much taller than wide', function () {
+      var width = 40, elev = new Float32Array(width * 2);
+      for (var x = 0; x < width; x++) elev[x] = elev[width + x] = x % 2 ? 100 : 0;
+      internal.matchRowResolution(elev, null, width, 2, [10, 10], [10, 80]);
+      assert.equal(elev[20], 0);
+      assert.equal(elev[21], 100);
+      assert(Math.abs(elev[width + 20] - 50) < 2);
+      assert(Math.abs(elev[width + 21] - 50) < 2);
+    })
+
+    it('ignores invalid pixels', function () {
+      var elev = Float32Array.from([10, 10, 9999, 10, 10]);
+      var valid = Uint8Array.from([1, 1, 0, 1, 1]);
+      internal.matchRowResolution(elev, valid, 5, 1, [1], [10]);
+      assert.deepEqual(Array.from(elev), [10, 10, 9999, 10, 10]);
+    })
+  })
+
   describe('getHillshadeCellSizes()', function () {
     it('lat-long pixels narrow toward the poles', function () {
       var grid = {width: 2, height: 2, bbox: [0, 59, 2, 61]};
@@ -1009,6 +1028,17 @@ describe('mapshaper-hillshade.mjs', function () {
       var grid = {width: 10, height: 1, bbox: [0, y60 - 500, 10000, y60 + 500]};
       var cells = internal.getHillshadeCellSizes(grid, crs);
       assert(Math.abs(cells.widths[0] - 500) < 2);
+      assert(Math.abs(cells.heights[0] - 500) < 2);
+    })
+
+    it('equal-area pixels use separate scale factors along x and y', function () {
+      // Equal Earth at 70N: about 1.71 along parallels and 0.59 along meridians
+      var crs = internal.parseCrsString('+proj=eqearth');
+      var y = internal.projectPoint([0, 70], internal.parseCrsString('wgs84'), crs)[1];
+      var grid = {width: 10, height: 1, bbox: [-5000, y - 500, 5000, y + 500]};
+      var cells = internal.getHillshadeCellSizes(grid, crs);
+      assert(Math.abs(cells.widths[0] - 1000 / 1.711) < 2);
+      assert(Math.abs(cells.heights[0] - 1000 / 0.586) < 5);
     })
   })
 

@@ -22,6 +22,7 @@ import {
   getOpaqueShadeScale,
   getTextureGainSlope,
   getTextureMaxScale,
+  matchRowResolution,
   raiseLowElevations
 } from '../rasters/mapshaper-hillshade';
 import { runHillshadeStages } from '../rasters/mapshaper-hillshade-runner';
@@ -90,6 +91,7 @@ export function readHillshadeTerrain(lyr, dataset, opts) {
   unitMeters = getElevationScale(lyr, source, band, valid, cells,
     'its relief was scaled to a typical steepness', 'To adjust it, use exaggeration=. To shade it to scale');
   elev = readElevationBand(source, band, unitMeters);
+  matchRowResolution(elev, valid, source.width, source.height, cells.widths, cells.heights);
   if (opts.min_elevation != null) {
     // min-elevation= is in the raster's own units, like the values -info shows
     minElevation = opts.min_elevation * unitMeters;
@@ -553,7 +555,9 @@ function getElevationUnitMeters(grid) {
 }
 
 // Ground size of a pixel in meters, for each row: the size in map units,
-// converted to meters and corrected by the projection's scale factor.
+// converted to meters and corrected by the projection's scale factors along x
+// and y at the center of the row, which differ in non-conformal projections.
+// Shear away from the central meridian isn't corrected.
 // A size given with pixel-size= at import takes the place of a CRS.
 // Returns {widths, heights, median, unknown}; unknown is true for a raster in
 // pixel coordinates, whose sizes are in pixels.
@@ -567,7 +571,7 @@ export function getHillshadeCellSizes(grid, crs) {
   var centerX = (bbox[0] + bbox[2]) / 2;
   var unitMeters = grid.horizontalUnitMeters > 0 ? grid.horizontalUnitMeters : null;
   var unknown = !crs && !unitMeters && !!grid.pixelCoordinates;
-  var y, rowY, k, lastK, kx;
+  var y, rowY, k, lastK, ky, lastKy, kx;
   if (!crs && !unitMeters && !unknown) {
     warnOnce('The raster\'s coordinate system is unknown; assuming that its coordinates are in meters');
   }
@@ -587,10 +591,17 @@ export function getHillshadeCellSizes(grid, crs) {
       k = getScaleFactorAtXY(centerX, rowY, crs);
       if (!(k > 0 && isFinite(k))) k = lastK || 1;
       lastK = k;
+      ky = getScaleFactorAtXY(centerX, rowY, crs, true);
+      if (!(ky > 0 && isFinite(ky))) ky = lastKy || NaN;
+      lastKy = ky;
       widths[y] = unitsX * crs.to_meter / k;
-      heights[y] = unitsY * crs.to_meter / k;
+      heights[y] = unitsY * crs.to_meter / ky;
     }
   }
+  // rows beyond the edge of a projection (e.g. past a pole line) before the
+  // first row with a scale factor along y take that row's height
+  for (y = 0; y < h && !(heights[y] > 0); y++);
+  heights.fill(y < h ? heights[y] : unitsY * (crs ? crs.to_meter || 1 : 1), 0, y);
   return {widths: widths, heights: heights, median: getMedian(widths), unknown: unknown};
 }
 

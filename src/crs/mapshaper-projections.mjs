@@ -352,19 +352,22 @@ export function requireOverlaySourceCRS(targetDataset, sourceDataset) {
   }
 }
 
-// Assumes conformal projections; consider returning average of vertical and
-// horizontal scale factors.
+// Measured along the x axis, which is the scale everywhere in a conformal
+// projection; in others (e.g. equal-area ones) the scale along y can differ.
 // x, y: a point location in projected coordinates
+// vertical (optional): measure along the y axis instead
 // Returns k, the ratio of coordinate distance to distance on the ground
 // Returns NaN if the scale factor can't be calculated, e.g. if a CRS without
 // an inverse has no location at x, y (such as a gap in an interrupted projection)
-export function getScaleFactorAtXY(x, y, crs) {
+export function getScaleFactorAtXY(x, y, crs, vertical) {
   var meters = 1;
-  var lp, lp2, k;
+  var lp, lp2, k, p;
+  vertical = !!vertical;
   if (isInvertibleCRS(crs)) {
     lp = mproj.pj_inv_deg({x: x, y: y}, crs);
-    lp2 = mproj.pj_inv_deg({x: x + meters / crs.to_meter, y: y}, crs);
-  } else if (numericScaleCache.crs == crs && numericScaleCache.x === x && numericScaleCache.y === y) {
+    lp2 = mproj.pj_inv_deg(offsetXY(x, y, meters / crs.to_meter, vertical), crs);
+  } else if (numericScaleCache.crs == crs && numericScaleCache.x === x && numericScaleCache.y === y &&
+      numericScaleCache.vertical === vertical) {
     return numericScaleCache.k;
   } else {
     // Forward projections can be noisy at the scale of centimeters (Markley's
@@ -372,16 +375,23 @@ export function getScaleFactorAtXY(x, y, crs) {
     // to be accurate to a meter, over a 10 km step: k is good to about 1e-4.
     meters = 10000;
     lp = invertNumerically(x, y, crs, null, 1 / crs.to_meter);
-    lp2 = lp && invertNumerically(x + meters / crs.to_meter, y, crs, lp, 1 / crs.to_meter);
+    p = offsetXY(x, y, meters / crs.to_meter, vertical);
+    lp2 = lp && invertNumerically(p.x, p.y, crs, lp, 1 / crs.to_meter);
     k = lp2 ? meters / geom.greatCircleDistance(lp.lam, lp.phi, lp2.lam, lp2.phi) : NaN;
     // the GUI asks again on every redraw of the map
-    numericScaleCache = {crs: crs, x: x, y: y, k: k};
+    numericScaleCache = {crs: crs, x: x, y: y, vertical: vertical, k: k};
     return k;
   }
   return meters / geom.greatCircleDistance(lp.lam, lp.phi, lp2.lam, lp2.phi);
 }
 
 var numericScaleCache = {};
+
+// A vertical step goes toward y = 0, so that it stays inside projections
+// whose edge is a pole line
+function offsetXY(x, y, d, vertical) {
+  return vertical ? {x: x, y: y > 0 ? y - d : y + d} : {x: x + d, y: y};
+}
 
 // Finds the lng/lat location of projected point x, y using only the forward
 // projection, for a CRS that has no inverse.
