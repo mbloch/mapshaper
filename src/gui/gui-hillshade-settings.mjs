@@ -55,15 +55,16 @@ export var HILLSHADE_SLIDERS = [
   {name: 'high_relief', label: 'High relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5},
   {name: 'low_relief', label: 'Low relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5, fields: true},
   {name: 'texture', label: 'Texture', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
+  {name: 'shadows', label: 'Shadows', section: 'effects', min: 0, max: 1, step: 0.01, value: 0, fields: true},
   {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0}
 ];
 
-// Sliders for -hillshade's hidden texture options, for tuning, shown with the
-// URL flag ?hillshade-testing. Written only with texture= above 0.
+// Sliders for -hillshade's hidden options, for tuning, shown with the URL flag
+// ?hillshade-testing. Written only when the setting they @require is above 0.
 export var HILLSHADE_TEST_SLIDERS = [
-  {name: 'texture_detail', label: 'Tex. detail', section: 'effects', min: 0.1, max: 1, step: 0.05, value: 0.6, fields: true},
-  {name: 'texture_curve', label: 'Tex. curve', section: 'effects', min: 0.3, max: 1, step: 0.05, value: 0.6},
-  {name: 'texture_highlights', label: 'Tex. lights', section: 'effects', min: 0, max: 1, step: 0.05, value: 0}
+  {name: 'texture_detail', label: 'Tex. detail', section: 'effects', min: 0.1, max: 1, step: 0.05, value: 0.6, fields: true, requires: 'texture'},
+  {name: 'texture_curve', label: 'Tex. curve', section: 'effects', min: 0.3, max: 1, step: 0.05, value: 0.6, requires: 'texture'},
+  {name: 'texture_highlights', label: 'Tex. lights', section: 'effects', min: 0, max: 1, step: 0.05, value: 0, requires: 'texture'}
 ];
 
 // null is a color derived from the base color
@@ -236,15 +237,15 @@ export function getHillshadeOptions(settings, autoExaggeration) {
   }
   if (settings.smoothing != defaults.smoothing) opts.smoothing = settings.smoothing;
   if (settings.below_zero == 'flatten') opts.min_elevation = 0;
-  ['high_relief', 'low_relief', 'texture', 'aerial'].forEach(function(key) {
+  ['high_relief', 'low_relief', 'texture', 'shadows', 'aerial'].forEach(function(key) {
     if (settings[key] != defaults[key]) opts[key] = settings[key];
   });
-  if (settings.texture > 0) {
-    HILLSHADE_TEST_SLIDERS.forEach(function(slider) {
-      var key = slider.name;
-      if (settings[key] != null && settings[key] != defaults[key]) opts[key] = settings[key];
-    });
-  }
+  HILLSHADE_TEST_SLIDERS.forEach(function(slider) {
+    var key = slider.name;
+    if (settings[slider.requires] > 0 && settings[key] != null && settings[key] != defaults[key]) {
+      opts[key] = settings[key];
+    }
+  });
   return opts;
 }
 

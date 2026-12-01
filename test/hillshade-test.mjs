@@ -948,6 +948,134 @@ describe('mapshaper-hillshade.mjs', function () {
     })
   })
 
+  describe('combineAmbientLight()', function () {
+    // the light of one pixel
+    function light(shade, sky, ambient, opts) {
+      var o = opts || {};
+      var fields = {sky: [sky], skyEast: [o.east || 0], skyNorth: [0]};
+      return internal.combineAmbientLight(new Float32Array([shade]), fields, o.mask || null, ambient, 90,
+        o.shadow != null ? [o.shadow] : null, o.strength, o.sunScale)[0];
+    }
+
+    it('the altitude scales the sun\'s light, not the sky\'s', function () {
+      // a slope lit twice as well as flat ground under a light half as bright
+      assert(Math.abs(light(2, 0.8, 0.5, {sunScale: 0.5}) - light(1, 0.8, 0.5)) < 1e-6);
+      assert(Math.abs(light(0, 0.8, 0.5, {sunScale: 0.5}) - light(0, 0.8, 0.5)) < 1e-6);
+    })
+
+    it('high-relief= raises the share of the sky seen to a power: none lost at 0, its square at 1', function () {
+      assert(Math.abs(light(1, 0.4, 0) - light(1, 1, 0.5)) < 1e-6);
+      assert(Math.abs(light(1, 0.4, 1) - light(1, 0.16, 0.5)) < 1e-6);
+      // a deep valley keeps some of the sky's light
+      assert(light(1, 0.3, 1) > light(1, 0, 1));
+    })
+
+    it('cast shadows block the sun\'s light and the sky\'s tilt toward it', function () {
+      var full = {shadow: 1, strength: 1};
+      assert(Math.abs(light(1.2, 0.8, 0.5, full) - light(0.2, 0.8, 0.5, full)) < 1e-6);
+      assert(Math.abs(light(1, 0.8, 0.5, Object.assign({east: 0.1}, full)) - light(1, 0.8, 0.5, full)) < 1e-6);
+      assert(light(1, 0.8, 0.5, {east: 0.1}) > light(1, 0.8, 0.5));
+      // terrain in shadow keeps the light of the sky, which high-relief= lowers in valleys
+      assert(light(1, 0.6, 1, full) < light(1, 0.6, 0.5, full));
+      assert(light(1, 1, 0.5, {shadow: 1, strength: 0.8}) > light(1, 1, 0.5, full));
+    })
+
+    it('outside the mask, shadows block only the sun\'s share of the light of flat open ground', function () {
+      var mask = new Uint8Array(1);
+      var sea = light(1, 0.5, 0.5, {mask: mask, shadow: 1, strength: 1});
+      assert(Math.abs(sea - light(1, 1, 0.5, {shadow: 1, strength: 1})) < 1e-6);
+    })
+  })
+
+  describe('getAmbientTones()', function () {
+    it('shadows approach full shadow without clipping, so the darkest terrain keeps its contrast', function () {
+      var tones = internal.getAmbientTones(new Float32Array([0, 0.05, 0.1, 0.2, 0.3]), null, 'opaque', {});
+      for (var i = 1; i < tones.length; i++) assert(tones[i] > tones[i - 1]);
+      assert(tones[0] > -1);
+    })
+  })
+
+  describe('computeCastShadows()', function () {
+    var w = 101, h = 101, cells = constantCells(h, 10);
+    // 100 m walls 3 pixels thick across the grid, on flat ground (shadows
+    // spread sideways, so their length is measured behind long walls)
+    function northSouthWall(x) {
+      return Math.abs(x - 50) <= 1 ? 100 : 0;
+    }
+    function eastWestWall(x, y) {
+      return Math.abs(y - 50) <= 1 ? 100 : 0;
+    }
+    function getShadows(fn, azimuth, exaggeration, valid) {
+      return internal.computeCastShadows(makeElevation(w, h, fn), valid || null, w, h, cells, cells,
+        azimuth, 3, exaggeration || 1);
+    }
+    // the shadow at distance @d behind a wall of height @height, with the
+    // light's slope 1/3 and a sun's disc of radius 1 degree
+    function expectedShadow(height, d) {
+      var mid = Math.atan(1 / 3), disc = Math.PI / 180;
+      var low = Math.tan(mid - disc), high = Math.tan(mid + disc);
+      return Math.max(0, Math.min(1, (height - low * d) / (d * (high - low))));
+    }
+
+    it('reach the length ratio times the height of the terrain, in the direction the light travels', function () {
+      [[270, 1, 0], [90, -1, 0], [360, 0, 1], [180, 0, -1]].forEach(function(o) {
+        var shadow = getShadows(o[1] ? northSouthWall : eastWestWall, o[0]);
+        // pixels downwind of the wall's far side, 10 m each
+        var at = function(px) { return shadow[(50 + o[2] * (1 + px)) * w + 50 + o[1] * (1 + px)]; };
+        assert.equal(at(28), 1, 'full shadow, ' + o[0]);
+        assert(Math.abs(at(30) - expectedShadow(100, 300)) < 1e-5, 'penumbra at 300 m, ' + o[0]);
+        assert(at(30) > 0.3 && at(30) < 0.7);
+        assert.equal(at(32), 0, 'no shadow, ' + o[0]);
+        assert.equal(shadow[(50 - o[2] * 5) * w + 50 - o[1] * 5], 0, 'upwind, ' + o[0]);
+        assert.equal(shadow[50 * w + 50], 0, 'on top, ' + o[0]);
+      });
+    })
+
+    it('fall diagonally, between pixels', function () {
+      // a wall from northeast to southwest; the light travels southeast
+      var wall = function(x, y) { return x + y >= 98 && x + y <= 100 ? 100 : 0; };
+      var shadow = getShadows(wall, 315);
+      assert.equal(shadow[60 * w + 60], 1);
+      assert.equal(shadow[45 * w + 45], 0);
+      assert.equal(shadow[90 * w + 90], 0);
+      assert(getShadows(wall, 300)[57 * w + 62] > 0.9);
+    })
+
+    it('spread sideways with distance, keeping the amount of shadow', function () {
+      // a 1000 m pillar of 3 x 3 pixels, whose shadow reaches about 300 pixels
+      var w2 = 401;
+      var tall = function(x, y) { return Math.abs(x - 50) <= 1 && Math.abs(y - 50) <= 1 ? 1000 : 0; };
+      var shadow = internal.computeCastShadows(makeElevation(w2, h, tall), null, w2, h, cells, cells, 270, 3, 1);
+      var column = function(x) {
+        var sum = 0;
+        for (var y = 0; y < h; y++) sum += shadow[y * w2 + x];
+        return sum;
+      };
+      var narrow = function(x) { return shadow[49 * w2 + x] > 0 && shadow[52 * w2 + x] == 0; };
+      assert(narrow(60));
+      assert(!narrow(300));
+      assert(shadow[55 * w2 + 300] > 0);
+      // the sweep alone gives 3 x 1 in full shadow
+      assert(Math.abs(column(61) - 3) < 1e-5);
+      assert(Math.abs(column(300) - 3) < 1e-5);
+    })
+
+    it('lengthen with exaggeration', function () {
+      var at = function(exaggeration) { return getShadows(northSouthWall, 270, exaggeration)[50 * w + 81]; };
+      assert(Math.abs(at(1) - expectedShadow(100, 300)) < 1e-5);
+      assert.equal(at(2), 1);
+    })
+
+    it('stop at invalid pixels', function () {
+      var valid = new Uint8Array(w * h).fill(1);
+      for (var y = 0; y < h; y++) valid[y * w + 60] = 0;
+      var shadow = getShadows(northSouthWall, 270, 1, valid);
+      assert(shadow[50 * w + 59] > 1 - 1e-6);
+      assert.equal(shadow[50 * w + 60], 0);
+      assert.equal(shadow[50 * w + 61], 0);
+    })
+  })
+
   describe('removeThinHighlights()', function () {
     function grid(rows) {
       return Float32Array.from([].concat.apply([], rows));
@@ -1222,7 +1350,7 @@ describe('mapshaper-hillshade.mjs', function () {
       }
 
       ['', 'smoothing=3 texture=0.5 aerial=0.4 min-elevation=0',
-        'smoothing=4 light-adjust=20 lighting=hard opaque'].forEach(function(options) {
+        'smoothing=4 light-adjust=20 lighting=hard opaque', 'shadows=0.6 texture=0.3 min-elevation=0'].forEach(function(options) {
         it('workers give the same output as the main thread: ' + (options || 'defaults'), async function () {
           var main = await hillshadeSamples(options + ' workers=0');
           var workers = await hillshadeSamples(options + ' workers=3');
@@ -1370,6 +1498,17 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.equal(lit.getLayers()[0].layer.raster.derivation.texture_highlights, 1);
     })
 
+    it('shadow strength follows high-relief=, unless shadow-strength= is given', async function () {
+      async function strength(options) {
+        var catalog = await runOnDataset(makeElevationDataset(5, 5, slope), '-hillshade shadows=0.5 ' + options);
+        return catalog.getLayers()[0].layer.raster.derivation.shadow_strength;
+      }
+      assert(Math.abs(await strength('high-relief=0') - 0.55) < 1e-9);
+      assert(Math.abs(await strength('') - 0.65) < 1e-9);
+      assert(Math.abs(await strength('high-relief=1') - 0.75) < 1e-9);
+      assert.equal(await strength('high-relief=1 shadow-strength=0.3'), 0.3);
+    })
+
     it('rejects out-of-range lighting options and unknown smoothing methods', async function () {
       var dem = function() { return makeElevationDataset(5, 5, slope); };
       await assert.rejects(runOnDataset(dem(), '-hillshade light-adjust=90'), /light-adjust/);
@@ -1379,6 +1518,9 @@ describe('mapshaper-hillshade.mjs', function () {
       await assert.rejects(runOnDataset(dem(), '-hillshade texture=0.5 texture-detail=3'), /texture-detail/);
       await assert.rejects(runOnDataset(dem(), '-hillshade texture=0.5 texture-highlights=-1'), /texture-highlights/);
       await assert.rejects(runOnDataset(dem(), '-hillshade texture-highlights=1'), /require texture/);
+      await assert.rejects(runOnDataset(dem(), '-hillshade shadows=2'), /shadows/);
+      await assert.rejects(runOnDataset(dem(), '-hillshade shadows=0.5 shadow-strength=2'), /shadow-strength/);
+      await assert.rejects(runOnDataset(dem(), '-hillshade shadow-strength=0.5'), /requires shadows/);
       await assert.rejects(runOnDataset(dem(), '-hillshade aerial=-1'), /aerial/);
       await assert.rejects(runOnDataset(dem(), '-hillshade smoothing=bogus'), /smoothing/);
     })
@@ -1717,7 +1859,7 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.equal(d.exaggeration, 1.5); // automatic, from about 111 m pixels
       assert.equal(str, 'azimuth=315 altitude=45 lighting=hard exaggeration=1.5' +
         ' max-opacity=0.59 highlights=1 highlight-color=#fff0b4 smoothing=0' +
-        ' light-adjust=0 high-relief=0.5 low-relief=0.5 texture=0 aerial=0');
+        ' light-adjust=0 high-relief=0.5 low-relief=0.5 texture=0 shadows=0 aerial=0');
     })
 
     it('rejects an invalid lighting= value', async function () {
@@ -1879,7 +2021,9 @@ describe('mapshaper-hillshade.mjs', function () {
       '',
       'opaque high-relief=0 aerial=0.6',
       'base-color=#e0d6c4 texture=0.5 min-elevation=0 smoothing=2 azimuth=200 lighting=soft',
-      'max-opacity=0.8 highlights=0.4 low-relief=0.3 exaggeration=3 texture=0.3 texture-highlights=0.5 workers=3'
+      'max-opacity=0.8 highlights=0.4 low-relief=0.3 exaggeration=3 texture=0.3 texture-highlights=0.5 workers=3',
+      'shadows=0.5 azimuth=250 smoothing=2 workers=3',
+      'opaque shadows=0.8 shadow-strength=0.7 texture=0.4'
     ].forEach(function(str) {
       it('gives the same image as -hillshade ' + str, async function () {
         var opts = internal.parseCommands('-hillshade ' + str)[0].options;
@@ -1900,11 +2044,13 @@ describe('mapshaper-hillshade.mjs', function () {
         cellWidths: constantCells(20, 100), cellHeights: constantCells(20, 100)};
       var s = {lights: internal.getHillshadeLights(315, 45, 'balanced'), azimuth: 315, exaggeration: 1.5,
         ambient: 0.5, aerial: 0.5, texture: 0.5, textureDetail: 0.5, textureHighlights: 0,
+        shadows: 0.5, shadowLength: 3, shadowExaggeration: 1.5, shadowStrength: 0.35,
         minElevation: null, style: 'shadow', toneOpts: {gamma: 0.7, maxShade: 1.2}};
       var fields = internal.computeShadingFields(grid, s);
       var copies = {shade: Float32Array.from(fields.shade),
         texture: Float32Array.from(fields.texture), sky: Float32Array.from(fields.sky),
-        skyEast: Float32Array.from(fields.skyEast), skyNorth: Float32Array.from(fields.skyNorth)};
+        skyEast: Float32Array.from(fields.skyEast), skyNorth: Float32Array.from(fields.skyNorth),
+        shadow: Float32Array.from(fields.shadow)};
       internal.combineShadingFields(fields, grid, s);
       assert.deepEqual(fields, copies);
     })

@@ -732,8 +732,8 @@ var SKY_TILT = 0.6;
 // The light of combineAmbientLight() that gets the full highlight
 // (AMBIENT_TOP_L): about that of the brightest open slope under the former
 // default lights at DEFAULT_ALTITUDE. It is fixed, so that the tone curve is
-// the same under any lighting= and altitude=, and follows the light as the
-// opaque tones do with shadeScale. (Fitted to the brightest slope, it was
+// the same under any lighting= and altitude=, and the sun's light follows
+// the altitude with shadeScale (see combineAmbientLight()). (Fitted to the brightest slope, it was
 // gentle and gray where one is lit much better than flat ground, as under a
 // low light or lighting=hard, and harsh where none is, as under a high light.)
 var AMBIENT_MAX_LIGHT = 1.25;
@@ -964,29 +964,50 @@ function getSkySamples(dirs, steps) {
 
 // The light of shading, as a share of the light on flat open ground, from the
 // shade of computeHillshade() and the sky of computeSkyView(), both at the
-// exaggeration of shading. The sky a pixel doesn't see is scaled by twice the
-// high-relief= setting @ambient: none is lost at 0, and twice as much at 1. Only
-// pixels that don't see the whole sky change, so canyons and valleys darken
-// and open terrain keeps its light (a larger sky share at higher settings
-// darkened canyons too, but dimmed the highlights of open slopes as much).
+// exaggeration of shading. The light of an even sky is the share of it a
+// pixel sees raised to the power of twice the high-relief= setting @ambient:
+// none is lost at 0, the share seen at 0.5, and its square at 1. Only pixels
+// that don't see the whole sky change, so canyons and valleys darken and open
+// terrain keeps its light (a larger sky share at higher settings darkened
+// canyons too, but dimmed the highlights of open slopes as much). Scaling the
+// sky that isn't seen by twice the setting instead took all of the sky's
+// light from deep valleys at 1, which left only the light of the sun there.
+// Cast shadows (@shadow) block @strength of the sun's light and of the sky's
+// tilt toward it, since the terrain that casts them hides the sky near the
+// sun too. Slopes facing away from the sun have little of either to lose, and
+// terrain in shadow keeps the light of the sky, which @ambient lowers in
+// valleys. Blocking only the sun's light left the terrain in shadow lit from
+// the side of the sun, so it didn't read as shadow.
 // Pixels outside @mask see the whole sky, as flat open ground does, and so do
-// all pixels if @sky is null. Written to @shade.
+// all pixels if @sky is null; in shadow they lose @strength of the sun's
+// light. Written to @shade.
 // @sky {sky, skyEast, skyNorth} from computeSkyView(), or null
 // @azimuth the direction the sky is brightest toward
-export function combineAmbientLight(shade, sky, mask, ambient, azimuth) {
-  var gain = 2 * (ambient > 0 ? Math.min(1, ambient) : 0);
+// @shadow optional, from computeCastShadows()
+// @sunScale optional factor of the sun's light alone (see
+//   getOpaqueShadeScale()): the sky is as bright under any altitude=. Scaling
+//   the sky's light too dimmed everything under a low light, the slopes
+//   facing it included (the brightest highlight on the Tetons, 3DEP 1 m, was
+//   #dadada at 20 degrees, against #f8f8f8 at 45).
+export function combineAmbientLight(shade, sky, mask, ambient, azimuth, shadow, strength, sunScale) {
+  var power = 2 * (ambient > 0 ? Math.min(1, ambient) : 0);
   var tiltEast = SKY_TILT * Math.sin(azimuth * Math.PI / 180);
   var tiltNorth = SKY_TILT * Math.cos(azimuth * Math.PI / 180);
-  var open, east, north;
+  var sun = (1 - SKY_SHARE) * (sunScale > 0 ? sunScale : 1);
+  var open, east, north, lit;
   if (sky) {
     open = sky.sky;
     east = sky.skyEast;
     north = sky.skyNorth;
   }
   for (var i = 0; i < shade.length; i++) {
-    if (mask && !mask[i]) continue;
-    shade[i] = (1 - SKY_SHARE) * shade[i] + SKY_SHARE * (sky ?
-      Math.max(0, 1 - gain * Math.max(0, 1 - open[i]) + tiltEast * east[i] + tiltNorth * north[i]) : 1);
+    lit = shadow && shadow[i] > 0 ? 1 - strength * shadow[i] : 1;
+    if (mask && !mask[i]) {
+      shade[i] = sun * shade[i] * lit + SKY_SHARE;
+      continue;
+    }
+    shade[i] = sun * shade[i] * lit + SKY_SHARE * (sky ?
+      Math.max(0, Math.pow(Math.min(1, open[i]), power) + lit * (tiltEast * east[i] + tiltNorth * north[i])) : 1);
   }
   return shade;
 }
@@ -994,6 +1015,8 @@ export function combineAmbientLight(shade, sky, mask, ambient, azimuth) {
 // Where highlights start to roll off, as a share of the full highlight. 0.7
 // and 0.5 were also tried: lower dulls sunny slopes more.
 var AMBIENT_HIGHLIGHT_KNEE = 0.6;
+// Where shadows start to roll off, as a share of full shadow
+var AMBIENT_SHADOW_KNEE = 0.6;
 
 // Signed tones of shading (see getHillshadeTones()): lightness is a power of
 // the light of combineAmbientLight(), from AMBIENT_DARK_L with no light through
@@ -1003,10 +1026,13 @@ var AMBIENT_HIGHLIGHT_KNEE = 0.6;
 // see the sky stay lighter than the valleys below them. Highlights above
 // AMBIENT_HIGHLIGHT_KNEE approach the full highlight exponentially rather than
 // being clipped, which flattened bright sunny slopes into white patches (42%
-// of the lit pixels of Mount Hood). low-relief= acts on the slopes instead
-// (see getLowReliefSlope()).
-// @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale,
-//   @opts.shadeScale as in getHillshadeTones()
+// of the lit pixels of Mount Hood). Shadows below AMBIENT_SHADOW_KNEE approach
+// full shadow the same way, short of it at no light: clipped, deep valleys
+// and terrain in cast shadows became flat patches of the shadow color.
+// low-relief= acts on the slopes instead (see getLowReliefSlope()).
+// @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale as in
+//   getHillshadeTones(); @opts.shadeScale is applied to the sun's light by
+//   combineAmbientLight()
 export function getAmbientTones(light, valid, style, opts) {
   var o = opts || {};
   var tones = new Float32Array(light.length);
@@ -1014,15 +1040,18 @@ export function getAmbientTones(light, valid, style, opts) {
   var maxHighlight = getToneMaxHighlight(style, o);
   var knee = maxHighlight * AMBIENT_HIGHLIGHT_KNEE;
   var span = maxHighlight - knee;
-  var shadeScale = o.shadeScale > 0 ? o.shadeScale : 1;
+  var darkSpan = 1 - AMBIENT_SHADOW_KNEE;
   var power = Math.log((AMBIENT_TOP_L - AMBIENT_DARK_L) / (AMBIENT_FLAT_L - AMBIENT_DARK_L)) /
     Math.log(AMBIENT_MAX_LIGHT);
   var i, l, t;
   for (i = 0; i < light.length; i++) {
     if (valid && !valid[i]) continue;
-    l = AMBIENT_DARK_L + (AMBIENT_FLAT_L - AMBIENT_DARK_L) * Math.pow(Math.max(0, light[i] * shadeScale), power);
+    l = AMBIENT_DARK_L + (AMBIENT_FLAT_L - AMBIENT_DARK_L) * Math.pow(Math.max(0, light[i]), power);
     if (l < AMBIENT_FLAT_L) {
-      t = Math.min(1, (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L));
+      t = (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L);
+      if (t > AMBIENT_SHADOW_KNEE) {
+        t = AMBIENT_SHADOW_KNEE + darkSpan * (1 - Math.exp((AMBIENT_SHADOW_KNEE - t) / darkSpan));
+      }
       t = -t * maxOpacity;
     } else {
       t = (l - AMBIENT_FLAT_L) / (TONE_LIGHT_L - AMBIENT_FLAT_L) * maxHighlight;
@@ -1033,12 +1062,12 @@ export function getAmbientTones(light, valid, style, opts) {
   return tones;
 }
 
-// The opaque tone of flat open ground (the light of combineAmbientLight() 1),
-// which is 0 at DEFAULT_ALTITUDE and follows the light elsewhere (see
-// getOpaqueShadeScale())
+// The opaque tone of flat open ground, which is 0 at DEFAULT_ALTITUDE and
+// follows the sun's light elsewhere (see combineAmbientLight())
 // @toneOpts see getHillshadeTones()
 export function getFlatGroundTone(toneOpts) {
-  var tones = getAmbientTones(new Float32Array([1]), null, 'opaque', toneOpts);
+  var light = combineAmbientLight(new Float32Array([1]), null, null, 0, 0, null, 0, toneOpts.shadeScale);
+  var tones = getAmbientTones(light, null, 'opaque', toneOpts);
   return Math.max(-1, Math.min(1, tones[0]));
 }
 
@@ -1402,6 +1431,156 @@ export function applyTextureTones(tones, texture, valid, strength, highlightOpac
     }
   }
   return tones;
+}
+
+// Cast shadows of the light at @azimuth: the share of the sun's disc that the
+// terrain upwind hides from each pixel, 0-1. Shadows reach @lengthRatio times
+// the height of the terrain that casts them (at @exaggeration), however far
+// that is, so this needs the whole grid (it can't run in tiles).
+// One sweep along the light's direction, a column (or row) at a time, carries
+// the surface of the shadow of the lowest edge of the disc and the distance
+// to the terrain that casts it: the surface falls with the distance, and
+// rises to the terrain wherever the terrain is higher. A pixel below the
+// surface is in the penumbra, and in full shadow at the depth the highest
+// edge of the disc would reach, so penumbras widen with the distance from the
+// terrain that casts them. Rows (or columns) are interpolated where the
+// light crosses them between pixels. Shadows are then spread sideways (see
+// spreadShadowsAcross()).
+// @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
+export function computeCastShadows(elev, valid, width, height, cellWidths, cellHeights, azimuth, lengthRatio, exaggeration) {
+  var n = width * height;
+  var out = new Float32Array(n);
+  var surface = new Float32Array(n);
+  var dist = new Float32Array(n);
+  var a = azimuth * Math.PI / 180;
+  // the direction the light travels, in pixels, y down
+  var tx = -Math.sin(a), ty = Math.cos(a);
+  var tanMid = 1 / lengthRatio;
+  var mid = Math.atan(tanMid), disc = SHADOW_DISC_RADIUS * Math.PI / 180;
+  var tanLow = Math.max(tanMid * SHADOW_MIN_LOW, Math.tan(mid - disc)), tanHigh = Math.tan(mid + disc);
+  var zf = exaggeration > 0 ? exaggeration : 1;
+  var byColumns = Math.abs(tx) >= Math.abs(ty);
+  var lines = byColumns ? width : height;
+  var len = byColumns ? height : width;
+  // the shift along the previous line of the pixel the light comes from
+  var shift = byColumns ? ty / Math.abs(tx) : tx / Math.abs(ty);
+  var dir = byColumns ? (tx > 0 ? 1 : -1) : (ty > 0 ? 1 : -1);
+  var k, line, prev, j, x, y, i, z, h, d, src, j0, f, p0, p1, step, up;
+  for (k = 0; k < lines; k++) {
+    line = dir > 0 ? k : lines - 1 - k;
+    prev = line - dir;
+    for (j = 0; j < len; j++) {
+      x = byColumns ? line : j;
+      y = byColumns ? j : line;
+      i = y * width + x;
+      if (valid && !valid[i]) {
+        // casts no shadow, and stops the shadows of terrain upwind
+        surface[i] = NO_SHADOW_SURFACE;
+        continue;
+      }
+      z = elev[i] * zf;
+      h = z;
+      d = 0;
+      src = j - shift;
+      j0 = Math.floor(src);
+      if (k > 0 && j0 >= 0 && j0 + 1 < len) {
+        f = src - j0;
+        p0 = byColumns ? j0 * width + prev : prev * width + j0;
+        p1 = byColumns ? p0 + width : p0 + 1;
+        step = byColumns ? Math.sqrt(cellWidths[y] * cellWidths[y] + shift * shift * cellHeights[y] * cellHeights[y]) :
+          Math.sqrt(cellHeights[y] * cellHeights[y] + shift * shift * cellWidths[y] * cellWidths[y]);
+        up = surface[p0] * (1 - f) + surface[p1] * f - tanLow * step;
+        if (up > h) {
+          h = up;
+          d = dist[p0] * (1 - f) + dist[p1] * f + step;
+        }
+      }
+      surface[i] = h;
+      dist[i] = d;
+      out[i] = d > 0 ? Math.min(1, (h - z) / (d * (tanHigh - tanLow))) : 0;
+    }
+  }
+  return spreadShadowsAcross(out, dist, valid, width, height, cellWidths, cellHeights,
+    byColumns, shift, Math.tan(disc));
+}
+
+// Spreads shadows sideways, as the sun's disc does. Each shadowed pixel
+// spreads its shadow along its line (a column or row of the sweep, across
+// the light) with a tent of half-width @spread times the distance to the
+// terrain that casts it. The total amount of shadow is kept, apart from what
+// would fall on invalid pixels.
+function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cellHeights, byColumns, shift, spread) {
+  var out = new Float32Array(shadow.length);
+  var lines = byColumns ? width : height;
+  var len = byColumns ? height : width;
+  var line, j, m, i, x, y, cw, ch, r, lo, hi, sum, wt, v;
+  for (line = 0; line < lines; line++) {
+    for (j = 0; j < len; j++) {
+      x = byColumns ? line : j;
+      y = byColumns ? j : line;
+      i = y * width + x;
+      v = shadow[i];
+      if (!(v > 0)) continue;
+      cw = cellWidths[y];
+      ch = cellHeights[y];
+      // pixels along the line, across the light (cw * ch / step is the
+      // distance across the light from one pixel of the line to the next)
+      r = spread * dist[i] * (byColumns ? Math.sqrt(cw * cw + shift * shift * ch * ch) :
+        Math.sqrt(ch * ch + shift * shift * cw * cw)) / (cw * ch);
+      if (r < 0.5) {
+        out[i] += v;
+        continue;
+      }
+      lo = Math.max(0, Math.ceil(j - r));
+      hi = Math.min(len - 1, Math.floor(j + r));
+      sum = 0;
+      for (m = lo; m <= hi; m++) sum += 1 - Math.abs(m - j) / (r + 1);
+      for (m = lo; m <= hi; m++) {
+        wt = (1 - Math.abs(m - j) / (r + 1)) / sum;
+        i = byColumns ? m * width + line : line * width + m;
+        if (valid && !valid[i]) continue;
+        out[i] += v * wt;
+      }
+    }
+  }
+  for (i = 0; i < out.length; i++) {
+    if (out[i] > 1) out[i] = 1;
+  }
+  return out;
+}
+
+// The radius of the sun's disc, in degrees: about four times the real sun's,
+// which gave hard-edged shadows. Penumbras widen with the distance from the
+// terrain that casts them, so shadows are crisp near it. A disc in
+// proportion to the slope of the light (±25%) made each penumbra half as
+// long as its shadow, which blurred shadows near the terrain that casts them
+// on detailed DEMs (the Tetons, 3DEP 1 m at 4.9 m pixels), and widening the
+// sideways spread to four times that to hide thin streaks blurred them more.
+var SHADOW_DISC_RADIUS = 1;
+// the slope of the lowest edge of the disc, at least this share of the
+// light's, so that a large disc under a low light can't cast endless shadows
+var SHADOW_MIN_LOW = 0.25;
+// below any terrain, so that an invalid pixel casts no shadow
+var NO_SHADOW_SURFACE = -1e30;
+
+// The length of cast shadows, as a multiple of the height of the terrain that
+// casts them, from the shadows= setting (0-1): 1 to SHADOW_MAX_RATIO
+export function getShadowLengthRatio(shadows) {
+  return Math.pow(SHADOW_MAX_RATIO, shadows);
+}
+
+var SHADOW_MAX_RATIO = 15;
+
+// The share of the sun's light that full shadow blocks (see
+// combineAmbientLight()), by the high-relief= setting (0-1). High relief
+// darkens the sky's light in valleys, so shadows need to block more of the
+// sun's light to read against it; at one strength (0.8) shadows looked too
+// dark at low settings and too light at high ones. 0.55, 0.65 and 0.75 at
+// 0, 0.5 and 1 were chosen by eye on the Tetons. Lowering the tones evenly
+// instead darkened slopes and valleys that were already dark, past full
+// shadow.
+export function getShadowStrength(highRelief) {
+  return 0.55 + 0.2 * highRelief;
 }
 
 function getElevationPercentiles(elev, valid, lo, hi) {

@@ -53,6 +53,7 @@ function runWholeAndTiled(grid, stage, settings, tiles, key) {
     var part = internal.runHillshadeStage({stage: stage, settings: settings, grid: {
       elev: internal.copyTile(grid.elev, grid.width, tile),
       valid: internal.copyTile(grid.valid, grid.width, tile),
+      shadow: grid.shadow ? internal.copyTile(grid.shadow, grid.width, tile) : null,
       width: tile.xb - tile.xa,
       height: tile.yb - tile.ya,
       origin: {x: tile.xa, y: tile.ya},
@@ -232,6 +233,12 @@ describe('hillshading in tiles', function () {
       it(JSON.stringify(o), function () {
         assertTilesMatch('shade', shadingSettings(o), 'tones', smoothed);
       });
+    });
+
+    it('cast shadows, computed on the whole grid', function () {
+      var settings = shadingSettings({shadows: 0.5, shadowLength: 3, shadowExaggeration: 1, shadowStrength: 0.35});
+      var g = Object.assign({}, smoothed, {shadow: internal.computeShadowField(smoothed, settings)});
+      assertTilesMatch('shade', settings, 'tones', g);
     });
 
     it('aerial perspective, with the elevation range of the whole grid', function () {

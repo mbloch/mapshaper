@@ -20,6 +20,8 @@ import {
   getHillshadeMaxShade,
   getLightingSchemeNames,
   getOpaqueShadeScale,
+  getShadowLengthRatio,
+  getShadowStrength,
   getTextureGainSlope,
   getTextureMaxScale,
   matchRowResolution,
@@ -191,6 +193,8 @@ export function getHillshadeShading(opts, terrain) {
     texture_detail: opts.texture > 0 ? opts.texture_detail || DEFAULT_TEXTURE_DETAIL : null,
     texture_highlights: opts.texture > 0 ? opts.texture_highlights || 0 : null,
     texture_curve: opts.texture > 0 ? opts.texture_curve || DEFAULT_TEXTURE_CURVE : null,
+    shadows: opts.shadows || 0,
+    shadow_strength: opts.shadows > 0 ? (opts.shadow_strength >= 0 ? opts.shadow_strength : getShadowStrength(ambient)) : null,
     aerial: opts.aerial || 0,
     band: opts.band || null});
   return {
@@ -212,6 +216,10 @@ export function getHillshadeShading(opts, terrain) {
       textureCurve: params.texture_curve,
       textureMaxScale: opts.texture > 0 ? getTextureMaxScale(terrain.grid.width, terrain.grid.height) : null,
       textureGainSlope: opts.texture > 0 ? getTextureGainSlope(getAutoExaggeration(terrain.cells.median)) : null,
+      shadows: params.shadows,
+      shadowLength: params.shadows > 0 ? getShadowLengthRatio(params.shadows) : null,
+      shadowExaggeration: params.shadows > 0 ? getAutoExaggeration(terrain.cells.median) : null,
+      shadowStrength: params.shadow_strength,
       minElevation: terrain.minElevation,
       style: style,
       toneOpts: toneOpts
@@ -497,10 +505,16 @@ function validateHillshadeGrid(grid, opts) {
       !(opts.texture > 0)) {
     stop('texture-detail=, texture-highlights= and texture-curve= require texture=');
   }
+  if (opts.shadow_strength != null && !(opts.shadow_strength >= 0 && opts.shadow_strength <= 1)) {
+    stop('shadow-strength= should be from 0 to 1');
+  }
+  if (opts.shadow_strength != null && !(opts.shadows > 0)) {
+    stop('shadow-strength= requires shadows=');
+  }
   if (opts.workers != null && !(opts.workers >= 0 && opts.workers <= 64)) {
     stop('workers= should be from 0 to 64');
   }
-  ['high_relief', 'low_relief', 'aerial', 'texture'].forEach(function(name) {
+  ['high_relief', 'low_relief', 'aerial', 'texture', 'shadows'].forEach(function(name) {
     if (opts[name] != null && !(opts[name] >= 0 && opts[name] <= 1)) {
       stop(name.replace('_', '-') + '= should be from 0 to 1');
     }

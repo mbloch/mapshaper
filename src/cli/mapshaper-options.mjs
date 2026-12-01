@@ -2894,6 +2894,14 @@ export function getOptionParser() {
       // describe: 'power applied to the darkening of drainages; below 1 eases the darkest (default is 0.6)',
       type: 'number'
     })
+    .option('shadows', {
+      describe: 'length of cast shadows, 0-1, from 1 to 15 times the height of the terrain (default is 0, no shadows)',
+      type: 'number'
+    })
+    .option('shadow-strength', {
+      // describe: 'share of direct light that cast shadows block, 0-1 (default is 0.55 + 0.2 * high-relief)',
+      type: 'number'
+    })
     .option('aerial', {
       describe: 'aerial perspective: reduce contrast at low elevations, 0-1 (default is 0)',
       type: 'number'

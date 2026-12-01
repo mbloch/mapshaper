@@ -350,8 +350,15 @@ same pattern as other mapshaper commands.
   one. So the two styles treat altitude differently:
   - Opaque: a slope's tone is a function of its angle to the light alone,
     the function it has at 45 degrees (`getOpaqueShadeScale()` rescales the
-    shade to the light on flat ground at 45 degrees, and the tone curve is
-    that of 45 degrees). The highlights cover the same slopes at any
+    sun's light to the light on flat ground at 45 degrees, and the tone curve
+    is that of 45 degrees). Only the sun's light is rescaled: the sky's is
+    the same under any altitude (`combineAmbientLight()`). Rescaling both,
+    as the shading did until the sky's light was added to it, dimmed the
+    slopes facing a low light too: on the Tetons (3DEP 1 m), the brightest
+    highlight (99.9th percentile) was #dadada at 20 degrees and #bebebe at
+    10, against #f8f8f8 at 45, and flat ground #929292 and #737373. Now the
+    brightest highlight is #fbfbfb at both, and flat ground #b0b0b0 and
+    #989898. The highlights cover the same slopes at any
     altitude, and the shadow and highlight colors stay at the ends of the
     ramp, while flat ground moves along it: lighter as the light rises,
     darker as it falls, and the base color only at 45 degrees. That's also
@@ -490,7 +497,7 @@ same pattern as other mapshaper commands.
   tone curve is fixed: light 1.25 times that of flat ground gets the full
   highlight (`AMBIENT_MAX_LIGHT`, about the brightest slope under the former
   `balanced` lights at 45 degrees) under any `altitude=` and `lighting=`,
-  so it follows the light as the opaque tones do. It was fitted to the
+  and the sun's light follows the altitude, as in the opaque tones. It was fitted to the
   brightest slope under the actual lights, which undid the change of light:
   at 10 degrees, where slopes facing the sun get nearly three times the
   light of flat ground, the scene went gray and flat, and at 80 degrees,
@@ -798,8 +805,10 @@ Shading is light from the lights of `lighting=` plus light from the sky,
 as a share of the light on flat open ground (`combineAmbientLight()`):
 
 ```
-light = 0.55 * shade + 0.45 * max(0, 1 - 2 * ambient * (1 - sky) + 0.6 * skyTilt)
+light = 0.55 * shade * lit + 0.45 * max(0, sky^(2 * ambient) + lit * 0.6 * skyTilt)
 ```
+
+where `lit` is 1 outside cast shadows (see `shadows=`, below).
 
 `sky` is the cosine-weighted share of the sky a pixel sees above its
 horizon, in 16 directions, at steps that grow to 38 pixels within a
@@ -826,14 +835,32 @@ once no higher terrain within the radius could rise above its horizon (the
 highest point nearby is nearly always far above it), and a tighter inner
 loop (typed arrays, no bounds checks).
 
-`high-relief=` scales the sky a pixel doesn't see: at 0.5 it loses that light,
-as it physically would; at 1, twice as much, and at 0 none. Only pixels
-that don't see the whole sky change, so canyons and valleys darken while
-open terrain keeps its light: on a canyon frame (12.7 m pixels), raising
-`high-relief=` from 0.5 to 1 moved the mean tone of canyon floors from -0.38
-to -0.58, and the 90th-percentile tone of open ground from 0.38 to 0.36.
-Raising the sky's share with the setting instead darkened canyons too,
-but dimmed the highlights of open slopes as much.
+`high-relief=` raises the share of the sky a pixel sees to the power of twice
+the setting: at 0.5 a pixel gets the share it sees, as it physically would;
+at 1, its square, and at 0 the whole sky. Only pixels that don't see the
+whole sky change, so canyons and valleys darken while open terrain keeps
+its light: on a canyon frame (12.7 m pixels), raising `high-relief=` from
+0.5 to 1 moved the mean tone of canyon floors from -0.38 to -0.58, and the
+90th-percentile tone of open ground from 0.38 to 0.36 (measured with the
+earlier linear form, below). Raising the sky's share with the setting
+instead darkened canyons too, but dimmed the highlights of open slopes as
+much.
+
+The setting was first linear, scaling the sky a pixel doesn't see by twice
+the setting, `1 - 2 * ambient * (1 - sky)`, which is the same at 0 and 0.5.
+At 1 it took all of the sky's light from pixels that see half of the sky or
+less, leaving only the light of the sun there: on Mexico (548 m pixels,
+exaggeration 3.25), 5% of the terrain above 500 m, and in the shadows of
+`shadows=1` such valleys became flat patches of the shadow color. The power
+darkens about as much on average (mean light of the sky on that terrain
+0.71 with both), but never to nothing.
+
+The tones of `getAmbientTones()` also roll off toward full shadow below a
+knee of 0.6 (`AMBIENT_SHADOW_KNEE`), as highlights do, rather than being
+clipped where the light falls below about a quarter of flat ground's: at
+no light they reach 0.92 of full shadow. Clipped, 27% of the terrain in full
+shadow on Mexico (`shadows=1 high-relief=1`) was the flat shadow color.
+This lightens the darkest tones of all hillshades a little.
 
 The radius was 24 at first (steps to 19 pixels); at 24, the floors of
 canyons wider than about 50 pixels saw most of the sky and stayed light.
@@ -1191,6 +1218,72 @@ good values are known.
     Mountains (55.7 m, `texture=0.91`). Shifting the zero point of the
     texture, so that slightly convex ground got a little shadow, darkened
     everything and left the bands.
+- `shadows=s` (0-1, default 0) adds cast shadows (`computeCastShadows()`).
+  Shadows reach `15^s` times the height of the terrain that casts them
+  (`getShadowLengthRatio()`), measured at the automatic exaggeration, so
+  their length is set independently of `exaggeration=`.
+  - One sweep along the light's direction, a column (or row) at a time,
+    carries a shadow surface and the distance to the terrain that casts it.
+    The surface falls along the slope of the lowest edge of the sun's disc,
+    and rises to the terrain wherever the terrain is higher. A pixel below
+    the surface is in the penumbra, and in full shadow at the depth the
+    highest edge of the disc would reach. The disc has a radius of 1°
+    (`SHADOW_DISC_RADIUS`, about four times the real sun's), so penumbras
+    widen with distance from the terrain that casts them: shadows are crisp
+    near it and soften toward their ends. The lowest edge's slope is kept
+    to at least a quarter of the light's (`SHADOW_MIN_LOW`), which only
+    matters for a larger disc under a very low light. Where the light
+    crosses a line between pixels, the previous line is interpolated.
+  - Shadows are then spread sideways (`spreadShadowsAcross()`): each
+    shadowed pixel spreads its shadow along its column (or row) with a tent
+    whose half-width is the tangent of the disc's radius times the distance
+    to the terrain that casts it, keeping the total amount of shadow. With
+    diagonal light the spread runs partly along the light, past the end of
+    the shadow.
+  - The first version's disc spanned ±25% of the slope of the light, so
+    each penumbra was about half as long as its shadow, and its sideways
+    spread was the slope of the light times the distance (four times the
+    disc's), to hide thin streaks cast across flat ground by isolated peaks
+    at long shadow lengths. Both scale with the length of the shadow, so
+    they were invisible at coarse resolution (Mexico, 548 m) but blurred
+    shadows next to the terrain casting them on detailed DEMs (the Tetons,
+    3DEP 1 m at 4.9 m pixels, `shadows=0.5`). Discs of 0.5°, 1° and 2° were
+    compared there; 0.5° looked hard and 2° soft. With the fixed disc, the
+    longest shadows (`shadows=1`, a light about 4° high) cover most
+    mountain terrain with hard shadows, and gaps between the shadows of
+    peaks show as light streaks across flat ground (the Alps' lakes).
+  - About 0.3 s on 5.5 million pixels, two thirds of it the spread.
+  - Shadows take away a share of the sun's light and of the sky's tilt
+    toward it, which the terrain casting the shadow also hides
+    (`combineAmbientLight()`): `lit = 1 - strength * shadow`. Slopes facing
+    away from the sun have little of either to lose, and terrain in shadow
+    keeps the light of the sky, which `high-relief=` lowers in valleys, so
+    shadows darken with it. At strength 1 the terrain in shadow is lit by an
+    even sky alone.
+  - The strength follows `high-relief=` (`getShadowStrength()`):
+    `0.55 + 0.2 * high-relief`, from 0.55, 0.65 and 0.75 at 0, 0.5 and 1,
+    chosen by eye on the Tetons with a testing slider. A single strength
+    (0.8) looked too dark at low settings and too light at high ones. A
+    hidden `shadow-strength=` overrides it; the panel has no slider for it,
+    since a slider would always override the link.
+  - Blocking only the sun's light, at strength 0.6, left terrain in shadow
+    lit from the sun's side by the rest of the sun's light and the sky's
+    tilt, so it didn't read as shadow. On Mexico (`azimuth=58 altitude=39
+    shadows=1`, terrain above 500 m in full shadow), the standard deviation
+    of tones in shadow was 0.15 at `high-relief=0`, against 0.26 in sun; it
+    is now 0.05. At `high-relief=1`, 27% of it was the flat shadow color
+    (see Sky light); now none is, and shadows darken with the setting (mean
+    tone -0.66, -0.74 and -0.78 at 0, 0.5 and 1).
+  - The first version lowered the tones evenly after texture shading
+    (`tone -= 0.35 * shadow`), which kept the form of the terrain in shadow
+    but added to the darkening of `high-relief=`: on the Alps (`shadows=0.5`),
+    shadowed pixels pushed past full shadow went from 27% at `high-relief=0`
+    to 56% at 1, mostly in valleys. Only 6% of shadowed pixels were slopes
+    with little direct light. Removing 60% of the sun's light instead (the
+    version above), those that reached full shadow, but not past it, were
+    0%, 6% and 33% at 0, 0.5 and 1.
+  - Invalid pixels cast no shadow and stop the shadows of terrain upwind. A
+    sea flattened by `min-elevation=` still receives shadows.
 - `aerial=k` (0-1) reduces contrast at low elevations:
   `shade = 1 + (shade - 1) * (1 - k * (1 - t))`, where `t` is elevation
   normalized between its 2nd and 98th percentiles. High mountains keep full
@@ -1241,7 +1334,10 @@ more duplicated work. Margins, including 2 spare pixels:
 
 The main thread reads the elevations, computes the two values that need the
 whole grid (the elevation range of `aerial=`), and writes
-the RGBA output.
+the RGBA output. Cast shadows (`shadows=`) can reach across the whole grid,
+so they are computed on the whole grid between the texture and shading
+stages, by one worker (or the main thread without workers), and each
+shading tile gets a copy of its part.
 
 The reach of each algorithm is computed from its settings, next to it
 (`getFpsReach()`, `getSkyViewReach()` and so on). Two kinds of mocha tests

@@ -48,6 +48,10 @@ export async function runHillshadeStages(grid, smoothing, shading, opts) {
       });
       resume();
     }
+    if (shading.shadows > 0) {
+      grid = Object.assign({}, grid, {shadow: await runShadowStage(pool, grid, shading)});
+      resume();
+    }
     shaded = await runStage(pool, 'shade', grid, shading, shadeTiles, ['tones']);
     resume();
   } finally {
@@ -90,7 +94,7 @@ export async function runSmoothingStage(grid, smoothing, opts) {
 // Returns {shade, texture, sky, skyEast, skyNorth}
 export async function runShadingFieldsStage(grid, shading, opts) {
   var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
-  var others = Object.assign({}, shading, {texture: 0});
+  var others = Object.assign({}, shading, {texture: 0, shadows: 0});
   var tiles = getTileLayout(grid.width, grid.height, maxWorkers, getShadingReach(others), false);
   var textureTiles = getTextureTiles(grid, shading, maxWorkers);
   var poolSize = maxWorkers > 0 ? Math.max(tiles.length, textureTiles.length) : 0;
@@ -100,6 +104,7 @@ export async function runShadingFieldsStage(grid, shading, opts) {
     fields = await runStage(pool, 'fields', grid, others, tiles, ['shade', 'sky', 'skyEast', 'skyNorth']);
     fields.texture = shading.texture > 0 ?
       (await runStage(pool, 'texture', grid, shading, textureTiles, ['texture'])).texture : null;
+    fields.shadow = shading.shadows > 0 ? await runShadowStage(pool, grid, shading) : null;
     return fields;
   } finally {
     releaseWorkerPool(opts, pool);
@@ -134,6 +139,18 @@ function getWorkerPool(opts, n) {
 
 function releaseWorkerPool(opts, pool) {
   if (pool && !opts.workerPool) pool.close();
+}
+
+// The shadow field, on the whole grid (see computeShadowField()), in a worker
+// if there are workers, so that the main thread stays free
+async function runShadowStage(pool, grid, shading) {
+  var task = {stage: 'shadow', settings: shading};
+  if (!pool) return runHillshadeStage(Object.assign(task, {grid: grid})).shadow;
+  return (await pool.run(0, Object.assign(task, {grid: getTileGrid(grid, getWholeTile(grid))}))).shadow;
+}
+
+function getWholeTile(grid) {
+  return {xa: 0, ya: 0, xb: grid.width, yb: grid.height};
 }
 
 // Texture shading reaches much farther than the rest of shading (see
@@ -172,6 +189,7 @@ function getTileGrid(grid, tile) {
     elev: copyTile(grid.elev, grid.width, tile),
     valid: grid.valid ? copyTile(grid.valid, grid.width, tile) : null,
     texture: grid.texture ? copyTile(grid.texture, grid.width, tile) : null,
+    shadow: grid.shadow ? copyTile(grid.shadow, grid.width, tile) : null,
     width: tile.xb - tile.xa,
     height: tile.yb - tile.ya,
     origin: {x: tile.xa, y: tile.ya},

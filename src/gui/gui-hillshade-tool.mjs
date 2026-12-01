@@ -414,6 +414,7 @@ export function HillshadeTool(gui) {
     return {
       shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration, s.lowRelief].join(','),
       texture: s.texture > 0 ? [terrainKey, s.textureDetail].join(',') : null,
+      shadow: s.shadows > 0 ? [terrainKey, s.azimuth, s.shadows].join(',') : null,
       sky: skyKey,
       skyEast: skyKey,
       skyNorth: skyKey
@@ -516,6 +517,7 @@ export function HillshadeTool(gui) {
     if (needs.length > 0) {
       result = await internal.runShadingFieldsStage(grid, Object.assign({}, s, {
         texture: needs.includes('texture') ? s.texture : 0,
+        shadows: needs.includes('shadow') ? s.shadows : 0,
         skipSky: !needs.includes('sky')
       }), {workerPool: st.workers});
       needs.forEach(function(name) {
@@ -525,6 +527,7 @@ export function HillshadeTool(gui) {
     return {
       shade: st.fields.shade.data,
       texture: keys.texture ? st.fields.texture.data : null,
+      shadow: keys.shadow ? st.fields.shadow.data : null,
       sky: st.fields.sky.data,
       skyEast: st.fields.skyEast.data,
       skyNorth: st.fields.skyNorth.data
@@ -535,7 +538,8 @@ export function HillshadeTool(gui) {
   // fields it lacks (combineShadingFields() does without the sky fields)
   function getDraftSettings(s, current) {
     return Object.assign({}, s, {
-      texture: current.texture ? s.texture : 0
+      texture: current.texture ? s.texture : 0,
+      shadows: current.shadow ? s.shadows : 0
     });
   }
 
@@ -560,7 +564,8 @@ export function HillshadeTool(gui) {
   // slider that changes the light, the exaggeration or Low relief reshades the box; the
   // other fields are copied from the latest ones, even if they were computed
   // for another exaggeration. A field that hasn't been computed is left out
-  // until renderExact() has computed it.
+  // until renderExact() has computed it. Cast shadows for other settings than
+  // the latest ones come from the reduced terrain (see getDraftShadow()).
   function renderWindowDraft(st, shading, full) {
     var s = shading.settings;
     var keys = getFieldKeys(shading);
@@ -591,6 +596,11 @@ export function HillshadeTool(gui) {
       if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
       current[name] = cropArray(o.data, full.width, tile);
     });
+    if (keys.shadow) {
+      current.shadow = st.fields.shadow && st.fields.shadow.key == keys.shadow ?
+        cropArray(st.fields.shadow.data, full.width, tile) :
+        expandReducedCrop(getDraftShadow(st, shading, full, keys.shadow), st.draftFactor, tile);
+    }
     tones = internal.combineShadingFields(current, grid, getDraftSettings(s, current));
     core = {xa: win.x0 - tile.xa, ya: win.y0 - tile.ya, xb: win.x1 - tile.xa, yb: win.y1 - tile.ya};
     rgba = internal.writeHillshadeRgba(cropArray(tones, grid.width, core),
@@ -614,19 +624,43 @@ export function HillshadeTool(gui) {
   function renderReducedDraft(st, shading, full) {
     var keys = getFieldKeys(shading);
     var s = shading.settings;
-    var reduced = getTerrainVariant(st).reduced;
-    var grid, current;
-    grid = st.draftFactor > 1 ?
-      reduced[shading.smoothing] || (reduced[shading.smoothing] = reduceGrid(full, st.draftFactor)) : full;
-    current = {shade: getDraftShade(st, grid, shading, keys.shade)};
+    var grid = getReducedGrid(st, shading, full);
+    var current = {shade: getDraftShade(st, grid, shading, keys.shade)};
     SAVED_FIELDS.forEach(function(name) {
       var o = st.fields[name];
       if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
       current[name] = getDraftField(st, name, o.data);
     });
+    if (keys.shadow) {
+      current.shadow = st.fields.shadow && st.fields.shadow.key == keys.shadow ?
+        getDraftField(st, 'shadow', st.fields.shadow.data) :
+        getDraftShadow(st, shading, full, keys.shadow).data;
+    }
     showPreview(st, makePreviewRaster(st.terrain.source, internal.writeHillshadeRgba(
       internal.combineShadingFields(current, grid, getDraftSettings(s, current)), grid.valid,
       shading.style, shading.colors), st.draftFactor), null);
+  }
+
+  // The smoothed terrain, reduced to about DRAFT_MAX_PIXELS
+  function getReducedGrid(st, shading, full) {
+    var reduced = getTerrainVariant(st).reduced;
+    if (st.draftFactor == 1) return full;
+    return reduced[shading.smoothing] || (reduced[shading.smoothing] = reduceGrid(full, st.draftFactor));
+  }
+
+  // Cast shadows for a drag, on the reduced terrain: they reach from anywhere
+  // upwind, so the box of renderWindowDraft() can't be shaded alone, and the
+  // whole terrain would take too long
+  // Returns {data, width}
+  function getDraftShadow(st, shading, full, key) {
+    var o = st.draftFields.castShadow;
+    var grid;
+    if (!o || o.key != key) {
+      grid = getReducedGrid(st, shading, full);
+      o = st.draftFields.castShadow = {key: key, width: grid.width,
+        data: internal.computeShadowField(grid, shading.settings)};
+    }
+    return o;
   }
 
   // The shade field, reshaded on the reduced terrain
@@ -779,6 +813,21 @@ function makeRgbaRaster(rgba, w, h, bbox, previewOpts) {
 function getPanelSliders() {
   var val = GUI.getUrlVars()['hillshade-testing'];
   return val === true || val == '1' ? HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS) : HILLSHADE_SLIDERS;
+}
+
+// The pixels of @rect {xa, ya, xb, yb} of a full grid, from @reduced {data,
+// width}, a copy reduced by @k (see reduceGrid())
+function expandReducedCrop(reduced, k, rect) {
+  var w = rect.xb - rect.xa, h = rect.yb - rect.ya;
+  var out = new reduced.data.constructor(w * h);
+  var x, y, row;
+  for (y = 0; y < h; y++) {
+    row = Math.floor((rect.ya + y) / k) * reduced.width;
+    for (x = 0; x < w; x++) {
+      out[y * w + x] = reduced.data[row + Math.floor((rect.xa + x) / k)];
+    }
+  }
+  return out;
 }
 
 // The pixels of @rect {xa, ya, xb, yb} of @arr, a grid of @width columns

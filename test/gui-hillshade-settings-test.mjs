@@ -33,7 +33,7 @@ describe('gui-hillshade-settings.mjs', function () {
     var settings = getDefaultHillshadeSettings();
     var d = await getDerivation('-hillshade opaque');
     ['azimuth', 'altitude', 'lighting', 'high_relief', 'low_relief',
-      'smoothing', 'texture', 'aerial', 'base_color'].forEach(function(key) {
+      'smoothing', 'texture', 'shadows', 'aerial', 'base_color'].forEach(function(key) {
       assert.strictEqual(settings[key], d[key], key);
     });
     assert.equal(command({}), '-hillshade opaque');
@@ -44,6 +44,10 @@ describe('gui-hillshade-settings.mjs', function () {
     assert.equal(command({lighting: 'soft', smoothing: 2, high_relief: 0.3, low_relief: 0.7, texture: 0.4, aerial: 0.2,
       altitude: 30}),
     '-hillshade opaque altitude=30 lighting=soft smoothing=2 high-relief=0.3 low-relief=0.7 texture=0.4 aerial=0.2');
+  })
+
+  it('shadows= is written', function () {
+    assert.equal(command({shadows: 0.5}), '-hillshade opaque shadows=0.5');
   })
 
   it('azimuth is written in compass degrees', function () {
