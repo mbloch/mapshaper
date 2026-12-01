@@ -1,3 +1,8 @@
+v0.8.17
+* Added cast shadows for hillshades, with a slider control to turn on shadows and optionally exaggerate shadow length.
+* Fixed overall brightness of hillshades at low sun angles.
+* Improved speckle removal for -deshadow.
+
 v0.8.16
 * Fixed an issue that caused unevenness in hillshades created from DEMs projected to non-conformal projections (Equal Earth, for example).
 
