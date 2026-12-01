@@ -1603,15 +1603,16 @@ var SHADOW_MIN_LOW = 0.25;
 var NO_SHADOW_SURFACE = -1e30;
 
 // The length of cast shadows, as a multiple of the height of the terrain that
-// casts them: the shadows= setting (0-1) lengthens them from the shadows of
-// the sun at @altitude to SHADOW_MAX_FACTOR times those (Infinity at 0)
+// casts them: the shadows= setting times the length of the shadows of the sun
+// at @altitude (Infinity at 0)
 export function getShadowLengthRatio(shadows, altitude) {
-  return Math.pow(SHADOW_MAX_FACTOR, shadows) / Math.tan(altitude * Math.PI / 180);
+  return shadows / Math.tan(altitude * Math.PI / 180);
 }
 
-// 15 times at a fixed length (as much as 85 times the height of the terrain
-// with a sun 10 degrees high) left most mountain terrain in shadow.
-var SHADOW_MAX_FACTOR = 5;
+// The highest shadows= setting. 15 times the height of the terrain at any
+// altitude (as much as 85 times with a sun 10 degrees high, had it followed
+// the altitude) left most mountain terrain in shadow.
+export var MAX_SHADOWS = 5;
 
 // The share of the sun's light that full shadow blocks (see
 // combineAmbientLight()), by the high-relief= setting (0-1). High relief

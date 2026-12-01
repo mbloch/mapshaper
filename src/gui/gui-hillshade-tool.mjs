@@ -136,7 +136,7 @@ export function HillshadeTool(gui) {
     var input, readout;
     El('span').addClass('raster-tone-slider-label').appendTo(row).text(slider.label);
     input = El('input').attr('type', 'range').attr('min', slider.min).attr('max', slider.max)
-      .attr('step', slider.step).attr('aria-label', slider.label).appendTo(row)
+      .attr('step', slider.power ? slider.max / 500 : slider.step).attr('aria-label', slider.label).appendTo(row)
       .on('input', function() {
         setSetting(slider.name, getHillshadeSliderValue(slider, +input.node().value), false);
       })

@@ -649,8 +649,14 @@ textarea:focus {
    This is the backstop for what is still focusable of necessity -- a span made
    contenteditable for renaming, an element focused by script -- so that a UA
    focus ring cannot appear over the interface. Text fields are excluded: they
-   have to show where the caret is, and the rule above is how they show it. */
-:focus:not(input):not(textarea):not(select) {
+   have to show where the caret is, and the rule above is how they show it.
+   Sliders and input buttons hold focus while they are used, and let go of it
+   after (see releaseControlFocusAfterUse()). */
+:focus:not(input):not(textarea):not(select),
+input[type=range]:focus,
+input[type=button]:focus,
+input[type=submit]:focus,
+input[type=reset]:focus {
 	outline: none;
 }
 
@@ -5802,11 +5808,6 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 	cursor: pointer;
 }
 
-.color-scheme-slider-row input[type=range]:focus,
-.raster-tone-slider-row input[type=range]:focus {
-	outline: none;
-}
-
 .color-scheme-slider-row input[type=range]::-webkit-slider-runnable-track,
 .raster-tone-slider-row input[type=range]::-webkit-slider-runnable-track {
 	box-sizing: border-box;
@@ -5852,16 +5853,6 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 	border-radius: 50%;
 	background: white;
 	box-shadow: 0 0 0 1px white, 0 0 0 2px #888;
-}
-
-.color-scheme-slider-row input[type=range]:focus-visible::-webkit-slider-thumb,
-.raster-tone-slider-row input[type=range]:focus-visible::-webkit-slider-thumb {
-	box-shadow: 0 0 0 1px white, 0 0 0 2px #888, 0 0 0 4px var(--theme-col);
-}
-
-.color-scheme-slider-row input[type=range]:focus-visible::-moz-range-thumb,
-.raster-tone-slider-row input[type=range]:focus-visible::-moz-range-thumb {
-	box-shadow: 0 0 0 1px white, 0 0 0 2px #888, 0 0 0 4px var(--theme-col);
 }
 
 /* Tone panel (gui-raster-tone-tool.mjs): a caption, the slider and its value
@@ -6111,11 +6102,6 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 	border-radius: 2px;
 	background-color: white;
 	cursor: ew-resize;
-}
-
-.color-scheme-range-handle:focus-visible {
-	outline: 2px solid var(--theme-col);
-	outline-offset: 1px;
 }
 
 .color-scheme-icon-btn {

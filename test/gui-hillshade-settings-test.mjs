@@ -2,7 +2,7 @@ import assert from 'assert';
 import api from '../mapshaper.js';
 import {
   formatAzimuth, formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeColorChange,
-  getHillshadeCommand, getHillshadeSlider, getHillshadeSliderValue, getShownHillshadeColors
+  getHillshadeCommand, getHillshadeSlider, getHillshadeSliderPosition, getHillshadeSliderValue, getShownHillshadeColors
 } from '../src/gui/gui-hillshade-settings.mjs';
 
 var internal = api.internal;
@@ -48,6 +48,18 @@ describe('gui-hillshade-settings.mjs', function () {
 
   it('shadows= is written', function () {
     assert.equal(command({shadows: 0.5}), '-hillshade opaque shadows=0.5');
+    assert.equal(command({shadows: 2.5}), '-hillshade opaque shadows=2.5');
+  })
+
+  it('the shadows slider reaches real shadows (1x) at a third of its length, in tenths', function () {
+    var slider = getHillshadeSlider('shadows');
+    assert.equal(getHillshadeSliderValue(slider, slider.max / 3), 1);
+    assert.equal(getHillshadeSliderValue(slider, slider.max), 5);
+    assert.equal(getHillshadeSliderValue(slider, 0), 0);
+    assert.equal(getHillshadeSliderValue(slider, slider.max * 2 / 3), 2.8);
+    assert(Math.abs(getHillshadeSliderPosition(slider, 1) - slider.max / 3) < 1e-9);
+    assert.equal(formatHillshadeSliderValue(slider, 1), '1.0×');
+    assert.equal(formatHillshadeSliderValue(slider, 0), 'Off');
   })
 
   it('azimuth is written in compass degrees', function () {

@@ -1218,17 +1218,25 @@ good values are known.
     Mountains (55.7 m, `texture=0.91`). Shifting the zero point of the
     texture, so that slightly convex ground got a little shadow, darkened
     everything and left the bands.
-- `shadows=s` (0-1, default 0) adds cast shadows (`computeCastShadows()`).
-  Shadows reach `5^s` times the length of real shadows of the sun at
-  `altitude=` (`getShadowLengthRatio()`: `5^s / tan(altitude)` times the
+- `shadows=s` (0-5, default 0) adds cast shadows (`computeCastShadows()`).
+  Shadows reach `s` times the length of real shadows of the sun at
+  `altitude=` (`getShadowLengthRatio()`: `s / tan(altitude)` times the
   height of the terrain), cast by the terrain at the exaggeration of
   shading, so they lengthen with a lower sun and a higher `exaggeration=`.
-  The first version reached `15^s` times the height of the terrain, at the
-  automatic exaggeration, whatever the altitude and exaggeration, which
-  felt wrong when lowering the sun. There is no cap on the length: a sun
-  10° high gives real shadows 5.7 times the height of the terrain, and
-  `shadows=1` 28 times; at `altitude=0`, everything downwind of higher
-  terrain is in shadow. The highest edge of the sun's disc is kept short of
+  `shadows=1` is real shadows (of real terrain at `exaggeration=1`), so
+  that users after realism can find it; the panel's slider reaches it at a
+  third of its length (the setting is `5 * position^1.46`, position 0-1),
+  in tenths, and shows the setting as a multiple (`1.0×`). Lengthening shadows
+  beyond the shading sun's isn't an established practice in cartography:
+  manual relief shading left cast shadows out, and ray-traced relief (e.g.
+  in Blender) lengthens them with a lower sun or more exaggeration.
+  The first version reached `15^s` (`s` 0-1) times the height of the
+  terrain, at the automatic exaggeration, whatever the altitude and
+  exaggeration, which felt wrong when lowering the sun; the next, `5^s`
+  times real shadows, put real shadows at the bottom of the slider. There
+  is no cap on the length: a sun 10° high gives real shadows 5.7 times the
+  height of the terrain, and `shadows=5` 28 times; at `altitude=0`,
+  everything downwind of higher terrain is in shadow. The highest edge of the sun's disc is kept short of
   vertical for a sun near the zenith.
   - One sweep along the light's direction, a column (or row) at a time,
     carries a shadow surface and the distance to the terrain that casts it.

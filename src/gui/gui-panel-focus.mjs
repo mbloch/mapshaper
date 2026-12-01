@@ -62,3 +62,27 @@ export function releasePanelFocus(panel) {
   el.blur();
   return true;
 }
+
+// Sliders and buttons, anywhere in the interface, let go of focus once they
+// have been used. The interface is pointer-only (see page.css), and a control
+// that kept focus would take keys meant for the map: arrow keys would move a
+// slider rather than change the layer, and Space or Enter would press a
+// button again. Focus is released after the click or drag, rather than
+// refused on mousedown, so that a text field being edited still loses focus,
+// and applies its value, when a button is pressed. A control whose click
+// moved focus somewhere else is left alone.
+export function releaseControlFocusAfterUse() {
+  document.addEventListener('pointerup', function() {
+    // after the click and change events of the same release
+    setTimeout(function() {
+      var el = document.activeElement;
+      if (el && isPointerControl(el)) el.blur();
+    }, 0);
+  }, true);
+}
+
+function isPointerControl(node) {
+  if (!node) return false;
+  if (node.nodeName == 'BUTTON') return true;
+  return node.nodeName == 'INPUT' && /^(range|button|submit|reset)$/.test(node.type);
+}

@@ -48,6 +48,9 @@ export var HILLSHADE_BELOW_ZERO = [
 // @snap distance from the default within which the slider settles on it
 // @scale optional: the setting is @scale to the power of the slider's
 //   position (min, max, step and snap are positions; value is the setting)
+// @power optional: the setting is max times (position / max) to this power,
+//   so that the slider is finer at its low end (min is 0, and step is the
+//   setting's; positions move in 500ths of the slider)
 export var HILLSHADE_SLIDERS = [
   {name: 'azimuth', label: 'Azimuth', section: 'light', min: 135, max: 495, step: 1, value: 315, snap: 3, fields: true},
   {name: 'altitude', label: 'Altitude', section: 'light', min: 10, max: 80, step: 1, value: 45, snap: 1, fields: true},
@@ -55,7 +58,9 @@ export var HILLSHADE_SLIDERS = [
   {name: 'high_relief', label: 'High relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5},
   {name: 'low_relief', label: 'Low relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5, fields: true},
   {name: 'texture', label: 'Texture', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
-  {name: 'shadows', label: 'Shadows', section: 'effects', min: 0, max: 1, step: 0.01, value: 0, fields: true},
+  // times the length of real shadows, reaching 1 at a third of the slider
+  {name: 'shadows', label: 'Shadows', section: 'effects', min: 0, max: 5, step: 0.1, value: 0,
+    power: Math.log(5) / Math.log(3), fields: true},
   {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0}
 ];
 
@@ -173,14 +178,20 @@ export function getHillshadeSlider(name) {
 // The setting at a slider's position @pos, rounded to its step and settled on
 // the default if it is close
 export function getHillshadeSliderValue(slider, pos) {
-  var v = Math.round(pos / slider.step) * slider.step;
-  var def = getHillshadeSliderPosition(slider, slider.value);
+  var v, def;
+  if (slider.power) {
+    v = slider.max * Math.pow(Math.max(0, pos) / slider.max, slider.power);
+    return +(Math.round(v / slider.step) * slider.step).toFixed(2);
+  }
+  v = Math.round(pos / slider.step) * slider.step;
+  def = getHillshadeSliderPosition(slider, slider.value);
   if (slider.snap && Math.abs(v - def) < slider.snap) v = def;
   return +(slider.scale ? Math.pow(slider.scale, v) : v).toFixed(2);
 }
 
 // The position of a slider that gives the setting @val
 export function getHillshadeSliderPosition(slider, val) {
+  if (slider.power) return slider.max * Math.pow(Math.max(0, val) / slider.max, 1 / slider.power);
   if (!slider.scale) return val;
   return val > 0 ? Math.max(slider.min, Math.min(slider.max, Math.log(val) / Math.log(slider.scale))) : slider.min;
 }
@@ -196,6 +207,7 @@ export function formatHillshadeSliderValue(slider, val, autoExaggeration) {
   if (slider.name == 'azimuth') return formatAzimuth(val);
   if (slider.name == 'altitude') return val + '°';
   if (slider.name == 'exaggeration') return formatExaggeration(getExaggeration(val, autoExaggeration));
+  if (slider.name == 'shadows') return val > 0 ? val.toFixed(1) + '×' : 'Off';
   return val.toFixed(2);
 }
 

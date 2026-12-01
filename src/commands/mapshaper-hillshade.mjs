@@ -23,6 +23,7 @@ import {
   getShadowLengthRatio,
   getShadowStrength,
   getTextureGainSlope,
+  MAX_SHADOWS,
   getTextureMaxScale,
   matchRowResolution,
   raiseLowElevations
@@ -513,11 +514,14 @@ function validateHillshadeGrid(grid, opts) {
   if (opts.workers != null && !(opts.workers >= 0 && opts.workers <= 64)) {
     stop('workers= should be from 0 to 64');
   }
-  ['high_relief', 'low_relief', 'aerial', 'texture', 'shadows'].forEach(function(name) {
+  ['high_relief', 'low_relief', 'aerial', 'texture'].forEach(function(name) {
     if (opts[name] != null && !(opts[name] >= 0 && opts[name] <= 1)) {
       stop(name.replace('_', '-') + '= should be from 0 to 1');
     }
   });
+  if (opts.shadows != null && !(opts.shadows >= 0 && opts.shadows <= MAX_SHADOWS)) {
+    stop('shadows= should be from 0 to ' + MAX_SHADOWS);
+  }
 }
 
 // Returns 'opaque' or 'shadow' (the default); base-color= implies opaque

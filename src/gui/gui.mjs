@@ -18,6 +18,7 @@ import { GUI } from './gui-lib';
 import { El } from './gui-el';
 import { createUndoTestApi, isUndoTestApiEnabled } from './gui-undo-test-api';
 import { internal } from './gui-core';
+import { releaseControlFocusAfterUse } from './gui-panel-focus';
 
 // Refresh detection for mapshaper-gui: if the previous incarnation of this
 // tab set the 'navigating away' marker on pagehide, then this page load is a
@@ -43,6 +44,7 @@ onload(function() {
     El("#mshp-not-supported").show();
     return;
   }
+  releaseControlFocusAfterUse();
   startEditing();
 });
 

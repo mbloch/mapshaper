@@ -1086,12 +1086,12 @@ describe('mapshaper-hillshade.mjs', function () {
       });
     })
 
-    it('reach 1 to 5 times the length of real shadows at the sun\'s altitude', function () {
+    it('reach shadows= times the length of real shadows at the sun\'s altitude', function () {
       var near = function(a, b) { return Math.abs(a - b) < 1e-9; };
-      assert(near(internal.getShadowLengthRatio(0, 45), 1));
-      assert(near(internal.getShadowLengthRatio(1, 45), 5));
-      assert(near(internal.getShadowLengthRatio(0, 30), Math.sqrt(3)));
-      assert(near(internal.getShadowLengthRatio(1, 30), 5 * Math.sqrt(3)));
+      assert(near(internal.getShadowLengthRatio(1, 45), 1));
+      assert(near(internal.getShadowLengthRatio(5, 45), 5));
+      assert(near(internal.getShadowLengthRatio(1, 30), Math.sqrt(3)));
+      assert(near(internal.getShadowLengthRatio(0.5, 30), Math.sqrt(3) / 2));
     })
 
     it('cover everything downwind of higher terrain with the sun on the horizon', function () {
@@ -1103,7 +1103,7 @@ describe('mapshaper-hillshade.mjs', function () {
 
     it('stay short with the sun overhead', function () {
       var shadow = internal.computeCastShadows(makeElevation(w, h, northSouthWall), null, w, h, cells, cells,
-        270, internal.getShadowLengthRatio(1, 90), 1);
+        270, internal.getShadowLengthRatio(5, 90), 1);
       assert.equal(shadow[50 * w + 53], 0);
     })
 
@@ -1559,7 +1559,7 @@ describe('mapshaper-hillshade.mjs', function () {
       await assert.rejects(runOnDataset(dem(), '-hillshade texture=0.5 texture-detail=3'), /texture-detail/);
       await assert.rejects(runOnDataset(dem(), '-hillshade texture=0.5 texture-highlights=-1'), /texture-highlights/);
       await assert.rejects(runOnDataset(dem(), '-hillshade texture-highlights=1'), /require texture/);
-      await assert.rejects(runOnDataset(dem(), '-hillshade shadows=2'), /shadows/);
+      await assert.rejects(runOnDataset(dem(), '-hillshade shadows=6'), /shadows/);
       await assert.rejects(runOnDataset(dem(), '-hillshade shadows=0.5 shadow-strength=2'), /shadow-strength/);
       await assert.rejects(runOnDataset(dem(), '-hillshade shadow-strength=0.5'), /requires shadows/);
       await assert.rejects(runOnDataset(dem(), '-hillshade aerial=-1'), /aerial/);

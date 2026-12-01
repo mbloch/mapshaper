@@ -485,8 +485,9 @@ map may not want. A sequential or diverging preset can use part of its ramp:
   otherwise uses the preset's interpolator.
 - In the vibrance row (which presets don't otherwise use), a strip of the
   whole ramp, shaded outside the range, with a handle at each end. Handles
-  drag, take arrow keys (Shift for larger steps), and a double-click
-  restores the whole ramp. The range keeps at least 10% of the ramp.
+  drag, and a double-click restores the whole ramp. They took arrow keys
+  once, as the interface's only tab stop; that was dropped, since the
+  interface is pointer-only (see `www/page.css`). The range keeps at least 10% of the ramp.
 - A diverging range is trimmed the same amount at both ends, so the center
   color stays at the pivot. Diverging tiles can't be removed, since the
   number of tiles follows the classes on each side.

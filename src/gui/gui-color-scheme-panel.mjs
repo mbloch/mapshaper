@@ -740,14 +740,8 @@ export function ColorSchemePanel(gui, opts) {
     rangeShades = ['left', 'right'].map(function(side) {
       return El('div').addClass('color-scheme-range-shade ' + side).appendTo(rangeEl);
     });
-    rangeHandles = ['left', 'right'].map(function(side) {
-      return El('div').addClass('color-scheme-range-handle').attr('role', 'slider').attr('tabindex', '0')
-        .attr('aria-label', side == 'left' ? 'Start of range' : 'End of range')
-        .attr('aria-valuemin', '0').attr('aria-valuemax', '100')
-        .appendTo(rangeEl)
-        .on('keydown', function(e) {
-          onRangeKey(e, side);
-        });
+    rangeHandles = ['left', 'right'].map(function() {
+      return El('div').addClass('color-scheme-range-handle').appendTo(rangeEl);
     });
   }
 
@@ -760,7 +754,7 @@ export function ColorSchemePanel(gui, opts) {
     rangeShades[0].css('width', pct(display[0]));
     rangeShades[1].css('width', pct(1 - display[1]));
     rangeHandles.forEach(function(handle, i) {
-      handle.css('left', pct(display[i])).attr('aria-valuenow', String(Math.round(display[i] * 100)));
+      handle.css('left', pct(display[i]));
     });
   }
 
@@ -800,22 +794,6 @@ export function ColorSchemePanel(gui, opts) {
       document.removeEventListener('pointerup', finish);
       document.removeEventListener('pointercancel', finish);
     }
-  }
-
-  function onRangeKey(e, side) {
-    var step = e.shiftKey ? 0.05 : 0.01;
-    var display = getDisplayRange(scheme);
-    var pos = side == 'left' ? display[0] : display[1];
-    if (e.key == 'ArrowLeft' || e.key == 'ArrowDown') {
-      pos -= step;
-    } else if (e.key == 'ArrowRight' || e.key == 'ArrowUp') {
-      pos += step;
-    } else {
-      return;
-    }
-    e.preventDefault();
-    e.stopPropagation();
-    changeScheme(setSchemeRangeEnd(scheme, side, pos));
   }
 
   // Presets and categorical schemes have no interpolated tiles for vibrance
