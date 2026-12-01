@@ -16475,6 +16475,30 @@
     return true;
   }
 
+  // Sliders and buttons, anywhere in the interface, let go of focus once they
+  // have been used. The interface is pointer-only (see page.css), and a control
+  // that kept focus would take keys meant for the map: arrow keys would move a
+  // slider rather than change the layer, and Space or Enter would press a
+  // button again. Focus is released after the click or drag, rather than
+  // refused on mousedown, so that a text field being edited still loses focus,
+  // and applies its value, when a button is pressed. A control whose click
+  // moved focus somewhere else is left alone.
+  function releaseControlFocusAfterUse() {
+    document.addEventListener('pointerup', function() {
+      // after the click and change events of the same release
+      setTimeout(function() {
+        var el = document.activeElement;
+        if (el && isPointerControl(el)) el.blur();
+      }, 0);
+    }, true);
+  }
+
+  function isPointerControl(node) {
+    if (!node) return false;
+    if (node.nodeName == 'BUTTON') return true;
+    return node.nodeName == 'INPUT' && /^(range|button|submit|reset)$/.test(node.type);
+  }
+
   // The icon shapes the label panel and the symbol panel offer, and how each is
   // recognized in and written to a record. One list, so that a label's icon and
   // a hand-placed symbol are chosen from the same shapes, drawn the same way on
@@ -26201,14 +26225,8 @@
       rangeShades = ['left', 'right'].map(function(side) {
         return El('div').addClass('color-scheme-range-shade ' + side).appendTo(rangeEl);
       });
-      rangeHandles = ['left', 'right'].map(function(side) {
-        return El('div').addClass('color-scheme-range-handle').attr('role', 'slider').attr('tabindex', '0')
-          .attr('aria-label', side == 'left' ? 'Start of range' : 'End of range')
-          .attr('aria-valuemin', '0').attr('aria-valuemax', '100')
-          .appendTo(rangeEl)
-          .on('keydown', function(e) {
-            onRangeKey(e, side);
-          });
+      rangeHandles = ['left', 'right'].map(function() {
+        return El('div').addClass('color-scheme-range-handle').appendTo(rangeEl);
       });
     }
 
@@ -26221,7 +26239,7 @@
       rangeShades[0].css('width', pct(display[0]));
       rangeShades[1].css('width', pct(1 - display[1]));
       rangeHandles.forEach(function(handle, i) {
-        handle.css('left', pct(display[i])).attr('aria-valuenow', String(Math.round(display[i] * 100)));
+        handle.css('left', pct(display[i]));
       });
     }
 
@@ -26261,22 +26279,6 @@
         document.removeEventListener('pointerup', finish);
         document.removeEventListener('pointercancel', finish);
       }
-    }
-
-    function onRangeKey(e, side) {
-      var step = e.shiftKey ? 0.05 : 0.01;
-      var display = getDisplayRange(scheme);
-      var pos = side == 'left' ? display[0] : display[1];
-      if (e.key == 'ArrowLeft' || e.key == 'ArrowDown') {
-        pos -= step;
-      } else if (e.key == 'ArrowRight' || e.key == 'ArrowUp') {
-        pos += step;
-      } else {
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-      changeScheme(setSchemeRangeEnd(scheme, side, pos));
     }
 
     // Presets and categorical schemes have no interpolated tiles for vibrance
@@ -30464,6 +30466,9 @@
   // @snap distance from the default within which the slider settles on it
   // @scale optional: the setting is @scale to the power of the slider's
   //   position (min, max, step and snap are positions; value is the setting)
+  // @power optional: the setting is max times (position / max) to this power,
+  //   so that the slider is finer at its low end (min is 0, and step is the
+  //   setting's; positions move in 500ths of the slider)
   var HILLSHADE_SLIDERS = [
     {name: 'azimuth', label: 'Azimuth', section: 'light', min: 135, max: 495, step: 1, value: 315, snap: 3, fields: true},
     {name: 'altitude', label: 'Altitude', section: 'light', min: 10, max: 80, step: 1, value: 45, snap: 1, fields: true},
@@ -30471,7 +30476,18 @@
     {name: 'high_relief', label: 'High relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5},
     {name: 'low_relief', label: 'Low relief', section: 'effects', min: 0, max: 1, step: 0.01, value: 0.5, fields: true},
     {name: 'texture', label: 'Texture', section: 'effects', min: 0, max: 1, step: 0.01, value: 0},
+    // times the length of real shadows, reaching 1 at a third of the slider
+    {name: 'shadows', label: 'Shadows', section: 'effects', min: 0, max: 5, step: 0.1, value: 0,
+      power: Math.log(5) / Math.log(3), fields: true},
     {name: 'aerial', label: 'Aerial', section: 'effects', min: 0, max: 1, step: 0.01, value: 0}
+  ];
+
+  // Sliders for -hillshade's hidden options, for tuning, shown with the URL flag
+  // ?hillshade-testing. Written only when the setting they @require is above 0.
+  var HILLSHADE_TEST_SLIDERS = [
+    {name: 'texture_detail', label: 'Tex. detail', section: 'effects', min: 0.1, max: 1, step: 0.05, value: 0.6, fields: true, requires: 'texture'},
+    {name: 'texture_curve', label: 'Tex. curve', section: 'effects', min: 0.3, max: 1, step: 0.05, value: 0.6, requires: 'texture'},
+    {name: 'texture_highlights', label: 'Tex. lights', section: 'effects', min: 0, max: 1, step: 0.05, value: 0, requires: 'texture'}
   ];
 
   // null is a color derived from the base color
@@ -30499,7 +30515,7 @@
   // rounding
   function getDefaultHillshadeSettings() {
     var settings = {lighting: 'balanced', smoothing: 0, below_zero: 'shade', typed_colors: {}};
-    HILLSHADE_SLIDERS.forEach(function(slider) {
+    HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS).forEach(function(slider) {
       settings[slider.name] = slider.value;
     });
     return Object.assign(settings, DEFAULT_HILLSHADE_COLORS);
@@ -30572,20 +30588,28 @@
   }
 
   function getHillshadeSlider(name) {
-    return HILLSHADE_SLIDERS.find(function(slider) { return slider.name == name; }) || null;
+    return HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS).find(function(slider) {
+      return slider.name == name;
+    }) || null;
   }
 
   // The setting at a slider's position @pos, rounded to its step and settled on
   // the default if it is close
   function getHillshadeSliderValue(slider, pos) {
-    var v = Math.round(pos / slider.step) * slider.step;
-    var def = getHillshadeSliderPosition(slider, slider.value);
+    var v, def;
+    if (slider.power) {
+      v = slider.max * Math.pow(Math.max(0, pos) / slider.max, slider.power);
+      return +(Math.round(v / slider.step) * slider.step).toFixed(2);
+    }
+    v = Math.round(pos / slider.step) * slider.step;
+    def = getHillshadeSliderPosition(slider, slider.value);
     if (slider.snap && Math.abs(v - def) < slider.snap) v = def;
     return +(slider.scale ? Math.pow(slider.scale, v) : v).toFixed(2);
   }
 
   // The position of a slider that gives the setting @val
   function getHillshadeSliderPosition(slider, val) {
+    if (slider.power) return slider.max * Math.pow(Math.max(0, val) / slider.max, 1 / slider.power);
     if (!slider.scale) return val;
     return val > 0 ? Math.max(slider.min, Math.min(slider.max, Math.log(val) / Math.log(slider.scale))) : slider.min;
   }
@@ -30601,6 +30625,7 @@
     if (slider.name == 'azimuth') return formatAzimuth(val);
     if (slider.name == 'altitude') return val + '°';
     if (slider.name == 'exaggeration') return formatExaggeration(getExaggeration(val, autoExaggeration));
+    if (slider.name == 'shadows') return val > 0 ? val.toFixed(1) + '×' : 'Off';
     return val.toFixed(2);
   }
 
@@ -30642,8 +30667,14 @@
     }
     if (settings.smoothing != defaults.smoothing) opts.smoothing = settings.smoothing;
     if (settings.below_zero == 'flatten') opts.min_elevation = 0;
-    ['high_relief', 'low_relief', 'texture', 'aerial'].forEach(function(key) {
+    ['high_relief', 'low_relief', 'texture', 'shadows', 'aerial'].forEach(function(key) {
       if (settings[key] != defaults[key]) opts[key] = settings[key];
+    });
+    HILLSHADE_TEST_SLIDERS.forEach(function(slider) {
+      var key = slider.name;
+      if (settings[slider.requires] > 0 && settings[key] != null && settings[key] != defaults[key]) {
+        opts[key] = settings[key];
+      }
     });
     return opts;
   }
@@ -30673,6 +30704,8 @@
   var DRAFT_MAX_PIXELS = 1e6;
   // work that takes longer than this shows a spinner
   var BUSY_DELAY = 250;
+  // the fields a draft copies rather than recomputes
+  var SAVED_FIELDS = ['texture', 'sky', 'skyEast', 'skyNorth'];
 
   // The 'hillshade' mode: controls that preview an opaque -hillshade on an
   // elevation raster. The map shows the hillshade in place of the elevation
@@ -30689,7 +30722,8 @@
   // many pixels in the middle of the view, drawn over the last full image (see
   // renderWindowDraft()). When the slider is let go of, the preview is made at
   // full size, with the fields recomputed for the new settings (see
-  // renderExact()), which gives the same image as -hillshade.
+  // renderExact()), which gives the same image as -hillshade. The workers that
+  // compute them stay open until the panel closes.
   function HillshadeTool(gui) {
     var parent = gui.container.findChild('.mshp-main-map');
     var panel = El('div').addClass('label-style-panel raster-tone-panel raster-hillshade-panel')
@@ -30771,7 +30805,7 @@
     }
 
     function addSliderRows(section, name) {
-      HILLSHADE_SLIDERS.filter(function(slider) {
+      getPanelSliders().filter(function(slider) {
         return slider.section == name;
       }).forEach(function(slider) {
         sliderControls[slider.name] = addSliderRow(section, slider);
@@ -30783,7 +30817,7 @@
       var input, readout;
       El('span').addClass('raster-tone-slider-label').appendTo(row).text(slider.label);
       input = El('input').attr('type', 'range').attr('min', slider.min).attr('max', slider.max)
-        .attr('step', slider.step).attr('aria-label', slider.label).appendTo(row)
+        .attr('step', slider.power ? slider.max / 500 : slider.step).attr('aria-label', slider.label).appendTo(row)
         .on('input', function() {
           setSetting(slider.name, getHillshadeSliderValue(slider, +input.node().value), false);
         })
@@ -30882,7 +30916,7 @@
 
     function updateControls() {
       var shown = getShownHillshadeColors(settings);
-      HILLSHADE_SLIDERS.forEach(function(slider) {
+      getPanelSliders().forEach(function(slider) {
         var control = sliderControls[slider.name];
         control.input.node().value = getHillshadeSliderPosition(slider, settings[slider.name]);
         showSliderValue(slider);
@@ -30948,7 +30982,8 @@
         version: 0, // incremented with each change of the settings
         exactRunning: false,
         exactAgain: false,
-        busyTimer: null
+        busyTimer: null,
+        workers: internal.createHillshadeWorkerPool()
       } : null;
       updateControls();
       showNote(state ? '' : 'This layer can\'t be shaded.');
@@ -30972,6 +31007,8 @@
         gui.dispatchEvent('map-needs-refresh');
       }
       targetLayer = null;
+      // a run in progress closes them when it is done (see requestExact())
+      if (state && !state.exactRunning) state.workers.close();
       state = null;
       releaseFocus();
       panel.hide();
@@ -31054,12 +31091,14 @@
     function getFieldKeys(shading) {
       var s = shading.settings;
       var terrainKey = getTerrainKey(shading);
-      var skyKey = [terrainKey, s.azimuth, s.exaggeration].join(',');
+      var skyKey = [terrainKey, s.exaggeration].join(',');
       return {
         shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration, s.lowRelief].join(','),
-        texture: s.texture > 0 ? [terrainKey, s.exaggeration].join(',') : null,
+        texture: s.texture > 0 ? [terrainKey, s.textureDetail].join(',') : null,
+        shadow: s.shadows > 0 ? [terrainKey, s.azimuth, s.shadowLength, s.exaggeration].join(',') : null,
         sky: skyKey,
-        skyTilt: skyKey
+        skyEast: skyKey,
+        skyNorth: skyKey
       };
     }
 
@@ -31088,7 +31127,10 @@
       }).then(function(result) {
         st.exactRunning = false;
         clearTimeout(st.busyTimer);
-        if (st != state) return;
+        if (st != state) {
+          st.workers.close();
+          return;
+        }
         if (result != 'failed') showNote('');
         if (st.exactAgain) {
           st.exactAgain = false;
@@ -31137,7 +31179,8 @@
       var grid = variant.smoothed[level];
       if (!grid) {
         grid = variant.smoothed[level] = internal.runSmoothingStage(terrain.grid,
-          internal.getSmoothingSettings(level, {}, terrain.cells.median, terrain.minElevation), {}
+          internal.getSmoothingSettings(level, {}, terrain.cells.median, terrain.minElevation),
+          {workerPool: st.workers}
         ).then(function(result) {
           return (variant.smoothed[level] = Object.assign({}, terrain.grid, {elev: result.elev}));
         });
@@ -31155,8 +31198,9 @@
       if (needs.length > 0) {
         result = await internal.runShadingFieldsStage(grid, Object.assign({}, s, {
           texture: needs.includes('texture') ? s.texture : 0,
+          shadows: needs.includes('shadow') ? s.shadows : 0,
           skipSky: !needs.includes('sky')
-        }), {});
+        }), {workerPool: st.workers});
         needs.forEach(function(name) {
           st.fields[name] = {key: keys[name], data: result[name]};
         });
@@ -31164,8 +31208,10 @@
       return {
         shade: st.fields.shade.data,
         texture: keys.texture ? st.fields.texture.data : null,
+        shadow: keys.shadow ? st.fields.shadow.data : null,
         sky: st.fields.sky.data,
-        skyTilt: st.fields.skyTilt.data
+        skyEast: st.fields.skyEast.data,
+        skyNorth: st.fields.skyNorth.data
       };
     }
 
@@ -31173,7 +31219,8 @@
     // fields it lacks (combineShadingFields() does without the sky fields)
     function getDraftSettings(s, current) {
       return Object.assign({}, s, {
-        texture: current.texture ? s.texture : 0
+        texture: current.texture ? s.texture : 0,
+        shadows: current.shadow ? s.shadows : 0
       });
     }
 
@@ -31198,7 +31245,8 @@
     // slider that changes the light, the exaggeration or Low relief reshades the box; the
     // other fields are copied from the latest ones, even if they were computed
     // for another exaggeration. A field that hasn't been computed is left out
-    // until renderExact() has computed it.
+    // until renderExact() has computed it. Cast shadows for other settings than
+    // the latest ones come from the reduced terrain (see getDraftShadow()).
     function renderWindowDraft(st, shading, full) {
       var s = shading.settings;
       var keys = getFieldKeys(shading);
@@ -31224,11 +31272,16 @@
           cropArray(st.fields.shade.data, full.width, tile) :
           internal.computeShadeField(grid, s)
       };
-      ['texture', 'sky', 'skyTilt'].forEach(function(name) {
+      SAVED_FIELDS.forEach(function(name) {
         var o = st.fields[name];
         if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
         current[name] = cropArray(o.data, full.width, tile);
       });
+      if (keys.shadow) {
+        current.shadow = st.fields.shadow && st.fields.shadow.key == keys.shadow ?
+          cropArray(st.fields.shadow.data, full.width, tile) :
+          expandReducedCrop(getDraftShadow(st, shading, full, keys.shadow), st.draftFactor, tile);
+      }
       tones = internal.combineShadingFields(current, grid, getDraftSettings(s, current));
       core = {xa: win.x0 - tile.xa, ya: win.y0 - tile.ya, xb: win.x1 - tile.xa, yb: win.y1 - tile.ya};
       rgba = internal.writeHillshadeRgba(cropArray(tones, grid.width, core),
@@ -31252,19 +31305,43 @@
     function renderReducedDraft(st, shading, full) {
       var keys = getFieldKeys(shading);
       var s = shading.settings;
-      var reduced = getTerrainVariant(st).reduced;
-      var grid, current;
-      grid = st.draftFactor > 1 ?
-        reduced[shading.smoothing] || (reduced[shading.smoothing] = reduceGrid(full, st.draftFactor)) : full;
-      current = {shade: getDraftShade(st, grid, shading, keys.shade)};
-      ['texture', 'sky', 'skyTilt'].forEach(function(name) {
+      var grid = getReducedGrid(st, shading, full);
+      var current = {shade: getDraftShade(st, grid, shading, keys.shade)};
+      SAVED_FIELDS.forEach(function(name) {
         var o = st.fields[name];
         if (!keys[name] || !o || !fieldFitsTerrain(o, shading)) return;
         current[name] = getDraftField(st, name, o.data);
       });
+      if (keys.shadow) {
+        current.shadow = st.fields.shadow && st.fields.shadow.key == keys.shadow ?
+          getDraftField(st, 'shadow', st.fields.shadow.data) :
+          getDraftShadow(st, shading, full, keys.shadow).data;
+      }
       showPreview(st, makePreviewRaster(st.terrain.source, internal.writeHillshadeRgba(
         internal.combineShadingFields(current, grid, getDraftSettings(s, current)), grid.valid,
         shading.style, shading.colors), st.draftFactor), null);
+    }
+
+    // The smoothed terrain, reduced to about DRAFT_MAX_PIXELS
+    function getReducedGrid(st, shading, full) {
+      var reduced = getTerrainVariant(st).reduced;
+      if (st.draftFactor == 1) return full;
+      return reduced[shading.smoothing] || (reduced[shading.smoothing] = reduceGrid(full, st.draftFactor));
+    }
+
+    // Cast shadows for a drag, on the reduced terrain: they reach from anywhere
+    // upwind, so the box of renderWindowDraft() can't be shaded alone, and the
+    // whole terrain would take too long
+    // Returns {data, width}
+    function getDraftShadow(st, shading, full, key) {
+      var o = st.draftFields.castShadow;
+      var grid;
+      if (!o || o.key != key) {
+        grid = getReducedGrid(st, shading, full);
+        o = st.draftFields.castShadow = {key: key, width: grid.width,
+          data: internal.computeShadowField(grid, shading.settings)};
+      }
+      return o;
     }
 
     // The shade field, reshaded on the reduced terrain
@@ -31412,6 +31489,26 @@
     };
     raster.view.preview = internal.createRasterPreview(raster, previewOpts);
     return raster;
+  }
+
+  function getPanelSliders() {
+    var val = GUI.getUrlVars()['hillshade-testing'];
+    return val === true || val == '1' ? HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS) : HILLSHADE_SLIDERS;
+  }
+
+  // The pixels of @rect {xa, ya, xb, yb} of a full grid, from @reduced {data,
+  // width}, a copy reduced by @k (see reduceGrid())
+  function expandReducedCrop(reduced, k, rect) {
+    var w = rect.xb - rect.xa, h = rect.yb - rect.ya;
+    var out = new reduced.data.constructor(w * h);
+    var x, y, row;
+    for (y = 0; y < h; y++) {
+      row = Math.floor((rect.ya + y) / k) * reduced.width;
+      for (x = 0; x < w; x++) {
+        out[y * w + x] = reduced.data[row + Math.floor((rect.xa + x) / k)];
+      }
+    }
+    return out;
   }
 
   // The pixels of @rect {xa, ya, xb, yb} of @arr, a grid of @width columns
@@ -47937,6 +48034,661 @@
     }
   }
 
+  function FrameResizeTool(gui) {
+    var ext = gui.map.getExtent();
+    var lockSize = false;
+    var on = false;
+    var drawing = false;
+    var drawingRequested = false;
+    var drawName = '';
+    var drawWidth = '800px';
+    var drawAspect = '';
+    var drawSource = null;
+    var drawInstructions = null;
+    var frameBox = new HighlightBox(gui, {
+      name: 'frame-editor',
+      classname: 'frame-edit-box',
+      persistent: true,
+      handles: true,
+      draggable: false
+    });
+    var drawBox = new HighlightBox(gui, {
+      name: 'frame-draw',
+      classname: 'frame-draw-box',
+      clickToStart: true,
+      persistent: true,
+      handles: true,
+      draggable: true
+    });
+    var toolbar = new FloatingToolbar(gui, {name: 'frame-toolbar'});
+    // Named by what stays put, not by the action: changing the extent -- by
+    // dragging a handle or by fitting -- is the same gesture either way, and all
+    // that differs is which quantity absorbs it. Both labels stay visible so the
+    // lit one reads as the current mode rather than as the result of a click.
+    var sizeModeControl = toolbar.addSegmentedControl(null, [
+      {value: 'scale', label: 'Fix scale',
+        tooltip: 'Keep the map scale; the output gets bigger or smaller'},
+      {value: 'output', label: 'Fix output',
+        tooltip: 'Keep the output size; the map scale changes'}
+    ], {classname: 'frame-size-mode'}).on('change', function(value) {
+      setLockSize(value == 'output');
+    });
+    var aspectField = toolbar.addTextField('Ratio', {
+      classname: 'frame-toolbar-aspect-input',
+      placeholder: 'free',
+      tooltip: 'Hold the frame to a shape: 16:9, 1.5, or blank for none'
+    }).on('change', commitAspectRatio);
+    toolbar.addSeparator();
+    toolbar.addTextButton('Fit', {
+      tooltip: 'Fit the frame to the visible layers'
+    }).on('click', fitVisibleLayers);
+    // Padding is spent on the fit rather than stored on the frame, so it sits
+    // beside the button it modifies, as it does in the creation dialog.
+    var marginField = toolbar.addTextField('Margin', {
+      classname: 'frame-toolbar-margin-input',
+      placeholder: '0',
+      tooltip: 'Padding added when fitting: 2%, 20px, 1cm, or ' +
+        'one to four values in CSS order (top right bottom left). ' +
+        "A percentage is of the frame's width on every side."
+    });
+    toolbar.addSeparator();
+    toolbar.addTextButton('Done', {
+      tooltip: 'Finish resizing'
+    }).on('click', function() {
+      gui.interaction.turnOff();
+    });
+    var drawToolbar = new FloatingToolbar(gui, {name: 'frame-draw-toolbar'});
+    var drawDoneButton = drawToolbar.addTextButton('Done')
+      .setEnabled(false)
+      .on('click', finishFrameDrawing);
+    drawToolbar.addTextButton('Cancel').on('click', function() {
+      gui.interaction.turnOff();
+    });
+
+    gui.frameTool = this;
+    setLockSize(lockSize); // light the default segment
+
+    this.open = function() {
+      if (getFrameTarget()) {
+        gui.interaction.setMode('frame');
+      } else {
+        openCreateDialog();
+      }
+    };
+
+    this.openCreateDialog = openCreateDialog;
+    this.isLockSize = function() { return lockSize; };
+    this.setLockSize = setLockSize;
+
+    frameBox.on('handle_drag', previewFrameDrag);
+    frameBox.on('handle_up', commitFrameDrag);
+    drawBox.on('dragend', function() {
+      drawDoneButton.enable();
+      hideFrameDrawingInstructions('fade');
+    });
+
+    gui.on('interaction_mode_change', function(e) {
+      if (e.mode == 'frame' || e.mode == 'frame_draw') turnOn();
+      else turnOff();
+    });
+
+    // Resizing is a preview-mode gesture: the handles sit on the page boundary
+    // that preview draws, so turning preview off leaves nothing to resize and
+    // the tool has to close with it rather than stranding its toolbar and
+    // handles over an ordinary map view.
+    gui.on('preview_mode_change', function(e) {
+      if (on && !e.enabled) gui.interaction.turnOff();
+    });
+
+    gui.model.on('update', function() {
+      if (on) refreshOrClose();
+    });
+
+    gui.on('undo_redo_post', function() {
+      if (on) refreshOrClose();
+    });
+
+    // Deleting the frame takes the tool's subject away. Preview mode drops
+    // itself on the same event, but the order of model listeners is not a
+    // contract worth relying on, so the tool checks for itself.
+    function refreshOrClose() {
+      if (!getFrameTarget()) {
+        gui.interaction.turnOff();
+      } else {
+        syncFrameOverlay();
+      }
+    }
+
+    gui.keyboard.on('keydown', function(e) {
+      if ((on || drawing) && e.keyName == 'esc') {
+        gui.interaction.turnOff();
+        e.stopPropagation();
+      }
+    }, null, 10);
+
+    function turnOn() {
+      if (drawingRequested) {
+        drawingRequested = false;
+        drawing = true;
+        drawBox.turnOn();
+        drawDoneButton.disable();
+        drawToolbar.show();
+        showFrameDrawingInstructions();
+        return;
+      }
+      if (!getFrameTarget()) {
+        gui.interaction.turnOff();
+        openCreateDialog();
+        return;
+      }
+      on = true;
+      frameBox.turnOn();
+      toolbar.show();
+      if (gui.previewMode && !gui.previewMode.isOn()) {
+        gui.previewMode.setOn(true);
+      }
+      syncFrameOverlay();
+    }
+
+    function turnOff() {
+      if (on) {
+        on = false;
+        frameBox.turnOff();
+        toolbar.hide();
+        clearResizePreview();
+        if (gui.previewMode) gui.previewMode.clearTemporaryReadout();
+      }
+      if (drawing) {
+        drawing = false;
+        drawBox.turnOff();
+        drawBox.setAspectRatio(null);
+        drawToolbar.hide();
+        hideFrameDrawingInstructions();
+        drawSource = null;
+      }
+    }
+
+    function setLockSize(value) {
+      lockSize = !!value;
+      sizeModeControl.setValue(lockSize ? 'output' : 'scale');
+    }
+
+    function syncFrameOverlay() {
+      var frame = gui.map.isPreviewView() && gui.map.getPreviewFrameData();
+      if (frame) {
+        frameBox.setDataCoords(frame.bbox.slice());
+        // Only a frame with a fixed ratio constrains; otherwise the shape is
+        // whatever the extent gives and the handles are free.
+        frameBox.setAspectRatio(frame.aspect_ratio || null);
+      } else {
+        frameBox.hide();
+      }
+      syncAspectField();
+    }
+
+    function previewFrameDrag(e) {
+      var frame = gui.map.getPreviewFrameData();
+      if (!frame || !e.map_bbox) return;
+      var width = getDragWidth(frame, e.map_bbox, e.handle);
+      var aspect = frame.aspect_ratio ||
+        getBboxWidth(e.map_bbox) / getBboxHeight(e.map_bbox);
+      var temporaryFrame = Object.assign({}, frame, {
+        bbox: e.map_bbox.slice(),
+        width: width,
+        height: Math.round(width / aspect)
+      });
+      gui.previewMode.setTemporaryReadout(
+        temporaryFrame,
+        getPixelWidth(e.map_bbox) / width
+      );
+      gui.dispatchEvent('frame_resize_preview', {frame: temporaryFrame});
+    }
+
+    function clearResizePreview() {
+      gui.dispatchEvent('frame_resize_preview', {frame: null});
+    }
+
+    function commitFrameDrag(e) {
+      var target = getFrameTarget();
+      var displayFrame = gui.map.getPreviewFrameData();
+      var width = null;
+      var targetScale = null;
+      clearResizePreview();
+      if (!target || !displayFrame || !e.map_bbox) return;
+      if (e.handle?.type != 'center' && !lockSize) {
+        var frame = internal.getFrameLayerData(target.layer, target.dataset.arcs);
+        var widthPx = getDragWidth(displayFrame, e.map_bbox, e.handle);
+        width = formatNumber$1(widthPx / getUnitFactor$1(frame.units)) + frame.units;
+        targetScale = getPixelWidth(e.map_bbox) / widthPx;
+      }
+      gui.previewMode.clearTemporaryReadout();
+      updateFrameBounds(
+        target,
+        getDisplayBoundsInLayerCRS(target.layer, e.map_bbox),
+        width,
+        targetScale
+      );
+    }
+
+    function getDragWidth(frame, bbox, handle) {
+      if (handle?.type == 'center' || lockSize) return frame.width;
+      return frame.width * getBboxWidth(bbox) / getBboxWidth(frame.bbox);
+    }
+
+    function updateFrameBounds(target, bbox, width, targetScale) {
+      var parts = [
+        '-update-frame',
+        'bbox=' + quoteCommandValue(bbox.join(','))
+      ];
+      if (width) parts.push('width=' + quoteCommandValue(width));
+      parts.push(getTargetOption(target));
+      runGuiEditCommand(gui, parts.join(' '), {
+        title: 'Resize map frame',
+        onSuccess: function() {
+          if (targetScale) {
+            ext.zoomToFrameMagnification(targetScale);
+            gui.dispatchEvent('map_interaction_end');
+          }
+        },
+        onError: syncFrameOverlay
+      });
+    }
+
+    // Blank clears the fixed ratio and returns the frame to its extent's shape.
+    // Anything that is not a ratio is refused and the field snaps back, rather
+    // than quietly reshaping the frame to NaN.
+    function commitAspectRatio(text) {
+      var target = getFrameTarget();
+      var value;
+      if (!target) return;
+      if (!text) {
+        runAspectUpdate(target, 'auto-aspect');
+        return;
+      }
+      value = parseFrameAspectRatio(text);
+      if (!(value > 0)) {
+        syncAspectField();
+        return;
+      }
+      runAspectUpdate(target, 'aspect-ratio=' + value);
+    }
+
+    function runAspectUpdate(target, option) {
+      runGuiEditCommand(gui, ['-update-frame', option, getTargetOption(target)]
+        .join(' '), {
+        title: 'Set frame aspect ratio',
+        onError: syncAspectField
+      });
+    }
+
+    // Shows the ratio the frame actually has, so a ratio typed as 3:2 reads back
+    // as 3:2 and one the frame never took does not linger in the field.
+    function syncAspectField() {
+      var frame = gui.map.getPreviewFrameData();
+      var aspect = frame && frame.aspect_ratio;
+      aspectField.setValue(aspect > 0 ? formatFrameAspectRatio(aspect) : '');
+    }
+
+    // Fitting obeys the same mode as a handle drag: holding the scale grows the
+    // output to cover the new extent, holding the output rescales onto it. The
+    // command works out the extent, which has to leave room for symbols and
+    // labels at the scale it ends up at, along with the padding and the
+    // held-scale width, so the margin's unit handling lives in one place.
+    function fitVisibleLayers() {
+      var target = getFrameTarget();
+      var entries = getCompositionEntries();
+      var margin = getMargin();
+      var parts;
+      if (!target || !entries.length) return;
+      parts = [
+        '-update-frame',
+        'fit=' + internal.formatOptionValue(entries.map(function(o) {
+          return internal.getLayerTargetId(gui.model, o.layer);
+        }).join(','))
+      ];
+      if (margin) parts.push('margin=' + quoteCommandValue(margin));
+      if (!lockSize) parts.push('fix-scale');
+      parts.push(getTargetOption(target));
+      runGuiEditCommand(gui, parts.join(' '), {
+        title: 'Fit map frame',
+        onError: syncFrameOverlay
+      });
+    }
+
+    // Anything that is not a positive length is dropped, and the field is
+    // cleared so the fit that just ran matches what the toolbar shows.
+    function getMargin() {
+      var value = marginField.getValue();
+      if (hasNonZeroMargin(value)) return value;
+      if (value) marginField.setValue('');
+      return '';
+    }
+
+    function openCreateDialog() {
+      if (getFrameTarget()) {
+        gui.interaction.setMode('frame');
+        return;
+      }
+      if (!getSourceLayer()) {
+        showPopupAlert(getNoSourceMessage(), 'Map frame');
+        return;
+      }
+      var form = openFrameCreatePopup(gui);
+      var popup = form.popup;
+      var content = form.content;
+      var getName = form.getName;
+      var getWidth = form.getWidth;
+
+      var aspectInput = makeCreateField(content, 'Aspect ratio',
+        'Width divided by height, as a number or\na ratio: 1.5 or 3:2. ' +
+        'Leave blank to vary freely.')
+        .addClass('frame-create-aspect-input');
+
+      // Two ways to say where the frame goes. The heading is what makes them read
+      // as a choice rather than as two loose actions; the margin sits on the row
+      // it modifies, because it pads layer bounds and a drawn box is already the
+      // extent the user meant.
+      var section = makePanelSection(content, 'Frame area', {minor: true});
+      var fitRow = El('div').addClass('frame-create-option-row').appendTo(section);
+      addFrameDialogButton(fitRow, 'Fit visible layers', function() {
+        var aspect = getAspect();
+        if (aspect === null) return;
+        popup.close();
+        createFromVisibleLayers(getName(), getWidth(), aspect, getMargin());
+      });
+      var marginCell = El('label').addClass('frame-create-margin').appendTo(fitRow);
+      El('span').appendTo(marginCell).text('Margin');
+      var marginInput = El('input').attr('type', 'text')
+        .attr('placeholder', '0').appendTo(marginCell);
+      makeFieldTip(fitRow,
+        'Space around the layers: 2%, 20px, 1cm.\n' +
+        "A percentage is of the frame's width, on\n" +
+        'every side. Use two to four values for\n' +
+        'uneven margins, in CSS order: 4% 2%, or\n' +
+        '8% 2% 2% 2% (top right bottom left).');
+
+      var drawRow = El('div').addClass('frame-create-option-row').appendTo(section);
+      addFrameDialogButton(drawRow, 'Draw on the map', function() {
+        var aspect = getAspect();
+        if (aspect === null) return;
+        popup.close();
+        beginFrameDrawing(getName(), getWidth(), aspect);
+      });
+
+      // Returns a ratio, '' when the field is blank -- the frame area then gives
+      // the shape -- or null if the field holds something that is not a ratio, in
+      // which case the dialog stays open on the bad value.
+      function getAspect() {
+        var text = aspectInput.node().value.trim();
+        var value;
+        if (!text) return '';
+        value = parseFrameAspectRatio(text);
+        if (!(value > 0)) {
+          aspectInput.node().focus();
+          return null;
+        }
+        return String(value);
+      }
+
+      function getMargin() {
+        var value = marginInput.node().value.trim();
+        return hasNonZeroMargin(value) ? value : '';
+      }
+    }
+
+    function beginFrameDrawing(name, width, aspect) {
+      drawSource = getSourceLayer();
+      if (!drawSource) {
+        showPopupAlert(
+          'Add or select a geographic layer before creating a frame.',
+          'Map frame'
+        );
+        return;
+      }
+      drawName = name;
+      drawWidth = width;
+      drawAspect = aspect || '';
+      // Without this the box is drawn freehand and -frame silently pads it out to
+      // the ratio, so the frame that appears is bigger than the one drawn.
+      drawBox.setAspectRatio(drawAspect ? Number(drawAspect) : null);
+      drawingRequested = true;
+      gui.interaction.setMode('frame_draw');
+    }
+
+    function showFrameDrawingInstructions() {
+      var text = 'Click to place the first corner, then click the opposite ' +
+        'corner. Drag the handles to resize the frame.';
+      if (drawAspect) {
+        text += ' The box is held to ' +
+          formatFrameAspectRatio(Number(drawAspect)) + '.';
+      }
+      drawInstructions = showPopupAlert(text, null,
+        {non_blocking: true, max_width: '380px'});
+    }
+
+    function hideFrameDrawingInstructions(action) {
+      if (!drawInstructions) return;
+      drawInstructions.close(action);
+      drawInstructions = null;
+    }
+
+    function finishFrameDrawing() {
+      var displayBounds = drawBox.getDisplayCoords();
+      var source = drawSource;
+      if (!displayBounds || !source) return;
+      var bbox = getDisplayBoundsInLayerCRS(source, displayBounds);
+      gui.interaction.turnOff();
+      var parts = [
+        '-frame',
+        'bbox=' + quoteCommandValue(bbox.join(',')),
+        'width=' + quoteCommandValue(drawWidth),
+        getFrameNameOption(drawName)
+      ];
+      if (drawAspect) parts.push('aspect-ratio=' + drawAspect);
+      // The box is in the source layer's CRS, so the source is listed first;
+      // the other visible layers become members too
+      var members = [source].concat(getCompositionEntries().map(function(o) {
+        return o.layer;
+      }).filter(function(lyr) { return lyr != source; }));
+      parts.push('target=' + internal.formatOptionValue(members.map(function(lyr) {
+        return internal.getLayerTargetId(gui.model, lyr);
+      }).join(',')));
+      runCreateCommand(parts.join(' '));
+    }
+
+    function createFromVisibleLayers(name, width, aspect, margin) {
+      var entries = getCompositionEntries();
+      if (!entries.length) {
+        showPopupAlert(getNoSourceMessage(), 'Map frame');
+        return;
+      }
+      var ids = entries.map(function(o) {
+        return internal.getLayerTargetId(gui.model, o.layer);
+      });
+      var parts = ['-frame', 'width=' + quoteCommandValue(width), getFrameNameOption(name)];
+      if (aspect) parts.push('aspect-ratio=' + aspect);
+      if (margin) parts.push('margin=' + quoteCommandValue(margin));
+      parts.push('target=' + internal.formatOptionValue(ids.join(',')));
+      runCreateCommand(parts.join(' '));
+    }
+
+    function getFrameNameOption(name) {
+      return 'name=' + internal.formatOptionValue(name || getNewFrameName(gui.model));
+    }
+
+    function runCreateCommand(cmd) {
+      runGuiEditCommand(gui, cmd, {
+        title: 'Create map frame',
+        onSuccess: function() {
+          gui.previewMode.setOn(true);
+        }
+      });
+    }
+
+    function getNoSourceMessage() {
+      var active = gui.model.getActiveLayer();
+      if (active && active.layer && !layerHasExtent(active.layer)) {
+        return 'A map frame is fitted to layers with shapes or rasters, and this layer ' +
+          'contains only attribute data. Select or show a map layer to create a frame.';
+      }
+      return 'Add one or more layers before creating a map frame.';
+    }
+
+    function getFrameTarget() {
+      return gui.model.getActiveFrame();
+    }
+
+    function getTargetOption(target) {
+      return 'target=' +
+        internal.formatOptionValue(internal.getLayerTargetId(gui.model, target.layer));
+    }
+
+    function getSourceLayer() {
+      var active = gui.model.getActiveLayer();
+      if (active && active.layer && active.layer.geometry_type && !active.layer.hidden &&
+          !internal.isFrameLayer(active.layer, active.dataset.arcs)) {
+        return active.layer;
+      }
+      var entries = getCompositionEntries();
+      return entries.length ? entries[0].layer : null;
+    }
+
+    // A frame is fitted to shapes and rasters, so a data-only layer on show
+    // doesn't count
+    function getCompositionEntries() {
+      var layers = gui.map.getCompositionLayers();
+      return gui.model.getLayers().filter(function(o) {
+        return layers.includes(o.layer) && layerHasExtent(o.layer);
+      });
+    }
+
+    function layerHasExtent(lyr) {
+      return internal.layerHasGeometry(lyr) || internal.layerHasRaster(lyr);
+    }
+
+    function getDisplayBoundsInLayerCRS(layer, view) {
+      if (!layer.gui?.invertPoint) return view.slice();
+      var bounds = new internal.Bounds();
+      var steps = 16;
+      for (var i = 0; i <= steps; i++) {
+        var t = i / steps;
+        mergeDisplayPoint(bounds, layer, view[0] + getBboxWidth(view) * t, view[1]);
+        mergeDisplayPoint(bounds, layer, view[0] + getBboxWidth(view) * t, view[3]);
+        mergeDisplayPoint(bounds, layer, view[0], view[1] + getBboxHeight(view) * t);
+        mergeDisplayPoint(bounds, layer, view[2], view[1] + getBboxHeight(view) * t);
+      }
+      return bounds.toArray();
+    }
+
+    function mergeDisplayPoint(bounds, layer, x, y) {
+      var p = translateDisplayPoint(layer, [x, y]);
+      if (p && Number.isFinite(p[0]) && Number.isFinite(p[1])) {
+        bounds.mergePoint(p[0], p[1]);
+      }
+    }
+
+    function getPixelWidth(bbox) {
+      var a = ext.translateCoords(bbox[0], bbox[1]);
+      var b = ext.translateCoords(bbox[2], bbox[1]);
+      return Math.abs(b[0] - a[0]);
+    }
+  }
+
+  // The New map frame dialog with its name and width fields; the caller adds the
+  // controls that give the frame its extent. The rectangle tool's dialog stops
+  // here, because the drawn box is the extent.
+  function openFrameCreatePopup(gui) {
+    var popup = showPopupAlert('', 'New map frame', {classname: 'frame-create-box'});
+    // label-style-panel is where the flat field look lives -- no bezel, and a
+    // focus ring that is a border rather than a glow. frame-create-form turns
+    // off the chrome the class also carries, as the properties panel does.
+    var content = El('div').addClass('label-style-panel frame-create-form')
+      .appendTo(popup.container().addClass('frame-create-popup'));
+    El('p').appendTo(content)
+      .text('Sets the size and crop of exported maps.');
+
+    var defaultName = getNewFrameName(gui.model);
+    var nameInput = makeCreateField(content, 'Frame name',
+      'Name of the frame layer.')
+      .addClass('frame-create-name-input');
+    nameInput.node().value = defaultName;
+
+    var widthInput = makeCreateField(content, 'Output width',
+      'Width of the exported map.\nExamples: 800px, 5in, 10cm.')
+      .addClass('frame-create-width-input');
+    widthInput.node().value = '800px';
+
+    return {
+      popup: popup,
+      content: content,
+      getName: function() {
+        return nameInput.node().value.trim() || defaultName;
+      },
+      getWidth: function() {
+        var value = widthInput.node().value.trim();
+        return parseFloat(value) > 0 ? value : '800px';
+      }
+    };
+  }
+
+  // A captioned field with a tip beside it. The caption and field are a label
+  // so that clicking the caption focuses the field; the tip is outside it, or
+  // opening the tip would focus the field too.
+  function makeCreateField(parent, label, tip) {
+    var row = El('div').addClass('frame-create-row').appendTo(parent);
+    var cell = El('label').addClass('frame-field-row').appendTo(row);
+    El('span').appendTo(cell).text(label);
+    var input = El('input').attr('type', 'text').appendTo(cell);
+    makeFieldTip(row, tip);
+    return input;
+  }
+
+  // A margin field's value is passed to the command when any of its one to four
+  // values is positive, e.g. '0 2%'; a blank or all-zero margin is dropped.
+  function hasNonZeroMargin(value) {
+    return String(value || '').split(/[\s,]+/).some(function(str) {
+      return parseFloat(str) > 0;
+    });
+  }
+
+  function addFrameDialogButton(parent, label, action) {
+    El('div').addClass('btn dialog-btn').appendTo(parent)
+      .text(label).on('click', action);
+  }
+
+  function getUnitFactor$1(units) {
+    return units == 'in' ? 72 : units == 'cm' ? 28.3465 : 1;
+  }
+
+  function formatNumber$1(value) {
+    return String(Math.round(value * 100) / 100);
+  }
+
+  function getBboxWidth(bbox) {
+    return bbox[2] - bbox[0];
+  }
+
+  function getBboxHeight(bbox) {
+    return bbox[3] - bbox[1];
+  }
+
+  // A -frame command that creates a frame from a bounding box.
+  // targetIds  layer target ids (see internal.getLayerTargetId()); the first
+  //            layer's CRS is the CRS of bbox. With no ids the frame is created
+  //            on its own, which is how a frame is made in an empty project.
+  function getBboxFrameCommand(bbox, width, name, targetIds) {
+    var parts = [
+      '-frame',
+      'bbox=' + quoteCommandValue(bbox.join(',')),
+      'width=' + quoteCommandValue(width),
+      'name=' + quoteCommandValue(name)
+    ];
+    if (targetIds && targetIds.length > 0) {
+      parts.push('target=' + quoteCommandValue(targetIds.join(',')));
+    }
+    return parts.join(' ');
+  }
+
   // Controls the shift-drag box editing tool
   //
   function BoxTool(gui, ext, nav) {
@@ -48108,15 +48860,17 @@
     }
 
     // The box is in the selected layer's CRS, so that layer is listed first; the
-    // other visible layers become members too
-    function getFrameTargetOption() {
-      var active = gui.model.getActiveLayer().layer;
-      var layers = [active].concat(gui.map.getCompositionLayers().filter(function(lyr) {
-        return lyr != active;
+    // other visible layers become members too. With no selected layer the box is
+    // in lat-long and the frame is made without members.
+    function getFrameTargetIds() {
+      var active = gui.model.getActiveLayer();
+      if (!active || !active.layer) return [];
+      var layers = [active.layer].concat(gui.map.getCompositionLayers().filter(function(lyr) {
+        return lyr != active.layer;
       }));
-      return 'target=' + internal.formatOptionValue(layers.map(function(lyr) {
+      return layers.map(function(lyr) {
         return internal.getLayerTargetId(gui.model, lyr);
-      }).join(','));
+      });
     }
 
     function activeLayerIsRaster() {
@@ -48134,27 +48888,15 @@
     }
 
     function openAddFramePopup(gui, bbox) {
-      var popup = showPopupAlert('', 'Add a map frame');
-      var el = popup.container();
-      el.addClass('option-menu');
-      var html = `<p>Enter an output width in px, cm or inches.</p><div><input type="text" class="frame-width text-input" placeholder="examples: 600px 5in"></div>
-    <div class="btn dialog-btn">Create</div></span>`;
-      el.html(html);
-      var input = el.findChild('.frame-width');
-      input.node().focus();
-      var btn = el.findChild('.btn').on('click', function() {
-        var widthStr = input.node().value.trim();
-        if (parseFloat(widthStr) > 0 === false) {
-          // invalid input
-          input.node().value = '';
-          return;
-        }
-        var name = internal.formatOptionValue(getNewFrameName(gui.model));
-        var cmd = `-frame bbox='${bbox.join(',')}' width='${widthStr}' name=${name} ${getFrameTargetOption()}`;
+      var form = openFrameCreatePopup(gui);
+      var row = El('div').addClass('frame-create-option-row').appendTo(form.content);
+      addFrameDialogButton(row, 'Create', function() {
+        var cmd = getBboxFrameCommand(bbox, form.getWidth(), form.getName(),
+          getFrameTargetIds());
+        form.popup.close();
         runCommand(cmd, function() {
           if (gui.frameTool) gui.frameTool.open();
         });
-        popup.close();
       });
     }
 
@@ -50552,630 +51294,6 @@
     rect.setAttribute('y', y);
     rect.setAttribute('width', width);
     rect.setAttribute('height', height);
-  }
-
-  function FrameResizeTool(gui) {
-    var ext = gui.map.getExtent();
-    var lockSize = false;
-    var on = false;
-    var drawing = false;
-    var drawingRequested = false;
-    var drawName = '';
-    var drawWidth = '800px';
-    var drawAspect = '';
-    var drawSource = null;
-    var drawInstructions = null;
-    var frameBox = new HighlightBox(gui, {
-      name: 'frame-editor',
-      classname: 'frame-edit-box',
-      persistent: true,
-      handles: true,
-      draggable: false
-    });
-    var drawBox = new HighlightBox(gui, {
-      name: 'frame-draw',
-      classname: 'frame-draw-box',
-      clickToStart: true,
-      persistent: true,
-      handles: true,
-      draggable: true
-    });
-    var toolbar = new FloatingToolbar(gui, {name: 'frame-toolbar'});
-    // Named by what stays put, not by the action: changing the extent -- by
-    // dragging a handle or by fitting -- is the same gesture either way, and all
-    // that differs is which quantity absorbs it. Both labels stay visible so the
-    // lit one reads as the current mode rather than as the result of a click.
-    var sizeModeControl = toolbar.addSegmentedControl(null, [
-      {value: 'scale', label: 'Fix scale',
-        tooltip: 'Keep the map scale; the output gets bigger or smaller'},
-      {value: 'output', label: 'Fix output',
-        tooltip: 'Keep the output size; the map scale changes'}
-    ], {classname: 'frame-size-mode'}).on('change', function(value) {
-      setLockSize(value == 'output');
-    });
-    var aspectField = toolbar.addTextField('Ratio', {
-      classname: 'frame-toolbar-aspect-input',
-      placeholder: 'free',
-      tooltip: 'Hold the frame to a shape: 16:9, 1.5, or blank for none'
-    }).on('change', commitAspectRatio);
-    toolbar.addSeparator();
-    toolbar.addTextButton('Fit', {
-      tooltip: 'Fit the frame to the visible layers'
-    }).on('click', fitVisibleLayers);
-    // Padding is spent on the fit rather than stored on the frame, so it sits
-    // beside the button it modifies, as it does in the creation dialog.
-    var marginField = toolbar.addTextField('Margin', {
-      classname: 'frame-toolbar-margin-input',
-      placeholder: '0',
-      tooltip: 'Padding added when fitting: 2%, 20px, 1cm, or ' +
-        'one to four values in CSS order (top right bottom left). ' +
-        "A percentage is of the frame's width on every side."
-    });
-    toolbar.addSeparator();
-    toolbar.addTextButton('Done', {
-      tooltip: 'Finish resizing'
-    }).on('click', function() {
-      gui.interaction.turnOff();
-    });
-    var drawToolbar = new FloatingToolbar(gui, {name: 'frame-draw-toolbar'});
-    var drawDoneButton = drawToolbar.addTextButton('Done')
-      .setEnabled(false)
-      .on('click', finishFrameDrawing);
-    drawToolbar.addTextButton('Cancel').on('click', function() {
-      gui.interaction.turnOff();
-    });
-
-    gui.frameTool = this;
-    setLockSize(lockSize); // light the default segment
-
-    this.open = function() {
-      if (getFrameTarget()) {
-        gui.interaction.setMode('frame');
-      } else {
-        openCreateDialog();
-      }
-    };
-
-    this.openCreateDialog = openCreateDialog;
-    this.isLockSize = function() { return lockSize; };
-    this.setLockSize = setLockSize;
-
-    frameBox.on('handle_drag', previewFrameDrag);
-    frameBox.on('handle_up', commitFrameDrag);
-    drawBox.on('dragend', function() {
-      drawDoneButton.enable();
-      hideFrameDrawingInstructions('fade');
-    });
-
-    gui.on('interaction_mode_change', function(e) {
-      if (e.mode == 'frame' || e.mode == 'frame_draw') turnOn();
-      else turnOff();
-    });
-
-    // Resizing is a preview-mode gesture: the handles sit on the page boundary
-    // that preview draws, so turning preview off leaves nothing to resize and
-    // the tool has to close with it rather than stranding its toolbar and
-    // handles over an ordinary map view.
-    gui.on('preview_mode_change', function(e) {
-      if (on && !e.enabled) gui.interaction.turnOff();
-    });
-
-    gui.model.on('update', function() {
-      if (on) refreshOrClose();
-    });
-
-    gui.on('undo_redo_post', function() {
-      if (on) refreshOrClose();
-    });
-
-    // Deleting the frame takes the tool's subject away. Preview mode drops
-    // itself on the same event, but the order of model listeners is not a
-    // contract worth relying on, so the tool checks for itself.
-    function refreshOrClose() {
-      if (!getFrameTarget()) {
-        gui.interaction.turnOff();
-      } else {
-        syncFrameOverlay();
-      }
-    }
-
-    gui.keyboard.on('keydown', function(e) {
-      if ((on || drawing) && e.keyName == 'esc') {
-        gui.interaction.turnOff();
-        e.stopPropagation();
-      }
-    }, null, 10);
-
-    function turnOn() {
-      if (drawingRequested) {
-        drawingRequested = false;
-        drawing = true;
-        drawBox.turnOn();
-        drawDoneButton.disable();
-        drawToolbar.show();
-        showFrameDrawingInstructions();
-        return;
-      }
-      if (!getFrameTarget()) {
-        gui.interaction.turnOff();
-        openCreateDialog();
-        return;
-      }
-      on = true;
-      frameBox.turnOn();
-      toolbar.show();
-      if (gui.previewMode && !gui.previewMode.isOn()) {
-        gui.previewMode.setOn(true);
-      }
-      syncFrameOverlay();
-    }
-
-    function turnOff() {
-      if (on) {
-        on = false;
-        frameBox.turnOff();
-        toolbar.hide();
-        clearResizePreview();
-        if (gui.previewMode) gui.previewMode.clearTemporaryReadout();
-      }
-      if (drawing) {
-        drawing = false;
-        drawBox.turnOff();
-        drawBox.setAspectRatio(null);
-        drawToolbar.hide();
-        hideFrameDrawingInstructions();
-        drawSource = null;
-      }
-    }
-
-    function setLockSize(value) {
-      lockSize = !!value;
-      sizeModeControl.setValue(lockSize ? 'output' : 'scale');
-    }
-
-    function syncFrameOverlay() {
-      var frame = gui.map.isPreviewView() && gui.map.getPreviewFrameData();
-      if (frame) {
-        frameBox.setDataCoords(frame.bbox.slice());
-        // Only a frame with a fixed ratio constrains; otherwise the shape is
-        // whatever the extent gives and the handles are free.
-        frameBox.setAspectRatio(frame.aspect_ratio || null);
-      } else {
-        frameBox.hide();
-      }
-      syncAspectField();
-    }
-
-    function previewFrameDrag(e) {
-      var frame = gui.map.getPreviewFrameData();
-      if (!frame || !e.map_bbox) return;
-      var width = getDragWidth(frame, e.map_bbox, e.handle);
-      var aspect = frame.aspect_ratio ||
-        getBboxWidth(e.map_bbox) / getBboxHeight(e.map_bbox);
-      var temporaryFrame = Object.assign({}, frame, {
-        bbox: e.map_bbox.slice(),
-        width: width,
-        height: Math.round(width / aspect)
-      });
-      gui.previewMode.setTemporaryReadout(
-        temporaryFrame,
-        getPixelWidth(e.map_bbox) / width
-      );
-      gui.dispatchEvent('frame_resize_preview', {frame: temporaryFrame});
-    }
-
-    function clearResizePreview() {
-      gui.dispatchEvent('frame_resize_preview', {frame: null});
-    }
-
-    function commitFrameDrag(e) {
-      var target = getFrameTarget();
-      var displayFrame = gui.map.getPreviewFrameData();
-      var width = null;
-      var targetScale = null;
-      clearResizePreview();
-      if (!target || !displayFrame || !e.map_bbox) return;
-      if (e.handle?.type != 'center' && !lockSize) {
-        var frame = internal.getFrameLayerData(target.layer, target.dataset.arcs);
-        var widthPx = getDragWidth(displayFrame, e.map_bbox, e.handle);
-        width = formatNumber$1(widthPx / getUnitFactor$1(frame.units)) + frame.units;
-        targetScale = getPixelWidth(e.map_bbox) / widthPx;
-      }
-      gui.previewMode.clearTemporaryReadout();
-      updateFrameBounds(
-        target,
-        getDisplayBoundsInLayerCRS(target.layer, e.map_bbox),
-        width,
-        targetScale
-      );
-    }
-
-    function getDragWidth(frame, bbox, handle) {
-      if (handle?.type == 'center' || lockSize) return frame.width;
-      return frame.width * getBboxWidth(bbox) / getBboxWidth(frame.bbox);
-    }
-
-    function updateFrameBounds(target, bbox, width, targetScale) {
-      var parts = [
-        '-update-frame',
-        'bbox=' + quoteCommandValue(bbox.join(','))
-      ];
-      if (width) parts.push('width=' + quoteCommandValue(width));
-      parts.push(getTargetOption(target));
-      runGuiEditCommand(gui, parts.join(' '), {
-        title: 'Resize map frame',
-        onSuccess: function() {
-          if (targetScale) {
-            ext.zoomToFrameMagnification(targetScale);
-            gui.dispatchEvent('map_interaction_end');
-          }
-        },
-        onError: syncFrameOverlay
-      });
-    }
-
-    // Blank clears the fixed ratio and returns the frame to its extent's shape.
-    // Anything that is not a ratio is refused and the field snaps back, rather
-    // than quietly reshaping the frame to NaN.
-    function commitAspectRatio(text) {
-      var target = getFrameTarget();
-      var value;
-      if (!target) return;
-      if (!text) {
-        runAspectUpdate(target, 'auto-aspect');
-        return;
-      }
-      value = parseFrameAspectRatio(text);
-      if (!(value > 0)) {
-        syncAspectField();
-        return;
-      }
-      runAspectUpdate(target, 'aspect-ratio=' + value);
-    }
-
-    function runAspectUpdate(target, option) {
-      runGuiEditCommand(gui, ['-update-frame', option, getTargetOption(target)]
-        .join(' '), {
-        title: 'Set frame aspect ratio',
-        onError: syncAspectField
-      });
-    }
-
-    // Shows the ratio the frame actually has, so a ratio typed as 3:2 reads back
-    // as 3:2 and one the frame never took does not linger in the field.
-    function syncAspectField() {
-      var frame = gui.map.getPreviewFrameData();
-      var aspect = frame && frame.aspect_ratio;
-      aspectField.setValue(aspect > 0 ? formatFrameAspectRatio(aspect) : '');
-    }
-
-    // Fitting obeys the same mode as a handle drag: holding the scale grows the
-    // output to cover the new extent, holding the output rescales onto it. The
-    // command works out the extent, which has to leave room for symbols and
-    // labels at the scale it ends up at, along with the padding and the
-    // held-scale width, so the margin's unit handling lives in one place.
-    function fitVisibleLayers() {
-      var target = getFrameTarget();
-      var entries = getCompositionEntries();
-      var margin = getMargin();
-      var parts;
-      if (!target || !entries.length) return;
-      parts = [
-        '-update-frame',
-        'fit=' + internal.formatOptionValue(entries.map(function(o) {
-          return internal.getLayerTargetId(gui.model, o.layer);
-        }).join(','))
-      ];
-      if (margin) parts.push('margin=' + quoteCommandValue(margin));
-      if (!lockSize) parts.push('fix-scale');
-      parts.push(getTargetOption(target));
-      runGuiEditCommand(gui, parts.join(' '), {
-        title: 'Fit map frame',
-        onError: syncFrameOverlay
-      });
-    }
-
-    // Anything that is not a positive length is dropped, and the field is
-    // cleared so the fit that just ran matches what the toolbar shows.
-    function getMargin() {
-      var value = marginField.getValue();
-      if (hasNonZeroMargin(value)) return value;
-      if (value) marginField.setValue('');
-      return '';
-    }
-
-    function openCreateDialog() {
-      if (getFrameTarget()) {
-        gui.interaction.setMode('frame');
-        return;
-      }
-      if (!getSourceLayer()) {
-        showPopupAlert(getNoSourceMessage(), 'Map frame');
-        return;
-      }
-      var popup = showPopupAlert('', 'New map frame', {classname: 'frame-create-box'});
-      // label-style-panel is where the flat field look lives -- no bezel, and a
-      // focus ring that is a border rather than a glow. frame-create-form turns
-      // off the chrome the class also carries, as the properties panel does.
-      var content = El('div').addClass('label-style-panel frame-create-form')
-        .appendTo(popup.container().addClass('frame-create-popup'));
-      El('p').appendTo(content)
-        .text('Sets the size and crop of exported maps.');
-
-      var defaultName = getNewFrameName(gui.model);
-      var nameInput = makeCreateField(content, 'Frame name',
-        'Name of the frame layer.')
-        .addClass('frame-create-name-input');
-      nameInput.node().value = defaultName;
-
-      var widthInput = makeCreateField(content, 'Output width',
-        'Width of the exported map.\nExamples: 800px, 5in, 10cm.')
-        .addClass('frame-create-width-input');
-      widthInput.node().value = '800px';
-
-      var aspectInput = makeCreateField(content, 'Aspect ratio',
-        'Width divided by height, as a number or\na ratio: 1.5 or 3:2. ' +
-        'Leave blank to vary freely.')
-        .addClass('frame-create-aspect-input');
-
-      // Two ways to say where the frame goes. The heading is what makes them read
-      // as a choice rather than as two loose actions; the margin sits on the row
-      // it modifies, because it pads layer bounds and a drawn box is already the
-      // extent the user meant.
-      var section = makePanelSection(content, 'Frame area', {minor: true});
-      var fitRow = El('div').addClass('frame-create-option-row').appendTo(section);
-      addButton(fitRow, 'Fit visible layers', function() {
-        var aspect = getAspect();
-        if (aspect === null) return;
-        popup.close();
-        createFromVisibleLayers(getName(), getWidth(), aspect, getMargin());
-      });
-      var marginCell = El('label').addClass('frame-create-margin').appendTo(fitRow);
-      El('span').appendTo(marginCell).text('Margin');
-      var marginInput = El('input').attr('type', 'text')
-        .attr('placeholder', '0').appendTo(marginCell);
-      makeFieldTip(fitRow,
-        'Space around the layers: 2%, 20px, 1cm.\n' +
-        "A percentage is of the frame's width, on\n" +
-        'every side. Use two to four values for\n' +
-        'uneven margins, in CSS order: 4% 2%, or\n' +
-        '8% 2% 2% 2% (top right bottom left).');
-
-      var drawRow = El('div').addClass('frame-create-option-row').appendTo(section);
-      addButton(drawRow, 'Draw on the map', function() {
-        var aspect = getAspect();
-        if (aspect === null) return;
-        popup.close();
-        beginFrameDrawing(getName(), getWidth(), aspect);
-      });
-
-      function getName() {
-        return nameInput.node().value.trim() || defaultName;
-      }
-
-      function getWidth() {
-        var value = widthInput.node().value.trim();
-        return parseFloat(value) > 0 ? value : '800px';
-      }
-
-      // Returns a ratio, '' when the field is blank -- the frame area then gives
-      // the shape -- or null if the field holds something that is not a ratio, in
-      // which case the dialog stays open on the bad value.
-      function getAspect() {
-        var text = aspectInput.node().value.trim();
-        var value;
-        if (!text) return '';
-        value = parseFrameAspectRatio(text);
-        if (!(value > 0)) {
-          aspectInput.node().focus();
-          return null;
-        }
-        return String(value);
-      }
-
-      function getMargin() {
-        var value = marginInput.node().value.trim();
-        return hasNonZeroMargin(value) ? value : '';
-      }
-    }
-
-    // A captioned field with a tip beside it. The caption and field are a label
-    // so that clicking the caption focuses the field; the tip is outside it, or
-    // opening the tip would focus the field too.
-    function makeCreateField(parent, label, tip) {
-      var row = El('div').addClass('frame-create-row').appendTo(parent);
-      var cell = El('label').addClass('frame-field-row').appendTo(row);
-      El('span').appendTo(cell).text(label);
-      var input = El('input').attr('type', 'text').appendTo(cell);
-      makeFieldTip(row, tip);
-      return input;
-    }
-
-    function beginFrameDrawing(name, width, aspect) {
-      drawSource = getSourceLayer();
-      if (!drawSource) {
-        showPopupAlert(
-          'Add or select a geographic layer before creating a frame.',
-          'Map frame'
-        );
-        return;
-      }
-      drawName = name;
-      drawWidth = width;
-      drawAspect = aspect || '';
-      // Without this the box is drawn freehand and -frame silently pads it out to
-      // the ratio, so the frame that appears is bigger than the one drawn.
-      drawBox.setAspectRatio(drawAspect ? Number(drawAspect) : null);
-      drawingRequested = true;
-      gui.interaction.setMode('frame_draw');
-    }
-
-    function showFrameDrawingInstructions() {
-      var text = 'Click to place the first corner, then click the opposite ' +
-        'corner. Drag the handles to resize the frame.';
-      if (drawAspect) {
-        text += ' The box is held to ' +
-          formatFrameAspectRatio(Number(drawAspect)) + '.';
-      }
-      drawInstructions = showPopupAlert(text, null,
-        {non_blocking: true, max_width: '380px'});
-    }
-
-    function hideFrameDrawingInstructions(action) {
-      if (!drawInstructions) return;
-      drawInstructions.close(action);
-      drawInstructions = null;
-    }
-
-    function finishFrameDrawing() {
-      var displayBounds = drawBox.getDisplayCoords();
-      var source = drawSource;
-      if (!displayBounds || !source) return;
-      var bbox = getDisplayBoundsInLayerCRS(source, displayBounds);
-      gui.interaction.turnOff();
-      var parts = [
-        '-frame',
-        'bbox=' + quoteCommandValue(bbox.join(',')),
-        'width=' + quoteCommandValue(drawWidth),
-        getFrameNameOption(drawName)
-      ];
-      if (drawAspect) parts.push('aspect-ratio=' + drawAspect);
-      // The box is in the source layer's CRS, so the source is listed first;
-      // the other visible layers become members too
-      var members = [source].concat(getCompositionEntries().map(function(o) {
-        return o.layer;
-      }).filter(function(lyr) { return lyr != source; }));
-      parts.push('target=' + internal.formatOptionValue(members.map(function(lyr) {
-        return internal.getLayerTargetId(gui.model, lyr);
-      }).join(',')));
-      runCreateCommand(parts.join(' '));
-    }
-
-    function createFromVisibleLayers(name, width, aspect, margin) {
-      var entries = getCompositionEntries();
-      if (!entries.length) {
-        showPopupAlert(getNoSourceMessage(), 'Map frame');
-        return;
-      }
-      var ids = entries.map(function(o) {
-        return internal.getLayerTargetId(gui.model, o.layer);
-      });
-      var parts = ['-frame', 'width=' + quoteCommandValue(width), getFrameNameOption(name)];
-      if (aspect) parts.push('aspect-ratio=' + aspect);
-      if (margin) parts.push('margin=' + quoteCommandValue(margin));
-      parts.push('target=' + internal.formatOptionValue(ids.join(',')));
-      runCreateCommand(parts.join(' '));
-    }
-
-    function getFrameNameOption(name) {
-      return 'name=' + internal.formatOptionValue(name || getNewFrameName(gui.model));
-    }
-
-    function runCreateCommand(cmd) {
-      runGuiEditCommand(gui, cmd, {
-        title: 'Create map frame',
-        onSuccess: function() {
-          gui.previewMode.setOn(true);
-        }
-      });
-    }
-
-    function getNoSourceMessage() {
-      var active = gui.model.getActiveLayer();
-      if (active && active.layer && !layerHasExtent(active.layer)) {
-        return 'A map frame is fitted to layers with shapes or rasters, and this layer ' +
-          'contains only attribute data. Select or show a map layer to create a frame.';
-      }
-      return 'Add one or more layers before creating a map frame.';
-    }
-
-    function getFrameTarget() {
-      return gui.model.getActiveFrame();
-    }
-
-    function getTargetOption(target) {
-      return 'target=' +
-        internal.formatOptionValue(internal.getLayerTargetId(gui.model, target.layer));
-    }
-
-    function getSourceLayer() {
-      var active = gui.model.getActiveLayer();
-      if (active && active.layer && active.layer.geometry_type && !active.layer.hidden &&
-          !internal.isFrameLayer(active.layer, active.dataset.arcs)) {
-        return active.layer;
-      }
-      var entries = getCompositionEntries();
-      return entries.length ? entries[0].layer : null;
-    }
-
-    // A frame is fitted to shapes and rasters, so a data-only layer on show
-    // doesn't count
-    function getCompositionEntries() {
-      var layers = gui.map.getCompositionLayers();
-      return gui.model.getLayers().filter(function(o) {
-        return layers.includes(o.layer) && layerHasExtent(o.layer);
-      });
-    }
-
-    function layerHasExtent(lyr) {
-      return internal.layerHasGeometry(lyr) || internal.layerHasRaster(lyr);
-    }
-
-    function getDisplayBoundsInLayerCRS(layer, view) {
-      if (!layer.gui?.invertPoint) return view.slice();
-      var bounds = new internal.Bounds();
-      var steps = 16;
-      for (var i = 0; i <= steps; i++) {
-        var t = i / steps;
-        mergeDisplayPoint(bounds, layer, view[0] + getBboxWidth(view) * t, view[1]);
-        mergeDisplayPoint(bounds, layer, view[0] + getBboxWidth(view) * t, view[3]);
-        mergeDisplayPoint(bounds, layer, view[0], view[1] + getBboxHeight(view) * t);
-        mergeDisplayPoint(bounds, layer, view[2], view[1] + getBboxHeight(view) * t);
-      }
-      return bounds.toArray();
-    }
-
-    function mergeDisplayPoint(bounds, layer, x, y) {
-      var p = translateDisplayPoint(layer, [x, y]);
-      if (p && Number.isFinite(p[0]) && Number.isFinite(p[1])) {
-        bounds.mergePoint(p[0], p[1]);
-      }
-    }
-
-    function getPixelWidth(bbox) {
-      var a = ext.translateCoords(bbox[0], bbox[1]);
-      var b = ext.translateCoords(bbox[2], bbox[1]);
-      return Math.abs(b[0] - a[0]);
-    }
-  }
-
-  // A margin field's value is passed to the command when any of its one to four
-  // values is positive, e.g. '0 2%'; a blank or all-zero margin is dropped.
-  function hasNonZeroMargin(value) {
-    return String(value || '').split(/[\s,]+/).some(function(str) {
-      return parseFloat(str) > 0;
-    });
-  }
-
-  function addButton(parent, label, action) {
-    El('div').addClass('btn dialog-btn').appendTo(parent)
-      .text(label).on('click', action);
-  }
-
-  function getUnitFactor$1(units) {
-    return units == 'in' ? 72 : units == 'cm' ? 28.3465 : 1;
-  }
-
-  function formatNumber$1(value) {
-    return String(Math.round(value * 100) / 100);
-  }
-
-  function getBboxWidth(bbox) {
-    return bbox[2] - bbox[0];
-  }
-
-  function getBboxHeight(bbox) {
-    return bbox[3] - bbox[1];
   }
 
   function FrameProperties(gui) {
@@ -54122,6 +54240,7 @@
       El("#mshp-not-supported").show();
       return;
     }
+    releaseControlFocusAfterUse();
     startEditing();
   });
 

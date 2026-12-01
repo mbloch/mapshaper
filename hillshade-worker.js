@@ -380,8 +380,8 @@
   // The light of combineAmbientLight() that gets the full highlight
   // (AMBIENT_TOP_L): about that of the brightest open slope under the former
   // default lights at DEFAULT_ALTITUDE. It is fixed, so that the tone curve is
-  // the same under any lighting= and altitude=, and follows the light as the
-  // opaque tones do with shadeScale. (Fitted to the brightest slope, it was
+  // the same under any lighting= and altitude=, and the sun's light follows
+  // the altitude with shadeScale (see combineAmbientLight()). (Fitted to the brightest slope, it was
   // gentle and gray where one is lit much better than flat ground, as under a
   // low light or lighting=hard, and harsh where none is, as under a high light.)
   var AMBIENT_MAX_LIGHT = 1.25;
@@ -400,74 +400,161 @@
   // the horizontal counts, down to the pixel's own plane: flat ground and open
   // planar slopes are 1 under an even sky, and valleys and hollows less.
   // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
-  // Returns {sky, skyTilt}: the light of an even sky, and the light added per
-  //   unit of tilt toward @azimuth (see SKY_TILT), which is 0 on flat open
-  //   ground
-  function computeSkyView(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius, azimuth) {
+  // Returns {sky, skyEast, skyNorth}: the light of an even sky, and the light
+  //   added per unit of tilt of the sky's brightness toward the east and the
+  //   north (see SKY_TILT), which are 0 on flat open ground. They don't depend
+  //   on the light, which combineAmbientLight() applies.
+  // The horizons are searched one direction and distance at a time, over a band
+  // of rows: reading the grid at a fixed offset, rather than in 16 directions
+  // from each pixel, took about two thirds of the time.
+  function computeSkyView(elev, valid, width, height, cellWidths, cellHeights, exaggeration, radius) {
     var sky = new Float32Array(width * height);
-    var skyTilt = new Float32Array(width * height);
+    var skyEast = new Float32Array(width * height);
+    var skyNorth = new Float32Array(width * height);
     var zf = exaggeration > 0 ? exaggeration : 1;
     var steps = getHorizonSteps(radius);
-    var dirs = getSkyDirections(azimuth);
+    var dirs = getSkyDirections();
     var samples = getSkySamples(dirs, steps);
-    var units = new Float64Array(dirs.length);
-    var x, y, i, d, s, ym, yp, xm, xp, row, sx, sy, cw, ch, p, xa, ya, a, b;
-    var dzdx, dzdy, len, nx, ny, nz, z0, maxTan, t, z, dn, slice, sum, tiltSum;
-    for (y = 0; y < height; y++) {
+    var bandRows = Math.min(height, SKY_BAND_ROWS);
+    var size = bandRows * width;
+    var nx = new Float64Array(size), ny = new Float64Array(size), nz = new Float64Array(size);
+    var maxTan = new Float64Array(size);
+    var sum = new Float64Array(size), east = new Float64Array(size), north = new Float64Array(size);
+    // pixels whose horizon search hasn't reached an invalid pixel
+    var open = valid && hasInvalidPixel(valid) ? new Uint8Array(size) : null;
+    var y0, y1, n, d, s, j, dir, dn, slice, i0;
+    for (y0 = 0; y0 < height; y0 += bandRows) {
+      y1 = Math.min(height, y0 + bandRows);
+      n = (y1 - y0) * width;
+      i0 = y0 * width;
+      getSkyNormals(elev, valid, width, height, cellWidths, cellHeights, zf, y0, y1, nx, ny, nz);
+      sum.fill(0);
+      east.fill(0);
+      north.fill(0);
+      for (d = 0; d < dirs.length; d++) {
+        dir = dirs[d];
+        for (j = 0; j < n; j++) {
+          // the plane of the pixel, until the horizon rises above it
+          maxTan[j] = -(nx[j] * dir.x + ny[j] * dir.y) / nz[j];
+          if (open) open[j] = valid[i0 + j];
+        }
+        for (s = 0; s < steps.length; s++) {
+          if (open) {
+            searchValidHorizonStep(elev, valid, width, height, cellWidths, cellHeights, zf,
+              samples[d][s], dir, y0, y1, maxTan, open);
+          } else {
+            searchHorizonStep(elev, width, height, cellWidths, cellHeights, zf,
+              samples[d][s], dir, y0, y1, maxTan);
+          }
+        }
+        for (j = 0; j < n; j++) {
+          if (valid && !valid[i0 + j]) continue;
+          dn = nx[j] * dir.x + ny[j] * dir.y;
+          slice = getSkySliceAtTangent(dn, nz[j], maxTan[j]);
+          sum[j] += slice;
+          east[j] += dir.x * slice;
+          north[j] += dir.y * slice;
+        }
+      }
+      for (j = 0; j < n; j++) {
+        if (valid && !valid[i0 + j]) continue;
+        sky[i0 + j] = sum[j] * 2 / dirs.length;
+        skyEast[i0 + j] = east[j] * 2 / dirs.length;
+        skyNorth[i0 + j] = north[j] * 2 / dirs.length;
+      }
+    }
+    return {sky: sky, skyEast: skyEast, skyNorth: skyNorth};
+  }
+
+  // Raises @maxTan (indexed from row @y0) to the elevation angle of horizon
+  // sample @p of each pixel of rows @y0 to @y1. Samples move outward, so a pixel
+  // whose sample is outside the grid has no more samples inside it.
+  function searchHorizonStep(elev, width, height, cellWidths, cellHeights, zf, p, dir, y0, y1, maxTan) {
+    var fx = p.fx, fy = p.fy, dx = p.dx, dyw = p.dy * width, offset = p.y0 * width + p.x0;
+    var xa = Math.max(0, -p.x0), xb = Math.min(width, width - p.x0 - p.dx);
+    var y, x, i, j, a, b, z, t, unit;
+    for (y = y0; y < y1; y++) {
+      if (y + p.y0 < 0 || y + p.y0 + p.dy >= height) continue;
+      unit = getHorizonSampleDistance(p, dir, cellWidths[y], cellHeights[y], zf);
+      for (x = xa, i = y * width + xa, j = i - y0 * width; x < xb; x++, i++, j++) {
+        a = i + offset;
+        b = a + dyw;
+        z = (elev[a] * (1 - fx) + elev[a + dx] * fx) * (1 - fy) +
+          (elev[b] * (1 - fx) + elev[b + dx] * fx) * fy;
+        t = (z - elev[i]) / unit;
+        if (t > maxTan[j]) maxTan[j] = t;
+      }
+    }
+  }
+
+  // searchHorizonStep() on a grid with invalid pixels, where a pixel's search
+  // ends at the first sample that reads one. In one function with
+  // searchHorizonStep(), the checks took a third of its time without them.
+  // @open pixels whose search hasn't ended
+  function searchValidHorizonStep(elev, valid, width, height, cellWidths, cellHeights, zf, p, dir, y0, y1, maxTan, open) {
+    var fx = p.fx, fy = p.fy, dx = p.dx, dyw = p.dy * width, offset = p.y0 * width + p.x0;
+    var xa = Math.max(0, -p.x0), xb = Math.min(width, width - p.x0 - p.dx);
+    var y, x, i, j, a, b, z, t, unit;
+    for (y = y0; y < y1; y++) {
+      if (y + p.y0 < 0 || y + p.y0 + p.dy >= height) continue;
+      unit = getHorizonSampleDistance(p, dir, cellWidths[y], cellHeights[y], zf);
+      for (x = xa, i = y * width + xa, j = i - y0 * width; x < xb; x++, i++, j++) {
+        if (!open[j]) continue;
+        a = i + offset;
+        b = a + dyw;
+        if (!(valid[a] && valid[a + dx] && valid[b] && valid[b + dx])) {
+          open[j] = 0;
+          continue;
+        }
+        z = (elev[a] * (1 - fx) + elev[a + dx] * fx) * (1 - fy) +
+          (elev[b] * (1 - fx) + elev[b + dx] * fx) * fy;
+        t = (z - elev[i]) / unit;
+        if (t > maxTan[j]) maxTan[j] = t;
+      }
+    }
+  }
+
+  // The ground distance of a horizon sample, over the exaggeration
+  function getHorizonSampleDistance(p, dir, cw, ch, zf) {
+    return p.k * (Math.sqrt(dir.x * dir.x * cw * cw + dir.y * dir.y * ch * ch) / zf);
+  }
+
+  function hasInvalidPixel(valid) {
+    for (var i = 0; i < valid.length; i++) {
+      if (!valid[i]) return true;
+    }
+    return false;
+  }
+
+  // Rows per band of computeSkyView(); larger bands were no faster
+  var SKY_BAND_ROWS = 32;
+
+  // Unit normals of rows @y0 to @y1 (x east, y north, z up), as in
+  // computeHillshade(), written to @nx, @ny, @nz from index 0
+  function getSkyNormals(elev, valid, width, height, cellWidths, cellHeights, zf, y0, y1, nx, ny, nz) {
+    var x, y, i, j, ym, yp, xm, xp, row, sx, sy, z0, dzdx, dzdy, len;
+    for (y = y0, j = 0; y < y1; y++) {
       ym = (y > 0 ? y - 1 : 0) * width;
       yp = (y < height - 1 ? y + 1 : y) * width;
       row = y * width;
-      cw = cellWidths[y];
-      ch = cellHeights[y];
-      sx = 8 * cw / zf;
-      sy = 8 * ch / zf;
-      // ground distance of a step in each direction, over the exaggeration
-      for (d = 0; d < dirs.length; d++) {
-        units[d] = Math.sqrt(dirs[d].x * dirs[d].x * cw * cw + dirs[d].y * dirs[d].y * ch * ch) / zf;
-      }
-      for (x = 0; x < width; x++) {
+      sx = 8 * cellWidths[y] / zf;
+      sy = 8 * cellHeights[y] / zf;
+      for (x = 0; x < width; x++, j++) {
         i = row + x;
         if (valid && !valid[i]) continue;
         xm = x > 0 ? x - 1 : 0;
         xp = x < width - 1 ? x + 1 : x;
         z0 = elev[i];
-        // the normal, as in computeHillshade(): x east, y north, z up
         dzdx = ((neighbor(ym + xp) + 2 * neighbor(row + xp) + neighbor(yp + xp)) -
           (neighbor(ym + xm) + 2 * neighbor(row + xm) + neighbor(yp + xm))) / sx;
         dzdy = ((neighbor(yp + xm) + 2 * neighbor(yp + x) + neighbor(yp + xp)) -
           (neighbor(ym + xm) + 2 * neighbor(ym + x) + neighbor(ym + xp))) / sy;
         len = Math.sqrt(dzdx * dzdx + dzdy * dzdy + 1);
-        nx = -dzdx / len;
-        ny = dzdy / len;
-        nz = 1 / len;
-        sum = 0;
-        tiltSum = 0;
-        for (d = 0; d < dirs.length; d++) {
-          dn = nx * dirs[d].x + ny * dirs[d].y;
-          // the horizon, or the plane of the pixel if that is higher
-          maxTan = -dn / nz;
-          for (s = 0; s < steps.length; s++) {
-            p = samples[d][s];
-            xa = x + p.x0;
-            ya = y + p.y0;
-            if (xa < 0 || ya < 0 || xa + p.dx >= width || ya + p.dy >= height) break;
-            a = ya * width + xa;
-            b = a + p.dy * width;
-            if (valid && !(valid[a] && valid[a + p.dx] && valid[b] && valid[b + p.dx])) break;
-            z = (elev[a] * (1 - p.fx) + elev[a + p.dx] * p.fx) * (1 - p.fy) +
-              (elev[b] * (1 - p.fx) + elev[b + p.dx] * p.fx) * p.fy;
-            t = (z - z0) / (p.k * units[d]);
-            if (t > maxTan) maxTan = t;
-          }
-          slice = getSkySliceAtTangent(dn, nz, maxTan);
-          sum += slice;
-          tiltSum += dirs[d].tilt * slice;
-        }
-        sky[i] = sum * 2 / dirs.length;
-        skyTilt[i] = tiltSum * 2 / dirs.length;
+        nx[j] = -dzdx / len;
+        ny[j] = dzdy / len;
+        nz[j] = 1 / len;
       }
     }
-    return {sky: sky, skyTilt: skyTilt};
 
     function neighbor(id) {
       return valid && !valid[id] ? z0 : elev[id];
@@ -475,15 +562,13 @@
   }
 
   // Compass directions of computeSkyView(), as unit vectors (x east, y north)
-  // with the change of the sky's brightness in that direction per unit of tilt
-  function getSkyDirections(azimuth) {
+  function getSkyDirections() {
     var dirs = [], a;
     for (var d = 0; d < SKY_DIRECTIONS; d++) {
       a = 360 * d / SKY_DIRECTIONS;
       dirs.push({
         x: Math.sin(a * Math.PI / 180),
-        y: Math.cos(a * Math.PI / 180),
-        tilt: Math.cos((a - azimuth) * Math.PI / 180)
+        y: Math.cos(a * Math.PI / 180)
       });
     }
     return dirs;
@@ -520,19 +605,50 @@
 
   // The light of shading, as a share of the light on flat open ground, from the
   // shade of computeHillshade() and the sky of computeSkyView(), both at the
-  // exaggeration of shading. The sky a pixel doesn't see is scaled by twice the
-  // high-relief= setting @ambient: none is lost at 0, and twice as much at 1. Only
-  // pixels that don't see the whole sky change, so canyons and valleys darken
-  // and open terrain keeps its light (a larger sky share at higher settings
-  // darkened canyons too, but dimmed the highlights of open slopes as much).
+  // exaggeration of shading. The light of an even sky is the share of it a
+  // pixel sees raised to the power of twice the high-relief= setting @ambient:
+  // none is lost at 0, the share seen at 0.5, and its square at 1. Only pixels
+  // that don't see the whole sky change, so canyons and valleys darken and open
+  // terrain keeps its light (a larger sky share at higher settings darkened
+  // canyons too, but dimmed the highlights of open slopes as much). Scaling the
+  // sky that isn't seen by twice the setting instead took all of the sky's
+  // light from deep valleys at 1, which left only the light of the sun there.
+  // Cast shadows (@shadow) block @strength of the sun's light and of the sky's
+  // tilt toward it, since the terrain that casts them hides the sky near the
+  // sun too. Slopes facing away from the sun have little of either to lose, and
+  // terrain in shadow keeps the light of the sky, which @ambient lowers in
+  // valleys. Blocking only the sun's light left the terrain in shadow lit from
+  // the side of the sun, so it didn't read as shadow.
   // Pixels outside @mask see the whole sky, as flat open ground does, and so do
-  // all pixels if @sky is null. Written to @shade.
-  function combineAmbientLight(shade, sky, skyTilt, mask, ambient) {
-    var gain = 2 * (ambient > 0 ? Math.min(1, ambient) : 0);
+  // all pixels if @sky is null; in shadow they lose @strength of the sun's
+  // light. Written to @shade.
+  // @sky {sky, skyEast, skyNorth} from computeSkyView(), or null
+  // @azimuth the direction the sky is brightest toward
+  // @shadow optional, from computeCastShadows()
+  // @sunScale optional factor of the sun's light alone (see
+  //   getOpaqueShadeScale()): the sky is as bright under any altitude=. Scaling
+  //   the sky's light too dimmed everything under a low light, the slopes
+  //   facing it included (the brightest highlight on the Tetons, 3DEP 1 m, was
+  //   #dadada at 20 degrees, against #f8f8f8 at 45).
+  function combineAmbientLight(shade, sky, mask, ambient, azimuth, shadow, strength, sunScale) {
+    var power = 2 * (ambient > 0 ? Math.min(1, ambient) : 0);
+    var tiltEast = SKY_TILT * Math.sin(azimuth * Math.PI / 180);
+    var tiltNorth = SKY_TILT * Math.cos(azimuth * Math.PI / 180);
+    var sun = (1 - SKY_SHARE) * (sunScale > 0 ? sunScale : 1);
+    var open, east, north, lit;
+    if (sky) {
+      open = sky.sky;
+      east = sky.skyEast;
+      north = sky.skyNorth;
+    }
     for (var i = 0; i < shade.length; i++) {
-      if (mask && !mask[i]) continue;
-      shade[i] = (1 - SKY_SHARE) * shade[i] + SKY_SHARE * (sky ?
-        Math.max(0, 1 - gain * Math.max(0, 1 - sky[i]) + SKY_TILT * skyTilt[i]) : 1);
+      lit = shadow && shadow[i] > 0 ? 1 - strength * shadow[i] : 1;
+      if (mask && !mask[i]) {
+        shade[i] = sun * shade[i] * lit + SKY_SHARE;
+        continue;
+      }
+      shade[i] = sun * shade[i] * lit + SKY_SHARE * (sky ?
+        Math.max(0, Math.pow(Math.min(1, open[i]), power) + lit * (tiltEast * east[i] + tiltNorth * north[i])) : 1);
     }
     return shade;
   }
@@ -540,6 +656,8 @@
   // Where highlights start to roll off, as a share of the full highlight. 0.7
   // and 0.5 were also tried: lower dulls sunny slopes more.
   var AMBIENT_HIGHLIGHT_KNEE = 0.6;
+  // Where shadows start to roll off, as a share of full shadow
+  var AMBIENT_SHADOW_KNEE = 0.6;
 
   // Signed tones of shading (see getHillshadeTones()): lightness is a power of
   // the light of combineAmbientLight(), from AMBIENT_DARK_L with no light through
@@ -549,10 +667,13 @@
   // see the sky stay lighter than the valleys below them. Highlights above
   // AMBIENT_HIGHLIGHT_KNEE approach the full highlight exponentially rather than
   // being clipped, which flattened bright sunny slopes into white patches (42%
-  // of the lit pixels of Mount Hood). low-relief= acts on the slopes instead
-  // (see getLowReliefSlope()).
-  // @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale,
-  //   @opts.shadeScale as in getHillshadeTones()
+  // of the lit pixels of Mount Hood). Shadows below AMBIENT_SHADOW_KNEE approach
+  // full shadow the same way, short of it at no light: clipped, deep valleys
+  // and terrain in cast shadows became flat patches of the shadow color.
+  // low-relief= acts on the slopes instead (see getLowReliefSlope()).
+  // @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale as in
+  //   getHillshadeTones(); @opts.shadeScale is applied to the sun's light by
+  //   combineAmbientLight()
   function getAmbientTones(light, valid, style, opts) {
     var o = opts || {};
     var tones = new Float32Array(light.length);
@@ -560,15 +681,18 @@
     var maxHighlight = getToneMaxHighlight(style, o);
     var knee = maxHighlight * AMBIENT_HIGHLIGHT_KNEE;
     var span = maxHighlight - knee;
-    var shadeScale = o.shadeScale > 0 ? o.shadeScale : 1;
+    var darkSpan = 1 - AMBIENT_SHADOW_KNEE;
     var power = Math.log((AMBIENT_TOP_L - AMBIENT_DARK_L) / (AMBIENT_FLAT_L - AMBIENT_DARK_L)) /
       Math.log(AMBIENT_MAX_LIGHT);
     var i, l, t;
     for (i = 0; i < light.length; i++) {
       if (valid && !valid[i]) continue;
-      l = AMBIENT_DARK_L + (AMBIENT_FLAT_L - AMBIENT_DARK_L) * Math.pow(Math.max(0, light[i] * shadeScale), power);
+      l = AMBIENT_DARK_L + (AMBIENT_FLAT_L - AMBIENT_DARK_L) * Math.pow(Math.max(0, light[i]), power);
       if (l < AMBIENT_FLAT_L) {
-        t = Math.min(1, (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L));
+        t = (AMBIENT_FLAT_L - l) / (AMBIENT_FLAT_L - TONE_DARK_L);
+        if (t > AMBIENT_SHADOW_KNEE) {
+          t = AMBIENT_SHADOW_KNEE + darkSpan * (1 - Math.exp((AMBIENT_SHADOW_KNEE - t) / darkSpan));
+        }
         t = -t * maxOpacity;
       } else {
         t = (l - AMBIENT_FLAT_L) / (TONE_LIGHT_L - AMBIENT_FLAT_L) * maxHighlight;
@@ -620,26 +744,150 @@
   // Elevation differences are divided by the pixel size, like a slope, so the
   // result does not depend on the extent or (with automatic exaggeration) the
   // zoom level.
+  // The wider blurs are made on copies of the grid reduced by a power of two
+  // (see getTextureScaleGroups()), whose blocks are aligned with the whole grid,
+  // so that a tile of it gets the same result. That took a third less time,
+  // and changed the field by under 2% of its 98th percentile.
   // @cellSizes ground size of a pixel in each row
-  function computeTextureShading(elev, valid, width, height, cellSizes, exaggeration, alpha, maxSigma) {
-    var n = width * height;
-    var out = new Float32Array(n);
-    var blurred = new Float32Array(n);
-    var weights = valid ? toWeights(valid) : null;
-    var sigma, w, x, y, i, k;
-    for (sigma = TEXTURE_MIN_SCALE; sigma <= maxSigma; sigma *= Math.SQRT2) {
+  // @origin optional {x, y}: the position of this grid in the whole grid, if
+  //   it is a tile
+  function computeTextureShading(elev, valid, width, height, cellSizes, exaggeration, alpha, maxSigma, origin) {
+    var out = new Float32Array(width * height);
+    // with no invalid pixels, the weighted blur took twice as long, for the same
+    // result
+    var weights = valid && hasInvalidPixel(valid) ? toWeights(valid) : null;
+    var grid = {elev: elev, weights: weights, width: width, height: height, cellSizes: cellSizes,
+      x0: origin ? origin.x : 0, y0: origin ? origin.y : 0};
+    getTextureScaleGroups(maxSigma).forEach(function(group) {
+      var scales = group.sigmas.map(function(sigma) {
+        return {sigma: sigma, weight: Math.pow(sigma, -alpha) * TEXTURE_SCALE * exaggeration};
+      });
+      if (group.factor == 1) {
+        addTextureScales(out, grid, scales);
+      } else {
+        addReducedTextureScales(out, grid, scales, group.factor);
+      }
+    });
+    return out;
+  }
+
+  // Adds the differences of Gaussians at @scales [{sigma, weight}] to @out
+  function addTextureScales(out, grid, scales) {
+    var elev = grid.elev, width = grid.width, height = grid.height;
+    var blurred = new Float32Array(width * height);
+    var x, y, i, k;
+    scales.forEach(function(scale) {
       blurred.set(elev);
-      blurFloatChannel(blurred, weights, width, height, sigma);
-      w = Math.pow(sigma, -alpha) * TEXTURE_SCALE * exaggeration;
+      blurFloatChannel(blurred, grid.weights, width, height, scale.sigma);
       for (y = 0, i = 0; y < height; y++) {
-        k = w / cellSizes[y];
+        k = scale.weight / grid.cellSizes[y];
         for (x = 0; x < width; x++, i++) {
           out[i] += (elev[i] - blurred[i]) * k;
         }
       }
-    }
-    return out;
+    });
   }
+
+  // addTextureScales(), with the blurs made on a copy of the grid reduced by
+  // @factor, and summed there, then interpolated to the full grid
+  function addReducedTextureScales(out, grid, scales, factor) {
+    var reduced = reduceTextureGrid(grid, factor);
+    var n = reduced.width * reduced.height;
+    var sum = new Float32Array(n), blurred = new Float32Array(n);
+    var total = 0;
+    scales.forEach(function(scale) {
+      blurred.set(reduced.elev);
+      blurFloatChannel(blurred, reduced.weights, reduced.width, reduced.height,
+        getReducedTextureSigma(scale.sigma, factor));
+      for (var j = 0; j < n; j++) sum[j] += blurred[j] * scale.weight;
+      total += scale.weight;
+    });
+    addInterpolatedTexture(out, grid, sum, total, reduced);
+  }
+
+  // Averages blocks of @factor x @factor pixels, aligned with the whole grid
+  // Returns {elev, weights, width, height, bx0, by0}: weights is the share of
+  //   each block's pixels that are valid (null if all are); bx0, by0 the
+  //   index of the first block in the whole grid
+  function reduceTextureGrid(grid, factor) {
+    var bx0 = Math.floor(grid.x0 / factor), by0 = Math.floor(grid.y0 / factor);
+    var rw = Math.floor((grid.x0 + grid.width - 1) / factor) - bx0 + 1;
+    var rh = Math.floor((grid.y0 + grid.height - 1) / factor) - by0 + 1;
+    var sums = new Float64Array(rw * rh), counts = new Float64Array(rw * rh);
+    var valids = grid.weights ? new Float64Array(rw * rh) : null;
+    var elev = new Float32Array(rw * rh);
+    var weights = valids ? new Float32Array(rw * rh) : null;
+    var x, y, i, j, row, w;
+    for (y = 0, i = 0; y < grid.height; y++) {
+      row = (Math.floor((y + grid.y0) / factor) - by0) * rw - bx0;
+      for (x = 0; x < grid.width; x++, i++) {
+        j = row + Math.floor((x + grid.x0) / factor);
+        w = valids ? grid.weights[i] : 1;
+        sums[j] += grid.elev[i] * w;
+        if (valids) valids[j] += w;
+        counts[j]++;
+      }
+    }
+    for (j = 0; j < elev.length; j++) {
+      w = valids ? valids[j] : counts[j];
+      elev[j] = w > 0 ? sums[j] / w : 0;
+      if (weights) weights[j] = valids[j] / counts[j];
+    }
+    return {elev: elev, weights: weights, width: rw, height: rh, bx0: bx0, by0: by0, factor: factor};
+  }
+
+  // Adds (@total * elevation - @sum) / pixel size to @out, with @sum
+  // interpolated bilinearly from the centers of the blocks of @reduced
+  function addInterpolatedTexture(out, grid, sum, total, reduced) {
+    var f = reduced.factor, rw = reduced.width, rh = reduced.height;
+    var offset = (f - 1) / 2;
+    var x, y, i, k, fx, fy, xa, xb, ya, yb, tx, ty, v;
+    for (y = 0, i = 0; y < grid.height; y++) {
+      fy = (y + grid.y0 - offset) / f - reduced.by0;
+      ya = Math.floor(fy);
+      ty = fy - ya;
+      yb = Math.min(rh - 1, Math.max(0, ya + 1)) * rw;
+      ya = Math.min(rh - 1, Math.max(0, ya)) * rw;
+      k = 1 / grid.cellSizes[y];
+      for (x = 0; x < grid.width; x++, i++) {
+        fx = (x + grid.x0 - offset) / f - reduced.bx0;
+        xa = Math.floor(fx);
+        tx = fx - xa;
+        xb = Math.min(rw - 1, Math.max(0, xa + 1));
+        xa = Math.min(rw - 1, Math.max(0, xa));
+        v = (sum[ya + xa] * (1 - tx) + sum[ya + xb] * tx) * (1 - ty) +
+          (sum[yb + xa] * (1 - tx) + sum[yb + xb] * tx) * ty;
+        out[i] += (total * grid.elev[i] - v) * k;
+      }
+    }
+  }
+
+  // The blur on a grid reduced by @factor that, after the averaging of its
+  // blocks, comes to a blur of @sigma pixels of the full grid
+  function getReducedTextureSigma(sigma, factor) {
+    return Math.sqrt(sigma * sigma - (factor * factor - 1) / 12) / factor;
+  }
+
+  // The scales of computeTextureShading(), grouped by the reduction of the grid
+  // they are blurred on: the largest power of two that leaves a blur of at
+  // least TEXTURE_MIN_REDUCED_SIGMA pixels
+  // Returns [{factor, sigmas}]
+  function getTextureScaleGroups(maxSigma) {
+    var groups = [], group = null, factor;
+    for (var sigma = TEXTURE_MIN_SCALE; sigma <= maxSigma; sigma *= Math.SQRT2) {
+      factor = 1;
+      while (sigma / (factor * 2) >= TEXTURE_MIN_REDUCED_SIGMA) factor *= 2;
+      if (!group || group.factor != factor) {
+        groups.push(group = {factor: factor, sigmas: []});
+      }
+      group.sigmas.push(sigma);
+    }
+    return groups;
+  }
+
+  // Smaller reduced blurs strayed further from the full blurs (up to 5% of the
+  // 98th percentile of the field at 2, 1.6% at 4)
+  var TEXTURE_MIN_REDUCED_SIGMA = 4;
 
   var TEXTURE_MIN_SCALE = 0.7;
   // brings typical relief (France at zoom 7) to about 1 at the 98th percentile
@@ -669,7 +917,7 @@
   // @valid pixels whose gradients count
   function getAverageGradients(elev, valid, width, height, cellWidths, cellHeights, sigma) {
     var slopes = new Float32Array(width * height);
-    var weights = valid ? toWeights(valid) : null;
+    var weights = valid && hasInvalidPixel(valid) ? toWeights(valid) : null;
     var x, y, i, xa, xb, ya, yb, dx, dy;
     for (y = 0, i = 0; y < height; y++) {
       for (x = 0; x < width; x++, i++) {
@@ -738,6 +986,8 @@
   // valleys into bands of one dark tone. Compositing it as a shadow layer
   // flattened canyons to the shadow color.
   var TEXTURE_DEPTH = 0.75;
+  // drainage shading that a curve leaves unchanged
+  var TEXTURE_CURVE_REF = 0.3;
 
   // Darkens drainages and lightens ridges. Drainage shading of up to @strength
   // lowers each tone by the same amount, so the hillshade's form shows through
@@ -745,20 +995,199 @@
   // writeHillshadeRgba()). Ridges get a highlight layer of up to
   // @highlightOpacity over the tones: over a highlight this is exact
   // compositing; over a shadow it cancels the shadow first.
-  function applyTextureTones(tones, texture, valid, strength, highlightOpacity) {
-    var a, t, i;
+  // @curve optional power applied to the drainage shading, relative to
+  //   TEXTURE_CURVE_REF: below 1 eases the darkest drainages, such as the foot
+  //   of valley walls, and strengthens faint ones
+  // @scale optional multiplier of @texture (the exaggeration, for a field
+  //   computed at exaggeration 1)
+  function applyTextureTones(tones, texture, valid, strength, highlightOpacity, curve, scale) {
+    var a, t, i, d, v;
+    var eased = curve > 0 && curve != 1;
+    var k = scale > 0 ? scale : 1;
     for (i = 0; i < tones.length; i++) {
       if (valid && !valid[i] || texture[i] === 0) continue;
       t = tones[i];
-      if (texture[i] < 0) {
-        tones[i] = t - strength * TEXTURE_DEPTH * Math.log1p(-2 * texture[i]);
+      v = texture[i] * k;
+      if (v < 0) {
+        d = Math.log1p(-2 * v);
+        if (eased) d = TEXTURE_CURVE_REF * Math.pow(d / TEXTURE_CURVE_REF, curve);
+        tones[i] = t - strength * TEXTURE_DEPTH * d;
       } else if (highlightOpacity > 0) {
-        a = highlightOpacity * Math.tanh(texture[i]);
+        a = highlightOpacity * Math.tanh(v);
         tones[i] = t + a * (1 - Math.max(t, 0));
       }
     }
     return tones;
   }
+
+  // Cast shadows of the light at @azimuth: the share of the sun's disc that the
+  // terrain upwind hides from each pixel, 0-1. Shadows reach @lengthRatio times
+  // the height of the terrain that casts them (at @exaggeration; Infinity for a
+  // sun on the horizon), however far that is, so this needs the whole grid (it
+  // can't run in tiles).
+  // One sweep along the light's direction, a column (or row) at a time, carries
+  // the surfaces of the shadows of the lowest and highest edges of the disc,
+  // and the distance to the terrain that casts each: a surface falls with the
+  // distance, and rises to the terrain wherever the terrain is higher. A pixel
+  // below the lowest edge's surface is in the penumbra, and in full shadow at
+  // the depth the highest edge would reach, so penumbras widen with the
+  // distance from the terrain that casts them. The two surfaces can come from
+  // different terrain, and each gives the shadow of its own: the darker is
+  // kept. With the lowest edge's alone, terrain whose top just reached the
+  // shadow of distant terrain lost its own shadow to the distant terrain's
+  // wide penumbra, which left light streaks behind it. Rows (or columns) are
+  // interpolated where the light crosses them between pixels. Shadows are then
+  // spread sideways (see spreadShadowsAcross()).
+  // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
+  function computeCastShadows(elev, valid, width, height, cellWidths, cellHeights, azimuth, lengthRatio, exaggeration) {
+    var n = width * height;
+    var out = new Float32Array(n);
+    // the distance to the terrain casting the shadow that was kept
+    var dist = new Float32Array(n);
+    var a = azimuth * Math.PI / 180;
+    // the direction the light travels, in pixels, y down
+    var tx = -Math.sin(a), ty = Math.cos(a);
+    var tanMid = 1 / lengthRatio;
+    var mid = Math.atan(tanMid), disc = SHADOW_DISC_RADIUS * Math.PI / 180;
+    var tanLow = Math.max(tanMid * SHADOW_MIN_LOW, Math.tan(mid - disc));
+    // short of vertical, for a sun near the zenith
+    var tanHigh = Math.tan(Math.min(mid + disc, Math.PI / 2 * 0.999));
+    var zf = exaggeration > 0 ? exaggeration : 1;
+    var byColumns = Math.abs(tx) >= Math.abs(ty);
+    var lines = byColumns ? width : height;
+    var len = byColumns ? height : width;
+    // the shift along the previous line of the pixel the light comes from
+    var shift = byColumns ? ty / Math.abs(tx) : tx / Math.abs(ty);
+    var dir = byColumns ? (tx > 0 ? 1 : -1) : (ty > 0 ? 1 : -1);
+    var span = tanHigh - tanLow;
+    // the surfaces (s) and distances (d) of the lowest (L) and highest (H)
+    // edges, along the previous line (p) and this one (c)
+    var pSL = new Float64Array(len), pDL = new Float64Array(len), pSH = new Float64Array(len), pDH = new Float64Array(len);
+    var cSL = new Float64Array(len), cDL = new Float64Array(len), cSH = new Float64Array(len), cDH = new Float64Array(len);
+    var k, line, j, x, y, i, z, hL, dL, hH, dH, src, j0, f, step, up, lo, hi, tmp;
+    for (k = 0; k < lines; k++) {
+      line = dir > 0 ? k : lines - 1 - k;
+      for (j = 0; j < len; j++) {
+        x = byColumns ? line : j;
+        y = byColumns ? j : line;
+        i = y * width + x;
+        if (valid && !valid[i]) {
+          // casts no shadow, and stops the shadows of terrain upwind
+          cSL[j] = cSH[j] = NO_SHADOW_SURFACE;
+          cDL[j] = cDH[j] = 0;
+          continue;
+        }
+        z = elev[i] * zf;
+        hL = hH = z;
+        dL = dH = 0;
+        src = j - shift;
+        j0 = Math.floor(src);
+        if (k > 0 && j0 >= 0 && j0 + 1 < len) {
+          f = src - j0;
+          step = byColumns ? Math.sqrt(cellWidths[y] * cellWidths[y] + shift * shift * cellHeights[y] * cellHeights[y]) :
+            Math.sqrt(cellHeights[y] * cellHeights[y] + shift * shift * cellWidths[y] * cellWidths[y]);
+          up = pSL[j0] * (1 - f) + pSL[j0 + 1] * f - tanLow * step;
+          if (up > hL) {
+            hL = up;
+            dL = pDL[j0] * (1 - f) + pDL[j0 + 1] * f + step;
+          }
+          up = pSH[j0] * (1 - f) + pSH[j0 + 1] * f - tanHigh * step;
+          if (up > hH) {
+            hH = up;
+            dH = pDH[j0] * (1 - f) + pDH[j0 + 1] * f + step;
+          }
+        }
+        cSL[j] = hL;
+        cDL[j] = dL;
+        cSH[j] = hH;
+        cDH[j] = dH;
+        lo = dL > 0 ? (hL - z) / (dL * span) : 0;
+        hi = dH > 0 ? 1 + (hH - z) / (dH * span) : 0;
+        if (hi > lo) {
+          out[i] = Math.min(1, hi);
+          dist[i] = dH;
+        } else {
+          out[i] = Math.min(1, lo);
+          dist[i] = dL;
+        }
+      }
+      tmp = pSL; pSL = cSL; cSL = tmp;
+      tmp = pDL; pDL = cDL; cDL = tmp;
+      tmp = pSH; pSH = cSH; cSH = tmp;
+      tmp = pDH; pDH = cDH; cDH = tmp;
+    }
+    return spreadShadowsAcross(out, dist, valid, width, height, cellWidths, cellHeights,
+      byColumns, shift, Math.tan(disc));
+  }
+
+  // Spreads shadows sideways, as the sun's disc does. Each shadowed pixel
+  // spreads its shadow along its line (a column or row of the sweep, across
+  // the light) with a tent of half-width @spread times the distance to the
+  // terrain that casts it. The total amount of shadow is kept, apart from what
+  // would fall on invalid pixels and what goes past full shadow. A pixel whose
+  // shadow comes from far away spreads it widely, but its neighbors may be in
+  // full shadow from nearby terrain and spread nothing back, which left light
+  // streaks through full shadow, so each pixel is also given the average of
+  // its neighbors under its own tent, if that is darker.
+  function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cellHeights, byColumns, shift, spread) {
+    var out = new Float32Array(shadow.length);
+    var gathered = new Float32Array(shadow.length);
+    var lines = byColumns ? width : height;
+    var len = byColumns ? height : width;
+    var line, j, m, i, k, x, y, cw, ch, r, lo, hi, sum, wt, v, g, gw;
+    for (line = 0; line < lines; line++) {
+      for (j = 0; j < len; j++) {
+        x = byColumns ? line : j;
+        y = byColumns ? j : line;
+        i = y * width + x;
+        v = shadow[i];
+        if (!(v > 0)) continue;
+        cw = cellWidths[y];
+        ch = cellHeights[y];
+        // pixels along the line, across the light (cw * ch / step is the
+        // distance across the light from one pixel of the line to the next)
+        r = spread * dist[i] * (byColumns ? Math.sqrt(cw * cw + shift * shift * ch * ch) :
+          Math.sqrt(ch * ch + shift * shift * cw * cw)) / (cw * ch);
+        if (r < 0.5) {
+          out[i] += v;
+          continue;
+        }
+        lo = Math.max(0, Math.ceil(j - r));
+        hi = Math.min(len - 1, Math.floor(j + r));
+        sum = 0;
+        for (m = lo; m <= hi; m++) sum += 1 - Math.abs(m - j) / (r + 1);
+        g = gw = 0;
+        for (m = lo; m <= hi; m++) {
+          wt = (1 - Math.abs(m - j) / (r + 1)) / sum;
+          k = byColumns ? m * width + line : line * width + m;
+          if (valid && !valid[k]) continue;
+          out[k] += v * wt;
+          g += shadow[k] * wt;
+          gw += wt;
+        }
+        gathered[i] = g / gw;
+      }
+    }
+    for (i = 0; i < out.length; i++) {
+      if (out[i] < gathered[i]) out[i] = gathered[i];
+      if (out[i] > 1) out[i] = 1;
+    }
+    return out;
+  }
+
+  // The radius of the sun's disc, in degrees: about four times the real sun's,
+  // which gave hard-edged shadows. Penumbras widen with the distance from the
+  // terrain that casts them, so shadows are crisp near it. A disc in
+  // proportion to the slope of the light (±25%) made each penumbra half as
+  // long as its shadow, which blurred shadows near the terrain that casts them
+  // on detailed DEMs (the Tetons, 3DEP 1 m at 4.9 m pixels), and widening the
+  // sideways spread to four times that to hide thin streaks blurred them more.
+  var SHADOW_DISC_RADIUS = 1;
+  // the slope of the lowest edge of the disc, at least this share of the
+  // light's, so that a large disc under a low light can't cast endless shadows
+  var SHADOW_MIN_LOW = 0.25;
+  // below any terrain, so that an invalid pixel casts no shadow
+  var NO_SHADOW_SURFACE = -1e30;
 
   function getElevationPercentiles(elev, valid, lo, hi) {
     var stride = Math.max(1, Math.floor(elev.length / 100000));
@@ -1267,8 +1696,9 @@
   // overlapping tiles of the grid.
   //
   // A grid, or a tile of one, is {elev, valid, width, height, cellWidths,
-  // cellHeights}: Float32Array elevations, an optional Uint8Array of valid
-  // pixels, and the ground size of a pixel in each row (in elevation units).
+  // cellHeights, origin}: Float32Array elevations, an optional Uint8Array of
+  // valid pixels, the ground size of a pixel in each row (in elevation units),
+  // and for a tile, its position {x, y} in the whole grid.
   // This module imports only pure raster modules, to keep the worker small.
 
   // Experimental lighting parameters, in raster pixels
@@ -1286,6 +1716,7 @@
     if (task.stage == 'shade') return {tones: shadeTerrain(task.grid, task.settings)};
     if (task.stage == 'fields') return computeShadingFields(task.grid, task.settings);
     if (task.stage == 'texture') return {texture: computeTextureField(task.grid, task.settings)};
+    if (task.stage == 'shadow') return {shadow: computeShadowField(task.grid, task.settings)};
     throw new Error('Unknown hillshade stage: ' + task.stage);
   }
 
@@ -1331,10 +1762,14 @@
   // @s.aerialRange from getAerialRange() on the whole grid, if @s.aerial > 0
   // @s.minElevation optional
   // @s.style, @s.toneOpts see getHillshadeTones()
-  // @s.textureDetail, @s.textureHighlights, @s.textureMaxScale, @s.textureGainSlope
+  // @s.textureDetail, @s.textureHighlights, @s.textureCurve, @s.textureMaxScale,
+  // @s.textureGainSlope
+  // @s.shadows: 0 for off, @s.shadowLength, @s.shadowStrength
   // @grid.texture optional texture field from computeTextureField(), which has a
   //   much longer reach than the rest of shading, so it can be computed on
   //   larger tiles
+  // @grid.shadow the shadow field of computeShadowField() on the whole grid,
+  //   if @s.shadows > 0 and @grid is a tile
   // Returns signed tones (see getHillshadeTones())
   function shadeTerrain(grid, s) {
     return combineShadingFields(computeShadingFields(grid, s), grid, s);
@@ -1343,23 +1778,38 @@
   // The parts of shading that read neighboring pixels, and so take nearly all
   // of its time. They depend only on these settings, so the hillshade panel
   // computes them once and recombines them as other settings change:
-  // @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief (the shade field only),
-  // @s.lightAdjust, @s.minElevation,
-  // @s.textureDetail, @s.textureMaxScale, @s.textureGainSlope, and whether
-  // @s.texture is above 0.
+  // The shade field: @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief,
+  // @s.lightAdjust. The sky fields: @s.exaggeration. The texture field (see
+  // computeTextureField()): @s.textureDetail, @s.textureMaxScale,
+  // @s.textureGainSlope, and whether @s.texture is above 0. The shadow field
+  // (see computeShadowField()): @s.azimuth, @s.shadowLength, @s.exaggeration,
+  // and whether @s.shadows is above 0. All but the shadow field:
+  // @s.minElevation.
   // @s.skipSky optional: leaves out the sky fields, for the hillshade panel
-  // Returns {shade, texture, sky, skyTilt}: texture is null unless
-  //   @s.texture > 0 (@grid.texture, if given); shade and the fields of
+  // Returns {shade, texture, sky, skyEast, skyNorth, shadow}: texture is null
+  //   unless @s.texture > 0 (@grid.texture, if given), shadow unless
+  //   @s.shadows > 0 (@grid.shadow, if given); shade and the fields of
   //   computeSkyView() are at the exaggeration of shading
   function computeShadingFields(grid, s) {
     var sky = s.skipSky ? null : computeSkyView(grid.elev, grid.valid, grid.width, grid.height,
-      grid.cellWidths, grid.cellHeights, s.exaggeration * AMBIENT_EXAGGERATION, SKY_RADIUS, s.azimuth);
+      grid.cellWidths, grid.cellHeights, s.exaggeration * AMBIENT_EXAGGERATION, SKY_RADIUS);
     return {
       shade: computeShadeField(grid, s),
       texture: s.texture > 0 ? grid.texture || computeTextureField(grid, s) : null,
       sky: sky ? sky.sky : null,
-      skyTilt: sky ? sky.skyTilt : null
+      skyEast: sky ? sky.skyEast : null,
+      skyNorth: sky ? sky.skyNorth : null,
+      shadow: s.shadows > 0 ? grid.shadow || computeShadowField(grid, s) : null
     };
+  }
+
+  // The cast shadows of shadows= (see computeCastShadows()), which reach any
+  // distance, so they are computed on the whole grid, never in tiles. They are
+  // cast by the terrain as shaded, at @s.exaggeration. A sea flattened by
+  // min-elevation= gets the shadows of the coast, as flat ground does.
+  function computeShadowField(grid, s) {
+    return computeCastShadows(grid.elev, grid.valid, grid.width, grid.height,
+      grid.cellWidths, grid.cellHeights, s.azimuth, s.shadowLength, s.exaggeration);
   }
 
   // The shade field of computeShadingFields()
@@ -1375,12 +1825,13 @@
       grid.height, s.azimuth, s.lightAdjust, LIGHT_ADJUSTMENT_SIGMA) : null;
   }
 
-  // The texture field of computeShadingFields()
+  // The texture field of computeShadingFields(), at exaggeration 1: it is
+  // proportional to the exaggeration, which combineShadingFields() applies
   function computeTextureField(grid, s) {
     var land = getLandMask(grid, s);
     var maxScale = getTextureScaleSetting(s);
     var texture = computeTextureShading(grid.elev, land, grid.width, grid.height,
-      getRowCellSizes(grid), s.exaggeration, s.textureDetail, maxScale);
+      getRowCellSizes(grid), 1, s.textureDetail, maxScale, grid.origin);
     if (s.textureGainSlope > 0) {
       applyTextureGain(texture, grid.elev, land, grid.width, grid.height, grid.cellWidths,
         grid.cellHeights, s.textureGainSlope, maxScale);
@@ -1400,8 +1851,8 @@
   function combineShadingFields(fields, grid, s) {
     var valid = grid.valid;
     var land = getLandMask(grid, s);
-    var light = combineAmbientLight(Float32Array.from(fields.shade), fields.sky, fields.skyTilt,
-      land, s.ambient);
+    var light = combineAmbientLight(Float32Array.from(fields.shade), fields.sky ? fields : null,
+      land, s.ambient, s.azimuth, s.shadows > 0 ? fields.shadow : null, s.shadowStrength, s.toneOpts.shadeScale);
     var tones;
     if (s.aerial > 0) {
       applyAerialPerspective(light, grid.elev, valid, s.aerial, s.aerialRange);
@@ -1410,7 +1861,7 @@
     // after the tone curve, so max-opacity= doesn't affect it
     if (s.texture > 0) {
       applyTextureTones(tones, fields.texture, land,
-        s.texture, Math.min(1, s.texture * s.textureHighlights));
+        s.texture, Math.min(1, s.texture * s.textureHighlights), s.textureCurve, s.exaggeration);
     }
     return removeThinHighlights(tones, valid, grid.width, grid.height);
   }

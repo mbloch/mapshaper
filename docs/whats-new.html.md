@@ -22,6 +22,7 @@ This is a curated list of recently added features. For the full list of changes,
 - `smoothing=` (0-4) removes minor terrain detail while keeping larger landforms distinct.
 - `ambient=` darkens terrain with a partially occluded view of the sky, such as valleys and canyons, for a more three-dimensional look.
 - `texture=` adds texture shading, which emphasizes the ridges and valleys of rugged terrain.
+- `shadows=` adds cast shadows, which show the scale of mountains, with control over their length.
 - Many other options change the appearance of the hillshade, including the colors of shadows and highlights and the shape of the tone curve.
 
 </div>

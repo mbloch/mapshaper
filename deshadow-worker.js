@@ -490,6 +490,9 @@
   var ADJACENT_OVERRUN = 0.02;
   var ADJACENT_REACH = 1.1;
   var AREA_SUN_MATCH = 0.6;
+  // mean log likelihood ratio of shadow to sunlit ground, by color, of areas
+  // that only the shadows connected to them need to match (see matchAreaSuns())
+  var STRONG_SIGNATURE_LLR = Math.log(1000);
   var MIN_SUNLIT_SHARE = 0.25;
   var MIN_SIGNATURE_PIXELS = 1000;
   var SIGNATURE_SAMPLES = 50000;
@@ -4943,17 +4946,28 @@
   // AREA_SUN_MATCH; a sun that shadows dark ground (e.g. a lake in a deep
   // valley) also shadows the ground around it, which isn't. Other candidate
   // areas don't count, or dark ground that's all around (e.g. forest) would
-  // explain itself.
+  // explain itself. For areas whose mean @llr is at least STRONG_SIGNATURE_LLR,
+  // only the sun's shadows connected to the area count: with a fine DEM, the
+  // shadows of small relief nearby (and the rims of the area's own shadow) are
+  // often too small to show in the image.
   // @shadows see getShadowCache()
   function matchAreaSuns(areas, mask, cells, terrain, region, suns, W, H, margin, shadows) {
     var w = terrain.width, h = terrain.height, deg = Math.PI / 180;
     var shade = new Uint8Array(w * h), areaId = new Int32Array(W * H).fill(-1);
-    var left = areas.length;
+    var left = areas.length, boxSize = 0, seen, queue, stamp = 0;
     areas.forEach(function(a, id) {
       a.explained = false;
       for (var k = 0; k < a.pixels.length; k++) areaId[a.pixels[k]] = id;
+      if (a.mean >= STRONG_SIGNATURE_LLR) {
+        boxSize = Math.max(boxSize, (Math.min(W, a.x1 + margin) - Math.max(0, a.x0 - margin)) *
+          (Math.min(H, a.y1 + margin) - Math.max(0, a.y0 - margin)));
+      }
     });
     if (areas.length === 0) return;
+    if (boxSize > 0) {
+      seen = new Uint32Array(boxSize);
+      queue = new Int32Array(boxSize);
+    }
     // the cells of the areas and around them
     var used = new Uint8Array(w * h), list = [];
     areas.forEach(function(a) {
@@ -4968,6 +4982,55 @@
     });
     used = Int32Array.from(list);
     list = null;
+    // [shaded pixels, those in area @id or @mask] within @margin of the area's box
+    function countBoxShadow(a, id) {
+      var n = 0, dark = 0, x, y, i;
+      for (y = Math.max(0, a.y0 - margin); y < Math.min(H, a.y1 + margin); y++) {
+        for (x = Math.max(0, a.x0 - margin); x < Math.min(W, a.x1 + margin); x++) {
+          i = y * W + x;
+          if (!shade[cells[i]]) continue;
+          n++;
+          if (mask[i] || areaId[i] === id) dark++;
+        }
+      }
+      return [n, dark];
+    }
+    // [shaded pixels, those in area @id or @mask] within @margin of the area's
+    // box that are 8-connected to the area through shaded pixels
+    function countConnectedShadow(a, id) {
+      var x0 = Math.max(0, a.x0 - margin), y0 = Math.max(0, a.y0 - margin);
+      var x1 = Math.min(W, a.x1 + margin), y1 = Math.min(H, a.y1 + margin), bw = x1 - x0;
+      var n = 0, dark = 0, q = 0, k, i, j, r, x, y, X, Y, dx, dy;
+      stamp++;
+      for (k = 0; k < a.pixels.length; k++) {
+        i = a.pixels[k];
+        x = i % W;
+        seen[((i - x) / W - y0) * bw + x - x0] = stamp;
+        queue[q++] = i;
+      }
+      for (k = 0; k < q; k++) {
+        i = queue[k];
+        x = i % W;
+        y = (i - x) / W;
+        if (shade[cells[i]]) {
+          n++;
+          if (mask[i] || areaId[i] === id) dark++;
+        }
+        for (dy = -1; dy <= 1; dy++) {
+          for (dx = -1; dx <= 1; dx++) {
+            X = x + dx;
+            Y = y + dy;
+            if (X < x0 || Y < y0 || X >= x1 || Y >= y1) continue;
+            j = Y * W + X;
+            r = (Y - y0) * bw + X - x0;
+            if (seen[r] === stamp || !shade[cells[j]] && areaId[j] !== id) continue;
+            seen[r] = stamp;
+            queue[q++] = j;
+          }
+        }
+      }
+      return [n, dark];
+    }
     suns.forEach(function(s) {
       var da, drop, az, alt, S, j, c;
       for (da = -PLAUSIBLE_AZIMUTH; da <= PLAUSIBLE_AZIMUTH; da += PLAUSIBLE_STEP) {
@@ -4980,19 +5043,12 @@
             shade[c] = S[c];
           }
           areas.forEach(function(a, id) {
-            var inside = 0, n = 0, dark = 0, k, x, y, i;
+            var inside = 0, counts, k;
             if (a.explained) return;
             for (k = 0; k < a.pixels.length; k++) inside += shade[cells[a.pixels[k]]];
             if (inside / a.pixels.length < AREA_SUN_MATCH) return;
-            for (y = Math.max(0, a.y0 - margin); y < Math.min(H, a.y1 + margin); y++) {
-              for (x = Math.max(0, a.x0 - margin); x < Math.min(W, a.x1 + margin); x++) {
-                i = y * W + x;
-                if (!shade[cells[i]]) continue;
-                n++;
-                if (mask[i] || areaId[i] === id) dark++;
-              }
-            }
-            if (n > 0 && dark / n >= AREA_SUN_MATCH) {
+            counts = a.mean >= STRONG_SIGNATURE_LLR ? countConnectedShadow(a, id) : countBoxShadow(a, id);
+            if (counts[0] > 0 && counts[1] / counts[0] >= AREA_SUN_MATCH) {
               a.explained = true;
               left--;
             }

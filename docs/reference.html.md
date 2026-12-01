@@ -2211,6 +2211,8 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `texture=`  Strength of texture shading (after Leland Brown), which darkens drainages, 0-1 (default is 0). It darkens the hillshade evenly, so slopes stay visible in darkened valleys, and can make shadows darker than the shadow color.
 
+`shadows=`  Length of cast shadows, 0-5, as a multiple of the length of real shadows of the terrain as shaded (default is 0, no shadows). `shadows=1` gives real shadows for the sun's altitude, and higher values exaggerate them. Shadows lengthen at lower `altitude=` and higher `exaggeration=` settings; for realistic shadows, use `shadows=1 exaggeration=1`. At the default altitude (45 degrees), a real shadow is as long as the terrain is high. Shadows block most of the sun's light and leave the light of the sky, so they are darkest in valleys, more so at higher `high-relief=` settings.
+
 `aerial=`  Aerial perspective: reduce contrast at low elevations, 0-1 (default is 0).
 
 `max-opacity=` `highlights=`  For transparent shading, opacity of the darkest shadows (default is 0.59), and of the brightest highlights relative to it (default is 1).
