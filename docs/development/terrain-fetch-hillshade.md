@@ -1219,9 +1219,17 @@ good values are known.
     texture, so that slightly convex ground got a little shadow, darkened
     everything and left the bands.
 - `shadows=s` (0-1, default 0) adds cast shadows (`computeCastShadows()`).
-  Shadows reach `15^s` times the height of the terrain that casts them
-  (`getShadowLengthRatio()`), measured at the automatic exaggeration, so
-  their length is set independently of `exaggeration=`.
+  Shadows reach `5^s` times the length of real shadows of the sun at
+  `altitude=` (`getShadowLengthRatio()`: `5^s / tan(altitude)` times the
+  height of the terrain), cast by the terrain at the exaggeration of
+  shading, so they lengthen with a lower sun and a higher `exaggeration=`.
+  The first version reached `15^s` times the height of the terrain, at the
+  automatic exaggeration, whatever the altitude and exaggeration, which
+  felt wrong when lowering the sun. There is no cap on the length: a sun
+  10° high gives real shadows 5.7 times the height of the terrain, and
+  `shadows=1` 28 times; at `altitude=0`, everything downwind of higher
+  terrain is in shadow. The highest edge of the sun's disc is kept short of
+  vertical for a sun near the zenith.
   - One sweep along the light's direction, a column (or row) at a time,
     carries a shadow surface and the distance to the terrain that casts it.
     The surface falls along the slope of the lowest edge of the sun's disc,
@@ -1252,6 +1260,17 @@ good values are known.
     longest shadows (`shadows=1`, a light about 4° high) cover most
     mountain terrain with hard shadows, and gaps between the shadows of
     peaks show as light streaks across flat ground (the Alps' lakes).
+  - The sweep also carries the surface of the highest edge of the disc, with
+    its own distance, and keeps the darker of the two shadows they give
+    (the same for one casting terrain). The spread also gives each pixel
+    the average of its neighbors under its own tent, if that is darker.
+    Without these, the Tetons with a low sun showed light streaks running
+    downwind from outcrops whose tops just reached the shadow of a distant
+    ridge, moving with the shadow length. The lowest edge's surface came
+    from the distant ridge, whose wide penumbra replaced the outcrop's own
+    full shadow; and pixels shadowed from far away spread their shadow
+    widely into neighbors already in full shadow from the outcrop (lost
+    past full shadow), while those neighbors spread nothing back.
   - About 0.3 s on 5.5 million pixels, two thirds of it the spread.
   - Shadows take away a share of the sun's light and of the sky's tilt
     toward it, which the terrain casting the shadow also hides

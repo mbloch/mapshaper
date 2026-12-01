@@ -1066,6 +1066,47 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.equal(at(2), 1);
     })
 
+    it('stay full behind terrain whose top just reaches the shadow of distant terrain', function () {
+      // a 400 m ridge, and 950 m downwind an outcrop rising from 150 m to 350 m
+      // from north to south, whose top meets the ridge's shadow in some row
+      var w2 = 160, h2 = 41;
+      var elev = makeElevation(w2, h2, function(x, y) {
+        if (x >= 4 && x <= 6) return 400;
+        if (x >= 99 && x <= 101) return 150 + y * 5;
+        return 0;
+      });
+      var cells2 = constantCells(h2, 10);
+      [3, 4, 5, 6].forEach(function(ratio) {
+        var shadow = internal.computeCastShadows(elev, null, w2, h2, cells2, cells2, 270, ratio, 1);
+        for (var y = 1; y < h2 - 1; y++) {
+          for (var x = 103; x < 110; x++) {
+            assert(shadow[y * w2 + x] > 0.99, 'ratio ' + ratio + ', row ' + y + ', column ' + x);
+          }
+        }
+      });
+    })
+
+    it('reach 1 to 5 times the length of real shadows at the sun\'s altitude', function () {
+      var near = function(a, b) { return Math.abs(a - b) < 1e-9; };
+      assert(near(internal.getShadowLengthRatio(0, 45), 1));
+      assert(near(internal.getShadowLengthRatio(1, 45), 5));
+      assert(near(internal.getShadowLengthRatio(0, 30), Math.sqrt(3)));
+      assert(near(internal.getShadowLengthRatio(1, 30), 5 * Math.sqrt(3)));
+    })
+
+    it('cover everything downwind of higher terrain with the sun on the horizon', function () {
+      var shadow = internal.computeCastShadows(makeElevation(w, h, northSouthWall), null, w, h, cells, cells,
+        270, internal.getShadowLengthRatio(0.5, 0), 1);
+      assert(shadow[50 * w + 100] > 0);
+      assert(shadow[50 * w + 60] > 0.9);
+    })
+
+    it('stay short with the sun overhead', function () {
+      var shadow = internal.computeCastShadows(makeElevation(w, h, northSouthWall), null, w, h, cells, cells,
+        270, internal.getShadowLengthRatio(1, 90), 1);
+      assert.equal(shadow[50 * w + 53], 0);
+    })
+
     it('stop at invalid pixels', function () {
       var valid = new Uint8Array(w * h).fill(1);
       for (var y = 0; y < h; y++) valid[y * w + 60] = 0;
@@ -2044,7 +2085,7 @@ describe('mapshaper-hillshade.mjs', function () {
         cellWidths: constantCells(20, 100), cellHeights: constantCells(20, 100)};
       var s = {lights: internal.getHillshadeLights(315, 45, 'balanced'), azimuth: 315, exaggeration: 1.5,
         ambient: 0.5, aerial: 0.5, texture: 0.5, textureDetail: 0.5, textureHighlights: 0,
-        shadows: 0.5, shadowLength: 3, shadowExaggeration: 1.5, shadowStrength: 0.35,
+        shadows: 0.5, shadowLength: 3, shadowStrength: 0.35,
         minElevation: null, style: 'shadow', toneOpts: {gamma: 0.7, maxShade: 1.2}};
       var fields = internal.computeShadingFields(grid, s);
       var copies = {shade: Float32Array.from(fields.shade),

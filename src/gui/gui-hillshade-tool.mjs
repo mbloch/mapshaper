@@ -414,7 +414,7 @@ export function HillshadeTool(gui) {
     return {
       shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration, s.lowRelief].join(','),
       texture: s.texture > 0 ? [terrainKey, s.textureDetail].join(',') : null,
-      shadow: s.shadows > 0 ? [terrainKey, s.azimuth, s.shadows].join(',') : null,
+      shadow: s.shadows > 0 ? [terrainKey, s.azimuth, s.shadowLength, s.exaggeration].join(',') : null,
       sky: skyKey,
       skyEast: skyKey,
       skyNorth: skyKey

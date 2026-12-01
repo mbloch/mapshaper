@@ -115,8 +115,7 @@ export function getSmoothingReach(s) {
 // @s.style, @s.toneOpts see getHillshadeTones()
 // @s.textureDetail, @s.textureHighlights, @s.textureCurve, @s.textureMaxScale,
 // @s.textureGainSlope
-// @s.shadows: 0 for off, @s.shadowLength, @s.shadowExaggeration,
-// @s.shadowStrength
+// @s.shadows: 0 for off, @s.shadowLength, @s.shadowStrength
 // @grid.texture optional texture field from computeTextureField(), which has a
 //   much longer reach than the rest of shading, so it can be computed on
 //   larger tiles
@@ -134,9 +133,9 @@ export function shadeTerrain(grid, s) {
 // @s.lightAdjust. The sky fields: @s.exaggeration. The texture field (see
 // computeTextureField()): @s.textureDetail, @s.textureMaxScale,
 // @s.textureGainSlope, and whether @s.texture is above 0. The shadow field
-// (see computeShadowField()): @s.azimuth, @s.shadowLength,
-// @s.shadowExaggeration, and whether @s.shadows is above 0. All but the
-// shadow field: @s.minElevation.
+// (see computeShadowField()): @s.azimuth, @s.shadowLength, @s.exaggeration,
+// and whether @s.shadows is above 0. All but the shadow field:
+// @s.minElevation.
 // @s.skipSky optional: leaves out the sky fields, for the hillshade panel
 // Returns {shade, texture, sky, skyEast, skyNorth, shadow}: texture is null
 //   unless @s.texture > 0 (@grid.texture, if given), shadow unless
@@ -156,13 +155,12 @@ export function computeShadingFields(grid, s) {
 }
 
 // The cast shadows of shadows= (see computeCastShadows()), which reach any
-// distance, so they are computed on the whole grid, never in tiles. Their
-// length follows @s.shadowExaggeration (the automatic exaggeration), not
-// exaggeration=, so that the two can be set apart. A sea flattened by
+// distance, so they are computed on the whole grid, never in tiles. They are
+// cast by the terrain as shaded, at @s.exaggeration. A sea flattened by
 // min-elevation= gets the shadows of the coast, as flat ground does.
 export function computeShadowField(grid, s) {
   return computeCastShadows(grid.elev, grid.valid, grid.width, grid.height,
-    grid.cellWidths, grid.cellHeights, s.azimuth, s.shadowLength, s.shadowExaggeration);
+    grid.cellWidths, grid.cellHeights, s.azimuth, s.shadowLength, s.exaggeration);
 }
 
 // The shade field of computeShadingFields()

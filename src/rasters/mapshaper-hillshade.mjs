@@ -1435,29 +1435,36 @@ export function applyTextureTones(tones, texture, valid, strength, highlightOpac
 
 // Cast shadows of the light at @azimuth: the share of the sun's disc that the
 // terrain upwind hides from each pixel, 0-1. Shadows reach @lengthRatio times
-// the height of the terrain that casts them (at @exaggeration), however far
-// that is, so this needs the whole grid (it can't run in tiles).
+// the height of the terrain that casts them (at @exaggeration; Infinity for a
+// sun on the horizon), however far that is, so this needs the whole grid (it
+// can't run in tiles).
 // One sweep along the light's direction, a column (or row) at a time, carries
-// the surface of the shadow of the lowest edge of the disc and the distance
-// to the terrain that casts it: the surface falls with the distance, and
-// rises to the terrain wherever the terrain is higher. A pixel below the
-// surface is in the penumbra, and in full shadow at the depth the highest
-// edge of the disc would reach, so penumbras widen with the distance from the
-// terrain that casts them. Rows (or columns) are interpolated where the
-// light crosses them between pixels. Shadows are then spread sideways (see
-// spreadShadowsAcross()).
+// the surfaces of the shadows of the lowest and highest edges of the disc,
+// and the distance to the terrain that casts each: a surface falls with the
+// distance, and rises to the terrain wherever the terrain is higher. A pixel
+// below the lowest edge's surface is in the penumbra, and in full shadow at
+// the depth the highest edge would reach, so penumbras widen with the
+// distance from the terrain that casts them. The two surfaces can come from
+// different terrain, and each gives the shadow of its own: the darker is
+// kept. With the lowest edge's alone, terrain whose top just reached the
+// shadow of distant terrain lost its own shadow to the distant terrain's
+// wide penumbra, which left light streaks behind it. Rows (or columns) are
+// interpolated where the light crosses them between pixels. Shadows are then
+// spread sideways (see spreadShadowsAcross()).
 // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
 export function computeCastShadows(elev, valid, width, height, cellWidths, cellHeights, azimuth, lengthRatio, exaggeration) {
   var n = width * height;
   var out = new Float32Array(n);
-  var surface = new Float32Array(n);
+  // the distance to the terrain casting the shadow that was kept
   var dist = new Float32Array(n);
   var a = azimuth * Math.PI / 180;
   // the direction the light travels, in pixels, y down
   var tx = -Math.sin(a), ty = Math.cos(a);
   var tanMid = 1 / lengthRatio;
   var mid = Math.atan(tanMid), disc = SHADOW_DISC_RADIUS * Math.PI / 180;
-  var tanLow = Math.max(tanMid * SHADOW_MIN_LOW, Math.tan(mid - disc)), tanHigh = Math.tan(mid + disc);
+  var tanLow = Math.max(tanMid * SHADOW_MIN_LOW, Math.tan(mid - disc));
+  // short of vertical, for a sun near the zenith
+  var tanHigh = Math.tan(Math.min(mid + disc, Math.PI / 2 * 0.999));
   var zf = exaggeration > 0 ? exaggeration : 1;
   var byColumns = Math.abs(tx) >= Math.abs(ty);
   var lines = byColumns ? width : height;
@@ -1465,40 +1472,62 @@ export function computeCastShadows(elev, valid, width, height, cellWidths, cellH
   // the shift along the previous line of the pixel the light comes from
   var shift = byColumns ? ty / Math.abs(tx) : tx / Math.abs(ty);
   var dir = byColumns ? (tx > 0 ? 1 : -1) : (ty > 0 ? 1 : -1);
-  var k, line, prev, j, x, y, i, z, h, d, src, j0, f, p0, p1, step, up;
+  var span = tanHigh - tanLow;
+  // the surfaces (s) and distances (d) of the lowest (L) and highest (H)
+  // edges, along the previous line (p) and this one (c)
+  var pSL = new Float64Array(len), pDL = new Float64Array(len), pSH = new Float64Array(len), pDH = new Float64Array(len);
+  var cSL = new Float64Array(len), cDL = new Float64Array(len), cSH = new Float64Array(len), cDH = new Float64Array(len);
+  var k, line, j, x, y, i, z, hL, dL, hH, dH, src, j0, f, step, up, lo, hi, tmp;
   for (k = 0; k < lines; k++) {
     line = dir > 0 ? k : lines - 1 - k;
-    prev = line - dir;
     for (j = 0; j < len; j++) {
       x = byColumns ? line : j;
       y = byColumns ? j : line;
       i = y * width + x;
       if (valid && !valid[i]) {
         // casts no shadow, and stops the shadows of terrain upwind
-        surface[i] = NO_SHADOW_SURFACE;
+        cSL[j] = cSH[j] = NO_SHADOW_SURFACE;
+        cDL[j] = cDH[j] = 0;
         continue;
       }
       z = elev[i] * zf;
-      h = z;
-      d = 0;
+      hL = hH = z;
+      dL = dH = 0;
       src = j - shift;
       j0 = Math.floor(src);
       if (k > 0 && j0 >= 0 && j0 + 1 < len) {
         f = src - j0;
-        p0 = byColumns ? j0 * width + prev : prev * width + j0;
-        p1 = byColumns ? p0 + width : p0 + 1;
         step = byColumns ? Math.sqrt(cellWidths[y] * cellWidths[y] + shift * shift * cellHeights[y] * cellHeights[y]) :
           Math.sqrt(cellHeights[y] * cellHeights[y] + shift * shift * cellWidths[y] * cellWidths[y]);
-        up = surface[p0] * (1 - f) + surface[p1] * f - tanLow * step;
-        if (up > h) {
-          h = up;
-          d = dist[p0] * (1 - f) + dist[p1] * f + step;
+        up = pSL[j0] * (1 - f) + pSL[j0 + 1] * f - tanLow * step;
+        if (up > hL) {
+          hL = up;
+          dL = pDL[j0] * (1 - f) + pDL[j0 + 1] * f + step;
+        }
+        up = pSH[j0] * (1 - f) + pSH[j0 + 1] * f - tanHigh * step;
+        if (up > hH) {
+          hH = up;
+          dH = pDH[j0] * (1 - f) + pDH[j0 + 1] * f + step;
         }
       }
-      surface[i] = h;
-      dist[i] = d;
-      out[i] = d > 0 ? Math.min(1, (h - z) / (d * (tanHigh - tanLow))) : 0;
+      cSL[j] = hL;
+      cDL[j] = dL;
+      cSH[j] = hH;
+      cDH[j] = dH;
+      lo = dL > 0 ? (hL - z) / (dL * span) : 0;
+      hi = dH > 0 ? 1 + (hH - z) / (dH * span) : 0;
+      if (hi > lo) {
+        out[i] = Math.min(1, hi);
+        dist[i] = dH;
+      } else {
+        out[i] = Math.min(1, lo);
+        dist[i] = dL;
+      }
     }
+    tmp = pSL; pSL = cSL; cSL = tmp;
+    tmp = pDL; pDL = cDL; cDL = tmp;
+    tmp = pSH; pSH = cSH; cSH = tmp;
+    tmp = pDH; pDH = cDH; cDH = tmp;
   }
   return spreadShadowsAcross(out, dist, valid, width, height, cellWidths, cellHeights,
     byColumns, shift, Math.tan(disc));
@@ -1508,12 +1537,17 @@ export function computeCastShadows(elev, valid, width, height, cellWidths, cellH
 // spreads its shadow along its line (a column or row of the sweep, across
 // the light) with a tent of half-width @spread times the distance to the
 // terrain that casts it. The total amount of shadow is kept, apart from what
-// would fall on invalid pixels.
+// would fall on invalid pixels and what goes past full shadow. A pixel whose
+// shadow comes from far away spreads it widely, but its neighbors may be in
+// full shadow from nearby terrain and spread nothing back, which left light
+// streaks through full shadow, so each pixel is also given the average of
+// its neighbors under its own tent, if that is darker.
 function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cellHeights, byColumns, shift, spread) {
   var out = new Float32Array(shadow.length);
+  var gathered = new Float32Array(shadow.length);
   var lines = byColumns ? width : height;
   var len = byColumns ? height : width;
-  var line, j, m, i, x, y, cw, ch, r, lo, hi, sum, wt, v;
+  var line, j, m, i, k, x, y, cw, ch, r, lo, hi, sum, wt, v, g, gw;
   for (line = 0; line < lines; line++) {
     for (j = 0; j < len; j++) {
       x = byColumns ? line : j;
@@ -1535,15 +1569,20 @@ function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cel
       hi = Math.min(len - 1, Math.floor(j + r));
       sum = 0;
       for (m = lo; m <= hi; m++) sum += 1 - Math.abs(m - j) / (r + 1);
+      g = gw = 0;
       for (m = lo; m <= hi; m++) {
         wt = (1 - Math.abs(m - j) / (r + 1)) / sum;
-        i = byColumns ? m * width + line : line * width + m;
-        if (valid && !valid[i]) continue;
-        out[i] += v * wt;
+        k = byColumns ? m * width + line : line * width + m;
+        if (valid && !valid[k]) continue;
+        out[k] += v * wt;
+        g += shadow[k] * wt;
+        gw += wt;
       }
+      gathered[i] = g / gw;
     }
   }
   for (i = 0; i < out.length; i++) {
+    if (out[i] < gathered[i]) out[i] = gathered[i];
     if (out[i] > 1) out[i] = 1;
   }
   return out;
@@ -1564,12 +1603,15 @@ var SHADOW_MIN_LOW = 0.25;
 var NO_SHADOW_SURFACE = -1e30;
 
 // The length of cast shadows, as a multiple of the height of the terrain that
-// casts them, from the shadows= setting (0-1): 1 to SHADOW_MAX_RATIO
-export function getShadowLengthRatio(shadows) {
-  return Math.pow(SHADOW_MAX_RATIO, shadows);
+// casts them: the shadows= setting (0-1) lengthens them from the shadows of
+// the sun at @altitude to SHADOW_MAX_FACTOR times those (Infinity at 0)
+export function getShadowLengthRatio(shadows, altitude) {
+  return Math.pow(SHADOW_MAX_FACTOR, shadows) / Math.tan(altitude * Math.PI / 180);
 }
 
-var SHADOW_MAX_RATIO = 15;
+// 15 times at a fixed length (as much as 85 times the height of the terrain
+// with a sun 10 degrees high) left most mountain terrain in shadow.
+var SHADOW_MAX_FACTOR = 5;
 
 // The share of the sun's light that full shadow blocks (see
 // combineAmbientLight()), by the high-relief= setting (0-1). High relief

@@ -2895,7 +2895,7 @@ export function getOptionParser() {
       type: 'number'
     })
     .option('shadows', {
-      describe: 'length of cast shadows, 0-1, from 1 to 15 times the height of the terrain (default is 0, no shadows)',
+      describe: 'length of cast shadows, 0-1, from 1 to 5 times the length of real shadows at the sun\'s altitude (default is 0, no shadows)',
       type: 'number'
     })
     .option('shadow-strength', {

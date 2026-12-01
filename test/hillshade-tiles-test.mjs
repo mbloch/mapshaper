@@ -236,7 +236,7 @@ describe('hillshading in tiles', function () {
     });
 
     it('cast shadows, computed on the whole grid', function () {
-      var settings = shadingSettings({shadows: 0.5, shadowLength: 3, shadowExaggeration: 1, shadowStrength: 0.35});
+      var settings = shadingSettings({shadows: 0.5, shadowLength: 3, shadowStrength: 0.35});
       var g = Object.assign({}, smoothed, {shadow: internal.computeShadowField(smoothed, settings)});
       assertTilesMatch('shade', settings, 'tones', g);
     });
