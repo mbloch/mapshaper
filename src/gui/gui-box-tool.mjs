@@ -5,7 +5,8 @@ import { internal } from './gui-core';
 import { El } from './gui-el';
 import { GUI } from './gui-lib';
 import { showPopupAlert } from './gui-alert';
-import { getNewFrameName } from './gui-layer-utils';
+import { openFrameCreatePopup, addFrameDialogButton } from './gui-frame-resize-tool';
+import { getBboxFrameCommand } from './gui-frame-command';
 
 // Controls the shift-drag box editing tool
 //
@@ -178,15 +179,17 @@ export function BoxTool(gui, ext, nav) {
   }
 
   // The box is in the selected layer's CRS, so that layer is listed first; the
-  // other visible layers become members too
-  function getFrameTargetOption() {
-    var active = gui.model.getActiveLayer().layer;
-    var layers = [active].concat(gui.map.getCompositionLayers().filter(function(lyr) {
-      return lyr != active;
+  // other visible layers become members too. With no selected layer the box is
+  // in lat-long and the frame is made without members.
+  function getFrameTargetIds() {
+    var active = gui.model.getActiveLayer();
+    if (!active || !active.layer) return [];
+    var layers = [active.layer].concat(gui.map.getCompositionLayers().filter(function(lyr) {
+      return lyr != active.layer;
     }));
-    return 'target=' + internal.formatOptionValue(layers.map(function(lyr) {
+    return layers.map(function(lyr) {
       return internal.getLayerTargetId(gui.model, lyr);
-    }).join(','));
+    });
   }
 
   function activeLayerIsRaster() {
@@ -204,27 +207,15 @@ export function BoxTool(gui, ext, nav) {
   }
 
   function openAddFramePopup(gui, bbox) {
-    var popup = showPopupAlert('', 'Add a map frame');
-    var el = popup.container();
-    el.addClass('option-menu');
-    var html = `<p>Enter an output width in px, cm or inches.</p><div><input type="text" class="frame-width text-input" placeholder="examples: 600px 5in"></div>
-    <div class="btn dialog-btn">Create</div></span>`;
-    el.html(html);
-    var input = el.findChild('.frame-width');
-    input.node().focus();
-    var btn = el.findChild('.btn').on('click', function() {
-      var widthStr = input.node().value.trim();
-      if (parseFloat(widthStr) > 0 === false) {
-        // invalid input
-        input.node().value = '';
-        return;
-      }
-      var name = internal.formatOptionValue(getNewFrameName(gui.model));
-      var cmd = `-frame bbox='${bbox.join(',')}' width='${widthStr}' name=${name} ${getFrameTargetOption()}`;
+    var form = openFrameCreatePopup(gui);
+    var row = El('div').addClass('frame-create-option-row').appendTo(form.content);
+    addFrameDialogButton(row, 'Create', function() {
+      var cmd = getBboxFrameCommand(bbox, form.getWidth(), form.getName(),
+        getFrameTargetIds());
+      form.popup.close();
       runCommand(cmd, function() {
         if (gui.frameTool) gui.frameTool.open();
       });
-      popup.close();
     });
   }
 

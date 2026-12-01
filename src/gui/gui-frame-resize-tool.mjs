@@ -349,25 +349,11 @@ export function FrameResizeTool(gui) {
       showPopupAlert(getNoSourceMessage(), 'Map frame');
       return;
     }
-    var popup = showPopupAlert('', 'New map frame', {classname: 'frame-create-box'});
-    // label-style-panel is where the flat field look lives -- no bezel, and a
-    // focus ring that is a border rather than a glow. frame-create-form turns
-    // off the chrome the class also carries, as the properties panel does.
-    var content = El('div').addClass('label-style-panel frame-create-form')
-      .appendTo(popup.container().addClass('frame-create-popup'));
-    El('p').appendTo(content)
-      .text('Sets the size and crop of exported maps.');
-
-    var defaultName = getNewFrameName(gui.model);
-    var nameInput = makeCreateField(content, 'Frame name',
-      'Name of the frame layer.')
-      .addClass('frame-create-name-input');
-    nameInput.node().value = defaultName;
-
-    var widthInput = makeCreateField(content, 'Output width',
-      'Width of the exported map.\nExamples: 800px, 5in, 10cm.')
-      .addClass('frame-create-width-input');
-    widthInput.node().value = '800px';
+    var form = openFrameCreatePopup(gui);
+    var popup = form.popup;
+    var content = form.content;
+    var getName = form.getName;
+    var getWidth = form.getWidth;
 
     var aspectInput = makeCreateField(content, 'Aspect ratio',
       'Width divided by height, as a number or\na ratio: 1.5 or 3:2. ' +
@@ -380,7 +366,7 @@ export function FrameResizeTool(gui) {
     // extent the user meant.
     var section = makePanelSection(content, 'Frame area', {minor: true});
     var fitRow = El('div').addClass('frame-create-option-row').appendTo(section);
-    addButton(fitRow, 'Fit visible layers', function() {
+    addFrameDialogButton(fitRow, 'Fit visible layers', function() {
       var aspect = getAspect();
       if (aspect === null) return;
       popup.close();
@@ -398,21 +384,12 @@ export function FrameResizeTool(gui) {
       '8% 2% 2% 2% (top right bottom left).');
 
     var drawRow = El('div').addClass('frame-create-option-row').appendTo(section);
-    addButton(drawRow, 'Draw on the map', function() {
+    addFrameDialogButton(drawRow, 'Draw on the map', function() {
       var aspect = getAspect();
       if (aspect === null) return;
       popup.close();
       beginFrameDrawing(getName(), getWidth(), aspect);
     });
-
-    function getName() {
-      return nameInput.node().value.trim() || defaultName;
-    }
-
-    function getWidth() {
-      var value = widthInput.node().value.trim();
-      return parseFloat(value) > 0 ? value : '800px';
-    }
 
     // Returns a ratio, '' when the field is blank -- the frame area then gives
     // the shape -- or null if the field holds something that is not a ratio, in
@@ -433,18 +410,6 @@ export function FrameResizeTool(gui) {
       var value = marginInput.node().value.trim();
       return hasNonZeroMargin(value) ? value : '';
     }
-  }
-
-  // A captioned field with a tip beside it. The caption and field are a label
-  // so that clicking the caption focuses the field; the tip is outside it, or
-  // opening the tip would focus the field too.
-  function makeCreateField(parent, label, tip) {
-    var row = El('div').addClass('frame-create-row').appendTo(parent);
-    var cell = El('label').addClass('frame-field-row').appendTo(row);
-    El('span').appendTo(cell).text(label);
-    var input = El('input').attr('type', 'text').appendTo(cell);
-    makeFieldTip(row, tip);
-    return input;
   }
 
   function beginFrameDrawing(name, width, aspect) {
@@ -605,6 +570,55 @@ export function FrameResizeTool(gui) {
   }
 }
 
+// The New map frame dialog with its name and width fields; the caller adds the
+// controls that give the frame its extent. The rectangle tool's dialog stops
+// here, because the drawn box is the extent.
+export function openFrameCreatePopup(gui) {
+  var popup = showPopupAlert('', 'New map frame', {classname: 'frame-create-box'});
+  // label-style-panel is where the flat field look lives -- no bezel, and a
+  // focus ring that is a border rather than a glow. frame-create-form turns
+  // off the chrome the class also carries, as the properties panel does.
+  var content = El('div').addClass('label-style-panel frame-create-form')
+    .appendTo(popup.container().addClass('frame-create-popup'));
+  El('p').appendTo(content)
+    .text('Sets the size and crop of exported maps.');
+
+  var defaultName = getNewFrameName(gui.model);
+  var nameInput = makeCreateField(content, 'Frame name',
+    'Name of the frame layer.')
+    .addClass('frame-create-name-input');
+  nameInput.node().value = defaultName;
+
+  var widthInput = makeCreateField(content, 'Output width',
+    'Width of the exported map.\nExamples: 800px, 5in, 10cm.')
+    .addClass('frame-create-width-input');
+  widthInput.node().value = '800px';
+
+  return {
+    popup: popup,
+    content: content,
+    getName: function() {
+      return nameInput.node().value.trim() || defaultName;
+    },
+    getWidth: function() {
+      var value = widthInput.node().value.trim();
+      return parseFloat(value) > 0 ? value : '800px';
+    }
+  };
+}
+
+// A captioned field with a tip beside it. The caption and field are a label
+// so that clicking the caption focuses the field; the tip is outside it, or
+// opening the tip would focus the field too.
+function makeCreateField(parent, label, tip) {
+  var row = El('div').addClass('frame-create-row').appendTo(parent);
+  var cell = El('label').addClass('frame-field-row').appendTo(row);
+  El('span').appendTo(cell).text(label);
+  var input = El('input').attr('type', 'text').appendTo(cell);
+  makeFieldTip(row, tip);
+  return input;
+}
+
 // A margin field's value is passed to the command when any of its one to four
 // values is positive, e.g. '0 2%'; a blank or all-zero margin is dropped.
 export function hasNonZeroMargin(value) {
@@ -613,7 +627,7 @@ export function hasNonZeroMargin(value) {
   });
 }
 
-function addButton(parent, label, action) {
+export function addFrameDialogButton(parent, label, action) {
   El('div').addClass('btn dialog-btn').appendTo(parent)
     .text(label).on('click', action);
 }
