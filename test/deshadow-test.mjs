@@ -1158,6 +1158,37 @@ describe('mapshaper-deshadow.mjs', function () {
       internal.addSignatureShadows(mask, image2, valid, pred2, cells, t2, region, [fitted], w, h, 4);
       assert(strip.every(function(v, i) { return !v || !mask.hard[i]; }));
     });
+
+    it('adds shadows of strong color whose sun also shadows small relief nearby that the image doesn\'t show', function () {
+      // the image's shadows of the wall at 180 are as long as at a 35 degree
+      // sun; 3 m posts around that wall, which the image doesn't show (as
+      // small relief in a fine DEM often isn't), shadow more of the ground
+      // near the missed shadow than the wall does
+      var walls2 = [60, 120, 180], posts = [147, 151, 155, 159, 163, 185, 189, 193];
+      var t2 = {Z: flatGrid(w, h, function(x) {
+        return walls2.indexOf(x) > -1 ? 10 : posts.indexOf(x) > -1 ? 3 : 0;
+      }), width: w, height: h, cellWidth: 1, cellHeight: 1};
+      var bare = wallTerrain(w, h, walls2).Z;
+      var pred2 = internal.castTerrainShadow(bare, w, h, 1, 1, fitted);
+      var low2 = internal.castTerrainShadow(bare, w, h, 1, 1, {azimuth: 90 * deg, altitude: 35 * deg});
+      var missed2 = new Uint8Array(N), samples2 = new Uint8Array(N * 3);
+      for (var i = 0; i < N; i++) {
+        var c = lit;
+        missed2[i] = i % w > 150 && low2[i] && !pred2[i] ? 1 : 0;
+        if (pred2[i] || missed2[i]) c = shade;
+        for (var k = 0; k < 3; k++) samples2[i * 3 + k] = Math.round(c[k] * (1 + 0.1 * noise(i * 3 + k)));
+      }
+      var image2 = {samples: samples2, bands: 3, width: w, height: h};
+      var mask = {hard: pred2.slice()};
+      internal.addSignatureShadows(mask, image2, valid, pred2, cells, t2, region, [fitted], w, h, 8);
+      var nMissed = 0, nFound = 0;
+      for (i = 0; i < N; i++) {
+        if (missed2[i]) nMissed++;
+        if (missed2[i] && mask.hard[i]) nFound++;
+      }
+      assert(nMissed > 0);
+      assert(nFound >= nMissed * 0.9, nFound + ' of ' + nMissed);
+    });
   });
 
   describe('getAdjacentPixels()', function () {
