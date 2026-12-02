@@ -52,7 +52,7 @@ There are two ways to get started.
 
    When `-fetch` is run, it downloads data for the area covered by the map frame and reprojects it to the frame's projection. The result should look something like this:
 
-   ![A fetched elevation raster of a river canyon, drawn in grayscale inside a map frame](/docs/images/shaded-relief-fetch-dem.png)
+   ![A fetched elevation raster of a river canyon, drawn in grayscale inside a map frame](/docs/images/shaded-relief-fetch-dem.jpg)
 
 **Choosing an elevation source.** Run `-fetch sources` to see the full list. Many sources require attribution, and `-fetch` prints the credit to use.
 
@@ -94,7 +94,7 @@ The panel makes opaque hillshades. For a transparent hillshade, with translucent
 #### Light
 
 - **Azimuth** is the direction of the main light source, in degrees clockwise from north. The default of 315° (northwest) lights the map from the upper left, which is the usual convention.
-- **Altitude** is the angle of the light above the horizon (default 45°, a common convention). Mapshaper's hillshade function doesn't cast shadows. Altitude changes the tones of slopes rather than the length of shadows.
+- **Altitude** is the angle of the light above the horizon (default 45°, a common convention).
 - **Lighting** sets the fill light. **Hard** uses the main light alone, **Balanced** (the default) adds fainter fill lights around it, and **Soft** adds still more.
 
 #### Colors
@@ -117,6 +117,7 @@ The hillshade's tones run from a **Shadow** color through a **Base** color, whic
 - **High relief** darkens valleys, canyons and other places with a restricted view of the sky, adding depth to the image.
 - **Low relief** controls the prominence of subtle terrain relative to major landforms.
 - **Texture** adds [*texture shading*](https://www.textureshading.com/Home.html), which emphasizes the pattern of ridges and valleys in uneven terrain.
+- **Shadows** adds cast shadows. The slider sets their length as a multiple of the length of real shadows, which lengthen as **Altitude** decreases and **Exaggeration** increases.
 - **Aerial** reduces contrast at low elevations, so that lowlands fade and high mountains stand out.
 
 ## Blend a hillshade with imagery
