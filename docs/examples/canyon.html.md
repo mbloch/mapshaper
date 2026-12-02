@@ -40,4 +40,8 @@ Difficulty: easy
 
 ![Imagery blended with the hillshade](/docs/examples/data/canyon6.jpg)
 
+Another style of shaded relief, made with a lower sun angle and cast shadows:
+
+![Another style of shaded relief](/docs/images/canyon7.jpg)
+
 For details on each step, see the [Shaded relief](/docs/guides/shaded-relief.html.md) guide.
