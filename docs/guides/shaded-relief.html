@@ -83,7 +83,7 @@
 <pre><code class="hljs language-bash">-fetch mapterhorn
 </code></pre>
 <p>When <code>-fetch</code> is run, it downloads data for the area covered by the map frame and reprojects it to the frame&#39;s projection. The result should look something like this:</p>
-<p><img src="/docs/images/shaded-relief-fetch-dem.png" alt="A fetched elevation raster of a river canyon, drawn in grayscale inside a map frame"></p>
+<p><img src="/docs/images/shaded-relief-fetch-dem.jpg" alt="A fetched elevation raster of a river canyon, drawn in grayscale inside a map frame"></p>
 </li>
 </ol>
 <p><strong>Choosing an elevation source.</strong> Run <code>-fetch sources</code> to see the full list. Many sources require attribution, and <code>-fetch</code> prints the credit to use.</p>
@@ -152,7 +152,7 @@
 <h4 id="light">Light</h4>
 <ul>
 <li><strong>Azimuth</strong> is the direction of the main light source, in degrees clockwise from north. The default of 315° (northwest) lights the map from the upper left, which is the usual convention.</li>
-<li><strong>Altitude</strong> is the angle of the light above the horizon (default 45°, a common convention). Mapshaper&#39;s hillshade function doesn&#39;t cast shadows. Altitude changes the tones of slopes rather than the length of shadows.</li>
+<li><strong>Altitude</strong> is the angle of the light above the horizon (default 45°, a common convention).</li>
 <li><strong>Lighting</strong> sets the fill light. <strong>Hard</strong> uses the main light alone, <strong>Balanced</strong> (the default) adds fainter fill lights around it, and <strong>Soft</strong> adds still more.</li>
 </ul>
 <h4 id="colors">Colors</h4>
@@ -170,6 +170,7 @@
 <li><strong>High relief</strong> darkens valleys, canyons and other places with a restricted view of the sky, adding depth to the image.</li>
 <li><strong>Low relief</strong> controls the prominence of subtle terrain relative to major landforms.</li>
 <li><strong>Texture</strong> adds <a href="https://www.textureshading.com/Home.html"><em>texture shading</em></a>, which emphasizes the pattern of ridges and valleys in uneven terrain.</li>
+<li><strong>Shadows</strong> adds cast shadows. The slider sets their length as a multiple of the length of real shadows, which lengthen as <strong>Altitude</strong> decreases and <strong>Exaggeration</strong> increases.</li>
 <li><strong>Aerial</strong> reduces contrast at low elevations, so that lowlands fade and high mountains stand out.</li>
 </ul>
 <h2 id="blend-a-hillshade-with-imagery">Blend a hillshade with imagery</h2>
