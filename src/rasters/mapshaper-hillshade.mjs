@@ -1015,7 +1015,9 @@ function getSkySamples(dirs, steps) {
 // sun too. Slopes facing away from the sun have little of either to lose, and
 // terrain in shadow keeps the light of the sky, which @ambient lowers in
 // valleys. Blocking only the sun's light left the terrain in shadow lit from
-// the side of the sun, so it didn't read as shadow.
+// the side of the sun, so it didn't read as shadow. Only a positive tilt is
+// blocked: the negative tilt of a slope facing away from the sun is light it
+// doesn't get, and scaling it down made those slopes lighter in shadow.
 // Pixels outside @mask see the whole sky, as flat open ground does, and so do
 // all pixels if @sky is null; in shadow they lose @strength of the sun's
 // light. Written to @shade.
@@ -1032,7 +1034,7 @@ export function combineAmbientLight(shade, sky, mask, ambient, azimuth, shadow, 
   var tiltEast = SKY_TILT * Math.sin(azimuth * Math.PI / 180);
   var tiltNorth = SKY_TILT * Math.cos(azimuth * Math.PI / 180);
   var sun = (1 - SKY_SHARE) * (sunScale > 0 ? sunScale : 1);
-  var open, east, north, lit;
+  var open, east, north, lit, tilt;
   if (sky) {
     open = sky.sky;
     east = sky.skyEast;
@@ -1040,12 +1042,13 @@ export function combineAmbientLight(shade, sky, mask, ambient, azimuth, shadow, 
   }
   for (var i = 0; i < shade.length; i++) {
     lit = shadow && shadow[i] > 0 ? 1 - strength * shadow[i] : 1;
-    if (mask && !mask[i]) {
+    if (mask && !mask[i] || !sky) {
       shade[i] = sun * shade[i] * lit + SKY_SHARE;
       continue;
     }
-    shade[i] = sun * shade[i] * lit + SKY_SHARE * (sky ?
-      Math.max(0, Math.pow(Math.min(1, open[i]), power) + lit * (tiltEast * east[i] + tiltNorth * north[i])) : 1);
+    tilt = tiltEast * east[i] + tiltNorth * north[i];
+    if (tilt > 0) tilt *= lit;
+    shade[i] = sun * shade[i] * lit + SKY_SHARE * Math.max(0, Math.pow(Math.min(1, open[i]), power) + tilt);
   }
   return shade;
 }

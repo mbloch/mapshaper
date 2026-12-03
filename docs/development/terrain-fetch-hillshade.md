@@ -822,10 +822,15 @@ Shading is light from the lights of `lighting=` plus light from the sky,
 as a share of the light on flat open ground (`combineAmbientLight()`):
 
 ```
-light = 0.55 * shade * lit + 0.45 * max(0, sky^(2 * ambient) + lit * 0.6 * skyTilt)
+light = 0.55 * shade * lit + 0.45 * max(0, sky^(2 * ambient) + tilt)
+tilt = 0.6 * skyTilt * (skyTilt > 0 ? lit : 1)
 ```
 
-where `lit` is 1 outside cast shadows (see `shadows=`, below).
+where `lit` is 1 outside cast shadows (see `shadows=`, below). A cast shadow
+blocks the sky's tilt only on slopes facing the light. On a slope facing
+away, the tilt is negative, the light of the bright sky toward the sun that
+the slope doesn't see; scaling it by `lit` too (through v0.8.17) made the
+darkest slopes lighter in shadow than out of it.
 
 `sky` is the cosine-weighted share of the sky a pixel sees above its
 horizon, in 16 directions, at steps that grow to 38 pixels within a

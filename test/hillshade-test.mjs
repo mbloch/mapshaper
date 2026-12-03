@@ -980,6 +980,12 @@ describe('mapshaper-hillshade.mjs', function () {
       assert(light(1, 1, 0.5, {shadow: 1, strength: 0.8}) > light(1, 1, 0.5, full));
     })
 
+    it('cast shadows never lighten a slope facing away from the sun', function () {
+      var away = {east: -0.3};
+      assert(Math.abs(light(0, 0.9, 0.5, Object.assign({shadow: 1, strength: 1}, away)) - light(0, 0.9, 0.5, away)) < 1e-6);
+      assert(light(0.2, 0.9, 0.5, Object.assign({shadow: 0.5, strength: 1}, away)) < light(0.2, 0.9, 0.5, away));
+    })
+
     it('outside the mask, shadows block only the sun\'s share of the light of flat open ground', function () {
       var mask = new Uint8Array(1);
       var sea = light(1, 0.5, 0.5, {mask: mask, shadow: 1, strength: 1});
