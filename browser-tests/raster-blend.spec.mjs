@@ -11,34 +11,33 @@ test('the blend panel previews a hillshade on a raster and applies -blend, as on
   var plain, blended, stronger;
   await loadFixture(page);
   await runCommand(page, '-hillshade target=' + LAYER + ' name=relief +');
-  await selectLayer(page, LAYER);
-  // a DEM displayed in gray is data, not something to blend into
+  // a DEM displayed in gray is data, not something to blend into, so the
+  // hillshade has nothing to blend with
   await openLayersPanel(page);
-  await openLayerMenu(page, LAYER);
-  await expect(page.locator('.contextmenu-item').filter({hasText: 'color palette'})).toHaveCount(1);
-  await expect(page.locator('.contextmenu-item').filter({hasText: 'blend hillshade'})).toHaveCount(0);
+  await openLayerMenu(page, 'relief');
+  await expect(page.locator('.contextmenu-item').filter({hasText: /^blend$/})).toHaveCount(0);
   await page.keyboard.press('Escape');
   // with a palette, it's a hypsometric tint
   await runCommand(page, '-classify band1 colors=Greens classes=5 target=' + LAYER);
-  await selectLayer(page, LAYER);
-  await expect.poll(function() { return getActiveLayerName(page); }).toBe(LAYER);
+  await selectLayer(page, 'relief');
+  await expect.poll(function() { return getActiveLayerName(page); }).toBe('relief');
   await page.evaluate(function() {
     window.mapshaper.undoTest.clearUndoHistory();
   });
   plain = await readMapColors(page);
 
-  // opened from the layer menu, which offers it on the tinted DEM but not on
-  // the hillshade
-  await openLayersPanel(page);
-  await openLayerMenu(page, 'relief');
-  await expect(page.locator('.contextmenu-item').filter({hasText: 'blend hillshade'})).toHaveCount(0);
-  await page.keyboard.press('Escape'); // closes the menu, and the layers panel
+  // opened from the layer menu, which offers it on the hillshade but not on
+  // the tinted DEM
   await openLayersPanel(page);
   await openLayerMenu(page, LAYER);
-  await page.locator('.contextmenu-item').filter({hasText: 'blend hillshade'}).click();
+  await expect(page.locator('.contextmenu-item').filter({hasText: /^blend$/})).toHaveCount(0);
+  await page.keyboard.press('Escape'); // closes the menu, and the layers panel
+  await openLayersPanel(page);
+  await openLayerMenu(page, 'relief');
+  await page.locator('.contextmenu-item').filter({hasText: /^blend$/}).click();
   await expect(panel).toBeVisible();
   expect(await getMode(page)).toBe('blend');
-  await expect(panel.getByLabel('Hillshade layer').locator('option:checked')).toHaveText('relief');
+  await expect(panel.getByLabel('Layer to blend with').locator('option:checked')).toHaveText(LAYER);
   await expect.poll(function() {
     return readMapColors(page).then(function(colors) { return colors.join() != plain.join(); });
   }).toBe(true);
@@ -65,7 +64,7 @@ test('the blend panel previews a hillshade on a raster and applies -blend, as on
   var blendCommands = (await getSessionCommands(page)).filter(function(cmd) {
     return /^-blend/.test(cmd);
   });
-  expect(blendCommands).toEqual(['-blend source=relief strength=1.5,1 shadow-color=#2a2550']);
+  expect(blendCommands).toEqual(['-blend source=relief target=' + LAYER + ' strength=1.5,1 shadow-color=#2a2550']);
   await expect.poll(function() {
     return readMapColors(page).then(function(colors) { return colors.join(); });
   }).toBe(stronger.join());
@@ -74,6 +73,7 @@ test('the blend panel previews a hillshade on a raster and applies -blend, as on
   expect(await layerExists(page, 'relief')).toBe(true);
 
   // the hillshade can be kept
+  await selectLayer(page, 'relief');
   await page.evaluate(function() {
     window.mapshaper.undoTest.setInteractionMode('blend');
   });
@@ -81,7 +81,7 @@ test('the blend panel previews a hillshade on a raster and applies -blend, as on
   await panel.getByRole('button', {name: 'Apply'}).click();
   await expect.poll(function() {
     return getSessionCommands(page).then(function(cmds) { return cmds[cmds.length - 1]; });
-  }).toBe('-blend source=relief keep-source');
+  }).toBe('-blend source=relief target=' + LAYER + ' keep-source');
   expect(await layerExists(page, 'relief')).toBe(true);
   expect(errors).toEqual([]);
 });
@@ -94,17 +94,18 @@ test('the blend panel blends a hillshade with a polygon layer, as an overlay or 
   await runCommand(page, '-hillshade target=' + LAYER + ' name=relief +');
   await runCommand(page, '-rectangle source=relief name=cells');
   await runCommand(page, '-each \'fill = "#b5d29b"\' target=cells');
-  await selectLayer(page, 'cells');
-  await expect.poll(function() { return getActiveLayerName(page); }).toBe('cells');
+  await selectLayer(page, 'relief');
+  await expect.poll(function() { return getActiveLayerName(page); }).toBe('relief');
   await page.evaluate(function() {
     window.mapshaper.undoTest.clearUndoHistory();
   });
   plain = await readMapColors(page);
 
   await openLayersPanel(page);
-  await openLayerMenu(page, 'cells');
-  await page.locator('.contextmenu-item').filter({hasText: 'blend hillshade'}).click();
+  await openLayerMenu(page, 'relief');
+  await page.locator('.contextmenu-item').filter({hasText: /^blend$/}).click();
   await expect(panel).toBeVisible();
+  await expect(panel.getByLabel('Layer to blend with').locator('option:checked')).toHaveText('cells');
   await expect(panel.getByRole('button', {name: 'Overlay'})).toHaveClass(/selected/);
   // the polygons are drawn for the preview, which then replaces the hillshade
   await expect.poll(function() {
@@ -116,13 +117,14 @@ test('the blend panel blends a hillshade with a polygon layer, as an overlay or 
   await expect(panel).toBeHidden();
   await expect.poll(function() {
     return getSessionCommands(page).then(function(cmds) { return cmds[cmds.length - 1]; });
-  }).toBe('-blend source=relief overlay');
+  }).toBe('-blend source=relief target=cells overlay');
   expect(await layerExists(page, 'cells')).toBe(true);
   expect(await layerExists(page, 'relief')).toBe(true);
   await undo(page);
-  expect(await getSessionCommands(page)).not.toContain('-blend source=relief overlay');
+  expect(await getSessionCommands(page)).not.toContain('-blend source=relief target=cells overlay');
 
   // an image, named after the polygons, replaces them and the hillshade
+  await selectLayer(page, 'relief');
   await page.evaluate(function() {
     window.mapshaper.undoTest.setInteractionMode('blend');
   });
@@ -130,7 +132,7 @@ test('the blend panel blends a hillshade with a polygon layer, as an overlay or 
   await panel.getByRole('button', {name: 'Apply'}).click();
   await expect.poll(function() {
     return getSessionCommands(page).then(function(cmds) { return cmds[cmds.length - 1]; });
-  }).toBe('-blend source=relief');
+  }).toBe('-blend source=relief target=cells');
   expect(await getGeometryType(page, 'cells')).toBe(null);
   expect(await layerExists(page, 'relief')).toBe(false);
   await undo(page);

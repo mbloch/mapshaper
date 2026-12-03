@@ -36,7 +36,7 @@ Difficulty: easy
 
 ![Imagery with adjusted colors](/docs/images/canyon4.jpg)
 
-7. Blend the hillshade with the imagery using the **blend hillshade** panel.
+7. Blend the hillshade with the imagery: choose **blend** from the hillshade layer's menu, and the imagery under **Blend with**.
 
 ![Imagery blended with the hillshade](/docs/examples/data/canyon6.jpg)
 

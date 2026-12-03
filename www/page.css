@@ -5881,8 +5881,8 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 	margin-top: 8px;
 }
 
-/* Blend panel (gui-raster-blend-tool.mjs): the hillshade menu lines up with
-   the sliders under it */
+/* Blend controls (gui-hillshade-blend-controls.mjs): the Blend with menu
+   lines up with the sliders under it */
 .label-style-panel .raster-blend-source-row {
 	display: flex;
 	align-items: center;
@@ -5931,13 +5931,6 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 	font-size: 11px;
 	line-height: 1.3;
 	color: #555;
-}
-
-/* The checkbox's caption is on the baseline of the buttons' text: the row
-   aligns baselines, and the label's baseline is its caption's, since the
-   checkbox, centered, doesn't take part */
-.raster-blend-panel .raster-tone-buttons {
-	align-items: baseline;
 }
 
 .raster-blend-keep-label {
@@ -6043,12 +6036,13 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 	to { transform: rotate(360deg); }
 }
 
-.raster-hillshade-panel .raster-tone-buttons {
+.raster-hillshade-panel .raster-tone-buttons,
+.raster-blend-panel .raster-tone-buttons {
 	align-items: flex-end;
 }
 
 /* The Keep checkboxes, stacked to the left of the buttons */
-.raster-hillshade-keep-group {
+.raster-keep-group {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -6058,7 +6052,7 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 	margin-bottom: 2px;
 }
 
-.raster-hillshade-keep-group .raster-blend-keep-label {
+.raster-keep-group .raster-blend-keep-label {
 	margin: 0;
 }
 

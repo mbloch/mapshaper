@@ -188,7 +188,7 @@ export function ContextMenu(parentArg) {
      addMenuItem('hillshade', e.hillshadeLayer, '');
     }
     if (e.blendLayer) {
-     addMenuItem('blend hillshade', e.blendLayer, '');
+     addMenuItem('blend', e.blendLayer, '');
     }
     if (e.zoomToLayer) {
      addMenuItem('zoom to layer', e.zoomToLayer, '');

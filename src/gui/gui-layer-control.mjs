@@ -748,7 +748,8 @@ export function LayerControl(gui) {
       }
     }
 
-    // The blend panel acts on the active layer, as it does from the arrow menu
+    // The blend panel acts on the active layer (a hillshade), as it does from
+    // the arrow menu
     function blendLayer() {
       var target = findLayerById(id);
       if (!target) return;

@@ -137,7 +137,7 @@ export function HillshadeTool(gui) {
 
     btnRow = El('div').addClass('label-style-row label-panel-button-row raster-tone-buttons').appendTo(panel);
     // Keep elevation, and Keep hillshade under it when blending
-    keepGroup = El('div').addClass('raster-hillshade-keep-group').appendTo(btnRow);
+    keepGroup = El('div').addClass('raster-keep-group').appendTo(btnRow);
     keepLabel = El('label').addClass('raster-blend-keep-label').appendTo(keepGroup);
     keepCheckbox = El('input').attr('type', 'checkbox').appendTo(keepLabel)
       .on('change', releaseFocus);

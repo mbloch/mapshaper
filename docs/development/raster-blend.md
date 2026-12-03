@@ -535,16 +535,23 @@ rounding of the alpha channel.
   which renders the layers with the SVG exporter at the grid's pixel size
   (`svg_image_size`) and rasterizes them (`rasterizeSVGPixels()`; resvg's
   premultiplied pixels are converted back).
-- GUI: the "blend hillshade" mode (`src/gui/gui-raster-blend-tool.mjs`),
-  offered on rasters displayed in color: color imagery, and data rasters
-  with a palette, such as a hypsometric tint (`rasterIsBlendTarget()`). A
-  data raster displayed in gray, such as a DEM before it gets a palette,
-  isn't offered it, though `-blend` will blend one as displayed. The panel is
-  modeled on the Color & tone panel: a menu of hillshade layers in the
-  target's frame (`gui-blend-sources.mjs`; layers made by -hillshade, or
-  gray 8-bit rasters from elsewhere, as `rasterLooksLikeHillshade()`
-  decides, leaving out those -blend would stop on)
-  and a Shadows and a Highlights section, each with sliders for its half
+- GUI: the "blend" mode (`src/gui/gui-raster-blend-tool.mjs`), offered on
+  hillshades (layers made by -hillshade, or gray 8-bit rasters from
+  elsewhere, as `rasterLooksLikeHillshade()` decides) that have a layer to
+  blend with, in the same way the hillshade panel blends as it makes a
+  hillshade: the hillshade is the layer the panel is opened on, and its
+  "Blend with" menu chooses the target. The two panels share their blend
+  controls (`gui-hillshade-blend-controls.mjs`). The menu lists the layers
+  in the hillshade's frame that -blend wouldn't stop on
+  (`getBlendTargetLayers()` in `gui-blend-sources.mjs`): rasters displayed
+  in color, i.e. color imagery and data rasters with a palette, such as a
+  hypsometric tint (`rasterIsBlendTarget()`), including earlier blend
+  output but not an overlay, and polygon layers (below). A data raster
+  displayed in gray, such as a DEM before it gets a palette, isn't listed,
+  though `-blend` will blend one as displayed. The first layer is chosen,
+  or the one chosen last time, if it's there. Until v0.8.18 the mode was
+  "blend hillshade", offered on the target, with a menu of hillshades.
+  Below the menu are a Shadows and a Highlights section, each with sliders for its half
   of `strength=` and `chroma=` and a color for `shadow-color=` or
   `highlight-color=` (`gui-blend-settings.mjs`). A color starts as the
   hillshade's own and is written only once it differs; `base-color=` is
@@ -557,18 +564,18 @@ rounding of the alpha channel.
   (`www/blend-worker.js`, `runBlendPixelTask()`), and the map keeps the last
   image until they're done. The hillshade panel can also blend as it makes the hillshade (see
   terrain-fetch-hillshade.md, "Blending as the hillshade is made"). Apply
-  commits a `-blend` command, which replaces the target and removes the
-  hillshade, as on the command line, unless "Keep hillshade" is checked
-  (`keep-source`). No preview where the map is
+  commits a `-blend` command with the target as `target=`, which replaces
+  the target and removes the hillshade, as on the command line, unless
+  "Keep hillshade" is checked (`keep-source`). No preview where the map is
   reprojected. Because blending in place compounds, adjusting a blend means
   undoing it rather than blending its own output again.
-- The panel is also offered on polygon layers (`blendTargetIsDrawn()`),
-  but not on a frame or on a layer without styles of its own, which would
-  draw nothing or plain black (`drawnLayerIsBlendable()`). It has an Output row: Overlay (the default, which adds `overlay` and keeps
-  the polygons) or Image (which replaces them), and a "Clip to polygons"
-  checkbox, which adds `clip`. The target is the active
-  layer alone, so the command needs no `target=`. For the preview, the
-  layer is drawn once per hillshade with `drawLayersOnGrid()`, over the
+- The menu also lists polygon layers, but not a frame or a layer without
+  styles of its own, which would draw nothing or plain black
+  (`drawnLayerIsBlendable()`). With one chosen, the panel has an Output
+  row: Overlay (the default, which adds `overlay` and keeps the polygons)
+  or Image (which replaces them), and a "Clip to polygons" checkbox, which
+  adds `clip`. For the preview, the
+  layer is drawn once per opening of the panel with `drawLayersOnGrid()`, over the
   hillshade's extent on a grid of about 4 megapixels
   (`drawBlendTarget()`), at the scale `-blend` would use
   (`getDrawingScale()`). The map then draws the overlay or the blended

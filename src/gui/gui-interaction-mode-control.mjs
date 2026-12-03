@@ -38,13 +38,13 @@ export function InteractionMode(gui) {
     // With no data, the layer panel's links are the way into the editing
     // tools, so the menu offers only the tools that need no layer
     empty: ['box', 'ruler'],
-    polygons: ['info', 'polygon_style', 'blend', 'selection', 'box', 'ruler'],
-    rectangles: ['info', 'selection', 'polygon_style', 'rectangles', 'blend', 'box', 'ruler'],
+    polygons: ['info', 'polygon_style', 'selection', 'box', 'ruler'],
+    rectangles: ['info', 'selection', 'polygon_style', 'rectangles', 'box', 'ruler'],
     lines: ['info', 'line_style', 'snip_lines', 'selection', 'box', 'ruler'],
     table: ['info', 'selection'],
-    // 'blend' is offered only where there is a hillshade to blend, and not on
-    // a hillshade (see blendIsAvailable()), and 'hillshade' only on a raster
-    // that can be shaded as terrain (see getRasterModes())
+    // 'blend' is offered only on a hillshade with a layer to blend it with
+    // (see blendIsAvailable()), and 'hillshade' only on a raster that can be
+    // shaded as terrain (see getRasterModes())
     raster: ['hillshade', 'blend', 'box', 'ruler'],
     // an RGB image, which -tone can adjust
     image: ['tone', 'blend', 'box', 'ruler'],
@@ -88,7 +88,7 @@ export function InteractionMode(gui) {
     polygon_style: 'style/edit polygons',
     tone: 'adjust colors',
     palette: 'color palette',
-    blend: 'blend hillshade',
+    blend: 'blend',
     hillshade: 'hillshade',
     edit_points: 'style/edit points',
     edit_lines: 'draw lines',
@@ -305,8 +305,8 @@ export function InteractionMode(gui) {
       return menus.lines;
     }
     if (o.layer.geometry_type == 'polygon') {
-      return withoutUnavailableBlend(internal.layerOnlyHasRectangles(o.layer, o.dataset.arcs) ||
-        rectangleModeIsAvailable() ? menus.rectangles : menus.polygons, o.layer);
+      return internal.layerOnlyHasRectangles(o.layer, o.dataset.arcs) ||
+        rectangleModeIsAvailable() ? menus.rectangles : menus.polygons;
     }
 
     return menus.standard;

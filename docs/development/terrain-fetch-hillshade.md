@@ -1505,9 +1505,10 @@ and Low relief sliders are `high-relief=` and `low-relief=`.
 
 An opaque grayscale hillshade looks very different once it's blended, so
 the panel can blend while the hillshade is adjusted. Its "Blend with" menu
-lists the layers the blend panel could blend a hillshade into, in the
-elevation layer's frame (`getHillshadeBlendTargets()` in
-`gui-blend-sources.mjs`). With one chosen:
+lists the layers that the blend panel's menu would, in the elevation
+layer's frame, apart from blend output, which has been shaded already
+(`getHillshadeBlendTargets()` in `gui-blend-sources.mjs`). The blend panel,
+opened on a hillshade, has the same menu and controls. With one chosen:
 
 - The Colors section gives way to the blend panel's Shadows and Highlights
   sections, plus Output and Clip for a polygon layer, and a "Keep hillshade"

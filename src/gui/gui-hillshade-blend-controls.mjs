@@ -3,23 +3,29 @@ import { makeColorField, makePanelButton, makePanelSection } from './gui-panel-c
 import { ColorPicker, layerColorPresetRows, toSixDigitHex } from './gui-color-picker';
 import { formatLayerNameForDisplay } from './gui-layer-utils';
 import {
-  BLEND_OUTPUTS, BLEND_SECTIONS, BLEND_SLIDERS, getBlendColorSetting, getBlendOptionValues,
-  getDefaultBlendSettings, hexToRgb, roundBlendValue
+  BLEND_OUTPUTS, BLEND_SECTIONS, BLEND_SLIDERS, BLEND_TEST_SLIDERS, getBlendColorSetting,
+  getBlendOptionValues, getDefaultBlendSettings, hexToRgb, roundBlendValue
 } from './gui-blend-settings';
 
-// The hillshade panel's controls for blending the hillshade as it is made
-// (see gui-hillshade-tool.mjs): a menu of the layers to blend it with, and
-// once one is chosen, the blend panel's Shadows and Highlights sections (see
-// gui-blend-settings.mjs), which take the place of the Colors section, and
-// for a polygon layer, the Output and Clip settings.
+// The controls for blending a hillshade, which the blend panel (see
+// gui-raster-blend-tool.mjs) and the hillshade panel (see
+// gui-hillshade-tool.mjs, where they take the place of the Colors section)
+// share: a menu of the layers to blend it with, and once one is chosen, the
+// Shadows and Highlights sections (see gui-blend-settings.mjs), and for a
+// polygon layer, the Output and Clip settings.
 // @o.menuParent the element for the menu and the polygon settings
 // @o.sectionsParent the element for the Shadows and Highlights sections
 // @o.keepParent the element to add the Keep hillshade checkbox's label to
+// @o.allowNone false to leave out the menu's None, so that a layer is chosen
+//   whenever there is one
+// @o.testing add the sliders for -blend's hidden options (BLEND_TEST_SLIDERS)
 // @o.onTarget function(target), called when another layer is chosen
 // @o.onChange function(exact), called when a blend setting changes; exact
-//   as for the hillshade panel's settings
+//   is false while a slider or the color picker is being dragged
 // @o.releaseFocus function()
 export function HillshadeBlendControls(o) {
+  var allowNone = o.allowNone !== false;
+  var sliders = BLEND_SLIDERS.concat(o.testing ? BLEND_TEST_SLIDERS : []);
   var settings = getDefaultBlendSettings();
   var targets = []; // [{layer, dataset}], as offered by the menu
   var target = null;
@@ -30,12 +36,12 @@ export function HillshadeBlendControls(o) {
   var colorControls = {}; // section color -> {input, chit, picker}
   var outputButtons = {};
   var settingPicker = false; // the picker echoes the colors it is given to onPreview
-  var menuRow, select, outputRow, clipRow, clipCheckbox, sectionsEl, keepRow, keepCheckbox;
+  var menuRow, select, outputRow, clipRow, clipLabel, clipCheckbox, sectionsEl, keepRow, keepCheckbox;
 
   initControls();
 
   function initControls() {
-    var group, keepLabel;
+    var group;
     menuRow = El('div').addClass('label-style-row raster-blend-source-row').appendTo(o.menuParent);
     El('span').addClass('raster-tone-slider-label').appendTo(menuRow).text('Blend with');
     select = El('select').attr('aria-label', 'Layer to blend with').appendTo(menuRow)
@@ -45,7 +51,7 @@ export function HillshadeBlendControls(o) {
         o.releaseFocus();
         o.onTarget(target);
       });
-    outputRow = El('div').addClass('label-style-row raster-tone-slider-row raster-hillshade-button-row')
+    outputRow = El('div').addClass('label-style-row raster-tone-slider-row raster-hillshade-button-row raster-blend-output-row')
       .appendTo(o.menuParent);
     El('span').addClass('raster-tone-slider-label').appendTo(outputRow).text('Output');
     group = El('div').addClass('label-btn-group').appendTo(outputRow);
@@ -58,15 +64,15 @@ export function HillshadeBlendControls(o) {
       });
     });
     clipRow = El('div').addClass('label-style-row raster-blend-clip-row').appendTo(o.menuParent);
-    keepLabel = El('label').addClass('raster-blend-keep-label').appendTo(clipRow);
-    clipCheckbox = El('input').attr('type', 'checkbox').appendTo(keepLabel)
+    clipLabel = El('label').addClass('raster-blend-keep-label').appendTo(clipRow);
+    clipCheckbox = El('input').attr('type', 'checkbox').appendTo(clipLabel)
       .on('change', function() {
         o.releaseFocus();
         o.onChange(true);
       });
-    El('span').appendTo(keepLabel).text('Clip to polygons');
+    El('span').appendTo(clipLabel).text('Clip to polygons');
 
-    sectionsEl = El('div').appendTo(o.sectionsParent);
+    sectionsEl = El('div').addClass('raster-blend-sliders').appendTo(o.sectionsParent);
     BLEND_SECTIONS.forEach(function(section) {
       var el = makePanelSection(sectionsEl, section.title);
       BLEND_SLIDERS.filter(function(slider) {
@@ -76,6 +82,12 @@ export function HillshadeBlendControls(o) {
       });
       colorControls[section.color] = addColorRow(el, section);
     });
+    if (o.testing) {
+      group = makePanelSection(sectionsEl, 'Testing');
+      BLEND_TEST_SLIDERS.forEach(function(slider) {
+        controls[slider.name] = addSliderRow(group, slider, {title: 'Testing'});
+      });
+    }
 
     keepRow = El('label').addClass('raster-blend-keep-label').appendTo(o.keepParent);
     keepCheckbox = El('input').attr('type', 'checkbox').appendTo(keepRow)
@@ -204,16 +216,17 @@ export function HillshadeBlendControls(o) {
   }
 
   return {
-    // @list [{layer, dataset, self}]; @selected one of them, or null
+    // @list [{layer, dataset, self}]; @selected one of them, or null (the
+    // first one, without None)
     setTargets: function(list, selected) {
       targets = list;
       select.empty();
-      El('option').attr('value', '-1').text('None').appendTo(select);
+      if (allowNone) El('option').attr('value', '-1').text('None').appendTo(select);
       targets.forEach(function(t, i) {
         var name = formatLayerNameForDisplay(t.layer.name);
         El('option').attr('value', String(i)).text(t.self ? name + ' (this layer)' : name).appendTo(select);
       });
-      selectTarget(targets.indexOf(selected) > -1 ? selected : null);
+      selectTarget(targets.indexOf(selected) > -1 ? selected : allowNone ? null : targets[0] || null);
     },
     getTarget: function() {
       return target;
@@ -261,9 +274,33 @@ export function HillshadeBlendControls(o) {
       if (state && state.output) output = state.output;
       clipCheckbox.node().checked = !!(state && state.clip);
       keepCheckbox.node().checked = !!(state && state.keepHillshade);
-      BLEND_SLIDERS.forEach(updateSlider);
+      sliders.forEach(updateSlider);
       BLEND_SECTIONS.forEach(showColor);
       showOutput();
+    },
+    // Puts the sliders and colors back at their defaults, apart from the
+    // Testing sliders; the output and the checkboxes stay as they are
+    resetSettings: function() {
+      var prev = settings;
+      settings = getDefaultBlendSettings();
+      BLEND_TEST_SLIDERS.forEach(function(slider) {
+        settings[slider.name] = prev[slider.name];
+      });
+      sliders.forEach(updateSlider);
+      BLEND_SECTIONS.forEach(showColor);
+      showOutput();
+    },
+    // For a layer that can't be read as a hillshade
+    setEnabled: function(enabled) {
+      sectionsEl.classed('disabled', !enabled);
+      sliders.forEach(function(slider) {
+        controls[slider.name].input.node().disabled = !enabled;
+      });
+      BLEND_SECTIONS.forEach(function(section) {
+        colorControls[section.color].input.node().disabled = !enabled;
+      });
+      keepRow.classed('disabled', !enabled);
+      clipLabel.classed('disabled', !enabled);
     },
     hidePickers: hidePickers
   };

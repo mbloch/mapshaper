@@ -1,93 +1,87 @@
 import { internal } from './gui-core';
 import { layerHasDrawableStyle } from './gui-layer-styler';
 
-// The layers the blend panel offers as the hillshade to blend with @target:
-// hillshades (see rasterLooksLikeHillshade()) in the same frame as the target
-// (or unframed, like an unframed target), with layers made by -hillshade
-// first. Hillshades that -blend would stop on are left out: rotated grids,
-// and layers in a projection other than the target's.
+// The layers the blend panel offers to blend the hillshade @source with:
+// layers that -blend can blend a hillshade into (see layerIsBlendTarget()),
+// in the same frame as the hillshade (or unframed, like an unframed
+// hillshade), and in a projection that -blend accepts. Blend output can be
+// blended again (with a second hillshade, say), apart from an overlay, which
+// is a recolored hillshade.
 // Returns [{layer, dataset}]
-export function getBlendSourceLayers(model, target) {
-  var o = findLayer(model, target);
-  var frame;
+export function getBlendTargetLayers(model, source) {
+  var o = findLayer(model, source);
   if (!o) return [];
-  frame = getFrameDataset(model, o.dataset);
-  var layers = model.getLayers().filter(function(src) {
-    return src.layer != target && layerIsHillshade(src.layer) &&
-      getFrameDataset(model, src.dataset) == frame &&
-      blendCrsIsCompatible(o.dataset, src.dataset);
+  return findBlendTargets(model, o, function(t) {
+    return !isBlendOverlay(t.layer);
   });
-  return layers.filter(isMadeByHillshade).concat(layers.filter(function(src) {
-    return !isMadeByHillshade(src);
-  }));
 }
 
 // The layers the hillshade panel offers to blend the hillshade of @source (an
-// elevation layer) with as it is made: layers that the blend panel would
-// blend a hillshade with (see blendIsAvailable()), in the same frame, and in
-// a projection that -blend accepts. Blend output is left out, since it has
-// been shaded already. A tinted elevation layer comes first, as its own
-// target (self: true).
+// elevation layer) with as it is made: as for the blend panel, but with blend
+// output left out, since it has been shaded already. A tinted elevation
+// layer comes first, as its own target (self: true).
 // Returns [{layer, dataset, self}]
 export function getHillshadeBlendTargets(model, source) {
   var o = findLayer(model, source);
-  var frame, targets;
+  var targets;
   if (!o) return [];
-  frame = getFrameDataset(model, o.dataset);
-  targets = model.getLayers().filter(function(t) {
-    return t.layer != source && layerIsBlendTarget(t) &&
-      getFrameDataset(model, t.dataset) == frame &&
-      blendCrsIsCompatible(t.dataset, o.dataset);
+  targets = findBlendTargets(model, o, function(t) {
+    return !isBlendOutput(t.layer);
   });
-  if (layerIsBlendTarget(o)) {
+  if (layerIsBlendTarget(o) && !isBlendOutput(source)) {
     targets.unshift({layer: source, dataset: o.dataset, self: true});
   }
   return targets;
 }
 
+// Whether the blend panel has something to do on @lyr: a hillshade (see
+// rasterLooksLikeHillshade()) with a layer to blend it with
+export function blendIsAvailable(model, lyr) {
+  return !!lyr && layerIsHillshade(lyr) && getBlendTargetLayers(model, lyr).length > 0;
+}
+
+// @o {layer, dataset} of the hillshade, or of the elevation layer it is made from
+// @filter function({layer, dataset})
+function findBlendTargets(model, o, filter) {
+  var frame = getFrameDataset(model, o.dataset);
+  return model.getLayers().filter(function(t) {
+    return t.layer != o.layer && layerIsBlendTarget(t) && filter(t) &&
+      getFrameDataset(model, t.dataset) == frame &&
+      blendCrsIsCompatible(t.dataset, o.dataset);
+  });
+}
+
+// A raster displayed in color (see rasterIsBlendTarget()), or a styled
+// polygon layer (see drawnLayerIsBlendable())
 // @o {layer, dataset}
 function layerIsBlendTarget(o) {
   var lyr = o.layer;
-  var grid, params;
-  if (blendTargetIsDrawn(lyr)) return drawnLayerIsBlendable(o);
+  var grid;
+  if (lyr.geometry_type == 'polygon') return drawnLayerIsBlendable(o);
   grid = internal.layerHasRaster(lyr) ? internal.getRasterGrid(lyr.raster) : null;
   if (!grid || !grid.bbox || internal.rasterGridIsRotated(grid)) return false;
-  params = lyr.raster.derivation;
-  return internal.rasterIsBlendTarget(lyr.raster) && !(params && params.type == 'blend');
-}
-
-// Whether the blend panel has something to do on @lyr: a raster displayed in
-// color (see rasterIsBlendTarget()) that -blend can blend a hillshade with,
-// or a styled polygon layer (see drawnLayerIsBlendable()), with a hillshade
-// to blend
-export function blendIsAvailable(model, lyr) {
-  var grid, o;
-  if (blendTargetIsDrawn(lyr)) {
-    o = findLayer(model, lyr);
-    return !!o && drawnLayerIsBlendable(o) && getBlendSourceLayers(model, lyr).length > 0;
-  }
-  grid = lyr && internal.layerHasRaster(lyr) ? internal.getRasterGrid(lyr.raster) : null;
-  if (!grid || !grid.bbox || internal.rasterGridIsRotated(grid)) return false;
-  if (!internal.rasterIsBlendTarget(lyr.raster)) return false;
-  return getBlendSourceLayers(model, lyr).length > 0;
-}
-
-// A polygon layer, which -blend draws with its styles and blends as an image
-// (see cmd.blendDrawnLayers())
-export function blendTargetIsDrawn(lyr) {
-  return !!lyr && lyr.geometry_type == 'polygon';
+  return internal.rasterIsBlendTarget(lyr.raster);
 }
 
 // A polygon layer with styles of its own, which -blend draws as the map shows
-// them, and not a frame, which draws nothing
+// them (see cmd.blendDrawnLayers()), and not a frame, which draws nothing
 // @o {layer, dataset}
 function drawnLayerIsBlendable(o) {
   return layerHasDrawableStyle(o.layer) && !internal.isFrameLayer(o.layer, o.dataset.arcs);
 }
 
-function isMadeByHillshade(o) {
-  var params = o.layer.raster.derivation;
-  return !!params && params.type == 'hillshade';
+function getBlendDerivation(lyr) {
+  var params = internal.layerHasRaster(lyr) ? lyr.raster.derivation : null;
+  return params && params.type == 'blend' ? params : null;
+}
+
+function isBlendOutput(lyr) {
+  return !!getBlendDerivation(lyr);
+}
+
+function isBlendOverlay(lyr) {
+  var params = getBlendDerivation(lyr);
+  return !!params && !!params.overlay;
 }
 
 function findLayer(model, lyr) {

@@ -13,7 +13,7 @@ Mapshaper has a set of new tools for making shaded relief maps:
 - the `-deshadow` command removes shadows from aerial imagery
 - the **hillshade** UI panel and `-hillshade` command turn an elevation raster into a hillshade
 - the **adjust colors** panel and `-tone` command modify the colors and contrast of images
-- the **blend hillshade** panel and `-blend` command combine a hillshade with imagery and other layers
+- the **blend** panel and `-blend` command combine a hillshade with imagery and other layers
 - the **color palette** panel and `-classify` command create hypsometric tints
 - the `-resample`, `-blur` and `-smooth-terrain` commands change the resolution and level of detail of elevation data
 - the `-sharpen` command applies an unsharp mask to a hillshade or blended image.
@@ -99,7 +99,7 @@ The panel makes opaque hillshades. For a transparent hillshade, with translucent
 
 #### Colors
 
-The hillshade's tones run from a **Shadow** color through a **Base** color, which is the color of flat ground, to a **Highlight** color. By default, the shadow and highlight colors are *auto*: a darker shade and a lighter tint of the base color. To combine the hillshade with imagery or a tinted raster, use the **blend hillshade** panel (see [blend the hillshade with the image](#step-two-blend-the-hillshade-with-the-image)).
+The hillshade's tones run from a **Shadow** color through a **Base** color, which is the color of flat ground, to a **Highlight** color. By default, the shadow and highlight colors are *auto*: a darker shade and a lighter tint of the base color. To combine the hillshade with imagery or a tinted raster, use the **blend** panel (see [blend the hillshade with the image](#step-two-blend-the-hillshade-with-the-image)).
 
 **Making a colored hillshade.** You can use a hillshade with custom shadow, base and highlight colors as a simple background layer for a map. Picking a cool shadow color and a warm highlight color gives the shading a hand-painted look, especially when smoothing is added.
 
@@ -165,7 +165,9 @@ Most imagery benefits from color adjustment before blending. Select the imagery 
 
 ![A river canyon in three diagonal bands: a hillshade in the upper left, the blend of the hillshade with aerial imagery in the middle, and the aerial imagery alone in the lower right](/docs/images/shaded-relief-blend-result.jpg)
 
-To open the blending panel, select **blend hillshade** from the imagery layer's options menu. The menu item appears when there's a hillshade in the same map frame. The blending panel controls how the hillshade's shadows and highlights are combined with the image.
+To open the blending panel, select **blend** from the hillshade layer's options menu, and choose the imagery layer under **Blend with**. The menu item appears when there's a layer to blend with in the same map frame. The blending panel controls how the hillshade's shadows and highlights are combined with the image.
+
+You can also blend while you make the hillshade: the hillshade panel has the same **Blend with** menu, and once a layer is chosen, the same settings, in place of its **Colors** section.
 
 ![The Blend hillshade panel, with Strength, Chroma and Color settings for shadows and highlights, beside a preview of aerial imagery of rugged mountains with snowfields and lakes blended with a hillshade](/docs/images/shaded-relief-blend-panel.jpg)
 
@@ -189,7 +191,7 @@ A hillshade can also be blended with a layer of colored polygons.
 
 ![A geologic map of the Olympic Peninsula, Washington, with colored map units blended with a hillshade](/docs/images/shaded-relief-polygons.jpg)
 
-Start with a hillshade and a polygon layer in the same map frame (see [create a hillshade from the elevation layer](#step-two-create-a-hillshade-from-the-elevation-layer)). Select the polygon layer, choose **blend hillshade** from its options menu, and adjust the settings as in [blend the hillshade with the image](#step-two-blend-the-hillshade-with-the-image). For polygon layers the panel has two more settings:
+Start with a hillshade and a polygon layer in the same map frame (see [create a hillshade from the elevation layer](#step-two-create-a-hillshade-from-the-elevation-layer)). The polygons need colors of their own, which you can give them with the **style/edit polygons** panel. Select the hillshade layer, choose **blend** from its options menu, choose the polygon layer under **Blend with**, and adjust the settings as in [blend the hillshade with the image](#step-two-blend-the-hillshade-with-the-image). For polygon layers the panel has two more settings:
 
 - **Output** sets what the blend makes. **Overlay** keeps the polygons as vector shapes and replaces the hillshade with a transparent layer that gives the blended appearance when it is overlaid on the polygons. **Image** replaces the polygons with a blended image.
 - **Clip to polygons** removes the portion of the hillshade outside the polygons.
