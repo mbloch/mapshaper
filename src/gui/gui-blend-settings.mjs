@@ -27,9 +27,9 @@ export var BLEND_OUTPUTS = [
 ];
 
 export var BLEND_SLIDERS = [
-  {name: 'shadow_strength', label: 'Strength', option: 'strength', side: 0, min: 0, max: 1.5, value: 1},
+  {name: 'shadow_strength', label: 'Strength', option: 'strength', side: 0, min: 0, max: 2, value: 1},
   {name: 'shadow_chroma', label: 'Chroma', option: 'chroma', side: 0, min: 0, max: 1.5, value: 0.5},
-  {name: 'highlight_strength', label: 'Strength', option: 'strength', side: 1, min: 0, max: 1.5, value: 1},
+  {name: 'highlight_strength', label: 'Strength', option: 'strength', side: 1, min: 0, max: 2, value: 1},
   {name: 'highlight_chroma', label: 'Chroma', option: 'chroma', side: 1, min: 0, max: 1.5, value: 0.5}
 ];
 

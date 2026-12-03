@@ -1,6 +1,6 @@
 import { parseColor } from '../color/color-utils';
 import { DEFAULT_HIGHLIGHT_RATIO, DEFAULT_MAX_OPACITY, isOpaqueHillshade } from './mapshaper-hillshade';
-import { getOklchLightnessChroma, getOpaqueHillshadeStackingColors } from './mapshaper-raster-color';
+import { getAmbientDarkening, getOklchLightnessChroma, getOpaqueHillshadeStackingColors } from './mapshaper-raster-color';
 import { getRasterValidityMask } from './mapshaper-raster-grid';
 import { rasterGridDisplaysColor } from './mapshaper-raster-display-bands';
 import { getRasterGrid, renderRasterPreview } from './mapshaper-raster-utils';
@@ -13,8 +13,11 @@ var BLACK = {r: 0, g: 0, b: 0};
 var WHITE = {r: 255, g: 255, b: 255};
 
 // The opacities that the darkest and lightest tones of an opaque -hillshade
-// layer blend at: a transparent hillshade's, at its defaults
-var OPAQUE_MAX_SHADOW = DEFAULT_MAX_OPACITY;
+// layer blend at: a transparent hillshade's, at its defaults. Its shadows are
+// raised by the shading's darkening (the same at any high-relief= setting),
+// as -hillshade raises the default max-opacity= (the opaque ramp's shadow
+// color is darkened by the same share)
+var OPAQUE_MAX_SHADOW = Math.round(DEFAULT_MAX_OPACITY * (1 + getAmbientDarkening(0)) * 100) / 100;
 var OPAQUE_MAX_HIGHLIGHT = Math.min(1, DEFAULT_MAX_OPACITY * DEFAULT_HIGHLIGHT_RATIO);
 
 // A source not made by -hillshade is read as a transparent hillshade if at

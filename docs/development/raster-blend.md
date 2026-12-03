@@ -111,9 +111,12 @@ ground's color (`base_color`), so flat ground is no change at any
 altitude, as in a transparent hillshade, rather than the ramp's base, which
 under a high light made every plain a highlight. The tones are then
 given the opacities of a transparent hillshade with the default
-`max-opacity=` and `highlights=` (0.55 for both the darkest shadows and the
+`max-opacity=` and `highlights=` (0.59 for the darkest shadows, which is
+0.55 raised by the shading's darkening as in `-hillshade`, and 0.55 for the
 brightest highlights), so that the two styles blend alike, whatever the
-opaque hillshade's colors.
+opaque hillshade's colors. (Through v0.8.17 the shadows were read at 0.55,
+about 7% weaker than a transparent hillshade's, since the darkening was
+added to `max-opacity=` after this was written.)
 
 The colors stacked at those amounts are black and white, tinted by how the
 hillshade's shadow and highlight colors differ from plain ones of the same
@@ -123,10 +126,10 @@ ones (see `getHillshadeShadowColor()`), so they blend black and white,
 even with a colored base, and a hillshade with a beige base doesn't brown
 the image. A chosen bluish shadow color blends bluish shadows. The tint is
 the difference from the plain color divided by the amount of the deepest
-shadow or brightest highlight (0.55), which is the color stacking at that
+shadow or brightest highlight (0.59 or 0.55), which is the color stacking at that
 amount would need to make the difference, clipped to the sRGB range so that
 shadows stay dark and highlights light: `shadow-color=#2a3b5c` on `#d7d7d7`
-stacks `#00003c`, `#930606` stacks `#7f0000`
+stacks `#000038`, `#930606` stacks `#770000`
 (`getOpaqueHillshadeStackingColors()`). `-blend shadow-color=` and
 `highlight-color=` replace them, as for transparent hillshades. (Until
 v0.8.8, opaque hillshades always blended black and white.)
@@ -237,8 +240,9 @@ The output pixel has the lightness of the stacked result: the target with
 the shadow color at \(a_s\) or the highlight color at \(a_h\) on top,
 composited in sRGB as browsers and resvg do. `strength=` multiplies the
 amounts (default 1; 0 turns the shading off; above 1 strengthens it, with
-the amounts capped at 1). One hillshade can then be used at different
-strengths for different layers without re-running `-hillshade`.
+the amounts capped at 1; the GUI's sliders go to 2). One hillshade can then
+be used at different strengths for different layers without re-running
+`-hillshade`.
 
 Taking lightness from the stacked result keeps what "shadow" means over
 different colors: a shadow darkens a light field more, in absolute terms,

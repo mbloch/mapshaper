@@ -186,16 +186,16 @@ describe('mapshaper-blend.mjs', function () {
         {ramp: internal.getHillshadeColorRamp(stops)});
       var b = Array.from(internal.decodeOpaqueHillshadeShading(halfway, stops));
       assert.equal(a[0], 0);
-      assert(Math.abs(a[1] + 0.55) < 1e-6);
+      assert(Math.abs(a[1] + 0.59) < 1e-6);
       assert(Math.abs(a[2] - 0.55) < 1e-6);
       assert.equal(a[3], 0);
-      assert(Math.abs(b[0] + 0.275) < 0.01);
+      assert(Math.abs(b[0] + 0.295) < 0.01);
       assert(Math.abs(b[1] - 0.275) < 0.01);
       // texture= darkens past the shadow color
       var ramp = internal.getHillshadeColorRamp(stops);
       var deep = internal.writeHillshadeRgba(Float32Array.from([-1 - ramp.depth / 2]), null, 'opaque', {ramp: ramp});
       var c = internal.decodeOpaqueHillshadeShading(deep, stops)[0];
-      assert(Math.abs(c + 0.55 * (1 + ramp.depth / 2)) < 0.01, String(c));
+      assert(Math.abs(c + 0.59 * (1 + ramp.depth / 2)) < 0.01, String(c));
     });
   });
 
