@@ -2902,6 +2902,10 @@ export function getOptionParser() {
       // describe: 'share of direct light that cast shadows block, 0-1 (default is 0.55 + 0.2 * high-relief)',
       type: 'number'
     })
+    .option('shadow-softening', {
+      // describe: 'how fast the sun\'s disc widens across the light with longer shadows, which widens and fades them, 0-1 (default is 0.7; 0 keeps a round 1-degree disc)',
+      type: 'number'
+    })
     .option('aerial', {
       describe: 'aerial perspective: reduce contrast at low elevations, 0-1 (default is 0)',
       type: 'number'

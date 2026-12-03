@@ -87,7 +87,11 @@ export async function fetchTileMosaic(source, range, signal) {
     if (signal && signal.aborted) return;
     progress(meter.dot() + meter.update(Date.now() - t0, ++fetched / jobs.length));
     if (!tile) {
-      missing++;
+      if (!imagery && range.z <= source.sea_level_max_zoom) {
+        fillTile(0, tileSize, samples, width, (job.x - range.x0) * tileSize, (job.y - range.y0) * tileSize);
+      } else {
+        missing++;
+      }
       return;
     }
     if (tile.error) {
@@ -138,6 +142,13 @@ export function getTileUrl(source, z, x, y) {
 function copyTile(elev, tileSize, dest, destWidth, x0, y0) {
   for (var y = 0; y < tileSize; y++) {
     dest.set(elev.subarray(y * tileSize, (y + 1) * tileSize), (y0 + y) * destWidth + x0);
+  }
+}
+
+function fillTile(value, tileSize, dest, destWidth, x0, y0) {
+  for (var y = 0; y < tileSize; y++) {
+    var i = (y0 + y) * destWidth + x0;
+    dest.fill(value, i, i + tileSize);
   }
 }
 

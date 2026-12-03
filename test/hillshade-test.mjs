@@ -1121,6 +1121,77 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.equal(shadow[50 * w + 60], 0);
       assert.equal(shadow[50 * w + 61], 0);
     })
+
+    it('widen and fade with a sun\'s disc wider than it is high', function () {
+      var w2 = 401;
+      var tall = function(x, y) { return Math.abs(x - 50) <= 1 && Math.abs(y - 50) <= 1 ? 1000 : 0; };
+      var elev = makeElevation(w2, h, tall);
+      var cast = function(width) {
+        return internal.computeCastShadows(elev, null, w2, h, cells, cells, 270, 3, 1, width);
+      };
+      var round = cast(1), wide = cast(4);
+      var width = function(shadow, x) {
+        var n = 0;
+        for (var y = 0; y < h; y++) n += shadow[y * w2 + x] > 0.01 ? 1 : 0;
+        return n;
+      };
+      assert.deepEqual(cast(), round);
+      assert(width(wide, 250) > 2 * width(round, 250));
+      assert(wide[50 * w2 + 250] < round[50 * w2 + 250]);
+      // still crisp next to the pillar
+      assert.equal(wide[50 * w2 + 55], 1);
+    })
+
+    it('fade along the light over as much as they spread across it at their ends, evenly with the distance', function () {
+      // the light's slope is 1/3, so the wall's shadow is 300 m long
+      var t = Math.tan(10 * Math.PI / 180);
+      var end = 300 * (1 + t), start = end * (1 - 2 * t);
+      var shadow = internal.computeCastShadows(makeElevation(w, h, northSouthWall), null, w, h, cells, cells,
+        270, 3, 1, 10);
+      for (var px = 20; px <= 40; px++) {
+        var d = px * 10;
+        var expected = Math.max(0, Math.min(1, (end - d) / (end - start)));
+        assert(Math.abs(shadow[50 * w + 51 + px] - expected) < 1e-5, px + ' pixels');
+      }
+      // full until about 228 m, none after about 353 m
+      assert.equal(shadow[50 * w + 51 + 22], 1);
+      assert(shadow[50 * w + 51 + 23] < 1);
+      assert(shadow[50 * w + 51 + 35] > 0);
+      assert.equal(shadow[50 * w + 51 + 36], 0);
+    })
+
+    it('fade from the terrain that casts them under a disc at least half as wide as their length', function () {
+      var shadow = internal.computeCastShadows(makeElevation(w, h, northSouthWall), null, w, h, cells, cells,
+        270, 3, 1, 30);
+      var end = 300 * (1 + Math.tan(30 * Math.PI / 180));
+      [5, 20, 40].forEach(function(px) {
+        assert(Math.abs(shadow[50 * w + 51 + px] - (1 - px * 10 / end)) < 0.01, px + ' pixels');
+      });
+    })
+
+    it('get a sun\'s disc that widens with longer shadows, above the defaults', function () {
+      var near = function(a, b) { return Math.abs(a - b) < 1e-9; };
+      assert.equal(internal.getShadowDiscWidth(0.5, 0.5), 1);
+      assert.equal(internal.getShadowDiscWidth(1, 0.5), 1);
+      assert(near(internal.getShadowDiscWidth(16, 0.5), 4));
+      assert(near(internal.getShadowDiscWidth(16, 1), 16));
+      assert.equal(internal.getShadowDiscWidth(16, 0), 1);
+    })
+
+    it('-hillshade grows the disc with shadows= times the exaggeration relative to the automatic one', function () {
+      var disc = function(opts, metersPerPixel) {
+        return internal.getHillshadeShading(opts, {cells: {median: metersPerPixel || 1}, minElevation: null}).settings.shadowDiscWidth;
+      };
+      var near = function(a, b) { return Math.abs(a - b) < 1e-9; };
+      assert.equal(disc({shadows: 1}), 1);
+      assert(near(disc({shadows: 2, exaggeration: 2}), Math.pow(4, 0.7)));
+      assert(near(disc({shadows: 2, exaggeration: 2, shadow_softening: 1}), 4));
+      assert.equal(disc({shadows: 2, exaggeration: 2, shadow_softening: 0}), 1);
+      // an automatic exaggeration of 10
+      assert.equal(disc({shadows: 1}, 5000), 1);
+      assert(near(disc({shadows: 4, exaggeration: 10}, 5000), Math.pow(4, 0.7)));
+      assert.equal(disc({shadows: 0}), null);
+    })
   })
 
   describe('removeThinHighlights()', function () {
@@ -1630,6 +1701,8 @@ describe('mapshaper-hillshade.mjs', function () {
       await assert.rejects(runOnDataset(dem(), '-hillshade shadows=6'), /shadows/);
       await assert.rejects(runOnDataset(dem(), '-hillshade shadows=0.5 shadow-strength=2'), /shadow-strength/);
       await assert.rejects(runOnDataset(dem(), '-hillshade shadow-strength=0.5'), /requires shadows/);
+      await assert.rejects(runOnDataset(dem(), '-hillshade shadows=0.5 shadow-softening=2'), /shadow-softening/);
+      await assert.rejects(runOnDataset(dem(), '-hillshade shadow-softening=0.5'), /requires shadows/);
       await assert.rejects(runOnDataset(dem(), '-hillshade aerial=-1'), /aerial/);
       await assert.rejects(runOnDataset(dem(), '-hillshade smoothing=bogus'), /smoothing/);
     })

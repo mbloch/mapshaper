@@ -51,6 +51,9 @@ var PRESETS = {
     // Zooms 13-17 only cover areas with high-resolution national data;
     // elsewhere they are missing, so they are only used if requested with zoom=
     auto_max_zoom: 12,
+    // Up to zoom 12, missing tiles are open ocean (the server skips some
+    // ocean tiles and shows the rest at elevation 0)
+    sea_level_max_zoom: 12,
     attribution: '© Mapterhorn',
     license: 'Open data from various sources, most of which require attribution.',
     info: 'https://mapterhorn.com/attribution'

@@ -20,8 +20,10 @@ import {
   getHillshadeMaxShade,
   getLightingSchemeNames,
   getOpaqueShadeScale,
+  getShadowDiscWidth,
   getShadowLengthRatio,
   getShadowStrength,
+  DEFAULT_SHADOW_SOFTENING,
   getTextureGainSlope,
   MAX_SHADOWS,
   getTextureMaxScale,
@@ -196,6 +198,7 @@ export function getHillshadeShading(opts, terrain) {
   var setup = getHillshadeToneSetup(opts, style);
   var ambient = setup.ambient, toneOpts = setup.toneOpts;
   var lowRelief = opts.low_relief >= 0 ? opts.low_relief : DEFAULT_LOW_RELIEF;
+  var autoExaggeration = getAutoExaggeration(terrain.cells.median);
   var stops = null, colors, flat, exaggeration, params;
   colors = {
     shadow: readToneColor(opts.shadow_color, 'shadow-color'),
@@ -209,7 +212,7 @@ export function getHillshadeShading(opts, terrain) {
     colors.ramp = getHillshadeColorRamp(stops);
     toneOpts.basePosition = getHillshadeBasePosition(stops);
   }
-  exaggeration = opts.exaggeration > 0 ? opts.exaggeration : getAutoExaggeration(terrain.cells.median);
+  exaggeration = opts.exaggeration > 0 ? opts.exaggeration : autoExaggeration;
   params = Object.assign({opaque: style == 'opaque', azimuth: setup.azimuth, altitude: setup.altitude,
     lighting: setup.lighting, exaggeration: exaggeration,
     max_opacity: stops ? null : toneOpts.maxOpacity,
@@ -233,6 +236,7 @@ export function getHillshadeShading(opts, terrain) {
     texture_curve: opts.texture > 0 ? opts.texture_curve || DEFAULT_TEXTURE_CURVE : null,
     shadows: opts.shadows || 0,
     shadow_strength: opts.shadows > 0 ? (opts.shadow_strength >= 0 ? opts.shadow_strength : getShadowStrength(ambient)) : null,
+    shadow_softening: opts.shadows > 0 ? (opts.shadow_softening >= 0 ? opts.shadow_softening : DEFAULT_SHADOW_SOFTENING) : null,
     aerial: opts.aerial || 0,
     band: opts.band || null});
   return {
@@ -253,9 +257,11 @@ export function getHillshadeShading(opts, terrain) {
       textureHighlights: params.texture_highlights,
       textureCurve: params.texture_curve,
       textureMaxScale: opts.texture > 0 ? getTextureMaxScale(terrain.grid.width, terrain.grid.height) : null,
-      textureGainSlope: opts.texture > 0 ? getTextureGainSlope(getAutoExaggeration(terrain.cells.median)) : null,
+      textureGainSlope: opts.texture > 0 ? getTextureGainSlope(autoExaggeration) : null,
       shadows: params.shadows,
       shadowLength: params.shadows > 0 ? getShadowLengthRatio(params.shadows, setup.altitude) : null,
+      shadowDiscWidth: params.shadows > 0 ? getShadowDiscWidth(params.shadows * exaggeration / autoExaggeration,
+        params.shadow_softening) : null,
       shadowStrength: params.shadow_strength,
       minElevation: terrain.minElevation,
       style: style,
@@ -547,6 +553,12 @@ function validateHillshadeGrid(grid, opts) {
   }
   if (opts.shadow_strength != null && !(opts.shadows > 0)) {
     stop('shadow-strength= requires shadows=');
+  }
+  if (opts.shadow_softening != null && !(opts.shadow_softening >= 0 && opts.shadow_softening <= 1)) {
+    stop('shadow-softening= should be from 0 to 1');
+  }
+  if (opts.shadow_softening != null && !(opts.shadows > 0)) {
+    stop('shadow-softening= requires shadows=');
   }
   if (opts.workers != null && !(opts.workers >= 0 && opts.workers <= 64)) {
     stop('workers= should be from 0 to 64');

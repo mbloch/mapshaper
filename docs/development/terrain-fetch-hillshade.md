@@ -196,7 +196,11 @@ Copernicus GLO-30 and most of its high-resolution national sources require
 attribution, and the project asks for "© Mapterhorn". Zooms 0-12 are global;
 13-17 exist only where high-resolution national data is available and are
 404 elsewhere, so automatic zoom selection stops at 12 (`auto_max_zoom`) and
-higher zooms must be requested with `zoom=`.
+higher zooms must be requested with `zoom=`. Mapterhorn has no bathymetry: at
+zooms 0-12 it serves some open-ocean tiles at elevation 0 and skips others
+(404), so missing tiles at those zooms are filled with 0
+(`sea_level_max_zoom`). Left as nodata, they showed up as tile-shaped gaps in
+cast shadows off the Pacific coast of Mexico, since nodata pixels stop shadows.
 
 Comparison with Tilezen, same frame and hillshade settings: at small scales
 (France, about 800 m per pixel) and where both use USGS data (Mount Rainier)
@@ -1273,11 +1277,49 @@ good values are known.
     matters for a larger disc under a very low light. Where the light
     crosses a line between pixels, the previous line is interpolated.
   - Shadows are then spread sideways (`spreadShadowsAcross()`): each
-    shadowed pixel spreads its shadow along its column (or row) with a tent
+    shadowed pixel spreads its shadow along a line straight across the
+    light, a staircase of pixels with one per column (or row), with a tent
     whose half-width is the tangent of the disc's radius times the distance
-    to the terrain that casts it, keeping the total amount of shadow. With
-    diagonal light the spread runs partly along the light, past the end of
-    the shadow.
+    to the terrain that casts it, keeping the total amount of shadow. The
+    staircase keeps each pixel's value, which resampling onto rotated
+    lines would blur. A line's tents are added up as differences of their
+    coefficients, and averages under a tent come from running sums, so the
+    time doesn't depend on the size of the disc, as it did with a loop over
+    each tent's pixels.
+  - The disc widens across the light with longer shadows
+    (`getShadowDiscWidth()`), into an oval: its half-width is 1° times
+    `k^shadow-softening`, where `k` is `shadows=` times the exaggeration
+    relative to the automatic one, when above 1, and the hidden
+    `shadow-softening=` defaults to 0.7. A shadow is as wide as the
+    terrain that casts it at its base and widens at the disc's angle, so
+    with a round 1° disc, long shadows of isolated peaks became thin
+    spikes, with light gaps between them (Mexico at 548 m, `shadows=5` at
+    four times the automatic exaggeration, where `k` is 20). A wider disc
+    widens the shadows so that they merge. The defaults, and anything
+    shorter, keep the round disc.
+  - The oval's height is set so that shadows fade along the light over as
+    much as they spread across it at their ends: the fade ends at `1 + t`
+    times their length, where `t` is the tangent of the half-width (the
+    share of the distance to the terrain that a shadow spreads sideways),
+    and starts at `(1 + t) * (1 - 2t)` times it (at the terrain that casts
+    them when `t` is 0.5 or more), or the fade is longer if the round disc
+    gives more. Under the oval, shadows fade evenly with the distance; a
+    fade by the tangent of the terrain's height (as with the round disc)
+    would be almost all light when it starts near the terrain. A larger
+    round disc was tried first: its lowest edge was lower, so the spikes
+    got longer as they got fainter. Then the height was kept at 1°, which
+    left the far ends of large shadows sharp while their sides were
+    blurred (Mount Hood at 5.6 m, light from the west, `k` 20). Then the
+    fade ran from `1 - t` to `1 + t` times the length, which matched the
+    sideways spread halfway along the fade, so the sides near the ends,
+    farther from the terrain, were up to `1 + t` times blurrier than the
+    ends. Matching at the ends shortens the dark part of large shadows
+    (Mexico at softening 1, `t` 0.36: about 5% less shadow overall).
+  - The spread first ran down the sweep's columns (or rows), at an angle
+    to a diagonal light. At softening 1 (a half-width of 20° in Mexico),
+    columns spread very differently from their neighbors left north-south
+    streaks in the shadow field, though they were hard to see in the
+    finished hillshade.
   - The first version's disc spanned ±25% of the slope of the light, so
     each penumbra was about half as long as its shadow, and its sideways
     spread was the slope of the light times the distance (four times the
@@ -1293,7 +1335,7 @@ good values are known.
   - The sweep also carries the surface of the highest edge of the disc, with
     its own distance, and keeps the darker of the two shadows they give
     (the same for one casting terrain). The spread also gives each pixel
-    the average of its neighbors under its own tent, if that is darker.
+    the average of its neighbors under a tent, if that is darker.
     Without these, the Tetons with a low sun showed light streaks running
     downwind from outcrops whose tops just reached the shadow of a distant
     ridge, moving with the shadow length. The lowest edge's surface came
@@ -1301,7 +1343,16 @@ good values are known.
     full shadow; and pixels shadowed from far away spread their shadow
     widely into neighbors already in full shadow from the outcrop (lost
     past full shadow), while those neighbors spread nothing back.
-  - About 0.3 s on 5.5 million pixels, two thirds of it the spread.
+  - The tent of that average is the average of the tents spread over the
+    pixel, weighted as they are spread, and lit pixels within tents get it
+    too. With each pixel's own tent, neighbors whose shadows came from
+    terrain at very different distances (37 and 180 pixels away, in
+    Mexico) averaged over very different spans, which under a 20° disc
+    left sharp streaks along the light; the spread itself was faint there,
+    lost on nearby full shadow, so the average decided each pixel's shadow.
+    With the 1° disc, it changed 0.13% of pixels by more than 0.05 (the
+    Tetons at `shadows=5`).
+  - About 0.2-0.35 s on 8.3 million pixels (Mexico), whatever the disc.
   - Shadows take away a share of the sun's light and of the sky's tilt
     toward it, which the terrain casting the shadow also hides
     (`combineAmbientLight()`): `lit = 1 - strength * shadow`. Slopes facing
@@ -1495,8 +1546,8 @@ elevation layer is not changed until Apply.
 
 Some options are left out of the panel: `light-adjust=`, `min-elevation=`
 (the Sea areas row writes `sea=`, which used to be a Bathymetry row writing
-`min-elevation=0`) and `band=`. `texture-detail=`, `texture-curve=` and `texture-highlights=`
-have sliders shown with the URL flag `?hillshade-testing`, for tuning. An
+`min-elevation=0`) and `band=`. `texture-detail=`, `texture-curve=`, `texture-highlights=`
+and `shadow-softening=` have sliders shown with the URL flag `?hillshade-testing`, for tuning. An
 opaque
 hillshade's shadow and highlight colors are derived from the base color
 until one is chosen (`getHillshadeShadowColor()` and

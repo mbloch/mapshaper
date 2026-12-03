@@ -71,7 +71,8 @@ export var HILLSHADE_SLIDERS = [
 export var HILLSHADE_TEST_SLIDERS = [
   {name: 'texture_detail', label: 'Tex. detail', section: 'effects', min: 0.1, max: 1, step: 0.05, value: 0.6, fields: true, requires: 'texture'},
   {name: 'texture_curve', label: 'Tex. curve', section: 'effects', min: 0.3, max: 1, step: 0.05, value: 0.6, requires: 'texture'},
-  {name: 'texture_highlights', label: 'Tex. lights', section: 'effects', min: 0, max: 1, step: 0.05, value: 0, requires: 'texture'}
+  {name: 'texture_highlights', label: 'Tex. lights', section: 'effects', min: 0, max: 1, step: 0.05, value: 0, requires: 'texture'},
+  {name: 'shadow_softening', label: 'Shad. soft.', section: 'effects', min: 0, max: 1, step: 0.05, value: 0.7, fields: true, requires: 'shadows'}
 ];
 
 // null is a color derived from the base color

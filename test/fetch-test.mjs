@@ -535,6 +535,29 @@ describe('mapshaper-fetch.mjs', function () {
       assert(internal.getRasterValidityMask(grid).some(function(v) { return v === 0; }));
     })
 
+    it('mapterhorn: missing tiles are sea level up to zoom 12, nodata above', async function () {
+      var tile = makeTerrariumTile(500, 512);
+      var area = '-rectangle bbox=-105.1,18.9,-104.9,19.1 name=box ' +
+        '-proj +proj=tmerc +lon_0=-105 +lat_0=19 -frame width=400 -fetch mapterhorn';
+      var first, grid, mask;
+      stub = stubFetch(function(url) {
+        if (!first) first = url;
+        return url == first ? null : tile;
+      });
+      grid = findLayer(await runCommands(area + ' zoom=8'), 'mapterhorn').layer.raster.grid;
+      mask = internal.getRasterValidityMask(grid);
+      assert(!mask || mask.every(function(v) { return v == 1; }));
+      assert(Array.from(grid.samples).some(function(v) { return v === 0; }));
+      stub.restore();
+      first = null;
+      stub = stubFetch(function(url) {
+        if (!first) first = url;
+        return url == first ? null : tile;
+      });
+      grid = findLayer(await runCommands(area + ' zoom=13'), 'mapterhorn').layer.raster.grid;
+      assert(internal.getRasterValidityMask(grid).some(function(v) { return v === 0; }));
+    })
+
     it('imagery: JPEG tiles become an RGB raster in the frame', async function () {
       var tile = makeImageTile(200, 120, 40);
       stub = stubFetch(function() { return tile; });
