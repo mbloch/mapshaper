@@ -114,22 +114,31 @@ export async function runShadingFieldsStage(grid, shading, opts) {
 // Workers that stay open between runs of the stages, for the hillshade panel,
 // which recomputes fields as its settings change. The runs that share them
 // must not overlap. The pool is started when first needed, and started again
-// if a run needs more workers.
-// Returns {get(n), close()}: get() returns a pool of at least @n workers, or
-//   null if workers can't be started
-export function createHillshadeWorkerPool() {
-  var pool = null;
+// if a run needs more workers. An idle worker can keep the garbage of its last
+// tasks for a long time, tens of MB on a large grid, so the pool is closed
+// @idleTime ms after the last run (when given).
+// Returns {get(n), release(), close()}: get() returns a pool of at least @n
+//   workers, or null if workers can't be started; release() ends a run
+export function createHillshadeWorkerPool(idleTime) {
+  var pool = null, idleTimer = null;
+  function close() {
+    clearTimeout(idleTimer);
+    if (pool) pool.close();
+    pool = null;
+  }
   return {
     get: async function(n) {
+      clearTimeout(idleTimer);
       if (pool && pool.size >= n) return pool;
       if (pool) pool.close();
       pool = await startWorkerPool(HILLSHADE_WORKER_SCRIPT, n);
       return pool;
     },
-    close: function() {
-      if (pool) pool.close();
-      pool = null;
-    }
+    release: function() {
+      clearTimeout(idleTimer);
+      if (idleTime > 0) idleTimer = setTimeout(close, idleTime);
+    },
+    close: close
   };
 }
 
@@ -138,7 +147,8 @@ function getWorkerPool(opts, n) {
 }
 
 function releaseWorkerPool(opts, pool) {
-  if (pool && !opts.workerPool) pool.close();
+  if (opts.workerPool) opts.workerPool.release();
+  else if (pool) pool.close();
 }
 
 // The shadow field, on the whole grid (see computeShadowField()), in a worker

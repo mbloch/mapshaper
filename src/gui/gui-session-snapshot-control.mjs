@@ -217,8 +217,9 @@ export function getSnapshotGuiState(gui) {
 }
 
 // view: (optional) view settings from parseSnapshotGuiState()
+// Raster previews are not saved in snapshots: the map makes them when it
+// draws a raster (see gui-raster-previews.mjs).
 function importDatasets(datasets, gui, view) {
-  regenerateRasterPreviews(datasets);
   gui.model.addDatasets(datasets);
   var target = findTargetLayer(datasets);
   delete target.layers[0].active; // kludge, active flag only used in snapshots now
@@ -231,17 +232,6 @@ function importDatasets(datasets, gui, view) {
   if (view && view.previewMode && gui.previewMode) {
     gui.previewMode.setOn(true);
   }
-}
-
-function regenerateRasterPreviews(datasets) {
-  datasets.forEach(function(dataset) {
-    dataset.layers.forEach(function(lyr) {
-      var raster = lyr.raster;
-      if (!raster || !raster.grid || raster.view && raster.view.preview) return;
-      raster.view = raster.view || {};
-      raster.view.preview = internal.createRasterPreview(raster);
-    });
-  });
 }
 
 async function captureSnapshot(gui) {

@@ -562,7 +562,11 @@ rounding of the alpha channel.
   the Color & tone panel; when it's let go, the whole preview. Either one,
   if it has 250,000 pixels or more, is blended across up to 6 workers
   (`www/blend-worker.js`, `runBlendPixelTask()`), and the map keeps the last
-  image until they're done. The hillshade panel can also blend as it makes the hillshade (see
+  image until they're done. The workers close 5 seconds after their last
+  blend, which frees the garbage they keep; the next blend waits the few
+  milliseconds it takes to start them again, and runs in the main thread
+  only if they can't be started. The hillshade panel can also blend as it
+  makes the hillshade (see
   terrain-fetch-hillshade.md, "Blending as the hillshade is made"). Apply
   commits a `-blend` command with the target as `target=`, which replaces
   the target and removes the hillshade, as on the command line, unless

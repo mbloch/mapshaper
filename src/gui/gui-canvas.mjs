@@ -14,6 +14,7 @@ import { compositeGlows, getGlowMargin, getGlowSourceCanvas, MAX_GLOW_MARGIN } f
 import { getHighlightWidth, getHandleRadius } from './gui-highlight-width';
 import { getRasterTonePreview, getTonedRasterCanvas, getTonedRasterInset } from './gui-raster-tone-preview';
 import { getRasterHillshadeStandIn } from './gui-hillshade-preview';
+import { getRasterPreview } from './gui-raster-previews';
 import {
   getBlendedRasterCanvas, getBlendedRasterInset, getRasterBlendPreview, rasterIsHiddenByBlendPreview
 } from './gui-raster-blend-preview';
@@ -225,9 +226,8 @@ export function DisplayCanvas() {
     bbox = preview && preview.bbox;
     sourcePixels = preview && preview.sourcePixels;
     if (!preview) {
-      // The whole-raster preview made at import time, which is scaled down if
-      // the raster is large.
-      preview = raster && internal.getRasterPreview(raster);
+      // The whole-raster preview, which is scaled down if the raster is large
+      preview = raster && getRasterPreview(raster);
       bbox = raster && internal.getRasterBBox(raster);
       grid = raster && internal.getRasterGrid(raster);
       sourcePixels = !!(preview && grid) && previewHasSourcePixels(

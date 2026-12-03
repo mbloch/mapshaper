@@ -293,6 +293,20 @@ the forward mesh raster reprojection path to create a viewport-sized projected
 preview. Reprojected display previews are GUI-only caches; they do not mutate
 the working grid.
 
+### Preview memory
+
+A raster's whole-raster preview (up to `DEFAULT_MAX_PREVIEW_PIXELS`, 16 MB of
+RGBA), the canvas made from it, and its viewport and reprojected previews (up
+to 6 million pixels each) can together take more memory than its samples. In
+a session with many frames, keeping them for every raster took more memory
+than the rasters. So the GUI makes a preview when the map first draws the
+raster (`getRasterPreview()` in `gui-raster-previews.mjs`), and the map
+releases all of a raster's previews when its frame isn't the one shown
+(`updateVisibleMapLayers()` in `gui-map.mjs`; the unframed layers count as a
+frame). A raster hidden in the frame shown keeps them, so that showing it
+again doesn't wait. Commands that change a raster still make its preview
+right away in the browser, since the raster is usually on the map.
+
 ### Magnified rasters
 
 Zoomed in past a raster's resolution, smoothing is all a user can see, so the
@@ -303,7 +317,7 @@ mapshaper dependencies so they can be tested directly:
 - `previewHasSourcePixels()` — whether the preview image in hand holds every
   raster pixel in view. This is the guard that makes the feature safe. While a
   large raster is panned, and until a sharper preview is ready, the map draws
-  the whole-raster preview made at import time, which is scaled down to fit
+  the whole-raster preview, which is scaled down to fit
   within `DEFAULT_MAX_PREVIEW_PIXELS`. Magnifying that as squares would show
   crisp blocks that are not pixels of the raster, and they would then be
   replaced by different, real ones.
@@ -930,9 +944,19 @@ Pack/unpack and undo logic are raster-aware:
 - Store large raster undo payloads through `gui-undo-payload-store.mjs`.
 - Strip `view.preview.pixels` from raster undo payloads and regenerate previews
   from `grid.samples` on undo/redo restore in the GUI.
-- Regenerate missing snapshot/MSX previews from `grid.samples` when the GUI
-  imports or restores packed session data.
+- Leave previews missing when the GUI imports or restores packed session
+  data: the map makes each one from `grid.samples` when it first draws the
+  raster (see "Preview memory" under GUI Rendering).
 - Avoid duplicating original GeoTIFF bytes in every undo entry.
+- Release the raster of a layer that a command removed once the undo payloads
+  are stored (`releaseDetachedRasters()` in `gui-stored-undo-history.mjs`),
+  if undoing restores the raster from a payload or doesn't put the layer back
+  (a layer the command made and removed; see `getLayersRestoredByUnits()`).
+  The undo entry keeps the layer object, so that undoing puts back the same
+  layer.
+- Release msgpackr's module-level buffers after packing or unpacking a
+  session (`mapshaper-pack.mjs`, `mapshaper-unpack.mjs`): msgpackr keeps the
+  last buffer it wrote or read, which would keep a whole session in memory.
 
 This keeps the History menu's "restore data stored on-disk" count aligned with
 canonical sample payloads instead of counting both samples and derived RGBA

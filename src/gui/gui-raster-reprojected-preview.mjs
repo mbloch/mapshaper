@@ -17,6 +17,10 @@ export function getCachedRasterReprojectedPreview(layer, ext) {
   return entry.preview;
 }
 
+export function releaseRasterReprojectedPreview(layer) {
+  cache.delete(layer);
+}
+
 export function scheduleRasterReprojectedPreview(layer, ext, onReady) {
   var params = getRasterReprojectedPreviewParams(layer, ext);
   var entry = cache.get(layer);

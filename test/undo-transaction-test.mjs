@@ -6,6 +6,7 @@ import { replaceLayers } from '../src/dataset/mapshaper-dataset-utils';
 import { insertFieldValues, transformPointsInLayer } from '../src/dataset/mapshaper-layer-utils';
 import {
   UndoTransaction,
+  getLayersRestoredByUnits,
   restoreCapturedUnits
 } from '../src/undo/mapshaper-undo-transaction';
 import {
@@ -466,6 +467,44 @@ describe('mapshaper-undo-transaction.js', function() {
     assert.equal(layer.name, 'new');
     assert.equal(layer.shapes, shapes);
     assert.equal(layer.data, table);
+  });
+
+  it('getLayersRestoredByUnits() finds the layers that undoing leaves in the catalog', function() {
+    var catalog = new Catalog();
+    var dataset1 = makeDataset('a');
+    var dataset2 = makeDataset('d');
+    var a = dataset1.layers[0];
+    var b = {name: 'b', geometry_type: 'point', shapes: [[[0, 0]]]};
+    var c = {name: 'c', geometry_type: 'point', shapes: [[[0, 0]]]};
+    var tx = new UndoTransaction('replace');
+    catalog.addDataset(dataset1);
+
+    tx.run(function() {
+      replaceLayers(dataset1, [a], [b]);
+      replaceLayers(dataset1, [b], [c]);
+      catalog.addDataset(dataset2);
+    });
+
+    // b was made and removed by the transaction, so undoing doesn't put it back
+    assert.deepEqual(Array.from(getLayersRestoredByUnits(tx.getCapturedUnits(), catalog)), [a]);
+    tx.restore();
+    assert.deepEqual(catalog.getLayers().map(function(o) { return o.layer; }), [a]);
+  });
+
+  it('getLayersRestoredByUnits() keeps the layers of uncaptured datasets', function() {
+    var catalog = new Catalog();
+    var dataset = makeDataset('a');
+    var layer = dataset.layers[0];
+    var tx = new UndoTransaction('rename');
+    catalog.addDataset(dataset);
+
+    tx.run(function() {
+      noteLayerMetadataWillChange(layer, {operation: 'rename-layers'});
+      layer.name = 'b';
+      markLayerMetadataChanged(layer, {operation: 'rename-layers'});
+    });
+
+    assert.deepEqual(Array.from(getLayersRestoredByUnits(tx.getCapturedUnits(), catalog)), [layer]);
   });
 });
 

@@ -281,6 +281,26 @@ export function restoreCapturedUnits(units) {
   }
 }
 
+// The layers that are in the catalog after @units are restored: the datasets
+// of the catalog unit and the layers of each dataset unit, the first unit of
+// each being the state before the transaction (units are restored last to
+// first), or the datasets and layers of @catalog where there is no unit
+export function getLayersRestoredByUnits(units, catalog) {
+  var datasets = null, layerLists = new Map(), layers = new Set();
+  units.forEach(function(unit) {
+    if (unit.type == 'catalog' && !datasets) {
+      datasets = unit.datasets;
+    } else if (unit.type == 'dataset' && !layerLists.has(unit.target)) {
+      layerLists.set(unit.target, unit.layers || []);
+    }
+  });
+  (datasets || catalog.getDatasets()).forEach(function(dataset) {
+    var list = layerLists.has(dataset) ? layerLists.get(dataset) : dataset.layers || [];
+    list.forEach(function(lyr) { layers.add(lyr); });
+  });
+  return layers;
+}
+
 export function captureCurrentUnits(units) {
   var captured = [];
   units.forEach(function(unit) {

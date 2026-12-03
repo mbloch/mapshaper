@@ -2,7 +2,7 @@ import { ArcCollection } from '../paths/mapshaper-arcs';
 import { filterVertexData } from '../paths/mapshaper-arc-utils';
 import { DataTable } from '../datatable/mapshaper-data-table';
 // import { encode } from "@msgpack/msgpack";
-import { pack as encode } from 'msgpackr';
+import { pack as encode, Packr } from 'msgpackr';
 import { crsToProj4 } from '../crs/mapshaper-projections';
 import { gzipAsync, gzipSync } from '../io/mapshaper-gzip';
 import { PACKAGE_EXT } from '../pack/mapshaper-pack-constants';
@@ -41,7 +41,17 @@ export function pack(obj) {
   // encode options: see https://github.com/msgpack/msgpack-javascript
   // initialBufferSize  number  2048
   // ignoreUndefined boolean false
-  return encode(obj, {});
+  var content = encode(obj, {});
+  releasePackBuffer();
+  return content;
+}
+
+// msgpackr writes into one module-level buffer, which it keeps for the next
+// call unless it's over 1GB, and returns a view of it. A session's buffer is
+// the size of the session, so it's swapped for a small one (the returned
+// view keeps the old one for as long as it's needed).
+function releasePackBuffer() {
+  new Packr().useBuffer(new Uint8Array(8192));
 }
 
 // gui: (optional) gui instance

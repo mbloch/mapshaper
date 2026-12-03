@@ -18,6 +18,7 @@ import {
 import { MapExtent } from './gui-map-extent';
 import { LayerRenderer } from './gui-layer-renderer';
 import { layerHasBlendPreview } from './gui-raster-blend-preview';
+import { releaseRasterLayerPreviews } from './gui-raster-previews';
 import { BoxTool } from './gui-box-tool';
 import { RectangleControl } from './gui-rectangle-control';
 import { RulerTool } from './gui-ruler-tool';
@@ -600,6 +601,12 @@ export function MshpMap(gui) {
     return shown || !!lyr.pinned;
   }
 
+  // The unframed layers count as a frame of their own
+  function layerIsInOtherFrame(lyr, dataset, view) {
+    if (view.members.size > 0) return !view.members.has(lyr);
+    return view.framed.has(dataset);
+  }
+
   function isTableView() {
     return !!_activeLyr?.gui.tabular;
   }
@@ -643,11 +650,19 @@ export function MshpMap(gui) {
     });
   }
 
+  // The images of rasters in other frames are released, to be made again if
+  // they are shown (see gui-raster-previews.mjs). A raster hidden in this
+  // frame keeps them, so it can be shown again without a wait.
   function updateVisibleMapLayers() {
     var layers = [];
     var view = getMapView();
     model.getLayers().forEach(function(o) {
-      if (!layerIsInView(o.layer, o.dataset, view)) return;
+      if (!layerIsInView(o.layer, o.dataset, view)) {
+        if (o.layer.raster && layerIsInOtherFrame(o.layer, o.dataset, view)) {
+          releaseRasterLayerPreviews(o.layer);
+        }
+        return;
+      }
       if (isActiveLayer(o.layer)) {
         layers.push(_activeLyr);
       } else if (!isTableView()) {

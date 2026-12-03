@@ -7,6 +7,7 @@ import { runGuiEditCommand } from './gui-edit-command';
 import { getShrinkFactor } from './gui-raster-shrink';
 import { getRasterWindow } from './gui-raster-window';
 import { clearRasterHillshadePreview, setRasterHillshadePreview } from './gui-hillshade-preview';
+import { getRasterPreview } from './gui-raster-previews';
 import { HillshadeBlendControls } from './gui-hillshade-blend-controls';
 import { getHillshadeBlendTargets } from './gui-blend-sources';
 import { rgbToHex } from './gui-blend-settings';
@@ -32,6 +33,9 @@ var DRAFT_MAX_PIXELS = 1e6;
 var BUSY_DELAY = 250;
 // the fields a draft copies rather than recomputes
 var SAVED_FIELDS = ['texture', 'sky', 'skyEast', 'skyNorth'];
+// the workers are closed after this long (ms) without work, which frees the
+// garbage they keep (see createHillshadeWorkerPool())
+var WORKER_IDLE_TIME = 5000;
 
 // The 'hillshade' mode: controls that preview an opaque -hillshade on an
 // elevation raster. The map shows the hillshade in place of the elevation
@@ -49,7 +53,8 @@ var SAVED_FIELDS = ['texture', 'sky', 'skyEast', 'skyNorth'];
 // renderWindowDraft()). When the slider is let go of, the preview is made at
 // full size, with the fields recomputed for the new settings (see
 // renderExact()), which gives the same image as -hillshade. The workers that
-// compute them stay open until the panel closes.
+// compute them stay open until the panel closes or they have been idle for
+// WORKER_IDLE_TIME.
 //
 // With a layer chosen in the Blend with menu, the map shows that layer
 // blended with the hillshade (see gui-raster-blend-preview.mjs) in place of
@@ -352,7 +357,7 @@ export function HillshadeTool(gui) {
       exactRunning: false,
       exactAgain: false,
       busyTimer: null,
-      workers: internal.createHillshadeWorkerPool()
+      workers: internal.createHillshadeWorkerPool(WORKER_IDLE_TIME)
     } : null;
     updateControls();
     showNote(state ? getBlendNote() : 'This layer can\'t be shaded.');
@@ -1025,14 +1030,6 @@ function getWindowBbox(source, win) {
   var b = source.bbox;
   var dx = (b[2] - b[0]) / source.width, dy = (b[3] - b[1]) / source.height;
   return [b[0] + win.x0 * dx, b[3] - win.y1 * dy, b[0] + win.x1 * dx, b[3] - win.y0 * dy];
-}
-
-// A raster's preview, made when first needed: a blend doesn't draw it
-function getRasterPreview(raster) {
-  if (!raster.view.preview) {
-    raster.view.preview = internal.createRasterPreview(raster, raster.view.previewOpts);
-  }
-  return raster.view.preview;
 }
 
 // The shading amounts of an image of the hillshade, read as -blend reads a

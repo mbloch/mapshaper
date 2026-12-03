@@ -1479,8 +1479,11 @@ that it has about 1 million pixels. When the slider is let go of, or a button is
 clicked, the missing fields are computed at full size, on workers, and the
 preview is the same image that Apply makes (a browser test checks this).
 Only one full-size computation runs at a time; changes in the meantime
-start another when it is done. The workers stay open while the panel is
-(`createHillshadeWorkerPool()`), rather than starting for each computation.
+start another when it is done. The workers stay open between computations
+(`createHillshadeWorkerPool()`), rather than starting for each one, until the
+panel closes or they have been idle for 5 seconds: an idle worker can keep the
+garbage of its last tasks for a long time, which on a 7-megapixel DEM added
+about 70 MB across the workers with each full-size computation.
 On the Olympics DEM in Chromium (16 workers), a new azimuth recomputes only
 the shade, in about 30 ms, and a new exaggeration the shade and the sky, in
 about 0.5 s; then combining the fields and drawing take a few hundred ms on

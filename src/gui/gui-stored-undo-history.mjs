@@ -42,6 +42,7 @@ export function createStoredUndoHistory(gui) {
       notifyUndoWarning(gui, 'Undo state was not saved', e);
       throw e;
     }
+    releaseDetachedRasters(undoUnits);
     gui.undo.addHistoryState(async function() {
       try {
         if (!storedRedoUnits) {
@@ -86,6 +87,27 @@ export function createStoredUndoHistory(gui) {
       undoMillis: storeMillis,
       payloadCount: getStoredUndoPayloadRefs(storedUndoUnits).length
     };
+  }
+
+  // The units keep each layer the command removed, so that undoing puts back
+  // the same layer object, and the raster it still holds would stay in memory
+  // as long as the undo entry. The redo state of a removed layer is its
+  // absence, so its raster is released if undoing restores it from the stored
+  // payload (a 'layer' unit, see restoreLayer()) or doesn't put the layer
+  // back, as with a layer the command made and removed (e.g. the hillshade of
+  // the hillshade panel's -hillshade and -blend).
+  function releaseDetachedRasters(units) {
+    var attached = new Set(gui.model.getLayers().map(function(o) { return o.layer; }));
+    var restored = null;
+    units.forEach(function(unit) {
+      var lyr = unit.target;
+      if (!lyr || !lyr.raster || attached.has(lyr)) return;
+      if (unit.type != 'layer') {
+        restored = restored || internal.getLayersRestoredByUnits(units, gui.model);
+        if (restored.has(lyr)) return;
+      }
+      lyr.raster = null;
+    });
   }
 
   async function captureAndStoreRedoUnits(captureUnits, store, entryId, evictToken) {

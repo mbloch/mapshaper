@@ -13,6 +13,10 @@ export function getCachedRasterViewportPreview(layer, ext) {
   return entry.preview;
 }
 
+export function releaseRasterViewportPreview(layer) {
+  cache.delete(layer);
+}
+
 export function scheduleRasterViewportPreview(layer, ext, onReady) {
   var params = getRasterViewportPreviewParams(layer, ext);
   var entry = cache.get(layer);

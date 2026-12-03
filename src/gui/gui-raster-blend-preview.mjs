@@ -28,7 +28,11 @@ var MAX_DRAWING_MAGNIFICATION = 4;
 var MIN_WORKER_PIXELS = 2.5e5;
 var MAX_BLEND_WORKERS = 6;
 var BLEND_WORKER_SCRIPT = 'blend-worker.js';
-var blendWorkers = null; // {pool, queue}, see getBlendWorkers()
+// An idle worker can keep the garbage of its last tasks for a long time,
+// tens of MB on a large raster, so the workers are closed this long (ms) after
+// their last blend, and started again when needed
+var BLEND_WORKER_IDLE_TIME = 5000;
+var blendWorkers = null; // {pool, queue, idleTimer, failed}, see getBlendWorkers()
 
 // @source the hillshade layer, or the layer whose hillshade @shading is
 // @shading its shading amounts, from getShadingAmounts(); a new one keeps
@@ -152,7 +156,7 @@ function getBlender(blend, src, bbox, drawn) {
 
 // A recolorAsync function for getRecoloredPreview() and getRecoloredInset()
 // (see getBlender()): blends the pixels in workers, in bands of rows, or
-// returns null if they are few or there are no workers (yet)
+// returns null if they are few or there are no workers
 function getWorkerBlender(blend, src, bbox, drawn) {
   return function(pixels, win) {
     var n = pixels.length / 4;
@@ -168,7 +172,9 @@ function getWorkerBlender(blend, src, bbox, drawn) {
     opts = getPixelOptions(blend);
     overlay = isOverlay(blend, drawn);
     return runInWorkers(workers, function(pool) {
-      var rows = Math.ceil(height / pool.size);
+      var rows;
+      if (!pool) return null; // they couldn't be started
+      rows = Math.ceil(height / pool.size);
       var parts = [];
       for (var i = 0; i < pool.size && i * rows < height; i++) {
         parts.push(blendRows(pool, i, i * rows, Math.min(height, (i + 1) * rows)));
@@ -201,18 +207,41 @@ function isOverlay(blend, drawn) {
   return drawn && blend.settings.output == 'overlay';
 }
 
-// The workers, started when first needed, or null until they have started
-// (or if they can't be)
+// The workers, started when first needed, or null if they can't be. Blends
+// wait for them to start, which takes a few ms, rather than run in the main
+// thread, which can take half a second on a large preview.
 function getBlendWorkers() {
   var entry = blendWorkers;
   if (!entry) {
-    entry = blendWorkers = {pool: null, queue: Promise.resolve()};
-    internal.startWorkerPool(BLEND_WORKER_SCRIPT, getBlendWorkerCount()).then(function(pool) {
-      if (blendWorkers == entry) entry.pool = pool;
-      else if (pool) pool.close();
+    entry = blendWorkers = {pool: null, queue: null, idleTimer: null, failed: false};
+    entry.queue = internal.startWorkerPool(BLEND_WORKER_SCRIPT, getBlendWorkerCount()).then(function(pool) {
+      if (blendWorkers == entry) {
+        entry.pool = pool;
+        entry.failed = !pool;
+      } else if (pool) {
+        pool.close();
+      }
     });
+    closeWhenIdle(entry, entry.queue);
   }
-  return entry.pool ? entry : null;
+  return entry.failed ? null : entry;
+}
+
+function closeBlendWorkers() {
+  var entry = blendWorkers;
+  if (!entry) return;
+  clearTimeout(entry.idleTimer);
+  if (entry.pool) entry.pool.close();
+  blendWorkers = null;
+}
+
+// @queue the end of the blends queued so far
+function closeWhenIdle(entry, queue) {
+  queue.then(function() {
+    if (blendWorkers != entry || entry.queue != queue) return;
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = setTimeout(closeBlendWorkers, BLEND_WORKER_IDLE_TIME);
+  });
 }
 
 function getBlendWorkerCount() {
@@ -224,16 +253,15 @@ function runInWorkers(entry, fn) {
   var result = entry.queue.then(function() {
     return fn(entry.pool);
   });
+  clearTimeout(entry.idleTimer);
   entry.queue = result.catch(function() {});
+  closeWhenIdle(entry, entry.queue);
   return result;
 }
 
 function releaseLayer(layer) {
   activeLayers.delete(layer);
-  if (activeLayers.size === 0 && blendWorkers) {
-    if (blendWorkers.pool) blendWorkers.pool.close();
-    blendWorkers = null;
-  }
+  if (activeLayers.size === 0) closeBlendWorkers();
 }
 
 // The shading resampled onto the grid of @src, which covers @bbox, or onto

@@ -12,7 +12,17 @@ import { gunzipSync, gunzipAsync, isGzipped } from '../io/mapshaper-gzip';
 // Return command target as a dataset
 //
 export async function unpackSessionData(buf) {
-  return restoreSessionData(decode(buf, {}));
+  var obj = decode(buf, {});
+  releaseUnpackBuffer();
+  return restoreSessionData(obj);
+}
+
+// msgpackr keeps a module-level DataView of the last buffer it decoded, which
+// would keep a whole session file in memory. Decoding a one-byte message (nil)
+// replaces it. The binary fields of the decoded object are views of @buf,
+// which the restore copies.
+function releaseUnpackBuffer() {
+  decode(new Uint8Array([0xc0]));
 }
 
 export async function restoreSessionData(obj) {
