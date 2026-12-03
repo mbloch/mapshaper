@@ -193,7 +193,7 @@ A hillshade can also be blended with a layer of colored polygons.
 
 Start with a hillshade and a polygon layer in the same map frame (see [create a hillshade from the elevation layer](#step-two-create-a-hillshade-from-the-elevation-layer)). The polygons need colors of their own, which you can give them with the **style/edit polygons** panel. Select the hillshade layer, choose **blend** from its options menu, choose the polygon layer under **Blend with**, and adjust the settings as in [blend the hillshade with the image](#step-two-blend-the-hillshade-with-the-image). For polygon layers the panel has two more settings:
 
-- **Output** sets what the blend makes. **Overlay** keeps the polygons as vector shapes and replaces the hillshade with a transparent layer that gives the blended appearance when it is overlaid on the polygons. **Image** replaces the polygons with a blended image.
+- **Output** sets what the blend makes. **Image** (the default) replaces the polygons with a blended image. **Overlay** keeps the polygons as vector shapes and replaces the hillshade with a transparent layer that gives the blended appearance when it is overlaid on the polygons.
 - **Clip to polygons** removes the portion of the hillshade outside the polygons.
 
 ## See also

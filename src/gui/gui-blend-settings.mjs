@@ -20,10 +20,10 @@ var BLEND_OPTIONS = ['strength', 'chroma'];
 // What Apply makes of a polygon layer: an overlay, which recolors the
 // hillshade to stack on the polygons and keeps them, or an image of the
 // polygons blended with the hillshade, which replaces them (see -blend's
-// overlay option)
+// overlay option). The first is the default.
 export var BLEND_OUTPUTS = [
-  {value: 'overlay', label: 'Overlay'},
-  {value: 'image', label: 'Image'}
+  {value: 'image', label: 'Image'},
+  {value: 'overlay', label: 'Overlay'}
 ];
 
 export var BLEND_SLIDERS = [

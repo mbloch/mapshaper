@@ -576,8 +576,8 @@ rounding of the alpha channel.
 - The menu also lists polygon layers, but not a frame or a layer without
   styles of its own, which would draw nothing or plain black
   (`drawnLayerIsBlendable()`). With one chosen, the panel has an Output
-  row: Overlay (the default, which adds `overlay` and keeps the polygons)
-  or Image (which replaces them), and a "Clip to polygons" checkbox, which
+  row: Image (the default, which replaces the polygons)
+  or Overlay (which adds `overlay` and keeps them), and a "Clip to polygons" checkbox, which
   adds `clip`. For the preview, the
   layer is drawn once per opening of the panel with `drawLayersOnGrid()`, over the
   hillshade's extent on a grid of about 4 megapixels

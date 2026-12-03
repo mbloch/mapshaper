@@ -16,27 +16,27 @@ Difficulty: easy
 
 ![A rectangle drawn over the basemap](/docs/images/canyon0.jpg)
 
-2. Load a DEM: `-fetch 3dep-1m`
+2. Load a DEM: `-fetch 3dep-1m`. The DEM is needed both for removing shadows from the imagery and for creating the hillshade.
 
 ![Elevation data](/docs/images/canyon1.jpg)
 
-3. Make a hillshade with the **hillshade** panel.
-
-![Hillshade](/docs/images/canyon5.jpg)
-
-4. Load imagery: `-fetch naip`
+3. Load imagery: `-fetch naip`
 
 ![Aerial imagery](/docs/images/canyon2.jpg)
 
-5. Remove shadows from the imagery: `-deshadow dem=3dep-1m`
+4. Remove shadows from the imagery: `-deshadow dem=3dep-1m`
 
 ![Imagery with shadows removed](/docs/images/canyon3.jpg)
 
-6. Adjust the colors of the imagery with the **adjust colors** panel.
+5. Adjust the colors of the imagery with the **adjust colors** panel.
 
 ![Imagery with adjusted colors](/docs/images/canyon4.jpg)
 
-7. Blend the hillshade with the imagery: choose **blend** from the hillshade layer's menu, and the imagery under **Blend with**.
+6. Make a hillshade with the **hillshade** panel.
+
+![Hillshade](/docs/images/canyon5.jpg)
+
+7. Blend the hillshade with the imagery: choose **blend** from the hillshade layer's menu, and the imagery under **Blend with**. You can also create the hillshade and blend it in one step: choose the imagery under **Blend with** in the **hillshade** panel, and the map shows the blended result as you adjust the hillshade settings.
 
 ![Imagery blended with the hillshade](/docs/examples/data/canyon6.jpg)
 

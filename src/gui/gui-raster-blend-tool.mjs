@@ -230,7 +230,9 @@ export function RasterBlendTool(gui) {
           clearRasterBlendPreview(lyr);
           clearDrawnBlendPreview(lyr);
         }
-        gui.dispatchEvent('map-needs-refresh');
+        // (not just a refresh: a polygon layer that was shown only for the
+        // preview is dropped from the map's visible layers by a redraw)
+        gui.map.redraw();
       }
     });
   }

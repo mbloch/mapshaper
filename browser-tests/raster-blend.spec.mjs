@@ -106,7 +106,8 @@ test('the blend panel blends a hillshade with a polygon layer, as an overlay or 
   await page.locator('.contextmenu-item').filter({hasText: /^blend$/}).click();
   await expect(panel).toBeVisible();
   await expect(panel.getByLabel('Layer to blend with').locator('option:checked')).toHaveText('cells');
-  await expect(panel.getByRole('button', {name: 'Overlay'})).toHaveClass(/selected/);
+  await expect(panel.getByRole('button', {name: 'Image'})).toHaveClass(/selected/);
+  await panel.getByRole('button', {name: 'Overlay'}).click();
   // the polygons are drawn for the preview, which then replaces the hillshade
   await expect.poll(function() {
     return readMapColors(page).then(function(colors) { return colors.join() != plain.join(); });
