@@ -2,8 +2,8 @@ import cmd from '../mapshaper-cmd';
 import { parseColor } from '../color/color-utils';
 import { layerHasRaster, setOutputLayerName } from '../dataset/mapshaper-layer-utils';
 import { requireOverlaySourceCRS } from '../crs/mapshaper-projections';
-import { blendShadingPixels, getShadingOverlayPixels } from '../rasters/mapshaper-raster-color';
-import { getShadingAmounts, resampleShadingAmounts, scaleShadingAmounts } from '../rasters/mapshaper-raster-blend';
+import { blendShadingPixels, getShadingOverlayPixels, removeBlendedPixels } from '../rasters/mapshaper-raster-color';
+import { getShadingAmounts, resampleRemovedPixels, resampleShadingAmounts, scaleShadingAmounts } from '../rasters/mapshaper-raster-blend';
 import { drawLayersOnGrid, getDrawingScale } from '../rasters/mapshaper-raster-draw';
 import { getRasterGrid, rasterGridIsRotated, renderRasterPreview } from '../rasters/mapshaper-raster-utils';
 import { getColoredRaster, rasterCanBeToned } from './mapshaper-tone';
@@ -21,7 +21,7 @@ var MAX_DRAWING_PIXELS = 4e7;
 // @source {layer, dataset} of the hillshade
 // Returns a new layer; -blend replaces the target unless + is used
 cmd.blend = function(lyr, dataset, source, opts) {
-  var grid, settings, shading, amounts, image, samples, out;
+  var grid, settings, shading, amounts, image, samples, removed, result, out;
   if (!layerHasRaster(lyr)) {
     stop('-blend requires a raster target layer');
   }
@@ -44,9 +44,11 @@ cmd.blend = function(lyr, dataset, source, opts) {
   image = getImagePixels(lyr.raster);
   samples = blendShadingPixels(image.samples, image.bands, amounts,
     getBlendOptions(shading, settings));
+  removed = resampleRemovedPixels(shading, grid);
+  result = removed ? removeBlendedPixels(samples, image.bands, removed) : {samples: samples, bands: image.bands};
   out = {
     raster_type: 'grid',
-    raster: getColoredRaster(lyr.raster, grid, {samples: samples, bands: image.bands},
+    raster: getColoredRaster(lyr.raster, grid, result,
       Object.assign({type: 'blend', source: source.layer.name || null}, settings))
   };
   setOutputLayerName(out, lyr, 'blend', opts);
@@ -61,7 +63,7 @@ cmd.blend = function(lyr, dataset, source, opts) {
 // overlay, the shading recolored so that stacked on the layers it gives the
 // same result
 cmd.blendDrawnLayers = async function(catalog, layers, source, opts) {
-  var drawing, grid, settings, shading, amounts, pixels, blendOpts, samples, out;
+  var drawing, grid, settings, shading, amounts, pixels, blendOpts, samples, removed, out;
   if (!source || !layerHasRaster(source.layer)) {
     stop('source= should name a hillshade raster');
   }
@@ -88,6 +90,9 @@ cmd.blendDrawnLayers = async function(catalog, layers, source, opts) {
     samples = getShadingOverlayPixels(pixels, samples, amounts, blendOpts);
   } else {
     samples = blendShadingPixels(pixels, 4, amounts, blendOpts);
+    // an overlay keeps the sea, where it has no shading to add
+    removed = resampleRemovedPixels(shading, grid);
+    if (removed) removeBlendedPixels(samples, 4, removed);
   }
   out = {
     raster_type: 'grid',

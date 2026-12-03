@@ -457,6 +457,26 @@ describe('mapshaper-blend.mjs', function () {
       assert.deepEqual(Array.from(out.subarray(i * 3, i * 3 + 3)), [40, 160, 60]);
     });
 
+    it('removes the sea of a hillshade made with sea=remove, adding alpha to an RGB image', async function () {
+      function coast(x) { return x < 10 ? -100 - x * 50 : 200 + (x - 10) * 20; }
+      var catalog = await run(makeDataset(20, 10, coast, [40, 160, 60]),
+        '-hillshade opaque sea=remove target=dem name=hs -blend source=hs target=img');
+      var grid = findLayer(catalog, 'img').raster.grid;
+      assert.equal(grid.bands, 4);
+      assert.equal(grid.samples[(5 * 20 + 3) * 4 + 3], 0);
+      assert.equal(grid.samples[(5 * 20 + 15) * 4 + 3], 255);
+    });
+
+    it('removes no pixels outside the hillshade', function () {
+      var shading = {amounts: new Float32Array(4), removed: Float32Array.from([1, 0, 0, 1]),
+        width: 2, height: 2, bbox: [0, 0, 2, 2]};
+      var removed = internal.resampleRemovedPixels(shading, {width: 4, height: 2, bbox: [0, 0, 4, 2]});
+      assert.deepEqual(Array.from(removed), [1, 0, 0, 0, 0, 1, 0, 0]);
+      var out = internal.removeBlendedPixels(new Uint8Array([10, 20, 30, 40, 50, 60]), 3, Float32Array.from([1, 0.5]));
+      assert.deepEqual(Array.from(out.samples), [10, 20, 30, 0, 40, 50, 60, 128]);
+      assert.equal(out.bands, 4);
+    });
+
     it('rasters displayed in color are blend targets; gray data rasters and hillshades are not', async function () {
       var catalog = await run(makeDataset(10, 10, ridge, [90, 110, 80]), '-hillshade target=dem + name=hs');
       assert.equal(internal.rasterIsBlendTarget(findLayer(catalog, 'img').raster), true);

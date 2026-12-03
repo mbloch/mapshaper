@@ -17,6 +17,7 @@ import {
   getActiveLayerStyle } from './gui-layer-styler';
 import { MapExtent } from './gui-map-extent';
 import { LayerRenderer } from './gui-layer-renderer';
+import { layerHasBlendPreview } from './gui-raster-blend-preview';
 import { BoxTool } from './gui-box-tool';
 import { RectangleControl } from './gui-rectangle-control';
 import { RulerTool } from './gui-ruler-tool';
@@ -588,12 +589,15 @@ export function MshpMap(gui) {
     };
   }
 
+  // A layer being blended by the hillshade panel is shown even if it is
+  // hidden, as the active layer is
   function layerIsInView(lyr, dataset, view) {
+    var shown = isActiveLayer(lyr) || layerHasBlendPreview(lyr);
     if (view.members.size > 0) {
-      return view.members.has(lyr) && (isActiveLayer(lyr) || !lyr.frame_hidden);
+      return view.members.has(lyr) && (shown || !lyr.frame_hidden);
     }
     if (view.framed.has(dataset)) return false;
-    return isActiveLayer(lyr) || !!lyr.pinned;
+    return shown || !!lyr.pinned;
   }
 
   function isTableView() {

@@ -275,6 +275,49 @@ function getChromaGray(color, lab, rgb) {
 // @blended blendShadingPixels() output for @samples with opts.clip, which
 //   gives each pixel the blended color it would have if it were opaque
 // @amounts, opts  as given to blendShadingPixels()
+// Makes the removed share of each pixel transparent (see
+// resampleRemovedPixels()). Pixels without alpha (gray or RGB) gain it.
+// Returns {samples, bands}: RGBA pixels
+export function removeBlendedPixels(samples, bands, removed) {
+  var n = removed.length;
+  var out = bands == 4 ? samples : new Uint8Array(n * 4);
+  var i, j, k;
+  if (bands != 4) {
+    for (i = 0, j = 0, k = 0; i < n; i++, j += 4, k += bands) {
+      out[j] = samples[k];
+      out[j + 1] = samples[bands > 2 ? k + 1 : k];
+      out[j + 2] = samples[bands > 2 ? k + 2 : k];
+      out[j + 3] = bands == 2 ? samples[k + 1] : 255;
+    }
+  }
+  for (i = 0; i < n; i++) {
+    if (removed[i] > 0) out[i * 4 + 3] = Math.round(out[i * 4 + 3] * (1 - Math.min(1, removed[i])));
+  }
+  return {samples: out, bands: 4};
+}
+
+// The pixel work of a -blend preview in the GUI, on RGBA @pixels, in the
+// main thread or in www/blend-worker.js
+// @task {pixels, amounts, removed, opts, overlay, out, blended}: amounts are
+//   scaled by strength=; removed is optional (see removeBlendedPixels());
+//   overlay recolors the shading to stack on the pixels (see
+//   getShadingOverlayPixels()), and keeps what removed would remove; out and
+//   blended (a working array for an overlay) are optional
+// Returns the blended RGBA pixels
+export function runBlendPixelTask(task) {
+  var pixels = task.pixels, amounts = task.amounts, opts = task.opts;
+  var out = task.out || new Uint8Array(pixels.length);
+  var blended;
+  if (task.overlay) {
+    blended = blendShadingPixels(pixels, 4, amounts, Object.assign({}, opts, {clip: true}), task.blended);
+    getShadingOverlayPixels(pixels, blended, amounts, opts, out);
+  } else {
+    blendShadingPixels(pixels, 4, amounts, opts, out);
+    if (task.removed) removeBlendedPixels(out, 4, task.removed);
+  }
+  return out;
+}
+
 // On an opaque image pixel the overlay has the least alpha that gives the
 // blended color exactly. A partly transparent pixel (such as one on the
 // edge of a polygon, or on the seam between two) gets that overlay over the

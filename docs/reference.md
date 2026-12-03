@@ -2044,7 +2044,7 @@ mapshaper polygons.shp \
 
 ### -blend
 
-Apply the shadows and highlights of a hillshade layer (made by `-hillshade`) to a raster layer, or to vector layers drawn as a raster. The hillshade layer is removed unless `+` or `keep-source` is used.
+Apply the shadows and highlights of a hillshade layer (made by `-hillshade`) to a raster layer, or to vector layers drawn as a raster. The hillshade layer is removed unless `+` or `keep-source` is used. If the hillshade was made with `sea=remove`, the sea is made transparent in the blended image (but not in an `overlay`).
 
 `<source>` or `source=`  Name of the hillshade layer.
 
@@ -2214,6 +2214,8 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 `shadows=`  Length of cast shadows, 0-5, as a multiple of the length of real shadows of the terrain as shaded (default is 0, no shadows). `shadows=1` gives real shadows for the sun's altitude, and higher values exaggerate them. Shadows lengthen at lower `altitude=` and higher `exaggeration=` settings; for realistic shadows, use `shadows=1 exaggeration=1`. At the default altitude (45 degrees), a real shadow is as long as the terrain is high. Shadows block most of the sun's light and leave the light of the sky, so they are darkest in valleys, more so at higher `high-relief=` settings.
 
 `aerial=`  Aerial perspective: reduce contrast at low elevations, 0-1 (default is 0).
+
+`sea=`  How to treat the sea: `shade` (the default) shades the sea floor like land; `flatten` shades the sea as a flat surface; `remove` (for opaque shading) also makes the sea transparent, and [`-blend`](#-blend) makes it transparent in the blended image too. The sea is the area at or below sea level that connects to open water, as in hypsometric tints: low basins inland stay land, and seas that may not reach the edge of the raster, such as the Mediterranean, Black and Caspian Seas, are found by name. Works with or without bathymetry; with `remove`, pixels without data are removed from blends too.
 
 `max-opacity=` `highlights=`  For transparent shading, opacity of the darkest shadows (default is 0.59), and of the brightest highlights relative to it (default is 1).
 

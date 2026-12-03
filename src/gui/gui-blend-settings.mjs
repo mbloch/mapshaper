@@ -78,12 +78,15 @@ export function getBlendColorSetting(hex, ownColor) {
 // @keepSource keep the hillshade layer, which -blend removes by default
 // @output for a polygon layer, one of BLEND_OUTPUTS
 // @clip leave out the shading outside the polygons
+// @targetId optional: the layer to blend, as a target id; by default, the
+//   command's target
 // Options left at their defaults are left out, and an option with the same
 // value for shadows and highlights is written as one value
-export function getBlendCommand(settings, sourceId, keepSource, output, clip) {
+export function getBlendCommand(settings, sourceId, keepSource, output, clip, targetId) {
   var values = getBlendOptionValues(settings);
   var defaults = getBlendOptionValues(getDefaultBlendSettings());
   var parts = ['-blend', 'source=' + sourceId];
+  if (targetId) parts.push('target=' + targetId);
   if (output == 'overlay') parts.push('overlay');
   if (clip) parts.push('clip');
   BLEND_OPTIONS.forEach(function(option) {

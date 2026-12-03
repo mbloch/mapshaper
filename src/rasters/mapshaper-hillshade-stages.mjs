@@ -33,10 +33,11 @@ import {
 // arrays, so they can run in workers (see mapshaper-hillshade-worker.mjs), on
 // overlapping tiles of the grid.
 //
-// A grid, or a tile of one, is {elev, valid, width, height, cellWidths,
+// A grid, or a tile of one, is {elev, valid, sea, width, height, cellWidths,
 // cellHeights, origin}: Float32Array elevations, an optional Uint8Array of
-// valid pixels, the ground size of a pixel in each row (in elevation units),
-// and for a tile, its position {x, y} in the whole grid.
+// valid pixels, an optional Uint8Array of flattened sea pixels (see
+// flattenSeaElevations()), the ground size of a pixel in each row (in
+// elevation units), and for a tile, its position {x, y} in the whole grid.
 // This module imports only pure raster modules, to keep the worker small.
 
 // Experimental lighting parameters, in raster pixels
@@ -91,10 +92,19 @@ export function smoothTerrain(grid, s) {
   out = fps.levels == 2 ?
     twoLevelSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps, s.refinement) :
     featurePreservingSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps);
-  if (s.minElevation != null) {
+  if (grid.sea) {
+    restoreSeaElevations(out, elev, grid.sea);
+  } else if (s.minElevation != null) {
     restoreLowElevations(out, elev, valid, s.minElevation);
   }
   return {elev: out, thresholds: thresholds};
+}
+
+// Smoothing spreads land into a flattened sea, which would shade it
+function restoreSeaElevations(elev, before, sea) {
+  for (var i = 0; i < elev.length; i++) {
+    if (sea[i]) elev[i] = before[i];
+  }
 }
 
 export function getSmoothingReach(s) {
@@ -230,7 +240,16 @@ export function combineShadingFields(fields, grid, s) {
 
 // a flattened sea stays flat, rather than shading along the coast
 function getLandMask(grid, s) {
+  if (grid.sea) return getLandOfSeaMask(grid.sea, grid.valid);
   return s.minElevation != null ? getAboveMinimumMask(grid.elev, grid.valid, s.minElevation) : grid.valid;
+}
+
+function getLandOfSeaMask(sea, valid) {
+  var mask = new Uint8Array(sea.length);
+  for (var i = 0; i < sea.length; i++) {
+    mask[i] = (!valid || valid[i]) && !sea[i] ? 1 : 0;
+  }
+  return mask;
 }
 
 export function getShadingReach(s) {

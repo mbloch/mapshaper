@@ -508,7 +508,9 @@ function getHermiteValue(t, y0, m0, y1, m1) {
 //   and highlight colors as {r, g, b, a} objects from parseColor() (default
 //   black and white), whose alpha scales the opacity of their tones; for the
 //   opaque style, the colors of getHillshadeColorRamp() (required).
-export function writeHillshadeRgba(tones, valid, style, colors) {
+// @removed optional mask of pixels left transparent, as invalid pixels are
+//   (the sea, with sea=remove)
+export function writeHillshadeRgba(tones, valid, style, colors, removed) {
   var n = tones.length;
   var out = new Uint8Array(n * 4);
   var dark = getToneColor(colors && colors.shadow, 0);
@@ -516,7 +518,7 @@ export function writeHillshadeRgba(tones, valid, style, colors) {
   var ramp = style == 'opaque' ? colors.ramp : null;
   var i, j, t, c, a, k;
   for (i = 0, j = 0; i < n; i++, j += 4) {
-    if (valid && !valid[i]) continue;
+    if (valid && !valid[i] || removed && removed[i]) continue;
     t = tones[i];
     if (ramp && t < -1 && ramp.depth > 0) {
       k = Math.round(Math.min(1, (-1 - t) / ramp.depth) * ramp.steps);
@@ -622,6 +624,42 @@ export function raiseLowElevations(elev, valid, min) {
     elev[i] = min;
   }
   return raised;
+}
+
+// Flattens each sea of @sea (a mask from getRasterSeaMask(), 1 for sea), in
+// place: every pixel of a connected sea gets the sea's highest elevation,
+// which is its surface (0 for the ocean, about -28 m for the Caspian in a DEM
+// without its depths). Raising seas to 0 would leave the Caspian 25 m above
+// the dry lowland around it.
+export function flattenSeaElevations(elev, sea, width) {
+  var n = elev.length;
+  var seen = new Uint8Array(n);
+  var queue = new Int32Array(n);
+  var i, j, head, tail, top, col;
+  for (i = 0; i < n; i++) {
+    if (!sea[i] || seen[i]) continue;
+    head = tail = 0;
+    queue[tail++] = i;
+    seen[i] = 1;
+    top = -Infinity;
+    while (head < tail) {
+      j = queue[head++];
+      if (elev[j] > top) top = elev[j];
+      col = j % width;
+      if (col > 0) visit(j - 1);
+      if (col < width - 1) visit(j + 1);
+      if (j >= width) visit(j - width);
+      if (j < n - width) visit(j + width);
+    }
+    for (j = 0; j < tail; j++) elev[queue[j]] = top;
+  }
+
+  function visit(k) {
+    if (sea[k] && !seen[k]) {
+      seen[k] = 1;
+      queue[tail++] = k;
+    }
+  }
 }
 
 // After smoothing: resets pixels that were at @min before smoothing (smoothing

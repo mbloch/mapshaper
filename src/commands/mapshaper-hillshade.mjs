@@ -25,9 +25,12 @@ import {
   getTextureGainSlope,
   MAX_SHADOWS,
   getTextureMaxScale,
+  flattenSeaElevations,
   matchRowResolution,
   raiseLowElevations
 } from '../rasters/mapshaper-hillshade';
+import { getRasterSeaMask } from '../rasters/mapshaper-raster-sea-mask';
+import { getInlandSeaSeeds } from '../rasters/mapshaper-inland-seas';
 import { runHillshadeStages } from '../rasters/mapshaper-hillshade-runner';
 import { formatThresholdRange, getSmoothingSettings, parseSmoothingLevel } from '../rasters/mapshaper-terrain-smoothing-options';
 import { formatVerticalUnits, getVerticalUnitMeters } from '../rasters/mapshaper-vertical-units';
@@ -73,19 +76,22 @@ cmd.hillshade = async function(lyr, dataset, opts, resume) {
   out = {
     raster_type: 'grid',
     raster: getHillshadeRaster(lyr.raster, source,
-      writeHillshadeRgba(result.tones, terrain.grid.valid, shading.style, shading.colors), shading.params)
+      writeHillshadeRgba(result.tones, terrain.grid.valid, shading.style, shading.colors,
+        shading.params.sea == 'remove' ? terrain.grid.sea : null), shading.params)
   };
   setOutputLayerName(out, lyr, 'hillshade', opts);
   return [out];
 };
 
 // Reads the elevations that -hillshade shades (in meters, raised to
-// min-elevation= if given), with the options that affect them: band= and
-// min-elevation=. Checks the other options too.
-// Returns {source, grid, cells, minElevation}: source is the raster's grid,
-//   and grid the input of the stages of mapshaper-hillshade-stages.mjs
+// min-elevation= if given, or with the sea flattened by sea=), with the
+// options that affect them: band=, min-elevation= and sea=. Checks the other
+// options too.
+// Returns {source, band, crs, grid, cells, minElevation}: source is the
+//   raster's grid, and grid the input of the stages of
+//   mapshaper-hillshade-stages.mjs
 export function readHillshadeTerrain(lyr, dataset, opts) {
-  var source, band, cells, valid, unitMeters, elev, minElevation = null;
+  var source, band, cells, valid, unitMeters, elev, terrain, minElevation = null;
   if (!layerHasRaster(lyr)) {
     stop('Command requires a raster layer');
   }
@@ -103,7 +109,8 @@ export function readHillshadeTerrain(lyr, dataset, opts) {
     minElevation = opts.min_elevation * unitMeters;
     raiseLowElevations(elev, valid, minElevation);
   }
-  return makeHillshadeTerrain(source, cells, elev, valid, minElevation);
+  terrain = makeHillshadeTerrain(source, band, getDatasetCRS(dataset) || null, cells, elev, valid, minElevation);
+  return getSeaOption(opts) == 'shade' ? terrain : flattenHillshadeSea(terrain);
 }
 
 // The terrain of readHillshadeTerrain() with min-elevation= applied, from the
@@ -111,12 +118,39 @@ export function readHillshadeTerrain(lyr, dataset, opts) {
 export function raiseHillshadeTerrain(terrain, minElevation) {
   var elev = terrain.grid.elev.slice();
   raiseLowElevations(elev, terrain.grid.valid, minElevation);
-  return makeHillshadeTerrain(terrain.source, terrain.cells, elev, terrain.grid.valid, minElevation);
+  return makeHillshadeTerrain(terrain.source, terrain.band, terrain.crs, terrain.cells, elev,
+    terrain.grid.valid, minElevation);
 }
 
-function makeHillshadeTerrain(source, cells, elev, valid, minElevation) {
+// The terrain of readHillshadeTerrain() with sea=flatten (or remove) applied,
+// from the terrain without it: the sea of the tints (see getRasterSeaMask()),
+// which keeps basins below sea level that open water doesn't reach as land,
+// flattened (see flattenSeaElevations()). grid.sea is the mask of the sea.
+export function flattenHillshadeSea(terrain) {
+  var sea = getHillshadeSeaMask(terrain);
+  var elev = terrain.grid.elev.slice();
+  var out;
+  flattenSeaElevations(elev, sea, terrain.source.width);
+  out = makeHillshadeTerrain(terrain.source, terrain.band, terrain.crs, terrain.cells, elev,
+    terrain.grid.valid, null);
+  out.grid.sea = sea;
+  return out;
+}
+
+// Whether the terrain has any sea for sea= to flatten or remove
+export function hillshadeTerrainHasSea(terrain) {
+  return getHillshadeSeaMask(terrain).indexOf(1) > -1;
+}
+
+function getHillshadeSeaMask(terrain) {
+  return getRasterSeaMask(terrain.source, terrain.band, getInlandSeaSeeds(terrain.crs));
+}
+
+function makeHillshadeTerrain(source, band, crs, cells, elev, valid, minElevation) {
   return {
     source: source,
+    band: band,
+    crs: crs,
     cells: cells,
     minElevation: minElevation,
     grid: {
@@ -188,6 +222,9 @@ export function getHillshadeShading(opts, terrain) {
     base_color: stops ? opts.base_color || formatColor(getFlatGroundColor(stops, setup)) : null,
     ramp_base_color: stops ? formatColor(stops.base) : null,
     min_elevation: opts.min_elevation != null ? opts.min_elevation : null,
+    // -blend makes the transparent pixels of a hillshade with sea=remove
+    // transparent
+    sea: getSeaOption(opts) != 'shade' ? opts.sea : null,
     smoothing: smoothing,
     light_adjust: opts.light_adjust || 0, high_relief: ambient, low_relief: lowRelief,
     texture: opts.texture || 0,
@@ -522,6 +559,23 @@ function validateHillshadeGrid(grid, opts) {
   if (opts.shadows != null && !(opts.shadows >= 0 && opts.shadows <= MAX_SHADOWS)) {
     stop('shadows= should be from 0 to ' + MAX_SHADOWS);
   }
+  if (opts.sea != null && SEA_OPTIONS.indexOf(opts.sea) == -1) {
+    stop('sea= should be one of: ' + SEA_OPTIONS.join(', '));
+  }
+  if (getSeaOption(opts) != 'shade' && opts.min_elevation != null) {
+    stop('Use sea= or min-elevation=, not both');
+  }
+  // a transparent hillshade's flat ground is transparent too, so -blend
+  // couldn't tell the sea from it
+  if (opts.sea == 'remove' && getHillshadeStyle(opts) != 'opaque') {
+    stop('sea=remove is for opaque hillshades (use opaque or base-color=)');
+  }
+}
+
+var SEA_OPTIONS = ['shade', 'flatten', 'remove'];
+
+function getSeaOption(opts) {
+  return opts.sea || 'shade';
 }
 
 // Returns 'opaque' or 'shadow' (the default); base-color= implies opaque

@@ -606,8 +606,25 @@ same pattern as other mapshaper commands.
   more saturated than any blend of its extremes (a Swiss relief measured
   had chroma 0.06 in its midtones against 0.03-0.05 for blends of its
   darkest and lightest colors).
+- `sea=flatten|remove` flattens the sea found as for hypsometric tints
+  (`getRasterSeaMask()` with `getInlandSeaSeeds()`: at or below sea level and
+  connected to the raster's edge or nodata, plus named inland seas, since
+  the Mediterranean and Black Seas often don't reach the edge of a DEM; low
+  basins inland stay land). Each connected sea is set to its highest
+  elevation, its surface (`flattenSeaElevations()`), so the Caspian stays
+  below the land around it. The grid carries the mask as `sea`, which takes
+  the place of the `min-elevation=` mask in smoothing (sea pixels are reset
+  after it) and in the land mask of the effects; `sea=` and `min-elevation=`
+  can't be combined. `remove` also leaves the sea transparent in
+  `writeHillshadeRgba()`, and `-blend` removes it from the blended image (see
+  raster-blend.md). It is allowed only for opaque hillshades: in a
+  transparent one, flat ground is transparent too, so `-blend` couldn't tell
+  the sea from it. The panel's Sea areas row (Shade, Flatten, Remove) is
+  shown when the raster has sea or nodata; Flatten and Remove share one
+  flattened terrain, and differ only in the RGBA output.
 - `min-elevation=` raises lower elevations to this value; `min-elevation=0`
-  flattens the sea floor, which the shadow style then leaves transparent.
+  flattens everything below sea level, inland basins included, which the
+  shadow style then leaves transparent.
   Raising (rather than masking as nodata) keeps coastal slopes shading
   naturally and keeps land below sea level. It is applied before
   generalization, so the sea floor is not blurred into coastal land, and again
@@ -1469,7 +1486,8 @@ The preview is drawn in place of the elevation layer (a stand-in layer from
 elevation layer is not changed until Apply.
 
 Some options are left out of the panel: `light-adjust=`, `min-elevation=`
-and `band=`. `texture-detail=`, `texture-curve=` and `texture-highlights=`
+(the Sea areas row writes `sea=`, which used to be a Bathymetry row writing
+`min-elevation=0`) and `band=`. `texture-detail=`, `texture-curve=` and `texture-highlights=`
 have sliders shown with the URL flag `?hillshade-testing`, for tuning. An
 opaque
 hillshade's shadow and highlight colors are derived from the base color
@@ -1477,6 +1495,64 @@ until one is chosen (`getHillshadeShadowColor()` and
 `getHillshadeHighlightColor()`); the color fields always show the colors,
 as they are under the panel's light (see `base-color=`). The High relief
 and Low relief sliders are `high-relief=` and `low-relief=`.
+
+#### Blending as the hillshade is made
+
+An opaque grayscale hillshade looks very different once it's blended, so
+the panel can blend while the hillshade is adjusted. Its "Blend with" menu
+lists the layers the blend panel could blend a hillshade into, in the
+elevation layer's frame (`getHillshadeBlendTargets()` in
+`gui-blend-sources.mjs`). With one chosen:
+
+- The Colors section gives way to the blend panel's Shadows and Highlights
+  sections, plus Output and Clip for a polygon layer, and a "Keep hillshade"
+  checkbox (`gui-hillshade-blend-controls.mjs`). The hillshade is made with
+  the default colors (`getBlendedHillshadeSettings()`), since the blend's
+  colors take their place.
+- Apply runs `-hillshade … name=hillshade -blend source=hillshade
+  target=<layer> …` as one edit, so one undo step and one line of the session
+  history (`getHillshadeBlendCommand()`). The hillshade's name is one no
+  layer has (`getUnusedLayerName()`), and -blend removes it unless "Keep
+  hillshade" is checked.
+- A tinted elevation layer (one with a palette) is offered first, as "(this
+  layer)": -hillshade then always uses `+`, so the layer is still there to
+  blend. With "Keep elevation", -blend uses `+` too, adding the blend beside
+  the tinted layer (and `-drop` removes the hillshade, which `+` keeps,
+  unless "Keep hillshade" is checked); without it, the blend replaces the
+  tinted layer. The preview blends the layer's own display and doesn't hide
+  it, as it hides another target's source.
+- The map shows the target blended with the hillshade, in place of both the
+  hillshade preview and the elevation layer, using the blend panel's preview
+  (`setRasterBlendPreview()`, `setDrawnBlendPreview()`). The target is shown
+  even when it isn't otherwise visible (`layerHasBlendPreview()` in
+  `layerIsInView()`).
+- The blend's shading is read from each hillshade image with
+  `getShadingAmounts()` and the image's derivation, as `-blend` reads the
+  hillshade layer, so the full-size preview is the image Apply makes (checked
+  pixel for pixel in a throwaway browser test).
+- A drag of a hillshade slider shades the window as usual, and the part of
+  the target in view is blended with it at full resolution, as the blend
+  panel does (a box in the middle of the view if it's over 1 million
+  pixels). When the hillshade's window is itself a box, the blend's is kept
+  inside it (`shading.limit`), since the shading is newer only there. A drag
+  of a blend slider skips the hillshade work and reblends the latest
+  shading. A blend made after a release uses the latest full-size shading,
+  since a draft's may cover only the window, and a draft isn't blended until
+  the target has a full-size blend.
+- Blending costs about 100–150 ns a pixel on one thread (98 ms for 1 million
+  pixels, 360–600 ms for 4 million), so an image or window of 250,000
+  pixels or more is blended in rows across up to 6 workers
+  (`www/blend-worker.js`, `runBlendPixelTask()`), both in a drag and on
+  release. One window is blended at a time; the map keeps the last one until
+  the next is done, and then starts one with the latest settings. The blend
+  panel works the same way. In Chromium with a 1-million-pixel window, a
+  drag of a blend slider takes about 17 ms of the main thread per step
+  (110 ms when blending in the main thread), and a drag of a hillshade
+  slider about 85 ms (190 ms), most of it shading the hillshade's window.
+
+The panel opens with the settings of the last Apply on the elevation layer
+(hillshade settings, blend target and blend settings), so a blend can be
+adjusted by undoing it and opening the panel again.
 
 ## -smooth-terrain
 
@@ -1551,7 +1627,8 @@ Smoothing runs in tiles on the worker pool, like the smoothing stage of
   `www/hillshade-worker.js`.
 - `src/commands/mapshaper-hillshade.mjs` — the command.
 - `src/gui/gui-hillshade-tool.mjs`, `gui-hillshade-settings.mjs`,
-  `gui-hillshade-preview.mjs` — the GUI's hillshade panel.
+  `gui-hillshade-preview.mjs`, `gui-hillshade-blend-controls.mjs` — the GUI's
+  hillshade panel.
 
 ## Testing
 

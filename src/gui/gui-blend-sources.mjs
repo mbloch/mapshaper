@@ -1,4 +1,5 @@
 import { internal } from './gui-core';
+import { layerHasDrawableStyle } from './gui-layer-styler';
 
 // The layers the blend panel offers as the hillshade to blend with @target:
 // hillshades (see rasterLooksLikeHillshade()) in the same frame as the target
@@ -21,12 +22,50 @@ export function getBlendSourceLayers(model, target) {
   }));
 }
 
+// The layers the hillshade panel offers to blend the hillshade of @source (an
+// elevation layer) with as it is made: layers that the blend panel would
+// blend a hillshade with (see blendIsAvailable()), in the same frame, and in
+// a projection that -blend accepts. Blend output is left out, since it has
+// been shaded already. A tinted elevation layer comes first, as its own
+// target (self: true).
+// Returns [{layer, dataset, self}]
+export function getHillshadeBlendTargets(model, source) {
+  var o = findLayer(model, source);
+  var frame, targets;
+  if (!o) return [];
+  frame = getFrameDataset(model, o.dataset);
+  targets = model.getLayers().filter(function(t) {
+    return t.layer != source && layerIsBlendTarget(t) &&
+      getFrameDataset(model, t.dataset) == frame &&
+      blendCrsIsCompatible(t.dataset, o.dataset);
+  });
+  if (layerIsBlendTarget(o)) {
+    targets.unshift({layer: source, dataset: o.dataset, self: true});
+  }
+  return targets;
+}
+
+// @o {layer, dataset}
+function layerIsBlendTarget(o) {
+  var lyr = o.layer;
+  var grid, params;
+  if (blendTargetIsDrawn(lyr)) return drawnLayerIsBlendable(o);
+  grid = internal.layerHasRaster(lyr) ? internal.getRasterGrid(lyr.raster) : null;
+  if (!grid || !grid.bbox || internal.rasterGridIsRotated(grid)) return false;
+  params = lyr.raster.derivation;
+  return internal.rasterIsBlendTarget(lyr.raster) && !(params && params.type == 'blend');
+}
+
 // Whether the blend panel has something to do on @lyr: a raster displayed in
 // color (see rasterIsBlendTarget()) that -blend can blend a hillshade with,
-// or a polygon layer (see blendTargetIsDrawn()), with a hillshade to blend
+// or a styled polygon layer (see drawnLayerIsBlendable()), with a hillshade
+// to blend
 export function blendIsAvailable(model, lyr) {
-  var grid;
-  if (blendTargetIsDrawn(lyr)) return getBlendSourceLayers(model, lyr).length > 0;
+  var grid, o;
+  if (blendTargetIsDrawn(lyr)) {
+    o = findLayer(model, lyr);
+    return !!o && drawnLayerIsBlendable(o) && getBlendSourceLayers(model, lyr).length > 0;
+  }
   grid = lyr && internal.layerHasRaster(lyr) ? internal.getRasterGrid(lyr.raster) : null;
   if (!grid || !grid.bbox || internal.rasterGridIsRotated(grid)) return false;
   if (!internal.rasterIsBlendTarget(lyr.raster)) return false;
@@ -37,6 +76,13 @@ export function blendIsAvailable(model, lyr) {
 // (see cmd.blendDrawnLayers())
 export function blendTargetIsDrawn(lyr) {
   return !!lyr && lyr.geometry_type == 'polygon';
+}
+
+// A polygon layer with styles of its own, which -blend draws as the map shows
+// them, and not a frame, which draws nothing
+// @o {layer, dataset}
+function drawnLayerIsBlendable(o) {
+  return layerHasDrawableStyle(o.layer) && !internal.isFrameLayer(o.layer, o.dataset.arcs);
 }
 
 function isMadeByHillshade(o) {

@@ -163,13 +163,13 @@ Most imagery benefits from color adjustment before blending. Select the imagery 
 
 ### Step two: blend the hillshade with the image
 
-Select the imagery layer and choose **blend hillshade** from its options menu. The item appears when there's a hillshade in the same map frame. The panel controls how the hillshade's shadows and highlights are combined with the image.
+![A river canyon in three diagonal bands: a hillshade in the upper left, the blend of the hillshade with aerial imagery in the middle, and the aerial imagery alone in the lower right](/docs/images/shaded-relief-blend-result.jpg)
+
+To open the blending panel, select **blend hillshade** from the imagery layer's options menu. The menu item appears when there's a hillshade in the same map frame. The blending panel controls how the hillshade's shadows and highlights are combined with the image.
 
 ![The Blend hillshade panel, with Strength, Chroma and Color settings for shadows and highlights, beside a preview of aerial imagery of rugged mountains with snowfields and lakes blended with a hillshade](/docs/images/shaded-relief-blend-panel.jpg)
 
 The **Shadows** and **Highlights** sections of the panel each have three settings. **Strength** sets the intensity of the shading. **Chroma** controls how the shading affects the image's colors. At 0, it works like an overlay of translucent black shadows and white highlights, which dulls shadowed areas and makes highlights look hazy; at 1, it works like a luminosity blend mode, changing lightness but keeping the image's color saturation. **Color** tints the shading wherever chroma is below 1.
-
-![A river canyon in three diagonal bands: a hillshade in the upper left, the blend of the hillshade with aerial imagery in the middle, and the aerial imagery alone in the lower right](/docs/images/shaded-relief-blend-result.jpg)
 
 ## Blend a hillshade with hypsometric tints
 

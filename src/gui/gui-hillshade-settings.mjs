@@ -20,8 +20,9 @@
 //   color before high-relief= darkens it. The color fields show the
 //   colors under the panel's light, which the command gets (see
 //   getShownHillshadeColors()).
-// - below_zero is 'shade' or 'flatten', which writes min-elevation=0
+// - sea is -hillshade's sea=: 'shade', 'flatten' or 'remove'
 import { internal } from './gui-core';
+import { getBlendCommand } from './gui-blend-settings';
 
 export var HILLSHADE_LIGHTINGS = [
   {value: 'hard', label: 'Hard'},
@@ -37,9 +38,10 @@ export var HILLSHADE_SMOOTHING_LEVELS = [
   {value: 4, label: '4'}
 ];
 
-export var HILLSHADE_BELOW_ZERO = [
+export var HILLSHADE_SEA_OPTIONS = [
   {value: 'shade', label: 'Shade'},
-  {value: 'flatten', label: 'Flatten'}
+  {value: 'flatten', label: 'Flatten'},
+  {value: 'remove', label: 'Remove'}
 ];
 
 // @section the panel section the slider is in
@@ -96,7 +98,7 @@ var COMPASS_POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 // getColorKey()), rather than the colors they give, which can differ by
 // rounding
 export function getDefaultHillshadeSettings() {
-  var settings = {lighting: 'balanced', smoothing: 0, below_zero: 'shade', typed_colors: {}};
+  var settings = {lighting: 'balanced', smoothing: 0, sea: 'shade', typed_colors: {}};
   HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS).forEach(function(slider) {
     settings[slider.name] = slider.value;
   });
@@ -248,7 +250,7 @@ export function getHillshadeOptions(settings, autoExaggeration) {
     opts.exaggeration = getExaggeration(settings.exaggeration, autoExaggeration);
   }
   if (settings.smoothing != defaults.smoothing) opts.smoothing = settings.smoothing;
-  if (settings.below_zero == 'flatten') opts.min_elevation = 0;
+  if (settings.sea != defaults.sea) opts.sea = settings.sea;
   ['high_relief', 'low_relief', 'texture', 'shadows', 'aerial'].forEach(function(key) {
     if (settings[key] != defaults[key]) opts[key] = settings[key];
   });
@@ -272,6 +274,39 @@ export function getHillshadeCommand(settings, autoExaggeration, keepElevation) {
   });
   if (keepElevation) parts.push('+');
   return parts.join(' ');
+}
+
+// The settings of a hillshade that is blended as it is made: the blend's
+// colors take the place of the hillshade's, which keeps its default colors
+export function getBlendedHillshadeSettings(settings) {
+  return Object.assign({}, settings, DEFAULT_HILLSHADE_COLORS, {typed_colors: {}});
+}
+
+// -hillshade, then -blend with the hillshade it makes
+// @blend {state, targetId, hillshadeName, self}: state from the blend
+//   controls (see HillshadeBlendControls), the layer to blend as a target id,
+//   the name for the hillshade, which -blend removes unless
+//   state.keepHillshade, and self if the target is the elevation layer (a
+//   tinted one). Then @keepElevation keeps the tinted layer as it is, and
+//   the blend is added beside it (-blend +, which keeps the hillshade too);
+//   otherwise the blend replaces it.
+export function getHillshadeBlendCommand(settings, autoExaggeration, keepElevation, blend) {
+  var s = blend.state;
+  var name = blend.hillshadeName;
+  var hillshade = getHillshadeCommand(getBlendedHillshadeSettings(settings), autoExaggeration,
+    keepElevation || !!blend.self) + ' name=' + name + ' ';
+  if (blend.self && keepElevation) {
+    return hillshade + getBlendCommand(s.settings, name, false, null, false, blend.targetId) + ' +' +
+      (s.keepHillshade ? '' : ' -drop target=' + name);
+  }
+  return hillshade + getBlendCommand(s.settings, name, s.keepHillshade, s.output, s.clip, blend.targetId);
+}
+
+// @base, or @base followed by a number, whichever isn't in @names
+export function getUnusedLayerName(names, base) {
+  var name = base;
+  for (var i = 2; names.indexOf(name) > -1; i++) name = base + i;
+  return name;
 }
 
 function getCompassDegrees(val) {

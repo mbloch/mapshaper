@@ -48,6 +48,11 @@ describe('gui-blend-settings.mjs', function () {
       '-blend source=relief clip');
   })
 
+  it('writes target= after the source for a layer other than the current one', function () {
+    assert.equal(getBlendCommand(getDefaultBlendSettings(), 'hillshade', false, 'overlay', false, 'box'),
+      '-blend source=hillshade target=box overlay');
+  })
+
   it('writes shadows,highlights, or one value if they are the same', function () {
     var settings = getDefaultBlendSettings();
     settings.shadow_strength = 0.8;

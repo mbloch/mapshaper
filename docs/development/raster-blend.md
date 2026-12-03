@@ -202,6 +202,17 @@ every ridge line.
   them).
 - Where the hillshade has no data (outside its extent, or below
   `min-elevation=`), the target is unchanged.
+- A hillshade made with `sea=remove` (opaque only; `-hillshade` refuses it
+  for transparent hillshades, whose flat ground is transparent too) records
+  `sea: 'remove'`, and its transparent pixels (the sea, and any nodata) are
+  removed from the output: `getShadingAmounts()` returns them as `removed`,
+  resampled like the amounts (`resampleRemovedPixels()`, so coastlines are
+  soft and nothing is removed outside the hillshade's extent), and
+  `removeBlendedPixels()` scales the output's alpha by them, adding alpha to
+  a gray or RGB target. An overlay keeps the sea, where it has no shading to
+  add. The blend panel's preview does the same. A hillshade read from a file
+  has lost its settings, so this needs a hillshade made in the session; an
+  option for hillshades from files may come later.
 
 ## Effects
 
@@ -534,15 +545,22 @@ rounding of the alpha channel.
   `highlight-color=` (`gui-blend-settings.mjs`). A color starts as the
   hillshade's own and is written only once it differs; `base-color=` is
   left to the command line. The map shows a blended copy of the target's
-  preview and leaves out the hillshade (`gui-raster-blend-preview.mjs`;
-  a reduced copy of a large preview while a slider is dragged); Apply
+  preview and leaves out the hillshade (`gui-raster-blend-preview.mjs`).
+  While a slider is dragged, the part in view is blended at full
+  resolution, or a box of 1 million pixels in the middle of the view, as in
+  the Color & tone panel; when it's let go, the whole preview. Either one,
+  if it has 250,000 pixels or more, is blended across up to 6 workers
+  (`www/blend-worker.js`, `runBlendPixelTask()`), and the map keeps the last
+  image until they're done. The hillshade panel can also blend as it makes the hillshade (see
+  terrain-fetch-hillshade.md, "Blending as the hillshade is made"). Apply
   commits a `-blend` command, which replaces the target and removes the
   hillshade, as on the command line, unless "Keep hillshade" is checked
   (`keep-source`). No preview where the map is
   reprojected. Because blending in place compounds, adjusting a blend means
   undoing it rather than blending its own output again.
 - The panel is also offered on polygon layers (`blendTargetIsDrawn()`),
-  with an Output row: Overlay (the default, which adds `overlay` and keeps
+  but not on a frame or on a layer without styles of its own, which would
+  draw nothing or plain black (`drawnLayerIsBlendable()`). It has an Output row: Overlay (the default, which adds `overlay` and keeps
   the polygons) or Image (which replaces them), and a "Clip to polygons"
   checkbox, which adds `clip`. The target is the active
   layer alone, so the command needs no `target=`. For the preview, the

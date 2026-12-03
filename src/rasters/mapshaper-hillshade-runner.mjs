@@ -188,6 +188,7 @@ function getTileGrid(grid, tile) {
   return {
     elev: copyTile(grid.elev, grid.width, tile),
     valid: grid.valid ? copyTile(grid.valid, grid.width, tile) : null,
+    sea: grid.sea ? copyTile(grid.sea, grid.width, tile) : null,
     texture: grid.texture ? copyTile(grid.texture, grid.width, tile) : null,
     shadow: grid.shadow ? copyTile(grid.shadow, grid.width, tile) : null,
     width: tile.xb - tile.xa,

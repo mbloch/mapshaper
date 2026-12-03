@@ -7,12 +7,19 @@ import { runGuiEditCommand } from './gui-edit-command';
 import { getShrinkFactor } from './gui-raster-shrink';
 import { getRasterWindow } from './gui-raster-window';
 import { clearRasterHillshadePreview, setRasterHillshadePreview } from './gui-hillshade-preview';
+import { HillshadeBlendControls } from './gui-hillshade-blend-controls';
+import { getHillshadeBlendTargets } from './gui-blend-sources';
+import { rgbToHex } from './gui-blend-settings';
+import {
+  clearDrawnBlendPreview, clearRasterBlendPreview, drawBlendTarget, setDrawnBlendPreview, setRasterBlendPreview
+} from './gui-raster-blend-preview';
 import { GUI } from './gui-lib';
 import {
-  HILLSHADE_BELOW_ZERO, HILLSHADE_COLOR_ROWS, HILLSHADE_LIGHTINGS, HILLSHADE_SLIDERS, HILLSHADE_SMOOTHING_LEVELS,
+  HILLSHADE_SEA_OPTIONS, HILLSHADE_COLOR_ROWS, HILLSHADE_LIGHTINGS, HILLSHADE_SLIDERS, HILLSHADE_SMOOTHING_LEVELS,
   HILLSHADE_TEST_SLIDERS,
-  formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeColorChange, getHillshadeCommand,
-  getHillshadeOptions, getHillshadeSliderPosition, getHillshadeSliderValue, getShownHillshadeColors
+  formatHillshadeSliderValue, getBlendedHillshadeSettings, getDefaultHillshadeSettings, getHillshadeBlendCommand,
+  getHillshadeColorChange, getHillshadeCommand, getHillshadeOptions, getHillshadeSliderPosition,
+  getHillshadeSliderValue, getShownHillshadeColors, getUnusedLayerName
 } from './gui-hillshade-settings';
 
 // While a slider is dragged, the most pixels that are shaded at full
@@ -33,7 +40,7 @@ var SAVED_FIELDS = ['texture', 'sky', 'skyEast', 'skyNorth'];
 // -- Cancel, the panel's ×, another tool, another layer -- drops the preview.
 //
 // The panel reads the elevations once, and keeps what takes time to compute:
-// the smoothed terrain for each smoothing level and Bathymetry setting, and
+// the smoothed terrain for each smoothing level and Sea areas setting, and
 // the fields of shading (see computeShadingFields()), which depend only on the
 // light, the exaggeration, Low relief and the terrain. Other settings recombine the
 // fields. While a slider is dragged, the part of the raster in view is shaded
@@ -43,6 +50,13 @@ var SAVED_FIELDS = ['texture', 'sky', 'skyEast', 'skyNorth'];
 // full size, with the fields recomputed for the new settings (see
 // renderExact()), which gives the same image as -hillshade. The workers that
 // compute them stay open until the panel closes.
+//
+// With a layer chosen in the Blend with menu, the map shows that layer
+// blended with the hillshade (see gui-raster-blend-preview.mjs) in place of
+// the hillshade, and Apply runs -hillshade and then -blend. The blend's
+// shading is read from the preview images as -blend reads a hillshade layer
+// (see readBlendShading()), so the blend previewed is the one Apply makes.
+// The panel opens with the settings of the last Apply on the layer.
 export function HillshadeTool(gui) {
   var parent = gui.container.findChild('.mshp-main-map');
   var panel = El('div').addClass('label-style-panel raster-tone-panel raster-hillshade-panel')
@@ -57,7 +71,11 @@ export function HillshadeTool(gui) {
   // opens on a layer, so that work still running for an earlier one is
   // dropped when it finishes. See turnOn().
   var state = null;
-  var noteEl, titleSpinner, keepCheckbox, applyBtn, belowZeroRow;
+  var noteEl, titleSpinner, keepCheckbox, applyBtn, seaRow, colorsSection;
+  var blendControls;
+  var previewedTarget = null; // the layer showing the blend, if any
+  // elevation layer name -> {settings, keepElevation, blend}, as last applied
+  var appliedSettings = {};
   // the button whose setting is being computed, which shows the spinner in
   // place of its label; otherwise the spinner is next to the title
   var busyButton = null;
@@ -83,44 +101,59 @@ export function HillshadeTool(gui) {
       // another raster was selected, which starts over on that one
       turnOff();
       turnOn();
+    } else {
+      updateBlendTargets();
     }
   });
 
   function initPanel() {
     var header = El('div').addClass('label-style-panel-title').appendTo(panel);
-    var section, btnRow, keepLabel, title;
+    var section, btnRow, keepGroup, keepLabel, title, blendMenuEl, blendSectionsEl;
     title = El('span').appendTo(header).text('Hillshade');
     titleSpinner = El('span').addClass('raster-hillshade-spinner').appendTo(title);
     El('button').addClass('label-style-close').appendTo(header).text('×').on('click', cancel);
     noteEl = El('div').addClass('raster-blend-note').appendTo(panel);
+    blendMenuEl = El('div').appendTo(panel);
 
     section = makePanelSection(panel, 'Light');
     addSliderRows(section, 'light');
     addButtonRow(section, 'Lighting', 'lighting', HILLSHADE_LIGHTINGS);
 
-    section = makePanelSection(panel, 'Colors');
+    section = colorsSection = makePanelSection(panel, 'Colors');
     HILLSHADE_COLOR_ROWS.forEach(function(o) {
       colorControls[o.name] = addColorRow(section, o);
     });
+    blendSectionsEl = El('div').appendTo(panel);
 
     section = makePanelSection(panel, 'Terrain');
     addButtonRow(section, 'Smoothing', 'smoothing', HILLSHADE_SMOOTHING_LEVELS);
     addSliderRows(section, 'terrain');
-    // shown only if there are elevations below 0, so it doesn't suggest that
-    // an inland scene or a DEM without bathymetry has some
-    belowZeroRow = addButtonRow(section, 'Bathymetry', 'below_zero', HILLSHADE_BELOW_ZERO);
+    // shown only if the raster has sea or nodata (which Remove removes from
+    // -blend output too), so it doesn't suggest that an inland scene has sea
+    seaRow = addButtonRow(section, 'Sea areas', 'sea', HILLSHADE_SEA_OPTIONS);
 
     section = makePanelSection(panel, 'Effects');
     addSliderRows(section, 'effects');
 
     btnRow = El('div').addClass('label-style-row label-panel-button-row raster-tone-buttons').appendTo(panel);
-    keepLabel = El('label').addClass('raster-blend-keep-label').appendTo(btnRow);
+    // Keep elevation, and Keep hillshade under it when blending
+    keepGroup = El('div').addClass('raster-hillshade-keep-group').appendTo(btnRow);
+    keepLabel = El('label').addClass('raster-blend-keep-label').appendTo(keepGroup);
     keepCheckbox = El('input').attr('type', 'checkbox').appendTo(keepLabel)
       .on('change', releaseFocus);
     keepCheckbox.node().checked = true;
     El('span').appendTo(keepLabel).text('Keep elevation');
     makePanelActionButton(btnRow, 'Cancel', cancel);
     applyBtn = makePanelActionButton(btnRow, 'Apply', apply);
+
+    blendControls = HillshadeBlendControls({
+      menuParent: blendMenuEl,
+      sectionsParent: blendSectionsEl,
+      keepParent: keepGroup,
+      onTarget: onBlendTarget,
+      onChange: onBlendChange,
+      releaseFocus: releaseFocus
+    });
   }
 
   function addSliderRows(section, name) {
@@ -248,7 +281,9 @@ export function HillshadeTool(gui) {
         buttonGroups[key][val].classed('selected', String(settings[key]) == val);
       });
     });
-    belowZeroRow.classed('hidden', !(state && state.belowZero));
+    seaRow.classed('hidden', !(state && state.hasSea));
+    // a blended hillshade has the default colors, which the blend's replace
+    colorsSection.node().style.display = blendControls.getTarget() ? 'none' : '';
   }
 
   function showSliderValue(slider) {
@@ -276,13 +311,21 @@ export function HillshadeTool(gui) {
     HILLSHADE_COLOR_ROWS.forEach(function(o) {
       colorControls[o.name].picker.hide();
     });
+    blendControls.hidePickers();
   }
 
   function turnOn() {
     var o = gui.model.getActiveLayer();
+    var saved = appliedSettings[o.layer.name] || null;
+    var targets = getHillshadeBlendTargets(gui.model, o.layer);
     var terrain = null;
     targetLayer = o.layer;
-    settings = getDefaultHillshadeSettings();
+    settings = saved ? Object.assign({}, saved.settings) : getDefaultHillshadeSettings();
+    if (saved) keepCheckbox.node().checked = saved.keepElevation;
+    blendControls.setState(saved ? saved.blend.state : null);
+    blendControls.setTargets(targets, saved && targets.find(function(t) {
+      return t.layer.name == saved.blend.targetName;
+    }) || null);
     try {
       terrain = internal.readHillshadeTerrain(o.layer, o.dataset, {});
     } catch (e) {
@@ -290,14 +333,21 @@ export function HillshadeTool(gui) {
     }
     state = terrain ? {
       terrain: terrain,
-      // below_zero setting -> its terrain (see getTerrainVariant())
+      // shade or flatten -> its terrain (see getTerrainVariant())
       variants: {shade: makeTerrainVariant(terrain)},
-      belowZero: hasElevationsBelowZero(terrain.grid),
+      hasSea: hasInvalidPixels(terrain.grid) || internal.hillshadeTerrainHasSea(terrain),
       autoExaggeration: internal.getAutoExaggeration(terrain.cells.median),
       draftFactor: getShrinkFactor(terrain.grid.width, terrain.grid.height, DRAFT_MAX_PIXELS),
       fields: {}, // field name -> {key, data}, at full size
       draftFields: {}, // field name -> {key or source, data}, reduced
       exactRaster: null, // the latest full-size image
+      exactVersion: -1, // the version of the settings it was made with
+      exactShading: null, // {raster, shading}, the blend shading of exactRaster
+      blendShading: null, // the blend shading of the latest image
+      lastResult: null, // the latest image, as showResult() takes it
+      // blend target layer -> {drawing, failed}, a polygon layer drawn over
+      // the raster; drawing is null until drawBlendTarget() is done
+      drawings: new WeakMap(),
       version: 0, // incremented with each change of the settings
       exactRunning: false,
       exactAgain: false,
@@ -305,7 +355,7 @@ export function HillshadeTool(gui) {
       workers: internal.createHillshadeWorkerPool()
     } : null;
     updateControls();
-    showNote(state ? '' : 'This layer can\'t be shaded.');
+    showNote(state ? getBlendNote() : 'This layer can\'t be shaded.');
     applyBtn.classed('disabled', !state);
     panel.show();
     schedulePreview(true);
@@ -323,7 +373,8 @@ export function HillshadeTool(gui) {
     showBusy(false);
     if (!keepPreview) {
       clearRasterHillshadePreview(targetLayer);
-      gui.dispatchEvent('map-needs-refresh');
+      clearBlendPreview();
+      refreshMap();
     }
     targetLayer = null;
     // a run in progress closes them when it is done (see requestExact())
@@ -347,12 +398,33 @@ export function HillshadeTool(gui) {
 
   // The preview stays on the map while -hillshade runs, which replaces the
   // layer (unless the elevation layer is kept), so that the elevations don't
-  // flash up in between
+  // flash up in between. With a layer to blend with, -blend runs after it, as
+  // one edit.
   function apply() {
     var lyr = targetLayer;
+    var blendLayer = previewedTarget;
+    var target = blendControls.getTarget();
+    var keepElevation = keepCheckbox.node().checked;
     var cmd;
     if (!state) return;
-    cmd = getHillshadeCommand(settings, state.autoExaggeration, keepCheckbox.node().checked);
+    appliedSettings[lyr.name] = {
+      settings: Object.assign({}, settings),
+      keepElevation: keepElevation,
+      blend: {targetName: target ? target.layer.name : null, state: blendControls.getState()}
+    };
+    if (target) {
+      cmd = getHillshadeBlendCommand(settings, state.autoExaggeration, keepElevation, {
+        state: blendControls.getState(),
+        targetId: internal.formatOptionValue(internal.getLayerTargetId(gui.model, target.layer)),
+        hillshadeName: getUnusedLayerName(gui.model.getLayers().map(function(o) {
+          return o.layer.name;
+        }), 'hillshade'),
+        self: !!target.self
+      });
+    } else {
+      cmd = getHillshadeCommand(settings, state.autoExaggeration, keepElevation);
+    }
+    previewedTarget = null;
     keepPreview = true;
     exitMode();
     keepPreview = false;
@@ -360,7 +432,12 @@ export function HillshadeTool(gui) {
       title: 'Hillshade error',
       onDone: function() {
         clearRasterHillshadePreview(lyr);
-        gui.dispatchEvent('map-needs-refresh');
+        if (blendLayer) {
+          clearRasterBlendPreview(blendLayer);
+          clearDrawnBlendPreview(blendLayer);
+          gui.map.redraw();
+        }
+        refreshMap();
       }
     });
   }
@@ -376,33 +453,46 @@ export function HillshadeTool(gui) {
       if (!state) return;
       if (exactNow) {
         requestExact(state);
-      } else {
+      } else if (state.exactVersion != state.version) {
+        // (a full-size image with these settings may have been made since
+        // the draft was asked for)
         renderDraft(state);
       }
     });
   }
 
-  // The terrain of the below_zero setting, with Flatten's elevations raised
-  // to 0 (as min-elevation=0 raises them), and what is computed from it
+  // The terrain of the sea setting, with the sea flattened for Flatten and
+  // Remove (see flattenHillshadeSea()), and what is computed from it
   function getTerrainVariant(st) {
-    var key = settings.below_zero;
+    var key = getTerrainVariantKey();
     if (!st.variants[key]) {
-      st.variants[key] = makeTerrainVariant(internal.raiseHillshadeTerrain(st.terrain, 0));
+      st.variants[key] = makeTerrainVariant(internal.flattenHillshadeSea(st.terrain));
     }
     return st.variants[key];
+  }
+
+  function getTerrainVariantKey() {
+    return settings.sea == 'shade' ? 'shade' : 'flatten';
+  }
+
+  // Remove leaves the sea of @grid, a grid of the terrain or a crop of it,
+  // transparent
+  function getRemovedMask(grid) {
+    return settings.sea == 'remove' ? grid.sea : null;
   }
 
   // Options as the command will have them, and the settings of shading they
   // give (see getHillshadeShading())
   function getShading(st) {
-    return internal.getHillshadeShading(getHillshadeOptions(settings, st.autoExaggeration),
+    var s = blendControls.getTarget() ? getBlendedHillshadeSettings(settings) : settings;
+    return internal.getHillshadeShading(getHillshadeOptions(s, st.autoExaggeration),
       getTerrainVariant(st).terrain);
   }
 
   // The settings the smoothed terrain depends on, which begin the keys of the
   // fields
   function getTerrainKey(shading) {
-    return shading.smoothing + ',' + settings.below_zero;
+    return shading.smoothing + ',' + getTerrainVariantKey();
   }
 
   // Keys of the settings each field depends on (see computeShadingFields()),
@@ -450,7 +540,7 @@ export function HillshadeTool(gui) {
         st.workers.close();
         return;
       }
-      if (result != 'failed') showNote('');
+      if (result != 'failed') showNote(getBlendNote());
       if (st.exactAgain) {
         st.exactAgain = false;
         requestExact(st);
@@ -488,8 +578,10 @@ export function HillshadeTool(gui) {
       return;
     }
     st.exactRaster = makePreviewRaster(st.terrain.source, internal.writeHillshadeRgba(
-      internal.combineShadingFields(current, grid, shading.settings), grid.valid, shading.style, shading.colors), 1);
-    showPreview(st, st.exactRaster, null);
+      internal.combineShadingFields(current, grid, shading.settings), grid.valid, shading.style, shading.colors,
+      getRemovedMask(grid)), 1);
+    st.exactVersion = version;
+    showResult(st, {raster: st.exactRaster, exact: true, params: shading.params});
   }
 
   async function getSmoothedGrid(st, level) {
@@ -581,6 +673,7 @@ export function HillshadeTool(gui) {
     grid = {
       elev: cropArray(full.elev, full.width, tile),
       valid: full.valid ? cropArray(full.valid, full.width, tile) : null,
+      sea: full.sea ? cropArray(full.sea, full.width, tile) : null,
       width: tile.xb - tile.xa,
       height: tile.yb - tile.ya,
       cellWidths: full.cellWidths.subarray(tile.ya, tile.yb),
@@ -604,8 +697,11 @@ export function HillshadeTool(gui) {
     tones = internal.combineShadingFields(current, grid, getDraftSettings(s, current));
     core = {xa: win.x0 - tile.xa, ya: win.y0 - tile.ya, xb: win.x1 - tile.xa, yb: win.y1 - tile.ya};
     rgba = internal.writeHillshadeRgba(cropArray(tones, grid.width, core),
-      grid.valid ? cropArray(grid.valid, grid.width, core) : null, shading.style, shading.colors);
-    showPreview(st, st.exactRaster, makeInset(st.terrain.source, rgba, win));
+      grid.valid ? cropArray(grid.valid, grid.width, core) : null, shading.style, shading.colors,
+      getRemovedMask(grid) ? cropArray(grid.sea, grid.width, core) : null);
+    showResult(st, {raster: st.exactRaster, params: shading.params,
+      window: {rgba: rgba, win: win, width: win.x1 - win.x0, height: win.y1 - win.y0,
+        bbox: getWindowBbox(st.terrain.source, win)}});
   }
 
   // The rectangle of raster pixels to shade while a slider is dragged:
@@ -636,9 +732,9 @@ export function HillshadeTool(gui) {
         getDraftField(st, 'shadow', st.fields.shadow.data) :
         getDraftShadow(st, shading, full, keys.shadow).data;
     }
-    showPreview(st, makePreviewRaster(st.terrain.source, internal.writeHillshadeRgba(
-      internal.combineShadingFields(current, grid, getDraftSettings(s, current)), grid.valid,
-      shading.style, shading.colors), st.draftFactor), null);
+    showResult(st, {params: shading.params, raster: makePreviewRaster(st.terrain.source,
+      internal.writeHillshadeRgba(internal.combineShadingFields(current, grid, getDraftSettings(s, current)),
+        grid.valid, shading.style, shading.colors, getRemovedMask(grid)), st.draftFactor)});
   }
 
   // The smoothed terrain, reduced to about DRAFT_MAX_PIXELS
@@ -687,10 +783,152 @@ export function HillshadeTool(gui) {
     return o.data;
   }
 
-  // @inset see setRasterHillshadePreview()
-  function showPreview(st, raster, inset) {
+  // Shows an image of the hillshade, or the blend layer blended with it
+  // @o.raster a hillshade raster covering the elevation raster
+  // @o.window {rgba, win, width, height, bbox}, the part of it shaded in a
+  //   drag (see renderWindowDraft()), drawn over it
+  // @o.exact o.raster is the full-size image, rather than part of a drag
+  // @o.params the shading's params (see getHillshadeShading())
+  function showResult(st, o) {
+    var shading, t;
     if (st != state) return;
-    setRasterHillshadePreview(targetLayer, raster, inset);
+    st.lastResult = o;
+    // the blend of the whole layer is made from full-size shading, which a
+    // draft's may not be, so a draft waits for the first one
+    t = getBlendPreviewTarget();
+    if (t && (o.exact || previewedTarget == t.layer)) {
+      shading = st.blendShading = getResultShading(st, o);
+      if (o.exact) blendControls.setOwnColors(rgbToHex(shading.shadow), rgbToHex(shading.highlight));
+      if (showBlendPreview(st, shading, !!o.exact)) return;
+    }
+    clearBlendPreview();
+    getRasterPreview(o.raster);
+    setRasterHillshadePreview(targetLayer, o.raster,
+      o.window ? makeInset(st.terrain.source, o.window.rgba, o.window.win) : null);
+    refreshMap();
+  }
+
+  // The blend shading of an image, as -blend reads it from a hillshade layer
+  function getResultShading(st, o) {
+    var g, shading;
+    if (o.window) {
+      shading = readBlendShading(o.window.rgba, o.window.width, o.window.height, o.window.bbox, o.params);
+      // a box in the middle of the view: the blend is redone only inside it
+      if (o.window.win.framed) shading.limit = o.window.bbox;
+      return shading;
+    }
+    if (o.exact && st.exactShading && st.exactShading.raster == o.raster) {
+      return st.exactShading.shading;
+    }
+    g = o.raster.grid;
+    shading = readBlendShading(g.samples, g.width, g.height, g.bbox, o.params);
+    if (o.exact) st.exactShading = {raster: o.raster, shading: shading};
+    return shading;
+  }
+
+  // The blend layer, if the map can show the blend
+  function getBlendPreviewTarget() {
+    var t = blendControls.getTarget();
+    return t && !(t.layer.gui && t.layer.gui.dynamic_crs) ? t : null;
+  }
+
+  // Returns false if the blend can't be shown yet (a polygon layer is
+  // still being drawn)
+  function showBlendPreview(st, shading, exact) {
+    var t = getBlendPreviewTarget();
+    var drawing = t && blendControls.targetIsDrawn() ? getDrawing(st, t).drawing : null;
+    var newTarget;
+    if (!t || !shading || blendControls.targetIsDrawn() && !drawing) return false;
+    newTarget = previewedTarget != t.layer;
+    if (newTarget) clearBlendPreview();
+    if (drawing) {
+      setDrawnBlendPreview(t.layer, targetLayer, drawing, shading, blendControls.getPreviewSettings(),
+        exact, refreshMap);
+    } else {
+      setRasterBlendPreview(t.layer, targetLayer, shading, blendControls.getPreviewSettings(), exact, refreshMap);
+    }
+    clearRasterHillshadePreview(targetLayer);
+    previewedTarget = t.layer;
+    if (newTarget) {
+      // the blend layer may have been hidden (see layerIsInView()), and gets
+      // its display data, which says if it is reprojected, when it is shown
+      gui.map.redraw();
+      showNote(getBlendNote());
+      if (!getBlendPreviewTarget()) {
+        clearBlendPreview();
+        return false;
+      }
+    } else {
+      refreshMap();
+    }
+    return true;
+  }
+
+  function clearBlendPreview() {
+    if (!previewedTarget) return;
+    clearRasterBlendPreview(previewedTarget);
+    clearDrawnBlendPreview(previewedTarget);
+    previewedTarget = null;
+    gui.map.redraw();
+  }
+
+  function getDrawing(st, t) {
+    var entry = st.drawings.get(t.layer);
+    if (entry) return entry;
+    entry = {drawing: null, failed: false};
+    st.drawings.set(t.layer, entry);
+    drawBlendTarget(gui.model, t, targetLayer).then(function(drawing) {
+      entry.drawing = drawing;
+      if (st == state && blendControls.getTarget() == t && st.lastResult) showResult(st, st.lastResult);
+    }, function() {
+      entry.failed = true;
+      if (st == state) showNote(getBlendNote());
+    });
+    return entry;
+  }
+
+  function onBlendTarget(t) {
+    hidePickers();
+    updateControls();
+    if (!state) return;
+    if (!t) clearBlendPreview();
+    showNote(getBlendNote());
+    // the hillshade's colors change between a blended and an unblended one
+    state.version++;
+    schedulePreview(true);
+  }
+
+  function onBlendChange(exact) {
+    var st = state;
+    if (!st) return;
+    // a draft's shading may cover only the window
+    showBlendPreview(st, exact && st.exactShading ? st.exactShading.shading : st.blendShading, exact);
+  }
+
+  // Keeps the menu up to date as layers are added, removed and renamed
+  function updateBlendTargets() {
+    var prev = blendControls.getTarget();
+    var targets = getHillshadeBlendTargets(gui.model, targetLayer);
+    var keep = prev && targets.find(function(t) {
+      return t.layer == prev.layer;
+    }) || null;
+    blendControls.setTargets(targets, keep);
+    if (prev && !keep) onBlendTarget(null);
+  }
+
+  function getBlendNote() {
+    var t = blendControls.getTarget();
+    var entry = t && state ? state.drawings.get(t.layer) : null;
+    if (t && !getBlendPreviewTarget()) {
+      return 'The map is in a different projection from the layer to blend with, so the blend can\'t be previewed. Apply still blends it.';
+    }
+    if (entry && entry.failed) {
+      return 'The layer to blend with couldn\'t be drawn for a preview. Apply still blends it.';
+    }
+    return '';
+  }
+
+  function refreshMap() {
     gui.dispatchEvent('map-needs-refresh');
   }
 
@@ -723,12 +961,8 @@ function makeTerrainVariant(terrain) {
   };
 }
 
-function hasElevationsBelowZero(grid) {
-  var elev = grid.elev, valid = grid.valid;
-  for (var i = 0; i < elev.length; i++) {
-    if (elev[i] < 0 && (!valid || valid[i])) return true;
-  }
-  return false;
+function hasInvalidPixels(grid) {
+  return !!grid.valid && grid.valid.indexOf(0) > -1;
 }
 
 // Every @k-th pixel of every @k-th row of a grid of the stages of
@@ -744,6 +978,7 @@ function reduceGrid(grid, k) {
   return {
     elev: reduceArray(grid.elev, grid.width, grid.height, k),
     valid: grid.valid ? reduceArray(grid.valid, grid.width, grid.height, k) : null,
+    sea: grid.sea ? reduceArray(grid.sea, grid.width, grid.height, k) : null,
     width: w,
     height: h,
     cellWidths: cellWidths,
@@ -779,13 +1014,35 @@ function makePreviewRaster(source, rgba, k) {
 // The box of renderWindowDraft(), as setRasterHillshadePreview() takes it
 // @win {x0, y0, x1, y1, framed}, in pixels of the elevation raster @source
 function makeInset(source, rgba, win) {
-  var b = source.bbox;
-  var dx = (b[2] - b[0]) / source.width, dy = (b[3] - b[1]) / source.height;
+  var bbox = getWindowBbox(source, win);
   var w = win.x1 - win.x0, h = win.y1 - win.y0;
-  var bbox = [b[0] + win.x0 * dx, b[3] - win.y1 * dy, b[0] + win.x1 * dx, b[3] - win.y0 * dy];
   // at full resolution, which the map scales down if it's zoomed out
   var raster = makeRgbaRaster(rgba, w, h, bbox, {maxPixels: w * h});
-  return {preview: raster.view.preview, bbox: bbox, framed: win.framed};
+  return {preview: getRasterPreview(raster), bbox: bbox, framed: win.framed};
+}
+
+function getWindowBbox(source, win) {
+  var b = source.bbox;
+  var dx = (b[2] - b[0]) / source.width, dy = (b[3] - b[1]) / source.height;
+  return [b[0] + win.x0 * dx, b[3] - win.y1 * dy, b[0] + win.x1 * dx, b[3] - win.y0 * dy];
+}
+
+// A raster's preview, made when first needed: a blend doesn't draw it
+function getRasterPreview(raster) {
+  if (!raster.view.preview) {
+    raster.view.preview = internal.createRasterPreview(raster, raster.view.previewOpts);
+  }
+  return raster.view.preview;
+}
+
+// The shading amounts of an image of the hillshade, read as -blend reads a
+// layer made by -hillshade with the shading's @params
+function readBlendShading(rgba, w, h, bbox, params) {
+  return internal.getShadingAmounts({
+    grid: {width: w, height: h, bands: 4, pixelType: 'uint8', samples: rgba, sampleBands: [0, 1, 2, 3],
+      nodata: null, bbox: bbox},
+    derivation: Object.assign({type: 'hillshade'}, params)
+  });
 }
 
 function makeRgbaRaster(rgba, w, h, bbox, previewOpts) {
@@ -804,9 +1061,8 @@ function makeRgbaRaster(rgba, w, h, bbox, previewOpts) {
       bbox: bbox,
       transform: [dx, 0, bbox[0], 0, -dy, bbox[3]]
     },
-    view: {recipe: {type: 'rgb', bands: [0, 1, 2, 3], scaling: 'none'}}
+    view: {recipe: {type: 'rgb', bands: [0, 1, 2, 3], scaling: 'none'}, previewOpts: previewOpts, preview: null}
   };
-  raster.view.preview = internal.createRasterPreview(raster, previewOpts);
   return raster;
 }
 

@@ -1,9 +1,11 @@
 import assert from 'assert';
 import api from '../mapshaper.js';
 import {
-  formatAzimuth, formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeColorChange,
-  getHillshadeCommand, getHillshadeSlider, getHillshadeSliderPosition, getHillshadeSliderValue, getShownHillshadeColors
+  formatAzimuth, formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeBlendCommand,
+  getHillshadeColorChange, getHillshadeCommand, getHillshadeSlider, getHillshadeSliderPosition,
+  getHillshadeSliderValue, getShownHillshadeColors, getUnusedLayerName
 } from '../src/gui/gui-hillshade-settings.mjs';
+import { getDefaultBlendSettings } from '../src/gui/gui-blend-settings.mjs';
 
 var internal = api.internal;
 
@@ -155,11 +157,12 @@ describe('gui-hillshade-settings.mjs', function () {
     })
   })
 
-  it('Flatten below 0 writes min-elevation=0', async function () {
-    assert.equal(command({below_zero: 'flatten', smoothing: 1, high_relief: 0.3}),
-      '-hillshade opaque smoothing=1 min-elevation=0 high-relief=0.3');
-    assert.equal(command({below_zero: 'shade'}), '-hillshade opaque');
-    assert.strictEqual((await getDerivation(command({below_zero: 'flatten'}))).min_elevation, 0);
+  it('Sea areas writes sea=', async function () {
+    assert.equal(command({sea: 'flatten', smoothing: 1, high_relief: 0.3}),
+      '-hillshade opaque smoothing=1 sea=flatten high-relief=0.3');
+    assert.equal(command({sea: 'remove'}), '-hillshade opaque sea=remove');
+    assert.equal(command({sea: 'shade'}), '-hillshade opaque');
+    assert.equal((await getDerivation(command({sea: 'remove'}))).sea, 'remove');
   })
 
   it('the panel\'s flattened terrain is the command\'s', function () {
@@ -168,10 +171,11 @@ describe('gui-hillshade-settings.mjs', function () {
     var samples = lyr.raster.grid.samples;
     for (var i = 0; i < 30; i++) samples[i] = -50 + i;
     var plain = internal.readHillshadeTerrain(lyr, dataset, {});
-    var raised = internal.raiseHillshadeTerrain(plain, 0);
-    var expected = internal.readHillshadeTerrain(lyr, dataset, {min_elevation: 0});
-    assert.deepEqual(Array.from(raised.grid.elev), Array.from(expected.grid.elev));
-    assert.strictEqual(raised.minElevation, 0);
+    var flattened = internal.flattenHillshadeSea(plain);
+    var expected = internal.readHillshadeTerrain(lyr, dataset, {sea: 'flatten'});
+    assert.deepEqual(Array.from(flattened.grid.elev), Array.from(expected.grid.elev));
+    assert.deepEqual(Array.from(flattened.grid.sea), Array.from(expected.grid.sea));
+    assert(internal.hillshadeTerrainHasSea(plain));
     assert.equal(plain.grid.elev[0], -50); // the plain terrain is left alone
   })
 
@@ -184,5 +188,66 @@ describe('gui-hillshade-settings.mjs', function () {
     assert.equal(d.base_color, '#e0d6c4');
     assert.equal(d.shadow_color, '#403830');
     assert.equal(d.azimuth, 40);
+  })
+
+  describe('blending as the hillshade is made', function () {
+    function blend(changes, targetId) {
+      return {
+        state: Object.assign({settings: getDefaultBlendSettings(), output: null, clip: false,
+          keepHillshade: false}, changes),
+        targetId: targetId || 'tint',
+        hillshadeName: 'hillshade'
+      };
+    }
+
+    it('names the hillshade and blends it with the target, without the panel\'s colors', function () {
+      var settings = Object.assign(getDefaultHillshadeSettings(), {azimuth: 200});
+      Object.assign(settings, getHillshadeColorChange(settings, 'shadow_color', '#403830'));
+      assert.equal(getHillshadeBlendCommand(settings, 1.5, true, blend()),
+        '-hillshade opaque azimuth=200 + name=hillshade -blend source=hillshade target=tint');
+      assert.equal(getHillshadeBlendCommand(settings, 1.5, false, blend({keepHillshade: true})),
+        '-hillshade opaque azimuth=200 name=hillshade -blend source=hillshade target=tint keep-source');
+    })
+
+    it('writes the blend settings and a polygon layer\'s output', function () {
+      var s = Object.assign(getDefaultBlendSettings(), {shadow_strength: 1.5});
+      assert.equal(getHillshadeBlendCommand(getDefaultHillshadeSettings(), 1.5, true,
+        blend({settings: s, output: 'overlay', clip: true}, 'box')),
+        '-hillshade opaque + name=hillshade -blend source=hillshade target=box overlay clip strength=1.5,1');
+    })
+
+    it('the command runs', async function () {
+      var job = new internal.Job(new internal.Catalog().addDataset(makeDem()));
+      var cmd = '-rectangle name=box + -target dem ' + getHillshadeBlendCommand(getDefaultHillshadeSettings(), 1.5, true,
+        blend({output: 'image'}, 'box'));
+      await internal.runParsedCommands(internal.parseCommands(cmd), job);
+      var names = job.catalog.getLayers().map(function(o) { return o.layer.name; });
+      assert(!names.includes('hillshade'));
+      assert(job.catalog.getLayers().find(function(o) { return o.layer.name == 'box'; }).layer.raster);
+    })
+
+    it('blends a tinted elevation layer with its own hillshade', async function () {
+      var settings = getDefaultHillshadeSettings();
+      var replace = getHillshadeBlendCommand(settings, 1.5, false, Object.assign(blend({}, 'dem'), {self: true}));
+      var keep = getHillshadeBlendCommand(settings, 1.5, true, Object.assign(blend({}, 'dem'), {self: true}));
+      assert.equal(replace, '-hillshade opaque + name=hillshade -blend source=hillshade target=dem');
+      assert.equal(keep, '-hillshade opaque + name=hillshade -blend source=hillshade target=dem + -drop target=hillshade');
+      assert.equal(getHillshadeBlendCommand(settings, 1.5, true,
+        Object.assign(blend({keepHillshade: true}, 'dem'), {self: true})),
+        '-hillshade opaque + name=hillshade -blend source=hillshade target=dem +');
+      assert.deepEqual(await runOnTintedDem(replace), ['dem']);
+      assert.deepEqual(await runOnTintedDem(keep), ['dem', 'blend']);
+    })
+
+    async function runOnTintedDem(cmd) {
+      var job = new internal.Job(new internal.Catalog().addDataset(makeDem()));
+      await internal.runParsedCommands(internal.parseCommands('-classify band1 colors=Greens classes=3 ' + cmd), job);
+      return job.catalog.getLayers().map(function(o) { return o.layer.name; });
+    }
+
+    it('a name for the hillshade that no layer has', function () {
+      assert.equal(getUnusedLayerName(['dem'], 'hillshade'), 'hillshade');
+      assert.equal(getUnusedLayerName(['dem', 'hillshade', 'hillshade2'], 'hillshade'), 'hillshade3');
+    })
   })
 });

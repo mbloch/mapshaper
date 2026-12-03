@@ -6044,7 +6044,22 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 }
 
 .raster-hillshade-panel .raster-tone-buttons {
-	align-items: baseline;
+	align-items: flex-end;
+}
+
+/* The Keep checkboxes, stacked to the left of the buttons */
+.raster-hillshade-keep-group {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	margin-right: auto;
+	/* lines up the bottom checkbox (not its text descenders) with the buttons' bottoms */
+	margin-bottom: 2px;
+}
+
+.raster-hillshade-keep-group .raster-blend-keep-label {
+	margin: 0;
 }
 
 /* Presets have only the reverse button in the vibrance row, and sequential

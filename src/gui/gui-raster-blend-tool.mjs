@@ -454,10 +454,14 @@ export function RasterBlendTool(gui) {
     if (!shading || targetIsReprojected() || drawnTarget && !drawing) {
       clearPreview(targetLayer);
     } else if (drawnTarget) {
-      setDrawnBlendPreview(targetLayer, source.layer, drawing, shading, getPreviewSettings(), exact);
+      setDrawnBlendPreview(targetLayer, source.layer, drawing, shading, getPreviewSettings(), exact, refreshMap);
     } else {
-      setRasterBlendPreview(targetLayer, source.layer, shading, getPreviewSettings(), exact);
+      setRasterBlendPreview(targetLayer, source.layer, shading, getPreviewSettings(), exact, refreshMap);
     }
+    refreshMap();
+  }
+
+  function refreshMap() {
     gui.dispatchEvent('map-needs-refresh');
   }
 

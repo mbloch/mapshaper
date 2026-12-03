@@ -2906,8 +2906,11 @@ export function getOptionParser() {
       describe: 'aerial perspective: reduce contrast at low elevations, 0-1 (default is 0)',
       type: 'number'
     })
+    .option('sea', {
+      describe: 'shade|flatten|remove the sea: areas at or below sea level that connect to open water (default is shade); remove makes them transparent in opaque hillshades and in -blend output'
+    })
     .option('min-elevation', {
-      describe: 'raise lower elevations to this value (0 flattens the sea floor)',
+      describe: 'raise lower elevations to this value, sea or not (see sea=)',
       type: 'number'
     })
     .option('base-color', {

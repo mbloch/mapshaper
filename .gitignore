@@ -10,6 +10,7 @@ npm-debug.log
 /www/geotiff.js
 /www/hillshade-worker.js
 /www/deshadow-worker.js
+/www/blend-worker.js
 /www/mapshaper-gui.js
 /www/mapshaper.js
 /www/modules.js

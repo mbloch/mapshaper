@@ -87,12 +87,32 @@ export function getShadingAmounts(raster, baseColor) {
   }
   return {
     amounts: amounts,
+    removed: hillshade && params.sea == 'remove' ? getRemovedPixels(pixels) : null,
     width: grid.width,
     height: grid.height,
     bbox: grid.bbox,
     shadow: colors.shadow,
     highlight: colors.highlight
   };
+}
+
+// 1 for each transparent pixel of a hillshade made with sea=remove (the sea,
+// and any nodata), which -blend removes from its output
+function getRemovedPixels(pixels) {
+  var n = pixels.length / 4;
+  var removed = new Float32Array(n);
+  for (var i = 0; i < n; i++) {
+    if (pixels[i * 4 + 3] === 0) removed[i] = 1;
+  }
+  return removed;
+}
+
+// The removed pixels of @shading resampled onto @grid like its amounts, as
+// the share of each pixel to remove (none outside the hillshade's extent), or
+// null if the hillshade removes nothing
+export function resampleRemovedPixels(shading, grid) {
+  if (!shading.removed) return null;
+  return resampleShadingAmounts(Object.assign({}, shading, {amounts: shading.removed}), grid);
 }
 
 // Whether a raster is a hillshade: made by -hillshade, or for a raster from

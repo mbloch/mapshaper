@@ -1361,6 +1361,67 @@ describe('mapshaper-hillshade.mjs', function () {
       assert.equal(flattened.getLayers()[0].layer.raster.derivation.min_elevation, 0);
     })
 
+    describe('sea=', function () {
+      // sea floor deepening eastward, then land with a basin below sea level
+      // that the sea doesn't reach (columns 14-15, rows 8-11)
+      function coastWithBasin(x, y) {
+        if (x < 10) return -100 - x * 100;
+        if (x >= 14 && x <= 15 && y >= 8 && y <= 11) return -50;
+        return 200 + (x - 10) * 10;
+      }
+      function alphaAt(catalog, x, y) {
+        return catalog.getLayers()[0].layer.raster.grid.samples[(y * 20 + x) * 4 + 3];
+      }
+      function maxSeaAlpha(catalog) {
+        var max = 0;
+        for (var y = 0; y < 20; y++) {
+          for (var x = 0; x < 9; x++) max = Math.max(max, alphaAt(catalog, x, y));
+        }
+        return max;
+      }
+
+      it('flatten flattens the sea, but not a basin below sea level that it doesn\'t reach', async function () {
+        var catalog = await runOnDataset(makeElevationDataset(20, 20, coastWithBasin), '-hillshade sea=flatten texture=1');
+        var raised = await runOnDataset(makeElevationDataset(20, 20, coastWithBasin), '-hillshade min-elevation=0');
+        assert.equal(maxSeaAlpha(catalog), 0);
+        // the basin's west wall faces the light, and is shaded unless raised away
+        assert(alphaAt(catalog, 16, 9) > alphaAt(raised, 16, 9));
+        assert.equal(catalog.getLayers()[0].layer.raster.derivation.sea, 'flatten');
+      })
+
+      it('remove leaves the sea transparent in an opaque hillshade', async function () {
+        var catalog = await runOnDataset(makeElevationDataset(20, 20, coastWithBasin), '-hillshade opaque sea=remove');
+        var flat = await runOnDataset(makeElevationDataset(20, 20, coastWithBasin), '-hillshade opaque sea=flatten');
+        var samples = catalog.getLayers()[0].layer.raster.grid.samples;
+        var flatSamples = flat.getLayers()[0].layer.raster.grid.samples;
+        assert.equal(maxSeaAlpha(catalog), 0);
+        assert.equal(alphaAt(catalog, 15, 9), 255);
+        // the land is shaded as with flatten
+        assert.deepEqual(Array.from(samples.subarray(20 * 4 * 5 + 12 * 4, 20 * 4 * 5 + 20 * 4)),
+          Array.from(flatSamples.subarray(20 * 4 * 5 + 12 * 4, 20 * 4 * 5 + 20 * 4)));
+        assert.equal(catalog.getLayers()[0].layer.raster.derivation.sea, 'remove');
+      })
+
+      it('is not recorded at its default', async function () {
+        var catalog = await runOnDataset(makeElevationDataset(20, 20, coastWithBasin), '-hillshade sea=shade');
+        assert.strictEqual(catalog.getLayers()[0].layer.raster.derivation.sea, null);
+      })
+
+      it('rejects remove for transparent hillshades, min-elevation= and unknown values', async function () {
+        await assert.rejects(runOnDataset(makeElevationDataset(5, 5, slope), '-hillshade sea=remove'), /opaque/);
+        await assert.rejects(runOnDataset(makeElevationDataset(5, 5, slope), '-hillshade sea=flatten min-elevation=0'), /min-elevation/);
+        await assert.rejects(runOnDataset(makeElevationDataset(5, 5, slope), '-hillshade sea=drain'), /sea=/);
+      })
+
+      it('flattenSeaElevations() gives each sea its highest elevation', function () {
+        // two seas, separated by a land column
+        var elev = Float32Array.from([-30, -10, 5, -40, -28, -20, 6, -60]);
+        var sea = Uint8Array.from([1, 1, 0, 1, 1, 1, 0, 1]);
+        internal.flattenSeaElevations(elev, sea, 4);
+        assert.deepEqual(Array.from(elev), [-10, -10, 5, -40, -10, -10, 6, -40]);
+      })
+    })
+
     it('raiseLowElevations() and restoreLowElevations()', function () {
       var elev = Float32Array.from([-5, 3, -2, 10]);
       var valid = Uint8Array.from([1, 1, 0, 1]);
@@ -1391,7 +1452,8 @@ describe('mapshaper-hillshade.mjs', function () {
       }
 
       ['', 'smoothing=3 texture=0.5 aerial=0.4 min-elevation=0',
-        'smoothing=4 light-adjust=20 lighting=hard opaque', 'shadows=0.6 texture=0.3 min-elevation=0'].forEach(function(options) {
+        'smoothing=4 light-adjust=20 lighting=hard opaque', 'shadows=0.6 texture=0.3 min-elevation=0',
+        'opaque sea=remove smoothing=3 texture=0.5 shadows=0.5'].forEach(function(options) {
         it('workers give the same output as the main thread: ' + (options || 'defaults'), async function () {
           var main = await hillshadeSamples(options + ' workers=0');
           var workers = await hillshadeSamples(options + ' workers=3');
