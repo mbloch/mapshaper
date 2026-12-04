@@ -1,3 +1,8 @@
+v0.8.18
+* [web] Added a "Blend with" option to the hillshade panel, which combines hillshade creation and blending for better interactive control over the final blended image.
+* Improved shadow blur.
+* Reduced memory usage of snapshot files and rasters.
+
 v0.8.17
 * Added cast shadows for hillshades, with a slider control to turn on shadows and optionally exaggerate shadow length.
 * Fixed overall brightness of hillshades at low sun angles.

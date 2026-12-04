@@ -20,17 +20,11 @@ Mapshaper has a set of new tools for making shaded relief maps:
 
 Panels are opened from a layer's options menu in the layers panel, and commands are typed in the console.
 
-## Create a hillshade
+## First step: put elevation data into a map frame
 
-A hillshade is a raster layer that models the landscape with light and shadow, on its own or blended with aerial imagery or other layers. Cartographic hillshades aren't meant to be realistic renderings of sunlight on the land. They adjust the strength of relief to suit the map, sometimes exaggerating it, sometimes keeping it subtle, and they generalize detail so that terrain is legible and works as a base layer.
+In Mapshaper, a **map frame** is a rectangle that defines the geographical extent of a map, its projection and its output size.
 
-### Step one: put elevation data into a map frame
-
-A **map frame** is a rectangle that defines the geographical extent of a map, its projection and its output size.
-
-There are two ways to get started.
-
-#### Option one: draw a frame and download a DEM to fit it
+### Option one: draw a frame and download a DEM to fit it
 
 1. Turn on a basemap (**Display &rarr; Basemaps**) to draw over, and zoom to your area of interest.
 
@@ -64,7 +58,7 @@ There are two ways to get started.
 | `3dep` | United States | 10 m | Public domain. |
 | `3dep-1m` | United States | 1 m where there is lidar, 10 m or coarser elsewhere | Public domain. |
 
-#### Option two: import your own DEM
+### Option two: import your own DEM
 
 1. Import a GeoTIFF containing elevation data.
 
@@ -83,13 +77,20 @@ There are two ways to get started.
 
    `2x` sets two raster pixels per pixel of the frame, the resolution that `-fetch` uses by default. `1x` matches the frame's pixels, and a value like `300dpi` sets a resolution for print. `crop` discards the part of the DEM outside the frame, apart from a small margin (10 pixels by default, settable with `bleed=`).
 
-### Step two: create a hillshade from the elevation layer
 
-Select the elevation layer and choose **hillshade** from its options menu. The hillshade panel opens, and the map shows a live preview of the shading. Use the panel's controls to customize your hillshade and finalize it by clicking **Apply**.
+## Next, use the hillshade panel to create a hillshade
 
-The panel makes opaque hillshades. For a transparent hillshade, with translucent shadows and highlights, to stack over vector layers or use in other software, run [`-hillshade`](/docs/reference.html#-hillshade) in the console.
+Open the hillshade panel by selecting **hillshade** from the options menu of your elevation layer. There are two ways to use the panel:
+
+- to make a standalone hillshade layer, which can be used by itself as a base layer for a map or blended later, or
+- to make a hillshade and blend it at the same time, so you can see the final image while you adjust the hillshade's settings.
+
+This guide shows hillshade creation and blending as separate steps first.
 
 ![The hillshade panel, with Light, Colors, Terrain and Effects controls, beside a grayscale preview of a hillshade of a winding river canyon](/docs/images/shaded-relief-hillshade-panel.jpg)
+
+Note: the hillshade panel makes opaque hillshades. To make a transparent hillshade, with translucent shadows and highlights, run [`-hillshade`](/docs/reference.html#-hillshade) in the console.
+
 
 #### Light
 
@@ -167,8 +168,6 @@ Most imagery benefits from color adjustment before blending. Select the imagery 
 
 To open the blending panel, select **blend** from the hillshade layer's options menu, and choose the imagery layer under **Blend with**. The menu item appears when there's a layer to blend with in the same map frame. The blending panel controls how the hillshade's shadows and highlights are combined with the image.
 
-You can also blend while you make the hillshade: the hillshade panel has the same **Blend with** menu, and once a layer is chosen, the same settings, in place of its **Colors** section.
-
 ![The Blend hillshade panel, with Strength, Chroma and Color settings for shadows and highlights, beside a preview of aerial imagery of rugged mountains with snowfields and lakes blended with a hillshade](/docs/images/shaded-relief-blend-panel.jpg)
 
 The **Shadows** and **Highlights** sections of the panel each have three settings. **Strength** sets the intensity of the shading. **Chroma** controls how the shading affects the image's colors. At 0, it works like an overlay of translucent black shadows and white highlights, which dulls shadowed areas and makes highlights look hazy; at 1, it works like a luminosity blend mode, changing lightness but keeping the image's color saturation. **Color** tints the shading wherever chroma is below 1.
@@ -195,6 +194,14 @@ Start with a hillshade and a polygon layer in the same map frame (see [create a 
 
 - **Output** sets what the blend makes. **Image** (the default) replaces the polygons with a blended image. **Overlay** keeps the polygons as vector shapes and replaces the hillshade with a transparent layer that gives the blended appearance when it is overlaid on the polygons.
 - **Clip to polygons** removes the portion of the hillshade outside the polygons.
+
+## Create a hillshade and blend it at the same time
+
+The hillshade panel has a new **Blend with** layer selector, which give you an expanded hillshade panel for creating a hillshade and adjusting the blend settings at the same time, while previewing the blended image. The image below shows relief applied to a hypsometric tint, but the expanded panel works with imagery and styled polygons too.
+
+![The hillshade panel with the Blend with menu, beside a hypsometric-tinted map of Mexico blended with a hillshade that has long cast shadows](/docs/images/shaded-relief-hillshade-blend.jpg)
+
+
 
 ## See also
 
