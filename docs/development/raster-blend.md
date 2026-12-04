@@ -348,7 +348,7 @@ carry over from one blend to the next:
   colors; 0.15 was the more prudent default. Deep shadows end up at the
   edge of the sRGB gamut, which narrows in dark tones, so at high depth a
   cyan or green is most vivid in mid shadow, where the gamut is widest.
-- `evenness=` (0-1, default 0.8) and `evenness-lightness=` (default 0.8): stacking
+- `evenness=` (0-1, default 0.5) and `evenness-lightness=` (default 0.9): stacking
   multiplies lightness by a factor in shadows (and the distance from white,
   roughly, in highlights), so shadows take away about twice as much
   lightness from a pale color as from a dark one, and highlights add far
@@ -357,8 +357,12 @@ carry over from one blend to the next:
   `evenness-lightness` (`getEvenLightness()`), which is mostly an overall
   strength: colors lighter than it get fainter shadows and stronger
   highlights, darker colors the opposite. At the defaults, pale colors
-  change little, and colors of lightness 0.3-0.5 get nearly twice the
-  shadow and half the highlight that stacking gives them.
+  get nearly the shadows that stacking gives them (0.97 times at
+  lightness 0.95), and colors of lightness 0.3-0.5 get 1.3-1.7 times the
+  shadow and about 0.4 times the highlight. The defaults were 0.8 and
+  0.8, chosen on choropleth maps, which gave pale colors fainter
+  shadows: on a hypsometric tint, the highest mountains, in its palest
+  colors, had shadows too light. Terrain is the more important case.
 
 ### Other blend modes
 

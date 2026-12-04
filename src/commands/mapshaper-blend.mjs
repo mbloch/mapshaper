@@ -12,7 +12,7 @@ import { stop } from '../utils/mapshaper-logging';
 var DEFAULT_STRENGTH = [1, 1];
 var DEFAULT_CHROMA = [0.5, 0.5];
 // hidden options, for tuning (see docs/development/raster-blend.md)
-var DEFAULT_EFFECTS = {depth_chroma: 0.15, depth_fade: 0.4, evenness: 0.8, evenness_lightness: 0.8};
+var DEFAULT_EFFECTS = {depth_chroma: 0.15, depth_fade: 0.4, evenness: 0.5, evenness_lightness: 0.9};
 var MIN_DRAWING_SCALE = 2; // like the default pixel-ratio= of PNG output
 var MAX_DRAWING_PIXELS = 4e7;
 

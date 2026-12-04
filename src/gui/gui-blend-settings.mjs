@@ -40,8 +40,8 @@ export var BLEND_SLIDERS = [
 export var BLEND_TEST_SLIDERS = [
   {name: 'depth_chroma', label: 'Depth', option: 'depth-chroma', min: 0, max: 0.5, value: 0.15},
   {name: 'depth_fade', label: 'Depth fade', option: 'depth-fade', min: 0, max: 0.8, value: 0.4},
-  {name: 'evenness', label: 'Evenness', option: 'evenness', min: 0, max: 1, value: 0.8},
-  {name: 'evenness_lightness', label: 'Even at L', option: 'evenness-lightness', min: 0.3, max: 0.9, value: 0.8}
+  {name: 'evenness', label: 'Evenness', option: 'evenness', min: 0, max: 1, value: 0.5},
+  {name: 'evenness_lightness', label: 'Even at L', option: 'evenness-lightness', min: 0.3, max: 0.95, value: 0.9}
 ];
 
 export function getDefaultBlendSettings() {

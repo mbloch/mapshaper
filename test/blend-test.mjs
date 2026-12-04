@@ -410,12 +410,12 @@ describe('mapshaper-blend.mjs', function () {
     it('applies depth and evenness by default, which the hidden options can turn off', async function () {
       var dataset = makeDataset(30, 30, ridge, [209, 229, 240]);
       var catalog = await run(dataset, '-hillshade target=dem name=hs -blend hs target=img + name=a ' +
-        '-blend hs target=img + name=b depth-chroma=0.15 depth-fade=0.4 evenness=0.8 evenness-lightness=0.8 ' +
+        '-blend hs target=img + name=b depth-chroma=0.15 depth-fade=0.4 evenness=0.5 evenness-lightness=0.9 ' +
         '-blend hs target=img + name=c depth-chroma=0 evenness=0');
       var a = findLayer(catalog, 'a').raster.grid.samples;
       assert.deepEqual(Array.from(a), Array.from(findLayer(catalog, 'b').raster.grid.samples));
       assert.notDeepEqual(Array.from(a), Array.from(findLayer(catalog, 'c').raster.grid.samples));
-      assert.equal(findLayer(catalog, 'b').raster.derivation.evenness, 0.8);
+      assert.equal(findLayer(catalog, 'b').raster.derivation.evenness, 0.5);
       assert.equal(findLayer(catalog, 'a').raster.derivation.evenness, undefined);
     });
 
