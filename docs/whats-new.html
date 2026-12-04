@@ -58,6 +58,7 @@
 <li><code>ambient=</code> darkens terrain with a partially occluded view of the sky, such as valleys and canyons, for a more three-dimensional look.</li>
 <li><code>texture=</code> adds texture shading, which emphasizes the ridges and valleys of rugged terrain.</li>
 <li><code>shadows=</code> adds cast shadows, which show the scale of mountains, with control over their length.</li>
+<li><code>sea=</code> flattens the sea, or removes it, leaving it transparent in the hillshade and in imagery blended with it.</li>
 <li>Many other options change the appearance of the hillshade, including the colors of shadows and highlights and the shape of the tone curve.</li>
 </ul>
 </div><div class="whats-new-entry"><p><strong>Color adjustment.</strong> Change the saturation, lightness, hue and contrast of an RGB image. In the web UI, there are sliders for adjusting color interactively. → See <a href="/docs/reference.html#-tone"><code>-tone</code></a> and <a href="/docs/guides/shaded-relief.html#adjust-the-colors-of-the-imagery">Adjust the colors of the imagery</a> in the Shaded relief guide.</p>
@@ -67,6 +68,7 @@
 <li><code>strength=</code> modifies the opacity of the shading.</li>
 <li><code>chroma=</code> fine-tunes the color saturation of shadow and highlight areas.</li>
 <li>Both <code>strength=</code> and <code>chroma=</code> accept either one value or separate values for shadows and highlights.</li>
+<li>In the web UI, the hillshade panel can blend the hillshade into another layer as you adjust it, so you can tune the hillshade while seeing the blended result.</li>
 </ul>
 </div><div class="whats-new-entry"><p><strong>Shadow removal (experimental).</strong> Remove terrain shadows from an aerial image, using an elevation raster to find shadowed areas and dark slopes and bring them to a consistent brightness. This is useful before blending the image with a hillshade, so the image’s own shadows don’t clash with the hillshade’s. Results can be compromised by factors such as unusual land cover, a low-resolution DEM, low relief and inconsistent lighting in composite images. → See <a href="/docs/reference.html#-deshadow"><code>-deshadow</code></a> and <a href="/docs/guides/shaded-relief.html#remove-shadows-from-aerial-imagery">Remove shadows from aerial imagery</a> in the Shaded relief guide.</p>
 </div><div class="whats-new-entry"><p><strong>Sharpening.</strong> Sharpen an image or hillshade with an unsharp mask. → See <a href="/docs/reference.html#-sharpen"><code>-sharpen</code></a>.</p>

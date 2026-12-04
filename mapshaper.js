@@ -62,8 +62,9 @@
   }
   var require$1 = f;
 
-  // Fall back to browserify's Buffer polyfill
-  var B$3 = typeof Buffer != 'undefined' ? Buffer : require$1('buffer').Buffer;
+  // Fall back to browserify's Buffer polyfill, which a browser worker doesn't
+  // have (worker scripts that import this module don't use Buffer)
+  var B$3 = typeof Buffer != 'undefined' ? Buffer : (require$1('buffer') || {}).Buffer;
 
   // We do NOT import from mapshaper-logging here to avoid a circular dependency
   function error$1() {
@@ -45243,7 +45244,17 @@ ${css.join('\n')}
     // encode options: see https://github.com/msgpack/msgpack-javascript
     // initialBufferSize  number  2048
     // ignoreUndefined boolean false
-    return pack$1(obj, {});
+    var content = pack$1(obj, {});
+    releasePackBuffer();
+    return content;
+  }
+
+  // msgpackr writes into one module-level buffer, which it keeps for the next
+  // call unless it's over 1GB, and returns a view of it. A session's buffer is
+  // the size of the session, so it's swapped for a small one (the returned
+  // view keeps the old one for as long as it's needed).
+  function releasePackBuffer() {
+    new Packr().useBuffer(new Uint8Array(8192));
   }
 
   // gui: (optional) gui instance
@@ -56913,12 +56924,19 @@ ${css.join('\n')}
         // describe: 'share of direct light that cast shadows block, 0-1 (default is 0.55 + 0.2 * high-relief)',
         type: 'number'
       })
+      .option('shadow-softening', {
+        // describe: 'how fast the sun\'s disc widens across the light with longer shadows, which widens and fades them, 0-1 (default is 0.7; 0 keeps a round 1-degree disc)',
+        type: 'number'
+      })
       .option('aerial', {
         describe: 'aerial perspective: reduce contrast at low elevations, 0-1 (default is 0)',
         type: 'number'
       })
+      .option('sea', {
+        describe: 'shade|flatten|remove the sea: areas at or below sea level that connect to open water (default is shade); remove makes them transparent in opaque hillshades and in -blend output'
+      })
       .option('min-elevation', {
-        describe: 'raise lower elevations to this value (0 flattens the sea floor)',
+        describe: 'raise lower elevations to this value, sea or not (see sea=)',
         type: 'number'
       })
       .option('base-color', {
@@ -69148,7 +69166,17 @@ ${css.join('\n')}
   // Return command target as a dataset
   //
   async function unpackSessionData(buf) {
-    return restoreSessionData(unpack(buf, {}));
+    var obj = unpack(buf, {});
+    releaseUnpackBuffer();
+    return restoreSessionData(obj);
+  }
+
+  // msgpackr keeps a module-level DataView of the last buffer it decoded, which
+  // would keep a whole session file in memory. Decoding a one-byte message (nil)
+  // replaces it. The binary fields of the decoded object are views of @buf,
+  // which the restore copies.
+  function releaseUnpackBuffer() {
+    unpack(new Uint8Array([0xc0]));
   }
 
   async function restoreSessionData(obj) {
@@ -92711,7 +92739,9 @@ ${css.join('\n')}
   //   and highlight colors as {r, g, b, a} objects from parseColor() (default
   //   black and white), whose alpha scales the opacity of their tones; for the
   //   opaque style, the colors of getHillshadeColorRamp() (required).
-  function writeHillshadeRgba(tones, valid, style, colors) {
+  // @removed optional mask of pixels left transparent, as invalid pixels are
+  //   (the sea, with sea=remove)
+  function writeHillshadeRgba(tones, valid, style, colors, removed) {
     var n = tones.length;
     var out = new Uint8Array(n * 4);
     var dark = getToneColor$1(colors && colors.shadow, 0);
@@ -92719,7 +92749,7 @@ ${css.join('\n')}
     var ramp = style == 'opaque' ? colors.ramp : null;
     var i, j, t, c, a, k;
     for (i = 0, j = 0; i < n; i++, j += 4) {
-      if (valid && !valid[i]) continue;
+      if (valid && !valid[i] || removed && removed[i]) continue;
       t = tones[i];
       if (ramp && t < -1 && ramp.depth > 0) {
         k = Math.round(Math.min(1, (-1 - t) / ramp.depth) * ramp.steps);
@@ -92825,6 +92855,42 @@ ${css.join('\n')}
       elev[i] = min;
     }
     return raised;
+  }
+
+  // Flattens each sea of @sea (a mask from getRasterSeaMask(), 1 for sea), in
+  // place: every pixel of a connected sea gets the sea's highest elevation,
+  // which is its surface (0 for the ocean, about -28 m for the Caspian in a DEM
+  // without its depths). Raising seas to 0 would leave the Caspian 25 m above
+  // the dry lowland around it.
+  function flattenSeaElevations(elev, sea, width) {
+    var n = elev.length;
+    var seen = new Uint8Array(n);
+    var queue = new Int32Array(n);
+    var i, j, head, tail, top, col;
+    for (i = 0; i < n; i++) {
+      if (!sea[i] || seen[i]) continue;
+      head = tail = 0;
+      queue[tail++] = i;
+      seen[i] = 1;
+      top = -Infinity;
+      while (head < tail) {
+        j = queue[head++];
+        if (elev[j] > top) top = elev[j];
+        col = j % width;
+        if (col > 0) visit(j - 1);
+        if (col < width - 1) visit(j + 1);
+        if (j >= width) visit(j - width);
+        if (j < n - width) visit(j + width);
+      }
+      for (j = 0; j < tail; j++) elev[queue[j]] = top;
+    }
+
+    function visit(k) {
+      if (sea[k] && !seen[k]) {
+        seen[k] = 1;
+        queue[tail++] = k;
+      }
+    }
   }
 
   // After smoothing: resets pixels that were at @min before smoothing (smoothing
@@ -93180,7 +93246,9 @@ ${css.join('\n')}
   // sun too. Slopes facing away from the sun have little of either to lose, and
   // terrain in shadow keeps the light of the sky, which @ambient lowers in
   // valleys. Blocking only the sun's light left the terrain in shadow lit from
-  // the side of the sun, so it didn't read as shadow.
+  // the side of the sun, so it didn't read as shadow. Only a positive tilt is
+  // blocked: the negative tilt of a slope facing away from the sun is light it
+  // doesn't get, and scaling it down made those slopes lighter in shadow.
   // Pixels outside @mask see the whole sky, as flat open ground does, and so do
   // all pixels if @sky is null; in shadow they lose @strength of the sun's
   // light. Written to @shade.
@@ -93197,7 +93265,7 @@ ${css.join('\n')}
     var tiltEast = SKY_TILT * Math.sin(azimuth * Math.PI / 180);
     var tiltNorth = SKY_TILT * Math.cos(azimuth * Math.PI / 180);
     var sun = (1 - SKY_SHARE) * (sunScale > 0 ? sunScale : 1);
-    var open, east, north, lit;
+    var open, east, north, lit, tilt;
     if (sky) {
       open = sky.sky;
       east = sky.skyEast;
@@ -93205,12 +93273,13 @@ ${css.join('\n')}
     }
     for (var i = 0; i < shade.length; i++) {
       lit = shadow && shadow[i] > 0 ? 1 - strength * shadow[i] : 1;
-      if (mask && !mask[i]) {
+      if (mask && !mask[i] || !sky) {
         shade[i] = sun * shade[i] * lit + SKY_SHARE;
         continue;
       }
-      shade[i] = sun * shade[i] * lit + SKY_SHARE * (sky ?
-        Math.max(0, Math.pow(Math.min(1, open[i]), power) + lit * (tiltEast * east[i] + tiltNorth * north[i])) : 1);
+      tilt = tiltEast * east[i] + tiltNorth * north[i];
+      if (tilt > 0) tilt *= lit;
+      shade[i] = sun * shade[i] * lit + SKY_SHARE * Math.max(0, Math.pow(Math.min(1, open[i]), power) + tilt);
     }
     return shade;
   }
@@ -93654,7 +93723,9 @@ ${css.join('\n')}
   // interpolated where the light crosses them between pixels. Shadows are then
   // spread sideways (see spreadShadowsAcross()).
   // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
-  function computeCastShadows(elev, valid, width, height, cellWidths, cellHeights, azimuth, lengthRatio, exaggeration) {
+  // @discWidth optional, the half-width of the sun's disc across the light, in
+  //   degrees, if wider than it is high (see getShadowDiscWidth())
+  function computeCastShadows(elev, valid, width, height, cellWidths, cellHeights, azimuth, lengthRatio, exaggeration, discWidth) {
     var n = width * height;
     var out = new Float32Array(n);
     // the distance to the terrain casting the shadow that was kept
@@ -93664,10 +93735,27 @@ ${css.join('\n')}
     var tx = -Math.sin(a), ty = Math.cos(a);
     var tanMid = 1 / lengthRatio;
     var mid = Math.atan(tanMid), disc = SHADOW_DISC_RADIUS * Math.PI / 180;
+    var across = Math.max(disc, (discWidth || 0) * Math.PI / 180);
     var tanLow = Math.max(tanMid * SHADOW_MIN_LOW, Math.tan(mid - disc));
     // short of vertical, for a sun near the zenith
+    var maxTan = Math.tan(Math.PI / 2 * 0.999);
     var tanHigh = Math.tan(Math.min(mid + disc, Math.PI / 2 * 0.999));
     var zf = exaggeration > 0 ? exaggeration : 1;
+    var t = Math.min(Math.tan(across), MAX_SHADOW_SPREAD);
+    // under a disc wider than it is high, shadows fade evenly with the distance
+    // to the terrain that casts them, as they spread across the light; faded
+    // by the tangent of its height, a fade that starts near the terrain was
+    // almost all light
+    var byDistance = across > disc;
+    if (byDistance) {
+      // the height of a disc wider than it is high: at their ends, shadows
+      // fade along the light over as much as they spread across it there, from
+      // (1 + t) * (1 - 2t) to (1 + t) times their length (from the terrain
+      // that casts them if t >= 0.5), at least as much as with the round disc
+      tanLow = Math.min(tanLow, tanMid / (1 + t));
+      tanHigh = Math.max(tanHigh, t < 0.5 ? Math.min(maxTan, tanMid / ((1 + t) * (1 - 2 * t))) : maxTan);
+    }
+    var cotLow = 1 / tanLow, cotSpan = cotLow - 1 / tanHigh;
     var byColumns = Math.abs(tx) >= Math.abs(ty);
     var lines = byColumns ? width : height;
     var len = byColumns ? height : width;
@@ -93716,8 +93804,13 @@ ${css.join('\n')}
         cDL[j] = dL;
         cSH[j] = hH;
         cDH[j] = dH;
-        lo = dL > 0 ? (hL - z) / (dL * span) : 0;
-        hi = dH > 0 ? 1 + (hH - z) / (dH * span) : 0;
+        if (byDistance) {
+          lo = dL > 0 ? (cotLow - dL / (hL - z + tanLow * dL)) / cotSpan : 0;
+          hi = dH > 0 ? (cotLow - dH / (hH - z + tanHigh * dH)) / cotSpan : 0;
+        } else {
+          lo = dL > 0 ? (hL - z) / (dL * span) : 0;
+          hi = dH > 0 ? 1 + (hH - z) / (dH * span) : 0;
+        }
         if (hi > lo) {
           out[i] = Math.min(1, hi);
           dist[i] = dH;
@@ -93731,63 +93824,181 @@ ${css.join('\n')}
       tmp = pSH; pSH = cSH; cSH = tmp;
       tmp = pDH; pDH = cDH; cDH = tmp;
     }
-    return spreadShadowsAcross(out, dist, valid, width, height, cellWidths, cellHeights,
-      byColumns, shift, Math.tan(disc));
+    return spreadShadowsAcross(out, dist, valid, width, height, cellWidths, cellHeights, tx, ty, t);
   }
 
   // Spreads shadows sideways, as the sun's disc does. Each shadowed pixel
-  // spreads its shadow along its line (a column or row of the sweep, across
-  // the light) with a tent of half-width @spread times the distance to the
+  // spreads its shadow along its line, straight across the light: a staircase
+  // of pixels, one per column (or row), so that values are not resampled.
+  // Spread down columns (or rows), as the sweep runs, shadows under a light
+  // from a diagonal were spread at an angle to it, and lines spread very
+  // differently from their neighbors left streaks along the columns. Each
+  // pixel's tent has a half-width of @spread times the distance to the
   // terrain that casts it. The total amount of shadow is kept, apart from what
   // would fall on invalid pixels and what goes past full shadow. A pixel whose
   // shadow comes from far away spreads it widely, but its neighbors may be in
   // full shadow from nearby terrain and spread nothing back, which left light
   // streaks through full shadow, so each pixel is also given the average of
-  // its neighbors under its own tent, if that is darker.
-  function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cellHeights, byColumns, shift, spread) {
+  // its neighbors under a tent, if that is darker. The tent's half-width is
+  // the average of those of the tents spread over the pixel, weighted as they
+  // are spread: with each pixel's own tent, neighbors whose shadows came from
+  // terrain at very different distances got very different averages, which
+  // left streaks along the light under a wide disc (see getShadowDiscWidth()).
+  // A tent's weights are linear on each side of its center, so a line's tents
+  // are added up as differences of their coefficients (out = c + l * j), and
+  // gathered from running sums, which keeps the time per pixel the same
+  // however wide the tents are.
+  // @tx, @ty the direction the light travels, in pixels, y down
+  function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cellHeights, tx, ty, spread) {
     var out = new Float32Array(shadow.length);
-    var gathered = new Float32Array(shadow.length);
-    var lines = byColumns ? width : height;
-    var len = byColumns ? height : width;
-    var line, j, m, i, k, x, y, cw, ch, r, lo, hi, sum, wt, v, g, gw;
-    for (line = 0; line < lines; line++) {
+    // the direction across the light, in pixels, for the cell shape of the
+    // middle row
+    var cw0 = cellWidths[height >> 1], ch0 = cellHeights[height >> 1];
+    var ax = -ty * ch0 / cw0, ay = tx * cw0 / ch0;
+    // lines advance one column (or row) per step, and shift by the rounded
+    // multiple of the slope across them
+    var byRows = Math.abs(ax) >= Math.abs(ay);
+    var steps = byRows ? width : height, across = byRows ? height : width;
+    var slope = byRows ? ay / ax : ax / ay;
+    var offsets = new Int32Array(steps);
+    var minOffset = 0, maxOffset = 0;
+    var len = steps;
+    var lineIndex = new Int32Array(len), lineRow = new Int32Array(len);
+    // differences of the coefficients of the tents, and of their number, which
+    // keeps the rounding of the sums from leaving shadow outside every tent
+    var dc = new Float64Array(len + 1), dl = new Float64Array(len + 1), dn = new Int32Array(len + 1);
+    // running sums along the line of the shadow, the shadow times the position,
+    // valid pixels, and their positions
+    var ps = new Float64Array(len + 1), psj = new Float64Array(len + 1);
+    var pv = new Float64Array(len + 1), pvj = new Float64Array(len + 1);
+    // the same for the tents' weights (wc, wl), unscaled, and their weights
+    // times their half-widths (rc, rl)
+    var dwc = new Float64Array(len + 1), dwl = new Float64Array(len + 1);
+    var drc = new Float64Array(len + 1), drl = new Float64Array(len + 1);
+    // the line's shadows, the half-widths of their tents, and valid pixels
+    var lineShadow = new Float64Array(len), lineRadius = new Float64Array(len), lineValid = new Uint8Array(len);
+    // per row, the tents' half-widths in pixels along the line per unit of
+    // distance to the terrain casting the shadow (one over the length of an
+    // average step along the line)
+    var rowScale = new Float64Array(height);
+    var line, j, i, k, y, cw, ch, r, q, lo, hi, sum, v, ok, cc, ll, nn, wc, wl, rc, rl, val, shaded;
+    for (y = 0; y < height; y++) {
+      cw = cellWidths[y];
+      ch = cellHeights[y];
+      rowScale[y] = spread / (byRows ? Math.sqrt(cw * cw + slope * slope * ch * ch) :
+        Math.sqrt(ch * ch + slope * slope * cw * cw));
+    }
+    for (k = 0; k < steps; k++) {
+      offsets[k] = Math.round(k * slope);
+      if (offsets[k] < minOffset) minOffset = offsets[k];
+      if (offsets[k] > maxOffset) maxOffset = offsets[k];
+    }
+    for (line = -maxOffset; line < across - minOffset; line++) {
+      shaded = false;
+      // the line's pixels, in order
+      len = 0;
+      for (k = 0; k < steps; k++) {
+        j = line + offsets[k];
+        if (j < 0 || j >= across) continue;
+        lineIndex[len] = byRows ? j * width + k : k * width + j;
+        lineRow[len++] = byRows ? j : k;
+      }
       for (j = 0; j < len; j++) {
-        x = byColumns ? line : j;
-        y = byColumns ? j : line;
-        i = y * width + x;
-        v = shadow[i];
+        i = lineIndex[j];
+        ok = !valid || valid[i] ? 1 : 0;
+        v = ok ? shadow[i] : 0;
+        if (v > 0) shaded = true;
+        lineValid[j] = ok;
+        lineShadow[j] = v;
+        lineRadius[j] = v > 0 ? dist[i] * rowScale[lineRow[j]] : 0;
+        ps[j + 1] = ps[j] + v;
+        psj[j + 1] = psj[j] + v * j;
+        pv[j + 1] = pv[j] + ok;
+        pvj[j + 1] = pvj[j] + ok * j;
+      }
+      if (!shaded) continue;
+      for (j = 0; j < len; j++) {
+        v = lineShadow[j];
         if (!(v > 0)) continue;
-        cw = cellWidths[y];
-        ch = cellHeights[y];
-        // pixels along the line, across the light (cw * ch / step is the
-        // distance across the light from one pixel of the line to the next)
-        r = spread * dist[i] * (byColumns ? Math.sqrt(cw * cw + shift * shift * ch * ch) :
-          Math.sqrt(ch * ch + shift * shift * cw * cw)) / (cw * ch);
+        r = lineRadius[j];
         if (r < 0.5) {
-          out[i] += v;
+          dc[j] += v;
+          dc[j + 1] -= v;
+          dn[j]++;
+          dn[j + 1]--;
+          dwc[j] += 1;
+          dwc[j + 1] -= 1;
           continue;
         }
-        lo = Math.max(0, Math.ceil(j - r));
-        hi = Math.min(len - 1, Math.floor(j + r));
-        sum = 0;
-        for (m = lo; m <= hi; m++) sum += 1 - Math.abs(m - j) / (r + 1);
-        g = gw = 0;
-        for (m = lo; m <= hi; m++) {
-          wt = (1 - Math.abs(m - j) / (r + 1)) / sum;
-          k = byColumns ? m * width + line : line * width + m;
-          if (valid && !valid[k]) continue;
-          out[k] += v * wt;
-          g += shadow[k] * wt;
-          gw += wt;
-        }
-        gathered[i] = g / gw;
+        // weights 1 - |m - j| * q, from lo to hi
+        q = 1 / (r + 1);
+        lo = j - Math.min(j, Math.floor(r));
+        hi = j + Math.min(len - 1 - j, Math.floor(r));
+        sum = hi - lo + 1 - q * (triangle(j - lo) + triangle(hi - j));
+        addTent(dc, dl, v / sum, q, lo, j, hi);
+        addTent(dwc, dwl, 1, q, lo, j, hi);
+        addTent(drc, drl, r, q, lo, j, hi);
+        dn[lo]++;
+        dn[hi + 1]--;
       }
-    }
-    for (i = 0; i < out.length; i++) {
-      if (out[i] < gathered[i]) out[i] = gathered[i];
-      if (out[i] > 1) out[i] = 1;
+      // the differences are cleared as they are read, for the next line
+      cc = ll = nn = wc = wl = rc = rl = 0;
+      for (j = 0; j < len; j++) {
+        cc += dc[j];
+        ll += dl[j];
+        nn += dn[j];
+        wc += dwc[j];
+        wl += dwl[j];
+        rc += drc[j];
+        rl += drl[j];
+        dc[j] = dl[j] = dn[j] = dwc[j] = dwl[j] = drc[j] = drl[j] = 0;
+        if (nn === 0) {
+          cc = ll = wc = wl = rc = rl = 0;
+          continue;
+        }
+        if (!lineValid[j]) continue;
+        val = cc + ll * j;
+        r = (rc + rl * j) / (wc + wl * j);
+        if (r >= 0.5) val = Math.max(val, gatherUnderTent(ps, psj, pv, pvj, j, r, len));
+        out[lineIndex[j]] = val > 1 ? 1 : val > 0 ? val : 0;
+      }
+      dc[len] = dl[len] = dn[len] = dwc[len] = dwl[len] = drc[len] = drl[len] = 0;
     }
     return out;
+  }
+
+  function triangle(k) {
+    return k * (k + 1) / 2;
+  }
+
+  // Adds a tent of @c * (1 - |m - j| * @q), from @lo to @hi, to the differences
+  // of the coefficients of a line's tents, @dc and @dl (value = c + l * m)
+  function addTent(dc, dl, c, q, lo, j, hi) {
+    var a = c * (1 - q * j), b = c * (1 + q * j);
+    dc[lo] += a;
+    dc[j + 1] += b - a;
+    dc[hi + 1] -= b;
+    dl[lo] += c * q;
+    dl[j + 1] -= 2 * c * q;
+    dl[hi + 1] += c * q;
+  }
+
+  // The average shadow of the valid pixels under a tent of half-width @r
+  // centered on @j (see spreadShadowsAcross())
+  function gatherUnderTent(ps, psj, pv, pvj, j, r, len) {
+    var q = 1 / (r + 1);
+    var lo = j - Math.min(j, Math.floor(r));
+    var hi = j + Math.min(len - 1 - j, Math.floor(r));
+    return tentSum(ps, psj, lo, j, hi, q) / tentSum(pv, pvj, lo, j, hi, q);
+  }
+
+  // The sum of values from @lo to @hi, weighted by a tent centered on @j
+  // (1 - |m - j| * @q), from running sums of the values (@p) and of the values
+  // times their positions (@pj)
+  function tentSum(p, pj, lo, j, hi, q) {
+    var left = j * (p[j + 1] - p[lo]) - (pj[j + 1] - pj[lo]);
+    var right = (pj[hi + 1] - pj[j + 1]) - j * (p[hi + 1] - p[j + 1]);
+    return p[hi + 1] - p[lo] - q * (left + right);
   }
 
   // The radius of the sun's disc, in degrees: about four times the real sun's,
@@ -93798,6 +94009,27 @@ ${css.join('\n')}
   // on detailed DEMs (the Tetons, 3DEP 1 m at 4.9 m pixels), and widening the
   // sideways spread to four times that to hide thin streaks blurred them more.
   var SHADOW_DISC_RADIUS = 1;
+
+  // Long shadows of isolated peaks are thin rays, with light gaps between them
+  // across flat ground: a shadow is as wide as the peak at its base and widens
+  // with the disc, so the longer it is, the more it looks like a spike. The
+  // disc widens across the light with @lengthFactor, the shadows= setting
+  // times the exaggeration relative to the automatic one, above 1, to the
+  // power @softening (0 keeps it round), which widens and fades long shadows.
+  // Its height is set by computeCastShadows() so that shadows fade along the
+  // light over as much as they spread across it at their ends: a larger round
+  // disc lengthened the shadows' faint ends, a disc that only widened left the
+  // ends sharp and the sides soft, and matching the spread halfway along the
+  // fade left the sides near the ends softer than the ends.
+  // Returns the half-width, in degrees
+  function getShadowDiscWidth(lengthFactor, softening) {
+    return SHADOW_DISC_RADIUS * Math.pow(Math.max(1, lengthFactor), softening > 0 ? softening : 0);
+  }
+
+  var DEFAULT_SHADOW_SOFTENING = 0.7;
+  // the most a shadow spreads across the light (and fades along it), as a share
+  // of the distance to the terrain casting it
+  var MAX_SHADOW_SPREAD = 0.75;
   // the slope of the lowest edge of the disc, at least this share of the
   // light's, so that a large disc under a low light can't cast endless shadows
   var SHADOW_MIN_LOW = 0.25;
@@ -93855,6 +94087,7 @@ ${css.join('\n')}
     DEFAULT_LIGHTING: DEFAULT_LIGHTING,
     DEFAULT_LOW_RELIEF: DEFAULT_LOW_RELIEF,
     DEFAULT_MAX_OPACITY: DEFAULT_MAX_OPACITY,
+    DEFAULT_SHADOW_SOFTENING: DEFAULT_SHADOW_SOFTENING,
     FITTED_MEDIAN_SLOPE: FITTED_MEDIAN_SLOPE,
     MAX_SHADOWS: MAX_SHADOWS,
     THIN_HIGHLIGHT_REACH: THIN_HIGHLIGHT_REACH,
@@ -93867,6 +94100,7 @@ ${css.join('\n')}
     computeLightAdjustment: computeLightAdjustment,
     computeSkyView: computeSkyView,
     computeTextureShading: computeTextureShading,
+    flattenSeaElevations: flattenSeaElevations,
     getAerialRange: getAerialRange,
     getAmbientTones: getAmbientTones,
     getAutoExaggeration: getAutoExaggeration,
@@ -93881,6 +94115,7 @@ ${css.join('\n')}
     getLightAdjustmentReach: getLightAdjustmentReach,
     getLightingSchemeNames: getLightingSchemeNames,
     getOpaqueShadeScale: getOpaqueShadeScale,
+    getShadowDiscWidth: getShadowDiscWidth,
     getShadowLengthRatio: getShadowLengthRatio,
     getShadowStrength: getShadowStrength,
     getSkyViewReach: getSkyViewReach,
@@ -94436,10 +94671,11 @@ ${css.join('\n')}
   // arrays, so they can run in workers (see mapshaper-hillshade-worker.mjs), on
   // overlapping tiles of the grid.
   //
-  // A grid, or a tile of one, is {elev, valid, width, height, cellWidths,
+  // A grid, or a tile of one, is {elev, valid, sea, width, height, cellWidths,
   // cellHeights, origin}: Float32Array elevations, an optional Uint8Array of
-  // valid pixels, the ground size of a pixel in each row (in elevation units),
-  // and for a tile, its position {x, y} in the whole grid.
+  // valid pixels, an optional Uint8Array of flattened sea pixels (see
+  // flattenSeaElevations()), the ground size of a pixel in each row (in
+  // elevation units), and for a tile, its position {x, y} in the whole grid.
   // This module imports only pure raster modules, to keep the worker small.
 
   // Experimental lighting parameters, in raster pixels
@@ -94494,10 +94730,19 @@ ${css.join('\n')}
     out = fps.levels == 2 ?
       twoLevelSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps, s.refinement) :
       featurePreservingSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps);
-    if (s.minElevation != null) {
+    if (grid.sea) {
+      restoreSeaElevations(out, elev, grid.sea);
+    } else if (s.minElevation != null) {
       restoreLowElevations(out, elev, valid, s.minElevation);
     }
     return {elev: out, thresholds: thresholds};
+  }
+
+  // Smoothing spreads land into a flattened sea, which would shade it
+  function restoreSeaElevations(elev, before, sea) {
+    for (var i = 0; i < elev.length; i++) {
+      if (sea[i]) elev[i] = before[i];
+    }
   }
 
   function getSmoothingReach(s) {
@@ -94518,7 +94763,8 @@ ${css.join('\n')}
   // @s.style, @s.toneOpts see getHillshadeTones()
   // @s.textureDetail, @s.textureHighlights, @s.textureCurve, @s.textureMaxScale,
   // @s.textureGainSlope
-  // @s.shadows: 0 for off, @s.shadowLength, @s.shadowStrength
+  // @s.shadows: 0 for off, @s.shadowLength, @s.shadowStrength, @s.shadowDiscWidth
+  //   (optional, see getShadowDiscWidth())
   // @grid.texture optional texture field from computeTextureField(), which has a
   //   much longer reach than the rest of shading, so it can be computed on
   //   larger tiles
@@ -94537,7 +94783,7 @@ ${css.join('\n')}
   // computeTextureField()): @s.textureDetail, @s.textureMaxScale,
   // @s.textureGainSlope, and whether @s.texture is above 0. The shadow field
   // (see computeShadowField()): @s.azimuth, @s.shadowLength, @s.exaggeration,
-  // and whether @s.shadows is above 0. All but the shadow field:
+  // @s.shadowDiscWidth, and whether @s.shadows is above 0. All but the shadow field:
   // @s.minElevation.
   // @s.skipSky optional: leaves out the sky fields, for the hillshade panel
   // Returns {shade, texture, sky, skyEast, skyNorth, shadow}: texture is null
@@ -94563,7 +94809,7 @@ ${css.join('\n')}
   // min-elevation= gets the shadows of the coast, as flat ground does.
   function computeShadowField(grid, s) {
     return computeCastShadows(grid.elev, grid.valid, grid.width, grid.height,
-      grid.cellWidths, grid.cellHeights, s.azimuth, s.shadowLength, s.exaggeration);
+      grid.cellWidths, grid.cellHeights, s.azimuth, s.shadowLength, s.exaggeration, s.shadowDiscWidth);
   }
 
   // The shade field of computeShadingFields()
@@ -94633,7 +94879,16 @@ ${css.join('\n')}
 
   // a flattened sea stays flat, rather than shading along the coast
   function getLandMask(grid, s) {
+    if (grid.sea) return getLandOfSeaMask(grid.sea, grid.valid);
     return s.minElevation != null ? getAboveMinimumMask(grid.elev, grid.valid, s.minElevation) : grid.valid;
+  }
+
+  function getLandOfSeaMask(sea, valid) {
+    var mask = new Uint8Array(sea.length);
+    for (var i = 0; i < sea.length; i++) {
+      mask[i] = (!valid || valid[i]) && !sea[i] ? 1 : 0;
+    }
+    return mask;
   }
 
   function getShadingReach(s) {
@@ -95117,22 +95372,31 @@ ${css.join('\n')}
   // Workers that stay open between runs of the stages, for the hillshade panel,
   // which recomputes fields as its settings change. The runs that share them
   // must not overlap. The pool is started when first needed, and started again
-  // if a run needs more workers.
-  // Returns {get(n), close()}: get() returns a pool of at least @n workers, or
-  //   null if workers can't be started
-  function createHillshadeWorkerPool() {
-    var pool = null;
+  // if a run needs more workers. An idle worker can keep the garbage of its last
+  // tasks for a long time, tens of MB on a large grid, so the pool is closed
+  // @idleTime ms after the last run (when given).
+  // Returns {get(n), release(), close()}: get() returns a pool of at least @n
+  //   workers, or null if workers can't be started; release() ends a run
+  function createHillshadeWorkerPool(idleTime) {
+    var pool = null, idleTimer = null;
+    function close() {
+      clearTimeout(idleTimer);
+      if (pool) pool.close();
+      pool = null;
+    }
     return {
       get: async function(n) {
+        clearTimeout(idleTimer);
         if (pool && pool.size >= n) return pool;
         if (pool) pool.close();
         pool = await startWorkerPool(HILLSHADE_WORKER_SCRIPT, n);
         return pool;
       },
-      close: function() {
-        if (pool) pool.close();
-        pool = null;
-      }
+      release: function() {
+        clearTimeout(idleTimer);
+        if (idleTime > 0) idleTimer = setTimeout(close, idleTime);
+      },
+      close: close
     };
   }
 
@@ -95141,7 +95405,8 @@ ${css.join('\n')}
   }
 
   function releaseWorkerPool(opts, pool) {
-    if (pool && !opts.workerPool) pool.close();
+    if (opts.workerPool) opts.workerPool.release();
+    else if (pool) pool.close();
   }
 
   // The shadow field, on the whole grid (see computeShadowField()), in a worker
@@ -95191,6 +95456,7 @@ ${css.join('\n')}
     return {
       elev: copyTile$1(grid.elev, grid.width, tile),
       valid: grid.valid ? copyTile$1(grid.valid, grid.width, tile) : null,
+      sea: grid.sea ? copyTile$1(grid.sea, grid.width, tile) : null,
       texture: grid.texture ? copyTile$1(grid.texture, grid.width, tile) : null,
       shadow: grid.shadow ? copyTile$1(grid.shadow, grid.width, tile) : null,
       width: tile.xb - tile.xa,
@@ -95676,6 +95942,49 @@ ${css.join('\n')}
   // @blended blendShadingPixels() output for @samples with opts.clip, which
   //   gives each pixel the blended color it would have if it were opaque
   // @amounts, opts  as given to blendShadingPixels()
+  // Makes the removed share of each pixel transparent (see
+  // resampleRemovedPixels()). Pixels without alpha (gray or RGB) gain it.
+  // Returns {samples, bands}: RGBA pixels
+  function removeBlendedPixels(samples, bands, removed) {
+    var n = removed.length;
+    var out = bands == 4 ? samples : new Uint8Array(n * 4);
+    var i, j, k;
+    if (bands != 4) {
+      for (i = 0, j = 0, k = 0; i < n; i++, j += 4, k += bands) {
+        out[j] = samples[k];
+        out[j + 1] = samples[bands > 2 ? k + 1 : k];
+        out[j + 2] = samples[bands > 2 ? k + 2 : k];
+        out[j + 3] = bands == 2 ? samples[k + 1] : 255;
+      }
+    }
+    for (i = 0; i < n; i++) {
+      if (removed[i] > 0) out[i * 4 + 3] = Math.round(out[i * 4 + 3] * (1 - Math.min(1, removed[i])));
+    }
+    return {samples: out, bands: 4};
+  }
+
+  // The pixel work of a -blend preview in the GUI, on RGBA @pixels, in the
+  // main thread or in www/blend-worker.js
+  // @task {pixels, amounts, removed, opts, overlay, out, blended}: amounts are
+  //   scaled by strength=; removed is optional (see removeBlendedPixels());
+  //   overlay recolors the shading to stack on the pixels (see
+  //   getShadingOverlayPixels()), and keeps what removed would remove; out and
+  //   blended (a working array for an overlay) are optional
+  // Returns the blended RGBA pixels
+  function runBlendPixelTask(task) {
+    var pixels = task.pixels, amounts = task.amounts, opts = task.opts;
+    var out = task.out || new Uint8Array(pixels.length);
+    var blended;
+    if (task.overlay) {
+      blended = blendShadingPixels(pixels, 4, amounts, Object.assign({}, opts, {clip: true}), task.blended);
+      getShadingOverlayPixels(pixels, blended, amounts, opts, out);
+    } else {
+      blendShadingPixels(pixels, 4, amounts, opts, out);
+      if (task.removed) removeBlendedPixels(out, 4, task.removed);
+    }
+    return out;
+  }
+
   // On an opaque image pixel the overlay has the least alpha that gives the
   // blended color exactly. A partly transparent pixel (such as one on the
   // edge of a polygon, or on the seam between two) gets that overlay over the
@@ -96285,6 +96594,8 @@ ${css.join('\n')}
     getOpaqueHillshadeStackingColors: getOpaqueHillshadeStackingColors,
     getShadingOverlayPixels: getShadingOverlayPixels,
     getToneColorTable: getToneColorTable,
+    removeBlendedPixels: removeBlendedPixels,
+    runBlendPixelTask: runBlendPixelTask,
     toneRgbPixels: toneRgbPixels
   });
 
@@ -96325,19 +96636,22 @@ ${css.join('\n')}
     out = {
       raster_type: 'grid',
       raster: getHillshadeRaster(lyr.raster, source,
-        writeHillshadeRgba(result.tones, terrain.grid.valid, shading.style, shading.colors), shading.params)
+        writeHillshadeRgba(result.tones, terrain.grid.valid, shading.style, shading.colors,
+          shading.params.sea == 'remove' ? terrain.grid.sea : null), shading.params)
     };
     setOutputLayerName(out, lyr, 'hillshade', opts);
     return [out];
   };
 
   // Reads the elevations that -hillshade shades (in meters, raised to
-  // min-elevation= if given), with the options that affect them: band= and
-  // min-elevation=. Checks the other options too.
-  // Returns {source, grid, cells, minElevation}: source is the raster's grid,
-  //   and grid the input of the stages of mapshaper-hillshade-stages.mjs
+  // min-elevation= if given, or with the sea flattened by sea=), with the
+  // options that affect them: band=, min-elevation= and sea=. Checks the other
+  // options too.
+  // Returns {source, band, crs, grid, cells, minElevation}: source is the
+  //   raster's grid, and grid the input of the stages of
+  //   mapshaper-hillshade-stages.mjs
   function readHillshadeTerrain(lyr, dataset, opts) {
-    var source, band, cells, valid, unitMeters, elev, minElevation = null;
+    var source, band, cells, valid, unitMeters, elev, terrain, minElevation = null;
     if (!layerHasRaster(lyr)) {
       stop$1('Command requires a raster layer');
     }
@@ -96355,7 +96669,8 @@ ${css.join('\n')}
       minElevation = opts.min_elevation * unitMeters;
       raiseLowElevations(elev, valid, minElevation);
     }
-    return makeHillshadeTerrain(source, cells, elev, valid, minElevation);
+    terrain = makeHillshadeTerrain(source, band, getDatasetCRS(dataset) || null, cells, elev, valid, minElevation);
+    return getSeaOption(opts) == 'shade' ? terrain : flattenHillshadeSea(terrain);
   }
 
   // The terrain of readHillshadeTerrain() with min-elevation= applied, from the
@@ -96363,12 +96678,39 @@ ${css.join('\n')}
   function raiseHillshadeTerrain(terrain, minElevation) {
     var elev = terrain.grid.elev.slice();
     raiseLowElevations(elev, terrain.grid.valid, minElevation);
-    return makeHillshadeTerrain(terrain.source, terrain.cells, elev, terrain.grid.valid, minElevation);
+    return makeHillshadeTerrain(terrain.source, terrain.band, terrain.crs, terrain.cells, elev,
+      terrain.grid.valid, minElevation);
   }
 
-  function makeHillshadeTerrain(source, cells, elev, valid, minElevation) {
+  // The terrain of readHillshadeTerrain() with sea=flatten (or remove) applied,
+  // from the terrain without it: the sea of the tints (see getRasterSeaMask()),
+  // which keeps basins below sea level that open water doesn't reach as land,
+  // flattened (see flattenSeaElevations()). grid.sea is the mask of the sea.
+  function flattenHillshadeSea(terrain) {
+    var sea = getHillshadeSeaMask(terrain);
+    var elev = terrain.grid.elev.slice();
+    var out;
+    flattenSeaElevations(elev, sea, terrain.source.width);
+    out = makeHillshadeTerrain(terrain.source, terrain.band, terrain.crs, terrain.cells, elev,
+      terrain.grid.valid, null);
+    out.grid.sea = sea;
+    return out;
+  }
+
+  // Whether the terrain has any sea for sea= to flatten or remove
+  function hillshadeTerrainHasSea(terrain) {
+    return getHillshadeSeaMask(terrain).indexOf(1) > -1;
+  }
+
+  function getHillshadeSeaMask(terrain) {
+    return getRasterSeaMask(terrain.source, terrain.band, getInlandSeaSeeds(terrain.crs));
+  }
+
+  function makeHillshadeTerrain(source, band, crs, cells, elev, valid, minElevation) {
     return {
       source: source,
+      band: band,
+      crs: crs,
       cells: cells,
       minElevation: minElevation,
       grid: {
@@ -96414,6 +96756,7 @@ ${css.join('\n')}
     var setup = getHillshadeToneSetup(opts, style);
     var ambient = setup.ambient, toneOpts = setup.toneOpts;
     var lowRelief = opts.low_relief >= 0 ? opts.low_relief : DEFAULT_LOW_RELIEF;
+    var autoExaggeration = getAutoExaggeration(terrain.cells.median);
     var stops = null, colors, flat, exaggeration, params;
     colors = {
       shadow: readToneColor(opts.shadow_color, 'shadow-color'),
@@ -96427,7 +96770,7 @@ ${css.join('\n')}
       colors.ramp = getHillshadeColorRamp(stops);
       toneOpts.basePosition = getHillshadeBasePosition(stops);
     }
-    exaggeration = opts.exaggeration > 0 ? opts.exaggeration : getAutoExaggeration(terrain.cells.median);
+    exaggeration = opts.exaggeration > 0 ? opts.exaggeration : autoExaggeration;
     params = Object.assign({opaque: style == 'opaque', azimuth: setup.azimuth, altitude: setup.altitude,
       lighting: setup.lighting, exaggeration: exaggeration,
       max_opacity: stops ? null : toneOpts.maxOpacity,
@@ -96440,6 +96783,9 @@ ${css.join('\n')}
       base_color: stops ? opts.base_color || formatColor(getFlatGroundColor(stops, setup)) : null,
       ramp_base_color: stops ? formatColor(stops.base) : null,
       min_elevation: opts.min_elevation != null ? opts.min_elevation : null,
+      // -blend makes the transparent pixels of a hillshade with sea=remove
+      // transparent
+      sea: getSeaOption(opts) != 'shade' ? opts.sea : null,
       smoothing: smoothing,
       light_adjust: opts.light_adjust || 0, high_relief: ambient, low_relief: lowRelief,
       texture: opts.texture || 0,
@@ -96448,6 +96794,7 @@ ${css.join('\n')}
       texture_curve: opts.texture > 0 ? opts.texture_curve || DEFAULT_TEXTURE_CURVE : null,
       shadows: opts.shadows || 0,
       shadow_strength: opts.shadows > 0 ? (opts.shadow_strength >= 0 ? opts.shadow_strength : getShadowStrength(ambient)) : null,
+      shadow_softening: opts.shadows > 0 ? (opts.shadow_softening >= 0 ? opts.shadow_softening : DEFAULT_SHADOW_SOFTENING) : null,
       aerial: opts.aerial || 0,
       band: opts.band || null});
     return {
@@ -96468,9 +96815,11 @@ ${css.join('\n')}
         textureHighlights: params.texture_highlights,
         textureCurve: params.texture_curve,
         textureMaxScale: opts.texture > 0 ? getTextureMaxScale(terrain.grid.width, terrain.grid.height) : null,
-        textureGainSlope: opts.texture > 0 ? getTextureGainSlope(getAutoExaggeration(terrain.cells.median)) : null,
+        textureGainSlope: opts.texture > 0 ? getTextureGainSlope(autoExaggeration) : null,
         shadows: params.shadows,
         shadowLength: params.shadows > 0 ? getShadowLengthRatio(params.shadows, setup.altitude) : null,
+        shadowDiscWidth: params.shadows > 0 ? getShadowDiscWidth(params.shadows * exaggeration / autoExaggeration,
+          params.shadow_softening) : null,
         shadowStrength: params.shadow_strength,
         minElevation: terrain.minElevation,
         style: style,
@@ -96763,6 +97112,12 @@ ${css.join('\n')}
     if (opts.shadow_strength != null && !(opts.shadows > 0)) {
       stop$1('shadow-strength= requires shadows=');
     }
+    if (opts.shadow_softening != null && !(opts.shadow_softening >= 0 && opts.shadow_softening <= 1)) {
+      stop$1('shadow-softening= should be from 0 to 1');
+    }
+    if (opts.shadow_softening != null && !(opts.shadows > 0)) {
+      stop$1('shadow-softening= requires shadows=');
+    }
     if (opts.workers != null && !(opts.workers >= 0 && opts.workers <= 64)) {
       stop$1('workers= should be from 0 to 64');
     }
@@ -96774,6 +97129,23 @@ ${css.join('\n')}
     if (opts.shadows != null && !(opts.shadows >= 0 && opts.shadows <= MAX_SHADOWS)) {
       stop$1('shadows= should be from 0 to ' + MAX_SHADOWS);
     }
+    if (opts.sea != null && SEA_OPTIONS.indexOf(opts.sea) == -1) {
+      stop$1('sea= should be one of: ' + SEA_OPTIONS.join(', '));
+    }
+    if (getSeaOption(opts) != 'shade' && opts.min_elevation != null) {
+      stop$1('Use sea= or min-elevation=, not both');
+    }
+    // a transparent hillshade's flat ground is transparent too, so -blend
+    // couldn't tell the sea from it
+    if (opts.sea == 'remove' && getHillshadeStyle(opts) != 'opaque') {
+      stop$1('sea=remove is for opaque hillshades (use opaque or base-color=)');
+    }
+  }
+
+  var SEA_OPTIONS = ['shade', 'flatten', 'remove'];
+
+  function getSeaOption(opts) {
+    return opts.sea || 'shade';
   }
 
   // Returns 'opaque' or 'shadow' (the default); base-color= implies opaque
@@ -96917,11 +97289,13 @@ ${css.join('\n')}
   var HillshadeCommand = /*#__PURE__*/Object.freeze({
     __proto__: null,
     findHillshadeRampBase: findHillshadeRampBase,
+    flattenHillshadeSea: flattenHillshadeSea,
     formatHillshadeSettings: formatHillshadeSettings,
     getElevationScale: getElevationScale,
     getHillshadeCellSizes: getHillshadeCellSizes,
     getHillshadeShading: getHillshadeShading,
     getOpaqueHillshadeColors: getOpaqueHillshadeColors,
+    hillshadeTerrainHasSea: hillshadeTerrainHasSea,
     raiseHillshadeTerrain: raiseHillshadeTerrain,
     rasterCanBeHillshaded: rasterCanBeHillshaded,
     rasterMayBeTerrain: rasterMayBeTerrain,
@@ -100658,6 +101032,9 @@ ${css.join('\n')}
       // Zooms 13-17 only cover areas with high-resolution national data;
       // elsewhere they are missing, so they are only used if requested with zoom=
       auto_max_zoom: 12,
+      // Up to zoom 12, missing tiles are open ocean (the server skips some
+      // ocean tiles and shows the rest at elevation 0)
+      sea_level_max_zoom: 12,
       attribution: '© Mapterhorn',
       license: 'Open data from various sources, most of which require attribution.',
       info: 'https://mapterhorn.com/attribution'
@@ -101823,7 +102200,11 @@ ${css.join('\n')}
       if (signal && signal.aborted) return;
       progress(meter.dot() + meter.update(Date.now() - t0, ++fetched / jobs.length));
       if (!tile) {
-        missing++;
+        if (!imagery && range.z <= source.sea_level_max_zoom) {
+          fillTile(0, tileSize, samples, width, (job.x - range.x0) * tileSize, (job.y - range.y0) * tileSize);
+        } else {
+          missing++;
+        }
         return;
       }
       if (tile.error) {
@@ -101874,6 +102255,13 @@ ${css.join('\n')}
   function copyTile(elev, tileSize, dest, destWidth, x0, y0) {
     for (var y = 0; y < tileSize; y++) {
       dest.set(elev.subarray(y * tileSize, (y + 1) * tileSize), (y0 + y) * destWidth + x0);
+    }
+  }
+
+  function fillTile(value, tileSize, dest, destWidth, x0, y0) {
+    for (var y = 0; y < tileSize; y++) {
+      var i = (y0 + y) * destWidth + x0;
+      dest.fill(value, i, i + tileSize);
     }
   }
 
@@ -103525,8 +103913,11 @@ ${css.join('\n')}
   var WHITE = {r: 255, g: 255, b: 255};
 
   // The opacities that the darkest and lightest tones of an opaque -hillshade
-  // layer blend at: a transparent hillshade's, at its defaults
-  var OPAQUE_MAX_SHADOW = DEFAULT_MAX_OPACITY;
+  // layer blend at: a transparent hillshade's, at its defaults. Its shadows are
+  // raised by the shading's darkening (the same at any high-relief= setting),
+  // as -hillshade raises the default max-opacity= (the opaque ramp's shadow
+  // color is darkened by the same share)
+  var OPAQUE_MAX_SHADOW = Math.round(DEFAULT_MAX_OPACITY * (1 + getAmbientDarkening(0)) * 100) / 100;
   var OPAQUE_MAX_HIGHLIGHT = Math.min(1, DEFAULT_MAX_OPACITY * DEFAULT_HIGHLIGHT_RATIO);
 
   // A source not made by -hillshade is read as a transparent hillshade if at
@@ -103599,12 +103990,32 @@ ${css.join('\n')}
     }
     return {
       amounts: amounts,
+      removed: hillshade && params.sea == 'remove' ? getRemovedPixels(pixels) : null,
       width: grid.width,
       height: grid.height,
       bbox: grid.bbox,
       shadow: colors.shadow,
       highlight: colors.highlight
     };
+  }
+
+  // 1 for each transparent pixel of a hillshade made with sea=remove (the sea,
+  // and any nodata), which -blend removes from its output
+  function getRemovedPixels(pixels) {
+    var n = pixels.length / 4;
+    var removed = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      if (pixels[i * 4 + 3] === 0) removed[i] = 1;
+    }
+    return removed;
+  }
+
+  // The removed pixels of @shading resampled onto @grid like its amounts, as
+  // the share of each pixel to remove (none outside the hillshade's extent), or
+  // null if the hillshade removes nothing
+  function resampleRemovedPixels(shading, grid) {
+    if (!shading.removed) return null;
+    return resampleShadingAmounts(Object.assign({}, shading, {amounts: shading.removed}), grid);
   }
 
   // Whether a raster is a hillshade: made by -hillshade, or for a raster from
@@ -103932,6 +104343,7 @@ ${css.join('\n')}
     guessBaseColor: guessBaseColor,
     rasterIsBlendTarget: rasterIsBlendTarget,
     rasterLooksLikeHillshade: rasterLooksLikeHillshade,
+    resampleRemovedPixels: resampleRemovedPixels,
     resampleShadingAmounts: resampleShadingAmounts,
     scaleShadingAmounts: scaleShadingAmounts
   });
@@ -104236,7 +104648,7 @@ ${css.join('\n')}
   // @source {layer, dataset} of the hillshade
   // Returns a new layer; -blend replaces the target unless + is used
   cmd.blend = function(lyr, dataset, source, opts) {
-    var grid, settings, shading, amounts, image, samples, out;
+    var grid, settings, shading, amounts, image, samples, removed, result, out;
     if (!layerHasRaster(lyr)) {
       stop$1('-blend requires a raster target layer');
     }
@@ -104259,9 +104671,11 @@ ${css.join('\n')}
     image = getImagePixels(lyr.raster);
     samples = blendShadingPixels(image.samples, image.bands, amounts,
       getBlendOptions(shading, settings));
+    removed = resampleRemovedPixels(shading, grid);
+    result = removed ? removeBlendedPixels(samples, image.bands, removed) : {samples: samples, bands: image.bands};
     out = {
       raster_type: 'grid',
-      raster: getColoredRaster(lyr.raster, grid, {samples: samples, bands: image.bands},
+      raster: getColoredRaster(lyr.raster, grid, result,
         Object.assign({type: 'blend', source: source.layer.name || null}, settings))
     };
     setOutputLayerName(out, lyr, 'blend', opts);
@@ -104276,7 +104690,7 @@ ${css.join('\n')}
   // overlay, the shading recolored so that stacked on the layers it gives the
   // same result
   cmd.blendDrawnLayers = async function(catalog, layers, source, opts) {
-    var drawing, grid, settings, shading, amounts, pixels, blendOpts, samples, out;
+    var drawing, grid, settings, shading, amounts, pixels, blendOpts, samples, removed, out;
     if (!source || !layerHasRaster(source.layer)) {
       stop$1('source= should name a hillshade raster');
     }
@@ -104303,6 +104717,9 @@ ${css.join('\n')}
       samples = getShadingOverlayPixels(pixels, samples, amounts, blendOpts);
     } else {
       samples = blendShadingPixels(pixels, 4, amounts, blendOpts);
+      // an overlay keeps the sea, where it has no shading to add
+      removed = resampleRemovedPixels(shading, grid);
+      if (removed) removeBlendedPixels(samples, 4, removed);
     }
     out = {
       raster_type: 'grid',
@@ -118808,7 +119225,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.17";
+  var version = "0.8.18";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
@@ -120362,6 +120779,26 @@ ${css.join('\n')}
     }
   }
 
+  // The layers that are in the catalog after @units are restored: the datasets
+  // of the catalog unit and the layers of each dataset unit, the first unit of
+  // each being the state before the transaction (units are restored last to
+  // first), or the datasets and layers of @catalog where there is no unit
+  function getLayersRestoredByUnits(units, catalog) {
+    var datasets = null, layerLists = new Map(), layers = new Set();
+    units.forEach(function(unit) {
+      if (unit.type == 'catalog' && !datasets) {
+        datasets = unit.datasets;
+      } else if (unit.type == 'dataset' && !layerLists.has(unit.target)) {
+        layerLists.set(unit.target, unit.layers || []);
+      }
+    });
+    (datasets || catalog.getDatasets()).forEach(function(dataset) {
+      var list = layerLists.has(dataset) ? layerLists.get(dataset) : dataset.layers || [];
+      list.forEach(function(lyr) { layers.add(lyr); });
+    });
+    return layers;
+  }
+
   function captureCurrentUnits(units) {
     var captured = [];
     units.forEach(function(unit) {
@@ -120929,6 +121366,7 @@ ${css.join('\n')}
     UndoTransaction: UndoTransaction,
     captureCurrentUnits: captureCurrentUnits,
     filterUnchangedRestoreUnits: filterUnchangedRestoreUnits,
+    getLayersRestoredByUnits: getLayersRestoredByUnits,
     restoreCapturedUnits: restoreCapturedUnits
   });
 

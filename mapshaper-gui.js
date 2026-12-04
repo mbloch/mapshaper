@@ -1627,8 +1627,9 @@
   }
 
   // view: (optional) view settings from parseSnapshotGuiState()
+  // Raster previews are not saved in snapshots: the map makes them when it
+  // draws a raster (see gui-raster-previews.mjs).
   function importDatasets(datasets, gui, view) {
-    regenerateRasterPreviews(datasets);
     gui.model.addDatasets(datasets);
     var target = findTargetLayer(datasets);
     delete target.layers[0].active; // kludge, active flag only used in snapshots now
@@ -1641,17 +1642,6 @@
     if (view && view.previewMode && gui.previewMode) {
       gui.previewMode.setOn(true);
     }
-  }
-
-  function regenerateRasterPreviews(datasets) {
-    datasets.forEach(function(dataset) {
-      dataset.layers.forEach(function(lyr) {
-        var raster = lyr.raster;
-        if (!raster || !raster.grid || raster.view && raster.view.preview) return;
-        raster.view = raster.view || {};
-        raster.view.preview = internal.createRasterPreview(raster);
-      });
-    });
   }
 
   async function captureSnapshot(gui) {
@@ -2922,6 +2912,7 @@
         notifyUndoWarning(gui, 'Undo state was not saved', e);
         throw e;
       }
+      releaseDetachedRasters(undoUnits);
       gui.undo.addHistoryState(async function() {
         try {
           if (!storedRedoUnits) {
@@ -2966,6 +2957,27 @@
         undoMillis: storeMillis,
         payloadCount: getStoredUndoPayloadRefs(storedUndoUnits).length
       };
+    }
+
+    // The units keep each layer the command removed, so that undoing puts back
+    // the same layer object, and the raster it still holds would stay in memory
+    // as long as the undo entry. The redo state of a removed layer is its
+    // absence, so its raster is released if undoing restores it from the stored
+    // payload (a 'layer' unit, see restoreLayer()) or doesn't put the layer
+    // back, as with a layer the command made and removed (e.g. the hillshade of
+    // the hillshade panel's -hillshade and -blend).
+    function releaseDetachedRasters(units) {
+      var attached = new Set(gui.model.getLayers().map(function(o) { return o.layer; }));
+      var restored = null;
+      units.forEach(function(unit) {
+        var lyr = unit.target;
+        if (!lyr || !lyr.raster || attached.has(lyr)) return;
+        if (unit.type != 'layer') {
+          restored = restored || internal.getLayersRestoredByUnits(units, gui.model);
+          if (restored.has(lyr)) return;
+        }
+        lyr.raster = null;
+      });
     }
 
     async function captureAndStoreRedoUnits(captureUnits, store, entryId, evictToken) {
@@ -8030,7 +8042,7 @@
        addMenuItem('hillshade', e.hillshadeLayer, '');
       }
       if (e.blendLayer) {
-       addMenuItem('blend hillshade', e.blendLayer, '');
+       addMenuItem('blend', e.blendLayer, '');
       }
       if (e.zoomToLayer) {
        addMenuItem('zoom to layer', e.zoomToLayer, '');
@@ -9410,48 +9422,385 @@
     return entry;
   }
 
-  // The layers the blend panel offers as the hillshade to blend with @target:
-  // hillshades (see rasterLooksLikeHillshade()) in the same frame as the target
-  // (or unframed, like an unframed target), with layers made by -hillshade
-  // first. Hillshades that -blend would stop on are left out: rotated grids,
-  // and layers in a projection other than the target's.
-  // Returns [{layer, dataset}]
-  function getBlendSourceLayers(model, target) {
-    var o = findLayer(model, target);
-    var frame;
-    if (!o) return [];
-    frame = getFrameDataset(model, o.dataset);
-    var layers = model.getLayers().filter(function(src) {
-      return src.layer != target && layerIsHillshade(src.layer) &&
-        getFrameDataset(model, src.dataset) == frame &&
-        blendCrsIsCompatible(o.dataset, src.dataset);
+  // A point that draws nothing: no symbol, no circle and no label. On its own
+  // layer it is drawn as a dot, but in a layer of symbols or circles the
+  // renderers draw only what the records describe, and such a point would
+  // vanish -- out of sight and out of reach of the tools that could give it a
+  // symbol. The GUI draws it with this marker instead. Export does not.
+  var UNSTYLED_POINT_MARKER = {
+    radius: 2.5,
+    fill: '#223',
+    stroke: '#fff',
+    strokeWidth: 1
+  };
+
+  function pointIsUnstyled(rec) {
+    return !internal.svg.featureHasSvgSymbol(rec) && !internal.svg.featureIsLabel(rec);
+  }
+
+  function renderUnstyledPointMarker() {
+    var m = UNSTYLED_POINT_MARKER;
+    return {
+      tag: 'circle',
+      properties: {
+        class: 'unstyled-point-marker',
+        cx: 0, cy: 0, r: m.radius,
+        fill: m.fill, stroke: m.stroke, 'stroke-width': m.strokeWidth
+      }
+    };
+  }
+
+  var darkStroke = "#334",
+      activeStyle = { // outline style for the active layer
+        type: 'outline',
+        strokeColors: [null, darkStroke],
+        strokeWidth: 0.8,
+        dotColor: "#223",
+        dotSize: 1
+      },
+      activeStyleForLabels = {
+        dotColor: "rgba(250, 0, 250, 0.45)", // violet dot with transparency
+        dotSize: 1
+      },
+      referenceStyle = { // outline style for reference layers
+        type: 'outline',
+        strokeColors: [null, '#87b73b'], // was 78c110
+        // strokeColors: [null, 'rgba(79,140,0,0.67)'],
+        strokeWidth: 0.85,
+        dotColor: "#73ba20",
+        dotSize: 1
+      },
+      intersectionStyle = {
+        dotColor: "#FF421D",
+        dotSize: 1.3
+      },
+      compareStyle = { // "before" overlay for the comparison feature
+        type: 'outline',
+        strokeColors: [null, 'rgba(185, 0, 178, 0.45)'],
+        strokeWidth: 1.1,
+        dotColor: 'rgba(185, 0, 178, 0.45)',
+        dotSize: 1
+      };
+
+  function getIntersectionStyle(lyr, opts) {
+    return copyBaseStyle(intersectionStyle);
+  }
+
+  // Style for the temporary "before" comparison overlay (original shapes).
+  function getCompareLayerStyle(lyr, opts) {
+    return copyBaseStyle(compareStyle);
+  }
+
+  // Display style for unselected layers with visibility turned on
+  // (may be fully styled or outlined)
+  function getReferenceLayerStyle(lyr, opts) {
+    var style;
+    if (layerHasDrawableStyle(lyr) && !opts.outlineMode) {
+      // TODO: consider just copying lyr style
+      style = getCanvasDisplayStyle(lyr);
+    } else if (internal.layerHasLabels(lyr) && !opts.outlineMode) {
+      style = {dotSize: 0}; // no reference dots if labels are visible
+    } else {
+      style = copyBaseStyle(referenceStyle);
+    }
+    return style;
+  }
+
+  function getActiveLayerStyle(lyr, opts) {
+    var style;
+    if (layerHasDrawableStyle(lyr) && !opts.outlineMode) {
+      style = getCanvasDisplayStyle(lyr);
+    } else if (internal.layerHasLabels(lyr) && opts.interactionMode == 'label_style') {
+      style = {dotSize: 0};
+    } else if (internal.layerHasLabels(lyr) && !opts.outlineMode) {
+      style = copyBaseStyle(activeStyleForLabels);
+    } else {
+      style = copyBaseStyle(activeStyle);
+    }
+    return style;
+  }
+
+  function copyBaseStyle(baseStyle) {
+    return Object.assign({}, baseStyle);
+  }
+
+  function getCanvasDisplayStyle(lyr) {
+    var styleIndex = {
+          opacity: 'opacity',
+          r: 'radius',
+          'fill': 'fillColor',
+          'fill-pattern': 'fillPattern',
+          'fill-effect': 'fillEffect',
+          'fill-opacity': 'fillOpacity',
+          'stroke': 'strokeColor',
+          'stroke-width': 'strokeWidth',
+          'stroke-dasharray': 'lineDash',
+          'stroke-opacity': 'strokeOpacity',
+          'stroke-linecap': 'lineCap',
+          'stroke-linejoin': 'lineJoin',
+          'stroke-miterlimit': 'miterLimit'
+        },
+        // array of field names of relevant svg display properties
+        fields = getStyleFields$2(lyr).filter(function(f) {return f in styleIndex;}),
+        records = lyr.data.getRecords();
+    // Arrowheads are drawn by the canvas as shapes, not set as attributes, so
+    // they are not among the attribute fields. Assigned on every call, like the
+    // rest, because the style object is reused from one feature to the next.
+    var arrowFields = getLineArrowFields(lyr);
+    var hasStrokeField = fields.includes('stroke');
+    var hasWidthField = fields.includes('stroke-width');
+    var hasStrokeFields = hasStrokeField || hasWidthField;
+    // Glows are drawn from the record rather than set as attributes, like the
+    // arrowheads. An outer glow that the whole layer shares is drawn once for the
+    // layer (see svg-glow.mjs), so the shapes are then given none of their own.
+    var hasGlows = layerHasGlowFields(lyr);
+    var layerOuterGlow = hasGlows ? internal.svg.getLayerOuterGlow(lyr) : null;
+    // Casings are drawn from the record too, in a pass of their own beneath the
+    // lines (see drawStyledPaths())
+    var hasCasingFields = layerHasCasingFields(lyr);
+    // A layer of circles draws a point with no radius as nothing at all
+    var markUnstyled = lyr.geometry_type == 'point' && fields.includes('r');
+
+    var styler = function(style, i) {
+      var rec = records[i];
+      var fname, val;
+      if (markUnstyled) {
+        if (pointIsUnstyled(rec)) {
+          applyUnstyledMarker(style);
+          return;
+        }
+        // The style object is reused, and this point's fields may not
+        // overwrite everything the marker set
+        if (style.unstyledMarker) clearUnstyledMarker(style);
+      }
+      // The stroke defaults below are worked out for each shape, so a value one
+      // shape was given does not carry over to the next one in the reused style
+      // object. (Without stroke fields, the layer-wide values set on the base
+      // style below are the ones to keep.)
+      if (hasStrokeFields) {
+        if (!hasStrokeField) style.strokeColor = undefined;
+        if (!hasWidthField) style.strokeWidth = undefined;
+      }
+      if (arrowFields) {
+        style.lineStart = rec && rec['line-start'];
+        style.lineEnd = rec && rec['line-end'];
+        style.lineEndSize = rec && rec['line-end-size'];
+        style.lineFade = rec && rec['line-fade'];
+        style.lineTaper = rec && rec['line-taper'];
+      }
+      if (hasGlows) {
+        style.outerGlow = layerOuterGlow ? null : internal.svg.getPolygonGlow(rec, 'outer');
+        style.innerGlow = internal.svg.getPolygonGlow(rec, 'inner');
+      }
+      if (hasCasingFields) {
+        style.casing = internal.svg.getLineCasing(rec);
+      }
+      for (var j=0; j<fields.length; j++) {
+        fname = fields[j];
+        val = rec && rec[fname];
+        if (val == 'none') {
+          val = 'transparent'; // canvas equivalent of CSS 'none'
+        }
+        // convert svg property name to mapshaper style equivalent
+        style[styleIndex[fname]] = val;
+      }
+
+      if (style.strokeWidth && !style.strokeColor) {
+        style.strokeColor = 'black';
+      }
+      // A stroke with no width is 1px wide, as in SVG -- also in a layer whose
+      // other shapes have widths, which gives this one an undefined width
+      if (hasStrokeFields && style.strokeColor && isBlankStyleValue(style.strokeWidth)) {
+        style.strokeWidth = 1;
+      }
+      if (style.radius > 0 && !style.strokeWidth && !style.fillColor && lyr.geometry_type == 'point') {
+        style.fillColor = 'black';
+      }
+    };
+    var style = {styler: styler, type: 'styled'};
+    if (hasGlows) {
+      style.layerOuterGlow = layerOuterGlow;
+      // How far past its shapes the layer draws, which is how far outside the
+      // view a shape can be and still reach into it.
+      style.glowReach = internal.svg.getMaxGlowWidth(records) * internal.svg.GLOW_REACH;
+    }
+    if (hasCasingFields) {
+      style.hasCasings = true;
+    }
+    // A line layer styled with nothing but arrowheads or casings is drawn the
+    // way SVG export draws it, with the black 1px line the layer's group gives it.
+    if ((arrowFields || hasCasingFields) && !hasStrokeFields) {
+      style.strokeColor = 'black';
+      style.strokeWidth = 1;
+    }
+    // use squares if radius is missing... (TODO: check behavior with labels, etc)
+    if (lyr.geometry_type == 'point' && fields.includes('r') === false) {
+      style.dotSize = 1;
+    }
+    return style;
+  }
+
+  var markerStyleKeys = ['radius', 'fillColor', 'strokeColor', 'strokeWidth', 'opacity',
+    'fillOpacity', 'strokeOpacity', 'lineDash', 'fillPattern', 'fillEffect'];
+
+  function applyUnstyledMarker(style) {
+    var m = UNSTYLED_POINT_MARKER;
+    clearUnstyledMarker(style);
+    style.radius = m.radius;
+    style.fillColor = m.fill;
+    style.strokeColor = m.stroke;
+    style.strokeWidth = m.strokeWidth;
+    style.unstyledMarker = true;
+  }
+
+  function clearUnstyledMarker(style) {
+    for (var i = 0; i < markerStyleKeys.length; i++) {
+      style[markerStyleKeys[i]] = undefined;
+    }
+    style.unstyledMarker = false;
+  }
+
+  function isBlankStyleValue(val) {
+    return val === undefined || val === null || val === '';
+  }
+
+  // check if layer should be displayed with a full style
+  function layerHasDrawableStyle(lyr) {
+    var fields = getStyleFields$2(lyr);
+    if (lyr.geometry_type == 'point') {
+      // return fields.indexOf('r') > -1; // require 'r' field for point symbols
+      fields = fields.filter(function(field) {
+        return field == 'fill' || field == 'r';
+      }); // support colored squares
+    } else {
+      fields = utils.difference(fields, ['opacity', 'class']);
+    }
+    return layerHasStyleValues(lyr, fields) ||
+      layerHasStyleValues(lyr, getLineArrowFields(lyr)) ||
+      layerHasStyleValues(lyr, layerHasGlowFields(lyr) ? internal.svg.glowFields : null) ||
+      layerHasStyleValues(lyr, layerHasCasingFields(lyr) ? ['casing-color'] : null);
+  }
+
+  function layerHasCasingFields(lyr) {
+    return lyr.geometry_type == 'polyline' && !!lyr.data &&
+      lyr.data.fieldExists('casing-color');
+  }
+
+  function layerHasStyleValues(lyr, fields) {
+    if (!lyr.data || !fields || fields.length === 0) return false;
+    // -style field= leaves an undefined key in the table so mixed-feature
+    // columns keep their schema. An entirely empty column is not a drawable
+    // style: the layer should go back to its unstyled map appearance.
+    return lyr.data.getRecords().some(function(rec) {
+      return fields.some(function(field) {
+        return rec && !isBlankStyleValue(rec[field]);
+      });
     });
-    return layers.filter(isMadeByHillshade).concat(layers.filter(function(src) {
-      return !isMadeByHillshade(src);
-    }));
   }
 
-  // Whether the blend panel has something to do on @lyr: a raster displayed in
-  // color (see rasterIsBlendTarget()) that -blend can blend a hillshade with,
-  // or a polygon layer (see blendTargetIsDrawn()), with a hillshade to blend
+  function layerHasGlowFields(lyr) {
+    if (lyr.geometry_type != 'polygon' || !lyr.data) return false;
+    return lyr.data.getFields().some(function(f) {
+      return internal.svg.glowFields.includes(f);
+    });
+  }
+
+  // The arrowhead fields a line layer has, or null
+  function getLineArrowFields(lyr) {
+    var fields;
+    if (lyr.geometry_type != 'polyline' || !lyr.data) return null;
+    fields = lyr.data.getFields().filter(function(f) {
+      return internal.svg.lineArrowFields.includes(f);
+    });
+    return fields.length > 0 ? fields : null;
+  }
+
+  function getStyleFields$2(lyr) {
+    var fields = lyr.data ? lyr.data.getFields() : [];
+    return internal.findStylePropertiesBySymbolGeom(fields, lyr.geometry_type);
+  }
+
+  // The layers the blend panel offers to blend the hillshade @source with:
+  // layers that -blend can blend a hillshade into (see layerIsBlendTarget()),
+  // in the same frame as the hillshade (or unframed, like an unframed
+  // hillshade), and in a projection that -blend accepts. Blend output can be
+  // blended again (with a second hillshade, say), apart from an overlay, which
+  // is a recolored hillshade.
+  // Returns [{layer, dataset}]
+  function getBlendTargetLayers(model, source) {
+    var o = findLayer(model, source);
+    if (!o) return [];
+    return findBlendTargets(model, o, function(t) {
+      return !isBlendOverlay(t.layer);
+    });
+  }
+
+  // The layers the hillshade panel offers to blend the hillshade of @source (an
+  // elevation layer) with as it is made: as for the blend panel, but with blend
+  // output left out, since it has been shaded already. A tinted elevation
+  // layer comes first, as its own target (self: true).
+  // Returns [{layer, dataset, self}]
+  function getHillshadeBlendTargets(model, source) {
+    var o = findLayer(model, source);
+    var targets;
+    if (!o) return [];
+    targets = findBlendTargets(model, o, function(t) {
+      return !isBlendOutput(t.layer);
+    });
+    if (layerIsBlendTarget(o) && !isBlendOutput(source)) {
+      targets.unshift({layer: source, dataset: o.dataset, self: true});
+    }
+    return targets;
+  }
+
+  // Whether the blend panel has something to do on @lyr: a hillshade (see
+  // rasterLooksLikeHillshade()) with a layer to blend it with
   function blendIsAvailable(model, lyr) {
+    return !!lyr && layerIsHillshade(lyr) && getBlendTargetLayers(model, lyr).length > 0;
+  }
+
+  // @o {layer, dataset} of the hillshade, or of the elevation layer it is made from
+  // @filter function({layer, dataset})
+  function findBlendTargets(model, o, filter) {
+    var frame = getFrameDataset(model, o.dataset);
+    return model.getLayers().filter(function(t) {
+      return t.layer != o.layer && layerIsBlendTarget(t) && filter(t) &&
+        getFrameDataset(model, t.dataset) == frame &&
+        blendCrsIsCompatible(t.dataset, o.dataset);
+    });
+  }
+
+  // A raster displayed in color (see rasterIsBlendTarget()), or a styled
+  // polygon layer (see drawnLayerIsBlendable())
+  // @o {layer, dataset}
+  function layerIsBlendTarget(o) {
+    var lyr = o.layer;
     var grid;
-    if (blendTargetIsDrawn(lyr)) return getBlendSourceLayers(model, lyr).length > 0;
-    grid = lyr && internal.layerHasRaster(lyr) ? internal.getRasterGrid(lyr.raster) : null;
+    if (lyr.geometry_type == 'polygon') return drawnLayerIsBlendable(o);
+    grid = internal.layerHasRaster(lyr) ? internal.getRasterGrid(lyr.raster) : null;
     if (!grid || !grid.bbox || internal.rasterGridIsRotated(grid)) return false;
-    if (!internal.rasterIsBlendTarget(lyr.raster)) return false;
-    return getBlendSourceLayers(model, lyr).length > 0;
+    return internal.rasterIsBlendTarget(lyr.raster);
   }
 
-  // A polygon layer, which -blend draws with its styles and blends as an image
-  // (see cmd.blendDrawnLayers())
-  function blendTargetIsDrawn(lyr) {
-    return !!lyr && lyr.geometry_type == 'polygon';
+  // A polygon layer with styles of its own, which -blend draws as the map shows
+  // them (see cmd.blendDrawnLayers()), and not a frame, which draws nothing
+  // @o {layer, dataset}
+  function drawnLayerIsBlendable(o) {
+    return layerHasDrawableStyle(o.layer) && !internal.isFrameLayer(o.layer, o.dataset.arcs);
   }
 
-  function isMadeByHillshade(o) {
-    var params = o.layer.raster.derivation;
-    return !!params && params.type == 'hillshade';
+  function getBlendDerivation(lyr) {
+    var params = internal.layerHasRaster(lyr) ? lyr.raster.derivation : null;
+    return params && params.type == 'blend' ? params : null;
+  }
+
+  function isBlendOutput(lyr) {
+    return !!getBlendDerivation(lyr);
+  }
+
+  function isBlendOverlay(lyr) {
+    var params = getBlendDerivation(lyr);
+    return !!params && !!params.overlay;
   }
 
   function findLayer(model, lyr) {
@@ -10207,7 +10556,8 @@
         }
       }
 
-      // The blend panel acts on the active layer, as it does from the arrow menu
+      // The blend panel acts on the active layer (a hillshade), as it does from
+      // the arrow menu
       function blendLayer() {
         var target = findLayerById(id);
         if (!target) return;
@@ -11327,7 +11677,7 @@
   function getStyleCullInfo(opts, isStyleProperty) {
     var fields;
     if (opts.clear || opts.where) return null;
-    fields = getStyleFields$2(opts, isStyleProperty);
+    fields = getStyleFields$1(opts, isStyleProperty);
     if (fields.length === 0) return null;
     return {
       type: 'style',
@@ -11347,7 +11697,7 @@
     return o;
   }
 
-  function getStyleFields$2(opts, isStyleProperty) {
+  function getStyleFields$1(opts, isStyleProperty) {
     var fields = [];
     Object.keys(opts).forEach(function(name) {
       var field = name.replace(/_/g, '-');
@@ -12940,7 +13290,7 @@
       // writes the two-character escape the label renderer also accepts.
       parts.push('text=' + quoteCommandValue(encodeLabelText(o.text)));
     }
-    getStyleFields$1(o.style, coords.length > 1).forEach(function(name) {
+    getStyleFields(o.style, coords.length > 1).forEach(function(name) {
       parts.push(name + '=' + quoteCommandValue(o.style[name]));
     });
     if (target.mode == 'new') {
@@ -12968,7 +13318,7 @@
   var ANCHORED_ONLY_FIELDS = ['label-pos', 'label-width', 'label-padding',
     'label-background', 'label-background-opacity'];
 
-  function getStyleFields$1(style, isPathLabel) {
+  function getStyleFields(style, isPathLabel) {
     return Object.keys(style || {}).filter(function(name) {
       return !(isPathLabel && ANCHORED_ONLY_FIELDS.indexOf(name) > -1);
     });
@@ -13181,13 +13531,13 @@
       // With no data, the layer panel's links are the way into the editing
       // tools, so the menu offers only the tools that need no layer
       empty: ['box', 'ruler'],
-      polygons: ['info', 'polygon_style', 'blend', 'selection', 'box', 'ruler'],
-      rectangles: ['info', 'selection', 'polygon_style', 'rectangles', 'blend', 'box', 'ruler'],
+      polygons: ['info', 'polygon_style', 'selection', 'box', 'ruler'],
+      rectangles: ['info', 'selection', 'polygon_style', 'rectangles', 'box', 'ruler'],
       lines: ['info', 'line_style', 'snip_lines', 'selection', 'box', 'ruler'],
       table: ['info', 'selection'],
-      // 'blend' is offered only where there is a hillshade to blend, and not on
-      // a hillshade (see blendIsAvailable()), and 'hillshade' only on a raster
-      // that can be shaded as terrain (see getRasterModes())
+      // 'blend' is offered only on a hillshade with a layer to blend it with
+      // (see blendIsAvailable()), and 'hillshade' only on a raster that can be
+      // shaded as terrain (see getRasterModes())
       raster: ['hillshade', 'blend', 'box', 'ruler'],
       // an RGB image, which -tone can adjust
       image: ['tone', 'blend', 'box', 'ruler'],
@@ -13231,7 +13581,7 @@
       polygon_style: 'style/edit polygons',
       tone: 'adjust colors',
       palette: 'color palette',
-      blend: 'blend hillshade',
+      blend: 'blend',
       hillshade: 'hillshade',
       edit_points: 'style/edit points',
       edit_lines: 'draw lines',
@@ -13448,8 +13798,8 @@
         return menus.lines;
       }
       if (o.layer.geometry_type == 'polygon') {
-        return withoutUnavailableBlend(internal.layerOnlyHasRectangles(o.layer, o.dataset.arcs) ||
-          rectangleModeIsAvailable() ? menus.rectangles : menus.polygons, o.layer);
+        return internal.layerOnlyHasRectangles(o.layer, o.dataset.arcs) ||
+          rectangleModeIsAvailable() ? menus.rectangles : menus.polygons;
       }
 
       return menus.standard;
@@ -29041,44 +29391,76 @@
   // change many times a second while a slider is dragged, so a panel's preview
   // keeps its canvases (and their pixel buffers) from one setting to the next.
   // While a slider is dragged, the map keeps the last recoloring of the whole
-  // preview, and recolors only the part in view, at full resolution, with the
-  // newer settings (as the hillshade panel does).
+  // preview, and recolors only the part in view with the newer settings (as
+  // the hillshade panel does): at full resolution, or a box of it in the middle
+  // of the view.
   var INSET_MAX_PIXELS = 1e6;
 
-  // @state {version, exact, buffers: WeakMap}, a panel's preview of a layer;
-  //   version changes with the settings, and exact is false while a slider is
-  //   being dragged
+  // @state {version, exact, buffers: WeakMap, onReady}, a
+  //   panel's preview of a layer; version changes with the settings, and exact
+  //   is false while a slider is being dragged. onReady is called when a
+  //   recoloring by @recolorAsync is done.
   // @recolor function(pixels, out, win): writes the recolored RGBA @pixels of
   //   @preview to @out; @win is the window of the preview they come from (see
-  //   getRasterWindow()), or null for the whole preview
+  //   getRasterWindow()), with its size in pixels {width, height}, or null for
+  //   the whole preview
+  // @recolorAsync optional function(pixels): returns a promise of the recolored
+  //   pixels of the whole preview, or null to recolor them with @recolor. The
+  //   last recoloring stays on the map until it is done.
   // Returns {canvas, width, height}: the whole preview, recolored with the
   //   settings of the last time a slider was let go of
-  function getRecoloredPreview(state, preview, recolor) {
+  function getRecoloredPreview(state, preview, recolor, recolorAsync) {
     var buffers = getBuffers(state, preview);
     var full = buffers.full;
-    if (buffers.version != state.version && (state.exact || buffers.version < 0)) {
+    var version = state.version;
+    var promise;
+    if (buffers.version == version || !(state.exact || buffers.version < 0)) return full.image;
+    if (buffers.pending === version) return full.image;
+    promise = buffers.version >= 0 && recolorAsync ? recolorAsync(preview.pixels) : null;  if (!promise) {
+      buffers.pending = null;
       recolor(preview.pixels, full.imageData.data, null);
       full.ctx.putImageData(full.imageData, 0, 0);
-      buffers.version = state.version;
+      buffers.version = version;
+      return full.image;
     }
+    buffers.pending = version;
+    promise.catch(function() { return null; }).then(function(pixels) {
+      if (buffers.pending !== version) return; // a newer one was started
+      buffers.pending = null;
+      if (pixels) {
+        full.imageData.data.set(pixels);
+      } else {
+        recolor(preview.pixels, full.imageData.data, null);
+      }
+      full.ctx.putImageData(full.imageData, 0, 0);
+      buffers.version = version;
+      if (state.onReady) state.onReady();
+    });
     return full.image;
   }
 
   // The part of @preview (which covers @bbox) in @view, recolored with newer
-  // settings than getRecoloredPreview()'s, while a slider is dragged
+  // settings than getRecoloredPreview()'s, while a slider is dragged, or after
+  // it is let go of until getRecoloredPreview() has caught up
+  // @recolorAsync optional function(pixels, win), as for getRecoloredPreview().
+  //   One part is recolored by it at a time; the last one stays on the map
+  //   until it is done, and then the map is redrawn (state.onReady), which
+  //   starts one with the settings of then.
   // Returns {image, bbox, framed}, image being {canvas, width, height} and
   //   framed if it doesn't cover the view, or null if there is nothing newer
-  function getRecoloredInset(state, preview, bbox, view, recolor) {
+  function getRecoloredInset(state, preview, bbox, view, recolor, recolorAsync) {
     var buffers = getBuffers(state, preview);
     var inset = buffers.inset;
-    var win, key, w, h;
-    if (state.exact || buffers.version < 0 || buffers.version == state.version) return null;
+    var version = state.version;
+    var win, key, w, h, promise;
+    if (state.exact && buffers.pending != null || inset && inset.pending) return getNewerInset(buffers);
+    if (state.exact || buffers.version < 0 || buffers.version == version) return null;
     win = getRasterWindow(preview.width, preview.height, bbox, view, INSET_MAX_PIXELS);
     if (!win) return null;
     key = [win.x0, win.y0, win.x1, win.y1].join(',');
-    if (inset && inset.version == state.version && inset.key == key) return inset.result;
-    w = win.x1 - win.x0;
-    h = win.y1 - win.y0;
+    if (buffers.insetVersion == version && buffers.insetKey == key) return buffers.insetResult;
+    w = win.width = win.x1 - win.x0;
+    h = win.height = win.y1 - win.y0;
     if (!inset || inset.width != w || inset.height != h) {
       inset = buffers.inset = makePreviewTarget({width: w, height: h});
       inset.width = w;
@@ -29086,18 +29468,44 @@
       inset.pixels = new Uint8ClampedArray(w * h * 4);
     }
     cropRasterWindow(preview.pixels, preview.width, 4, win, inset.pixels);
-    recolor(inset.pixels, inset.imageData.data, win);
-    inset.ctx.putImageData(inset.imageData, 0, 0);
-    inset.version = state.version;
-    inset.key = key;
-    inset.result = {image: inset.image, bbox: win.bbox, framed: win.framed};
-    return inset.result;
+    promise = recolorAsync ? recolorAsync(inset.pixels, win) : null;
+    if (!promise) {
+      recolor(inset.pixels, inset.imageData.data, win);
+      finish();
+      return buffers.insetResult;
+    }
+    // inset.pixels and its canvas are left alone until it is done
+    inset.pending = true;
+    promise.catch(function() { return null; }).then(function(pixels) {
+      inset.pending = false;
+      if (pixels) {
+        inset.imageData.data.set(pixels);
+      } else {
+        recolor(inset.pixels, inset.imageData.data, win);
+      }
+      finish();
+      if (state.onReady) state.onReady();
+    });
+    return getNewerInset(buffers);
+
+    function finish() {
+      inset.ctx.putImageData(inset.imageData, 0, 0);
+      buffers.insetVersion = version;
+      buffers.insetKey = key;
+      buffers.insetResult = {image: inset.image, bbox: win.bbox, framed: win.framed};
+    }
+  }
+
+  // The last part recolored, if its settings are newer than the whole's
+  function getNewerInset(buffers) {
+    return buffers.insetVersion > buffers.version ? buffers.insetResult : null;
   }
 
   function getBuffers(state, preview) {
     var buffers = state.buffers.get(preview);
     if (!buffers) {
-      buffers = {version: -1, full: makePreviewTarget(preview), inset: null};
+      buffers = {version: -1, pending: null, full: makePreviewTarget(preview), inset: null,
+        insetResult: null, insetVersion: -1, insetKey: null};
       state.buffers.set(preview, buffers);
     }
     return buffers;
@@ -29540,39 +29948,58 @@
   }
 
   // A hillshade blend being previewed on a raster layer, while the blend panel
-  // is open. Neither layer is changed: the map draws a blended copy of
-  // whichever preview of the target it is drawing, and leaves out the
-  // hillshade, whose shading the copy already has. A polygon layer has no
-  // preview to blend, so it is drawn on a grid of its own (see
-  // setDrawnBlendPreview()).
+  // (or the hillshade panel, blending as it shades) is open. Neither layer is
+  // changed: the map draws a blended copy of whichever preview of the target
+  // it is drawing, and leaves out the hillshade (or the elevation layer),
+  // whose shading the copy already has. A polygon layer has no preview to
+  // blend, so it is drawn on a grid of its own (see setDrawnBlendPreview()).
+  //
+  // While a slider is dragged, the part of the preview in view is blended at
+  // full resolution, or a box of it in the middle of the view (see
+  // getRecoloredInset()). When it is let go of, the whole preview is blended.
+  // Both are blended in workers, if they are large enough to be worth it, and
+  // the map keeps the last image until they are done.
   var blendPreviews = new WeakMap(); // target layer -> blend
   var drawnPreviews = new WeakMap(); // polygon target layer -> blend
   var hiddenLayers = new WeakSet(); // hillshades left out of the map
+  var activeLayers = new Set(); // target layers with a preview, for closing the workers
 
   // The grid a polygon layer is drawn on for a preview covers the hillshade,
   // with about this many pixels, so that a small hillshade doesn't blur the
   // polygons' edges and a large one doesn't slow the panel down
   var DRAWING_PIXELS = 4e6;
   var MAX_DRAWING_MAGNIFICATION = 4;
+  // smaller previews are blended in the main thread, which is quicker than
+  // handing them to workers
+  var MIN_WORKER_PIXELS = 2.5e5;
+  var MAX_BLEND_WORKERS = 6;
+  var BLEND_WORKER_SCRIPT = 'blend-worker.js';
+  // An idle worker can keep the garbage of its last tasks for a long time,
+  // tens of MB on a large raster, so the workers are closed this long (ms) after
+  // their last blend, and started again when needed
+  var BLEND_WORKER_IDLE_TIME = 5000;
+  var blendWorkers = null; // {pool, queue, idleTimer, failed}, see getBlendWorkers()
 
-  // @source the hillshade layer
-  // @shading its shading amounts, from getShadingAmounts()
+  // @source the hillshade layer, or the layer whose hillshade @shading is
+  // @shading its shading amounts, from getShadingAmounts(); a new one keeps
+  //   the blended canvases of the last. With shading.limit, a bbox, the
+  //   shading is a drag's, which is newer than the rest of the hillshade only
+  //   there, so the drag's blend is kept inside it.
   // @settings {strength: [shadows, highlights], chroma: [shadows, highlights],
   //   shadow, highlight}, the colors being {r, g, b} in place of the
   //   hillshade's, or null
   // @exact blend the whole preview; while a slider is being dragged, only the
   //   part in view is blended (see getRecoloredInset())
-  function setRasterBlendPreview(layer, source, shading, settings, exact) {
+  // @onReady called when the workers have blended the whole preview, for the
+  //   map to be redrawn
+  function setRasterBlendPreview(layer, source, shading, settings, exact, onReady) {
     var blend = blendPreviews.get(layer);
-    if (!blend || blend.shading != shading) {
+    if (!blend || blend.source != source) {
       if (blend) hiddenLayers.delete(blend.source);
       blend = makeBlendState(source, shading);
       blendPreviews.set(layer, blend);
     }
-    hiddenLayers.add(source);
-    blend.settings = settings;
-    blend.exact = !!exact;
-    blend.version++;
+    updateBlendState(blend, layer, shading, settings, exact, onReady);
   }
 
   function clearRasterBlendPreview(layer) {
@@ -29580,6 +30007,7 @@
     if (!blend) return;
     hiddenLayers.delete(blend.source);
     blendPreviews.delete(layer);
+    releaseLayer(layer);
   }
 
   function getRasterBlendPreview(layer) {
@@ -29590,58 +30018,219 @@
     return hiddenLayers.has(layer);
   }
 
+  // Whether @layer, a raster or polygon layer, is showing a blend
+  function layerHasBlendPreview(layer) {
+    return activeLayers.has(layer);
+  }
+
   function makeBlendState(source, shading) {
     return {
       version: 0,
       source: source,
       shading: shading,
+      onReady: null,
       buffers: new WeakMap(), // preview -> blended canvases
-      amounts: new WeakMap(), // preview -> shading amounts on its grid
+      grids: new WeakMap(), // preview -> shading on its grid (see getBlendGrid())
+      windowGrid: null, // shading on the grid of the last window
       scratch: {} // pixel count -> working arrays
     };
+  }
+
+  function updateBlendState(blend, layer, shading, settings, exact, onReady) {
+    if (blend.shading != shading) {
+      blend.shading = shading;
+      blend.grids = new WeakMap();
+      blend.windowGrid = null;
+    }
+    // (a tinted elevation layer can be blended with its own hillshade)
+    if (blend.source != layer) hiddenLayers.add(blend.source);
+    activeLayers.add(layer);
+    blend.settings = settings;
+    blend.exact = !!exact;
+    blend.onReady = onReady || null;
+    blend.version++;
   }
 
   // @bbox the extent of @preview
   // Returns {canvas, width, height}
   function getBlendedRasterCanvas(preview, bbox, blend) {
-    return getRecoloredPreview(blend, preview, getBlender(blend, preview, bbox, false));
+    return getRecoloredPreview(blend, preview, getBlender(blend, preview, bbox, false),
+      getWorkerBlender(blend, preview, bbox, false));
   }
 
   // Returns {image, bbox, framed}, or null (see getRecoloredInset())
   function getBlendedRasterInset(preview, bbox, view, blend) {
-    return getRecoloredInset(blend, preview, bbox, view, getBlender(blend, preview, bbox, false));
+    // the whole preview first: the inset stands in for it while workers blend it
+    getBlendedRasterCanvas(preview, bbox, blend);
+    return getLimitedInset(blend, view, function(view) {
+      return getRecoloredInset(blend, preview, bbox, view, getBlender(blend, preview, bbox, false),
+        getWorkerBlender(blend, preview, bbox, false));
+    });
   }
 
-  // A recolor function for getRecoloredPreview() that blends @src, an image
-  // covering @bbox; a polygon layer's drawing (@drawn) may become an overlay
+  // The inset of @getInset(view), inside the extent of a drag's shading, if
+  // it has one (see setRasterBlendPreview()), and framed, since the shading
+  // doesn't cover the view
+  function getLimitedInset(blend, view, getInset) {
+    var lim = blend.shading.limit;
+    var inset;
+    if (!lim) return getInset(view);
+    inset = getInset([Math.max(view[0], lim[0]), Math.max(view[1], lim[1]),
+      Math.min(view[2], lim[2]), Math.min(view[3], lim[3])]);
+    return inset && !inset.framed ? Object.assign({}, inset, {framed: true}) : inset;
+  }
+
+  // A recolor function for getRecoloredPreview() and getRecoloredInset() that
+  // blends @src, an image covering @bbox, or a window of it; a polygon layer's
+  // drawing (@drawn) may become an overlay
   function getBlender(blend, src, bbox, drawn) {
     return function(pixels, out, win) {
-      var amounts = getShadingOnGrid(blend, src, bbox);
+      var grid = getBlendGrid(blend, src, bbox, win);
       var scratch = getScratch(blend, pixels.length / 4, drawn);
-      var opts = getPixelOptions(blend);
-      if (win) amounts = cropRasterWindow(amounts, src.width, 1, win, scratch.amounts);
-      internal.scaleShadingAmounts(amounts, blend.settings.strength[0],
-        blend.settings.strength[1], scratch.scaled);
-      if (drawn && blend.settings.output == 'overlay') {
-        internal.blendShadingPixels(pixels, 4, scratch.scaled,
-          Object.assign({}, opts, {clip: true}), scratch.blended);
-        internal.getShadingOverlayPixels(pixels, scratch.blended, scratch.scaled, opts, out);
-      } else {
-        internal.blendShadingPixels(pixels, 4, scratch.scaled, opts, out);
+      internal.runBlendPixelTask({
+        pixels: pixels,
+        amounts: internal.scaleShadingAmounts(grid.amounts, blend.settings.strength[0],
+          blend.settings.strength[1], scratch.scaled),
+        removed: grid.removed,
+        opts: getPixelOptions(blend),
+        overlay: isOverlay(blend, drawn),
+        out: out,
+        blended: scratch.blended
+      });
+    };
+  }
+
+  // A recolorAsync function for getRecoloredPreview() and getRecoloredInset()
+  // (see getBlender()): blends the pixels in workers, in bands of rows, or
+  // returns null if they are few or there are no workers
+  function getWorkerBlender(blend, src, bbox, drawn) {
+    return function(pixels, win) {
+      var n = pixels.length / 4;
+      var workers = n >= MIN_WORKER_PIXELS ? getBlendWorkers() : null;
+      var width = win ? win.width : src.width;
+      var height = win ? win.height : src.height;
+      var grid, amounts, removed, opts, overlay;
+      if (!workers) return null;
+      grid = getBlendGrid(blend, src, bbox, win);
+      amounts = internal.scaleShadingAmounts(grid.amounts,
+        blend.settings.strength[0], blend.settings.strength[1], new Float32Array(n));
+      removed = grid.removed;
+      opts = getPixelOptions(blend);
+      overlay = isOverlay(blend, drawn);
+      return runInWorkers(workers, function(pool) {
+        var rows;
+        if (!pool) return null; // they couldn't be started
+        rows = Math.ceil(height / pool.size);
+        var parts = [];
+        for (var i = 0; i < pool.size && i * rows < height; i++) {
+          parts.push(blendRows(pool, i, i * rows, Math.min(height, (i + 1) * rows)));
+        }
+        return Promise.all(parts).then(function(results) {
+          var out = new Uint8Array(pixels.length);
+          results.forEach(function(o) {
+            out.set(o.pixels, o.start * width * 4);
+          });
+          return out;
+        });
+      });
+
+      function blendRows(pool, i, y0, y1) {
+        var a = y0 * width, b = y1 * width;
+        return pool.run(i, {
+          pixels: pixels.slice(a * 4, b * 4),
+          amounts: amounts.slice(a, b),
+          removed: removed ? removed.slice(a, b) : null,
+          opts: opts,
+          overlay: overlay
+        }).then(function(result) {
+          return {pixels: result.pixels, start: y0};
+        });
       }
     };
   }
 
-  // The shading resampled onto the grid of @src, which covers @bbox
-  function getShadingOnGrid(blend, src, bbox) {
-    var amounts = blend.amounts.get(src);
-    if (!amounts) {
-      amounts = internal.resampleShadingAmounts(blend.shading, {
-        width: src.width, height: src.height, bbox: bbox
+  function isOverlay(blend, drawn) {
+    return drawn && blend.settings.output == 'overlay';
+  }
+
+  // The workers, started when first needed, or null if they can't be. Blends
+  // wait for them to start, which takes a few ms, rather than run in the main
+  // thread, which can take half a second on a large preview.
+  function getBlendWorkers() {
+    var entry = blendWorkers;
+    if (!entry) {
+      entry = blendWorkers = {pool: null, queue: null, idleTimer: null, failed: false};
+      entry.queue = internal.startWorkerPool(BLEND_WORKER_SCRIPT, getBlendWorkerCount()).then(function(pool) {
+        if (blendWorkers == entry) {
+          entry.pool = pool;
+          entry.failed = !pool;
+        } else if (pool) {
+          pool.close();
+        }
       });
-      blend.amounts.set(src, amounts);
+      closeWhenIdle(entry, entry.queue);
     }
-    return amounts;
+    return entry.failed ? null : entry;
+  }
+
+  function closeBlendWorkers() {
+    var entry = blendWorkers;
+    if (!entry) return;
+    clearTimeout(entry.idleTimer);
+    if (entry.pool) entry.pool.close();
+    blendWorkers = null;
+  }
+
+  // @queue the end of the blends queued so far
+  function closeWhenIdle(entry, queue) {
+    queue.then(function() {
+      if (blendWorkers != entry || entry.queue != queue) return;
+      clearTimeout(entry.idleTimer);
+      entry.idleTimer = setTimeout(closeBlendWorkers, BLEND_WORKER_IDLE_TIME);
+    });
+  }
+
+  function getBlendWorkerCount() {
+    return Math.max(1, Math.min(MAX_BLEND_WORKERS, internal.getProcessorCount() - 1));
+  }
+
+  // A worker takes one task at a time, so blends wait for the one before
+  function runInWorkers(entry, fn) {
+    var result = entry.queue.then(function() {
+      return fn(entry.pool);
+    });
+    clearTimeout(entry.idleTimer);
+    entry.queue = result.catch(function() {});
+    closeWhenIdle(entry, entry.queue);
+    return result;
+  }
+
+  function releaseLayer(layer) {
+    activeLayers.delete(layer);
+    if (activeLayers.size === 0) closeBlendWorkers();
+  }
+
+  // The shading resampled onto the grid of @src, which covers @bbox, or onto
+  // @win, a window of it (see getRecoloredInset()), and the pixels that a
+  // hillshade made with sea=remove removes, or null. The last window's are
+  // kept, since a drag of a blend setting blends the same window again.
+  // Returns {amounts, removed}
+  function getBlendGrid(blend, src, bbox, win) {
+    var grid = win ? {width: win.width, height: win.height, bbox: win.bbox} :
+      {width: src.width, height: src.height, bbox: bbox};
+    var key = win ? win.bbox.join(',') : null;
+    var o = win ? blend.windowGrid : blend.grids.get(src);
+    if (!o || o.src != src || o.key != key) {
+      o = {
+        src: src,
+        key: key,
+        amounts: internal.resampleShadingAmounts(blend.shading, grid),
+        removed: internal.resampleRemovedPixels(blend.shading, grid)
+      };
+      if (win) blend.windowGrid = o;
+      else blend.grids.set(src, o);
+    }
+    return o;
   }
 
   // Working arrays for @n pixels, kept for the whole preview and the part in
@@ -29650,7 +30239,7 @@
     var o = blend.scratch[n];
     if (!o) {
       if (Object.keys(blend.scratch).length >= 2) blend.scratch = {};
-      o = blend.scratch[n] = {amounts: new Float32Array(n), scaled: new Float32Array(n), blended: null};
+      o = blend.scratch[n] = {scaled: new Float32Array(n), blended: null};
     }
     if (drawn && !o.blended) o.blended = new Uint8Array(n * 4);
     return o;
@@ -29673,7 +30262,8 @@
   }
 
   // A polygon layer drawn with its styles over the extent of @source, the
-  // hillshade, as -blend draws it, on a grid of about DRAWING_PIXELS
+  // hillshade (or a layer with the same grid), as -blend draws it, on a grid
+  // of about DRAWING_PIXELS
   // @target {layer, dataset}
   // Returns a promise of {pixels, width, height, bbox}
   function drawBlendTarget(model, target, source) {
@@ -29697,18 +30287,15 @@
   // @drawing from drawBlendTarget()
   // @settings as for setRasterBlendPreview(), plus output, one of BLEND_OUTPUTS,
   //   and clip (see -blend's clip option)
-  function setDrawnBlendPreview(layer, source, drawing, shading, settings, exact) {
+  function setDrawnBlendPreview(layer, source, drawing, shading, settings, exact, onReady) {
     var blend = drawnPreviews.get(layer);
-    if (!blend || blend.drawing != drawing || blend.shading != shading) {
+    if (!blend || blend.drawing != drawing || blend.source != source) {
       if (blend) hiddenLayers.delete(blend.source);
       blend = makeBlendState(source, shading);
       blend.drawing = drawing;
       drawnPreviews.set(layer, blend);
     }
-    hiddenLayers.add(source);
-    blend.settings = settings;
-    blend.exact = !!exact;
-    blend.version++;
+    updateBlendState(blend, layer, shading, settings, exact, onReady);
   }
 
   function clearDrawnBlendPreview(layer) {
@@ -29716,6 +30303,7 @@
     if (!blend) return;
     hiddenLayers.delete(blend.source);
     drawnPreviews.delete(layer);
+    releaseLayer(layer);
   }
 
   // @view the map's extent, as [xmin, ymin, xmax, ymax]
@@ -29724,12 +30312,19 @@
   // getRecoloredInset()); or null if @layer has no preview
   function getDrawnBlendImage(layer, view) {
     var blend = drawnPreviews.get(layer);
-    var drawing, blender, inset;
+    var drawing, image;
     if (!blend) return null;
     drawing = blend.drawing;
-    blender = getBlender(blend, drawing, drawing.bbox, true);
-    inset = getRecoloredInset(blend, drawing, drawing.bbox, view, blender);
-    return {image: getRecoloredPreview(blend, drawing, blender), bbox: drawing.bbox, inset: inset};
+    image = getRecoloredPreview(blend, drawing, getBlender(blend, drawing, drawing.bbox, true),
+      getWorkerBlender(blend, drawing, drawing.bbox, true));
+    return {
+      image: image,
+      bbox: drawing.bbox,
+      inset: getLimitedInset(blend, view, function(view) {
+        return getRecoloredInset(blend, drawing, drawing.bbox, view, getBlender(blend, drawing, drawing.bbox, true),
+          getWorkerBlender(blend, drawing, drawing.bbox, true));
+      })
+    };
   }
 
   // The blend panel's controls (gui-raster-blend-tool.mjs) and the -blend
@@ -29754,16 +30349,16 @@
   // What Apply makes of a polygon layer: an overlay, which recolors the
   // hillshade to stack on the polygons and keeps them, or an image of the
   // polygons blended with the hillshade, which replaces them (see -blend's
-  // overlay option)
+  // overlay option). The first is the default.
   var BLEND_OUTPUTS = [
-    {value: 'overlay', label: 'Overlay'},
-    {value: 'image', label: 'Image'}
+    {value: 'image', label: 'Image'},
+    {value: 'overlay', label: 'Overlay'}
   ];
 
   var BLEND_SLIDERS = [
-    {name: 'shadow_strength', label: 'Strength', option: 'strength', side: 0, min: 0, max: 1.5, value: 1},
+    {name: 'shadow_strength', label: 'Strength', option: 'strength', side: 0, min: 0, max: 2, value: 1},
     {name: 'shadow_chroma', label: 'Chroma', option: 'chroma', side: 0, min: 0, max: 1.5, value: 0.5},
-    {name: 'highlight_strength', label: 'Strength', option: 'strength', side: 1, min: 0, max: 1.5, value: 1},
+    {name: 'highlight_strength', label: 'Strength', option: 'strength', side: 1, min: 0, max: 2, value: 1},
     {name: 'highlight_chroma', label: 'Chroma', option: 'chroma', side: 1, min: 0, max: 1.5, value: 0.5}
   ];
 
@@ -29812,12 +30407,15 @@
   // @keepSource keep the hillshade layer, which -blend removes by default
   // @output for a polygon layer, one of BLEND_OUTPUTS
   // @clip leave out the shading outside the polygons
+  // @targetId optional: the layer to blend, as a target id; by default, the
+  //   command's target
   // Options left at their defaults are left out, and an option with the same
   // value for shadows and highlights is written as one value
-  function getBlendCommand(settings, sourceId, keepSource, output, clip) {
+  function getBlendCommand(settings, sourceId, keepSource, output, clip, targetId) {
     var values = getBlendOptionValues(settings);
     var defaults = getBlendOptionValues(getDefaultBlendSettings());
     var parts = ['-blend', 'source=' + sourceId];
+    if (targetId) parts.push('target=' + targetId);
     if (output == 'overlay') parts.push('overlay');
     if (clip) parts.push('clip');
     BLEND_OPTIONS.forEach(function(option) {
@@ -29848,104 +30446,74 @@
     return {r: n >> 16 & 255, g: n >> 8 & 255, b: n & 255};
   }
 
-  // The 'blend' mode: a menu of hillshade layers, and sliders and colors that
-  // preview -blend on a raster layer. The map shows a blended copy of the raster's
-  // preview in place of the raster and the hillshade, and neither layer is
-  // changed until Apply runs -blend, which is what goes into the session
-  // history and the undo stack (and which, as on the command line, replaces
-  // the raster and removes the hillshade, unless "Keep hillshade" is checked).
-  // Leaving the mode any other way --
-  // Cancel, the panel's ×, another tool, another layer -- drops the preview.
-  //
-  // On a polygon layer, the panel also has an Output setting: an overlay, which
-  // keeps the polygons, or an image, which replaces them (see BLEND_OUTPUTS),
-  // and a checkbox that clips the shading to the polygons.
-  // The polygons are drawn on a grid over the hillshade once per hillshade,
-  // and the map shows the overlay or the image above them.
-  function RasterBlendTool(gui) {
-    var parent = gui.container.findChild('.mshp-main-map');
-    var panel = El('div').addClass('label-style-panel raster-tone-panel raster-blend-panel').appendTo(parent).hide();
-    var controls = {}; // slider name -> {input, readout}
-    var colorControls = {}; // settings key of a section's color -> {input, chit, picker}
-    var settingPicker = false; // the picker echoes the colors it is given to onPreview
+  // The controls for blending a hillshade, which the blend panel (see
+  // gui-raster-blend-tool.mjs) and the hillshade panel (see
+  // gui-hillshade-tool.mjs, where they take the place of the Colors section)
+  // share: a menu of the layers to blend it with, and once one is chosen, the
+  // Shadows and Highlights sections (see gui-blend-settings.mjs), and for a
+  // polygon layer, the Output and Clip settings.
+  // @o.menuParent the element for the menu and the polygon settings
+  // @o.sectionsParent the element for the Shadows and Highlights sections
+  // @o.keepParent the element to add the Keep hillshade checkbox's label to
+  // @o.allowNone false to leave out the menu's None, so that a layer is chosen
+  //   whenever there is one
+  // @o.testing add the sliders for -blend's hidden options (BLEND_TEST_SLIDERS)
+  // @o.onTarget function(target), called when another layer is chosen
+  // @o.onChange function(exact), called when a blend setting changes; exact
+  //   is false while a slider or the color picker is being dragged
+  // @o.releaseFocus function()
+  function HillshadeBlendControls(o) {
+    var allowNone = o.allowNone !== false;
+    var sliders = BLEND_SLIDERS.concat(o.testing ? BLEND_TEST_SLIDERS : []);
     var settings = getDefaultBlendSettings();
-    var targetLayer = null;
-    var targetDataset = null;
-    var drawnTarget = false; // a polygon layer (see blendTargetIsDrawn())
-    var sources = []; // [{layer, dataset}], as offered by the menu
-    var source = null; // the selected one
-    var shadings = new WeakMap(); // hillshade layer -> shading amounts, or null if unreadable
-    // hillshade layer -> {drawing, failed}, the polygon target drawn over it;
-    // drawing is null until drawBlendTarget() is done
-    var drawings = new WeakMap();
-    // the output and the checkboxes are left as they were from one blend to the next
+    var targets = []; // [{layer, dataset}], as offered by the menu
+    var target = null;
+    var drawn = false; // the target is a polygon layer
     var output = BLEND_OUTPUTS[0].value;
-    var outputRow, outputButtons = {};
-    var clipRow, clipLabel, clipCheckbox;
-    var sourceSelect, noteEl, slidersEl, keepLabel, keepCheckbox, applyBtn;
-    var pendingFrame = null;
-    var pendingExact = false;
-    var keepPreview = false;
+    var ownColors = {shadow_color: '#000000', highlight_color: '#ffffff'};
+    var controls = {}; // slider name -> {input, readout}
+    var colorControls = {}; // section color -> {input, chit, picker}
+    var outputButtons = {};
+    var settingPicker = false; // the picker echoes the colors it is given to onPreview
+    var menuRow, select, outputRow, clipRow, clipLabel, clipCheckbox, sectionsEl, keepRow, keepCheckbox;
 
-    initPanel();
+    initControls();
 
-    gui.on('interaction_mode_change', function(e) {
-      if (e.mode == 'blend' && blendIsAvailable(gui.model, getActiveLayer())) {
-        turnOn();
-      } else {
-        turnOff();
-      }
-    });
-
-    gui.model.on('update', function() {
-      if (!targetLayer) return;
-      if (!blendIsAvailable(gui.model, getActiveLayer())) {
-        gui.interaction.turnOff();
-      } else if (getActiveLayer() != targetLayer) {
-        // another raster was selected, which starts over on that one
-        turnOff();
-        turnOn();
-      } else {
-        // a layer may have been added, removed or renamed
-        updateSources();
-      }
-    });
-
-    function initPanel() {
-      var header = El('div').addClass('label-style-panel-title').appendTo(panel);
-      var sourceRow, outputGroup, btnRow, testSection;
-      El('span').appendTo(header).text('Blend hillshade');
-      El('button').addClass('label-style-close').appendTo(header).text('×').on('click', cancel);
-      sourceRow = El('div').addClass('label-style-row raster-blend-source-row').appendTo(panel);
-      El('span').addClass('raster-tone-slider-label').appendTo(sourceRow).text('Hillshade');
-      sourceSelect = El('select').attr('aria-label', 'Hillshade layer').appendTo(sourceRow)
+    function initControls() {
+      var group;
+      menuRow = El('div').addClass('label-style-row raster-blend-source-row').appendTo(o.menuParent);
+      El('span').addClass('raster-tone-slider-label').appendTo(menuRow).text('Blend with');
+      select = El('select').attr('aria-label', 'Layer to blend with').appendTo(menuRow)
         .on('change', function() {
-          selectSource(sources[+sourceSelect.node().value] || null);
-          releaseFocus();
+          var i = +select.node().value;
+          selectTarget(i >= 0 ? targets[i] : null);
+          o.releaseFocus();
+          o.onTarget(target);
         });
-      outputRow = El('div').addClass('label-style-row raster-tone-slider-row raster-blend-output-row').appendTo(panel);
+      outputRow = El('div').addClass('label-style-row raster-tone-slider-row raster-hillshade-button-row raster-blend-output-row')
+        .appendTo(o.menuParent);
       El('span').addClass('raster-tone-slider-label').appendTo(outputRow).text('Output');
-      outputGroup = El('div').addClass('label-btn-group').appendTo(outputRow);
+      group = El('div').addClass('label-btn-group').appendTo(outputRow);
       BLEND_OUTPUTS.forEach(function(choice) {
-        outputButtons[choice.value] = makePanelButton(outputGroup, choice.label, function() {
+        outputButtons[choice.value] = makePanelButton(group, choice.label, function() {
           if (output == choice.value) return;
           output = choice.value;
           showOutput();
-          schedulePreview(true);
+          o.onChange(true);
         });
       });
-      clipRow = El('div').addClass('label-style-row raster-blend-clip-row').appendTo(panel);
+      clipRow = El('div').addClass('label-style-row raster-blend-clip-row').appendTo(o.menuParent);
       clipLabel = El('label').addClass('raster-blend-keep-label').appendTo(clipRow);
       clipCheckbox = El('input').attr('type', 'checkbox').appendTo(clipLabel)
         .on('change', function() {
-          schedulePreview(true);
-          releaseFocus();
+          o.releaseFocus();
+          o.onChange(true);
         });
       El('span').appendTo(clipLabel).text('Clip to polygons');
-      noteEl = El('div').addClass('raster-blend-note').appendTo(panel);
-      slidersEl = El('div').addClass('raster-blend-sliders').appendTo(panel);
+
+      sectionsEl = El('div').addClass('raster-blend-sliders').appendTo(o.sectionsParent);
       BLEND_SECTIONS.forEach(function(section) {
-        var el = makePanelSection(slidersEl, section.title);
+        var el = makePanelSection(sectionsEl, section.title);
         BLEND_SLIDERS.filter(function(slider) {
           return slider.side == section.side;
         }).forEach(function(slider) {
@@ -29953,48 +30521,47 @@
         });
         colorControls[section.color] = addColorRow(el, section);
       });
-      testSection = makePanelSection(slidersEl, 'Testing');
-      if (!blendTestingIsOn()) testSection.node().style.display = 'none';
-      BLEND_TEST_SLIDERS.forEach(function(slider) {
-        controls[slider.name] = addSliderRow(testSection, slider, {title: 'Testing'});
-      });
-      btnRow = El('div').addClass('label-style-row label-panel-button-row raster-tone-buttons').appendTo(panel);
-      keepLabel = El('label').addClass('raster-blend-keep-label').appendTo(btnRow);
-      keepCheckbox = El('input').attr('type', 'checkbox').appendTo(keepLabel)
-        .on('change', releaseFocus);
-      El('span').appendTo(keepLabel).text('Keep hillshade');
-      makePanelActionButton(btnRow, 'Cancel', cancel);
-      applyBtn = makePanelActionButton(btnRow, 'Apply', apply);
+      if (o.testing) {
+        group = makePanelSection(sectionsEl, 'Testing');
+        BLEND_TEST_SLIDERS.forEach(function(slider) {
+          controls[slider.name] = addSliderRow(group, slider, {title: 'Testing'});
+        });
+      }
+
+      keepRow = El('label').addClass('raster-blend-keep-label').appendTo(o.keepParent);
+      keepCheckbox = El('input').attr('type', 'checkbox').appendTo(keepRow)
+        .on('change', o.releaseFocus);
+      El('span').appendTo(keepRow).text('Keep hillshade');
+      showControls();
     }
 
     function addSliderRow(parentEl, slider, section) {
       var row = El('div').addClass('label-style-row raster-tone-slider-row').appendTo(parentEl);
-      var readout;
+      var input, readout;
       El('span').addClass('raster-tone-slider-label').appendTo(row).text(slider.label);
-      var input = El('input').attr('type', 'range').attr('min', slider.min).attr('max', slider.max)
+      input = El('input').attr('type', 'range').attr('min', slider.min).attr('max', slider.max)
         .attr('step', 0.01).attr('aria-label', section.title + ' ' + slider.label.toLowerCase()).appendTo(row)
         .on('input', function() {
           settings[slider.name] = roundBlendValue(+input.node().value);
           showSliderValue(slider);
-          schedulePreview(false);
+          o.onChange(false);
         })
         .on('change', function() {
-          schedulePreview(true);
-          releaseFocus();
+          o.onChange(true);
+          o.releaseFocus();
         });
       // A double-click puts the slider back at its default
       input.on('dblclick', function() {
         settings[slider.name] = slider.value;
         updateSlider(slider);
-        schedulePreview(true);
+        o.onChange(true);
       });
       readout = El('span').addClass('raster-tone-slider-value').appendTo(row);
-      return {row: row, input: input, readout: readout};
+      return {input: input, readout: readout};
     }
 
-    // The color stacked in place of the hillshade's own, which it starts as. A
-    // drag in the picker previews on the map, as a drag of a slider does; an
-    // emptied field goes back to the hillshade's color.
+    // The color stacked in place of the hillshade's own, which it starts as; an
+    // emptied field goes back to the hillshade's color
     function addColorRow(parentEl, section) {
       var row = El('div').addClass('label-style-row raster-tone-slider-row raster-blend-color-row').appendTo(parentEl);
       var control = {};
@@ -30013,8 +30580,7 @@
             return;
           }
           setColor(section, hex, true);
-          showColor(section);
-          releaseFocus();
+          o.releaseFocus();
         });
       makeColorField(row, control.chit, control.input);
       settingPicker = true;
@@ -30032,36 +30598,19 @@
     }
 
     function setColor(section, hex, exact) {
-      var control = colorControls[section.color];
-      settings[section.color] = getBlendColorSetting(hex, getOwnColor(section));
-      hex = settings[section.color] || getOwnColor(section);
-      control.input.node().value = hex;
-      control.chit.css('background-color', hex);
-      schedulePreview(exact);
+      settings[section.color] = getBlendColorSetting(hex, ownColors[section.color]);
+      showColor(section);
+      o.onChange(exact);
     }
 
-    // Shows the section's color in the field and the picker
     function showColor(section) {
       var control = colorControls[section.color];
-      var hex = settings[section.color] || getOwnColor(section);
+      var hex = settings[section.color] || ownColors[section.color];
       settingPicker = true;
       control.picker.setColor(hex);
       settingPicker = false;
       control.input.node().value = hex;
       control.chit.css('background-color', hex);
-    }
-
-    // The hillshade's own color for a section, as '#rrggbb'
-    function getOwnColor(section) {
-      var shading = source && getShading(source.layer);
-      if (!shading) return section.side === 0 ? '#000000' : '#ffffff';
-      return rgbToHex(section.side === 0 ? shading.shadow : shading.highlight);
-    }
-
-    function hidePickers() {
-      BLEND_SECTIONS.forEach(function(section) {
-        colorControls[section.color].picker.hide();
-      });
     }
 
     function updateSlider(slider) {
@@ -30077,49 +30626,235 @@
       controls[slider.name].readout.text(settings[slider.name].toFixed(2));
     }
 
-    function turnOn() {
-      var active = gui.model.getActiveLayer();
-      targetLayer = active.layer;
-      targetDataset = active.dataset;
-      drawnTarget = blendTargetIsDrawn(targetLayer);
-      // the test sliders keep their values from one blend to the next
-      var prev = settings;
-      settings = getDefaultBlendSettings();
-      BLEND_TEST_SLIDERS.forEach(function(slider) {
-        settings[slider.name] = prev[slider.name];
-      });
-      BLEND_SLIDERS.concat(BLEND_TEST_SLIDERS).forEach(updateSlider);
-      outputRow.node().style.display = drawnTarget ? '' : 'none';
-      clipRow.node().style.display = drawnTarget ? '' : 'none';
-      showOutput();
-      source = null;
-      panel.show();
-      updateSources();
-    }
-
     function showOutput() {
       BLEND_OUTPUTS.forEach(function(choice) {
         outputButtons[choice.value].classed('selected', output == choice.value);
       });
     }
 
+    function selectTarget(t) {
+      target = t;
+      drawn = !!t && t.layer.geometry_type == 'polygon';
+      select.node().value = String(t ? targets.indexOf(t) : -1);
+      showControls();
+    }
+
+    function showControls() {
+      menuRow.node().style.display = targets.length > 0 ? '' : 'none';
+      outputRow.node().style.display = drawn ? '' : 'none';
+      clipRow.node().style.display = drawn ? '' : 'none';
+      sectionsEl.node().style.display = target ? '' : 'none';
+      keepRow.node().style.display = target ? '' : 'none';
+      showOutput();
+    }
+
+    function hidePickers() {
+      BLEND_SECTIONS.forEach(function(section) {
+        colorControls[section.color].picker.hide();
+      });
+    }
+
+    return {
+      // @list [{layer, dataset, self}]; @selected one of them, or null (the
+      // first one, without None)
+      setTargets: function(list, selected) {
+        targets = list;
+        select.empty();
+        if (allowNone) El('option').attr('value', '-1').text('None').appendTo(select);
+        targets.forEach(function(t, i) {
+          var name = formatLayerNameForDisplay(t.layer.name);
+          El('option').attr('value', String(i)).text(t.self ? name + ' (this layer)' : name).appendTo(select);
+        });
+        selectTarget(targets.indexOf(selected) > -1 ? selected : allowNone ? null : targets[0] || null);
+      },
+      getTarget: function() {
+        return target;
+      },
+      targetIsDrawn: function() {
+        return drawn;
+      },
+      // The hillshade's own shadow and highlight colors, which colors left
+      // unchanged follow; '#rrggbb'
+      setOwnColors: function(shadow, highlight) {
+        ownColors = {shadow_color: shadow, highlight_color: highlight};
+        BLEND_SECTIONS.forEach(function(section) {
+          if (settings[section.color]) {
+            settings[section.color] = getBlendColorSetting(settings[section.color], ownColors[section.color]);
+          }
+          showColor(section);
+        });
+      },
+      // The settings, as the -blend command is made from them (see
+      // getBlendCommand()), with the polygon layer's settings
+      getState: function() {
+        return {
+          settings: Object.assign({}, settings),
+          output: drawn ? output : null,
+          clip: drawn && clipCheckbox.node().checked,
+          keepHillshade: keepCheckbox.node().checked
+        };
+      },
+      // Settings for setRasterBlendPreview() and setDrawnBlendPreview()
+      getPreviewSettings: function() {
+        var p = getBlendOptionValues(settings);
+        p.shadow = settings.shadow_color ? hexToRgb(settings.shadow_color) : null;
+        p.highlight = settings.highlight_color ? hexToRgb(settings.highlight_color) : null;
+        p.output = output;
+        p.clip = drawn && clipCheckbox.node().checked;
+        p.depthChroma = settings.depth_chroma;
+        p.depthFade = settings.depth_fade;
+        p.evenness = settings.evenness;
+        p.evennessLightness = settings.evenness_lightness;
+        return p;
+      },
+      // @state from getState(), or null for the defaults
+      setState: function(state) {
+        settings = Object.assign(getDefaultBlendSettings(), state ? state.settings : null);
+        if (state && state.output) output = state.output;
+        clipCheckbox.node().checked = !!(state && state.clip);
+        keepCheckbox.node().checked = !!(state && state.keepHillshade);
+        sliders.forEach(updateSlider);
+        BLEND_SECTIONS.forEach(showColor);
+        showOutput();
+      },
+      // Puts the sliders and colors back at their defaults, apart from the
+      // Testing sliders; the output and the checkboxes stay as they are
+      resetSettings: function() {
+        var prev = settings;
+        settings = getDefaultBlendSettings();
+        BLEND_TEST_SLIDERS.forEach(function(slider) {
+          settings[slider.name] = prev[slider.name];
+        });
+        sliders.forEach(updateSlider);
+        BLEND_SECTIONS.forEach(showColor);
+        showOutput();
+      },
+      // For a layer that can't be read as a hillshade
+      setEnabled: function(enabled) {
+        sectionsEl.classed('disabled', !enabled);
+        sliders.forEach(function(slider) {
+          controls[slider.name].input.node().disabled = !enabled;
+        });
+        BLEND_SECTIONS.forEach(function(section) {
+          colorControls[section.color].input.node().disabled = !enabled;
+        });
+        keepRow.classed('disabled', !enabled);
+        clipLabel.classed('disabled', !enabled);
+      },
+      hidePickers: hidePickers
+    };
+  }
+
+  // The 'blend' mode, opened on a hillshade layer: a menu of the layers to blend
+  // it with, and the sliders and colors of -blend (see
+  // gui-hillshade-blend-controls.mjs, which the hillshade panel shares). The
+  // map shows a blended copy of the chosen layer in place of it and the
+  // hillshade, and neither layer is changed until Apply runs -blend, which is
+  // what goes into the session history and the undo stack (and which, as on
+  // the command line, replaces the chosen layer and removes the hillshade,
+  // unless "Keep hillshade" is checked). Leaving the mode any other way --
+  // Cancel, the panel's ×, another tool, another layer -- drops the preview.
+  //
+  // For a polygon layer, the panel also has an Output setting: an overlay, which
+  // keeps the polygons, or an image, which replaces them (see BLEND_OUTPUTS),
+  // and a checkbox that clips the shading to the polygons. The polygons are
+  // drawn on a grid over the hillshade, once per opening of the panel, and the
+  // map shows the overlay or the image above them.
+  function RasterBlendTool(gui) {
+    var parent = gui.container.findChild('.mshp-main-map');
+    var panel = El('div').addClass('label-style-panel raster-tone-panel raster-blend-panel').appendTo(parent).hide();
+    var controls;
+    var sourceLayer = null; // the hillshade
+    var shading = null; // its shading amounts, or null if -blend would stop on it
+    var previewedTarget = null; // the layer that shows the preview
+    var lastTargetName = null; // the layer last chosen, which is chosen first next time
+    // target layer -> {drawing, failed}, a polygon layer drawn over the
+    // hillshade; drawing is null until drawBlendTarget() is done
+    var drawings = new WeakMap();
+    var noteEl, applyBtn;
+    var pendingFrame = null;
+    var pendingExact = false;
+    var keepPreview = false;
+
+    initPanel();
+
+    gui.on('interaction_mode_change', function(e) {
+      if (e.mode == 'blend' && blendIsAvailable(gui.model, getActiveLayer())) {
+        turnOn();
+      } else {
+        turnOff();
+      }
+    });
+
+    gui.model.on('update', function() {
+      if (!sourceLayer) return;
+      if (!blendIsAvailable(gui.model, getActiveLayer())) {
+        gui.interaction.turnOff();
+      } else if (getActiveLayer() != sourceLayer) {
+        // another hillshade was selected, which starts over on that one
+        turnOff();
+        turnOn();
+      } else {
+        // a layer may have been added, removed or renamed
+        updateTargets();
+      }
+    });
+
+    function initPanel() {
+      var header = El('div').addClass('label-style-panel-title').appendTo(panel);
+      var menuEl, sectionsEl, btnRow, keepGroup;
+      El('span').appendTo(header).text('Blend hillshade');
+      El('button').addClass('label-style-close').appendTo(header).text('×').on('click', cancel);
+      menuEl = El('div').appendTo(panel);
+      noteEl = El('div').addClass('raster-blend-note').appendTo(panel);
+      sectionsEl = El('div').appendTo(panel);
+      btnRow = El('div').addClass('label-style-row label-panel-button-row raster-tone-buttons').appendTo(panel);
+      keepGroup = El('div').addClass('raster-keep-group').appendTo(btnRow);
+      makePanelActionButton(btnRow, 'Cancel', cancel);
+      applyBtn = makePanelActionButton(btnRow, 'Apply', apply);
+      controls = HillshadeBlendControls({
+        menuParent: menuEl,
+        sectionsParent: sectionsEl,
+        keepParent: keepGroup,
+        allowNone: false,
+        testing: blendTestingIsOn(),
+        onTarget: onTarget,
+        onChange: schedulePreview,
+        releaseFocus: releaseFocus
+      });
+    }
+
+    function turnOn() {
+      var targets;
+      sourceLayer = getActiveLayer();
+      shading = readShading(sourceLayer);
+      controls.resetSettings();
+      controls.setOwnColors(shading ? rgbToHex(shading.shadow) : '#000000',
+        shading ? rgbToHex(shading.highlight) : '#ffffff');
+      controls.setEnabled(!!shading);
+      targets = getBlendTargetLayers(gui.model, sourceLayer);
+      controls.setTargets(targets, targets.find(function(t) {
+        return t.layer.name == lastTargetName;
+      }) || null);
+      panel.show();
+      onTarget(controls.getTarget());
+    }
+
     function turnOff() {
-      if (!targetLayer) return;
+      if (!sourceLayer) return;
       if (pendingFrame !== null) {
         cancelAnimationFrame(pendingFrame);
         pendingFrame = null;
       }
       pendingExact = false;
-      hidePickers();
-      if (!keepPreview) {
-        clearPreview(targetLayer);
-        gui.dispatchEvent('map-needs-refresh');
+      controls.hidePickers();
+      if (keepPreview) {
+        previewedTarget = null;
+      } else {
+        clearPreview();
       }
-      targetLayer = null;
-      targetDataset = null;
-      sources = [];
-      source = null;
-      shadings = new WeakMap();
+      sourceLayer = null;
+      shading = null;
       drawings = new WeakMap();
       releaseFocus();
       panel.hide();
@@ -30137,122 +30872,114 @@
       exitMode();
     }
 
-    // Keeps the selected hillshade if it is still there, or else selects the
-    // first one (a layer made by -hillshade, if there is one)
-    function updateSources() {
-      var prev = source && source.layer;
-      sources = getBlendSourceLayers(gui.model, targetLayer);
-      sourceSelect.empty();
-      sources.forEach(function(o, i) {
-        El('option').attr('value', String(i)).text(formatLayerNameForDisplay(o.layer.name))
-          .appendTo(sourceSelect);
-      });
-      sourceSelect.node().disabled = sources.length === 0;
-      selectSource(sources.find(function(o) { return o.layer == prev; }) || sources[0] || null);
-    }
-
-    // A color that is the hillshade's own follows the hillshade; one that was
-    // changed stays (unless it is the new hillshade's own)
-    function selectSource(o) {
-      source = o;
-      if (source) sourceSelect.node().value = String(sources.indexOf(source));
-      BLEND_SECTIONS.forEach(function(section) {
-        if (settings[section.color]) {
-          settings[section.color] = getBlendColorSetting(settings[section.color], getOwnColor(section));
-        }
-        showColor(section);
-      });
+    function onTarget(t) {
+      controls.hidePickers();
+      if (t) lastTargetName = t.layer.name;
+      if (!t || previewedTarget != t.layer) clearPreview();
       updatePanelState();
       schedulePreview(true);
     }
 
+    // Keeps the chosen layer if it is still there, or else chooses the first one
+    function updateTargets() {
+      var prev = controls.getTarget();
+      var targets = getBlendTargetLayers(gui.model, sourceLayer);
+      var keep = prev && targets.find(function(t) {
+        return t.layer == prev.layer;
+      }) || null;
+      controls.setTargets(targets, keep);
+      if (!keep) onTarget(controls.getTarget());
+    }
+
     function updatePanelState() {
-      var shading = source ? getShading(source.layer) : null;
+      var t = controls.getTarget();
       var note = '';
-      if (source && !shading) {
+      if (!shading) {
         note = 'This layer can\'t be read as a hillshade.';
-      } else if (targetIsReprojected()) {
-        note = 'The map is in a different projection from this layer, so the blend can\'t be previewed. Apply still blends it.';
-      } else if (source && drawnTarget && getDrawing(source).failed) {
-        note = 'This layer couldn\'t be drawn for a preview. Apply still blends it.';
+      } else if (t && targetIsReprojected(t)) {
+        note = 'The map is in a different projection from the layer to blend with, so the blend can\'t be previewed. Apply still blends it.';
+      } else if (t && controls.targetIsDrawn() && getDrawing(t).failed) {
+        note = 'The layer to blend with couldn\'t be drawn for a preview. Apply still blends it.';
       }
       noteEl.text(note);
       noteEl.node().style.display = note ? '' : 'none';
-      slidersEl.classed('disabled', !shading);
-      BLEND_SLIDERS.concat(BLEND_TEST_SLIDERS).forEach(function(slider) {
-        controls[slider.name].input.node().disabled = !shading;
-      });
-      BLEND_SECTIONS.forEach(function(section) {
-        colorControls[section.color].input.node().disabled = !shading;
-      });
-      applyBtn.classed('disabled', !shading);
-      keepLabel.classed('disabled', !shading);
-      clipLabel.classed('disabled', !shading);
+      applyBtn.classed('disabled', !shading || !t);
     }
 
-    // Read once per layer, as -blend reads it; null if -blend would stop on it
-    // (stop() has already said why)
-    function getShading(lyr) {
-      var shading = shadings.get(lyr);
-      if (shading !== undefined) return shading;
+    // Read once per opening, as -blend reads it; null if -blend would stop on
+    // it (stop() has already said why)
+    function readShading(lyr) {
       try {
-        shading = internal.getShadingAmounts(lyr.raster);
+        return internal.getShadingAmounts(lyr.raster);
       } catch (e) {
-        shading = null;
+        return null;
       }
-      shadings.set(lyr, shading);
-      return shading;
     }
 
-    // The polygon target drawn over @src's hillshade, which is drawn once per
-    // hillshade; the preview is updated when the drawing is done
-    function getDrawing(src) {
-      var entry = drawings.get(src.layer);
-      var target = {layer: targetLayer, dataset: targetDataset};
+    // The polygon layer @t drawn over the hillshade; the preview is updated
+    // when the drawing is done
+    function getDrawing(t) {
+      var entry = drawings.get(t.layer);
       if (entry) return entry;
       entry = {drawing: null, failed: false};
-      drawings.set(src.layer, entry);
-      drawBlendTarget(gui.model, target, src.layer).then(function(drawing) {
+      drawings.set(t.layer, entry);
+      drawBlendTarget(gui.model, t, sourceLayer).then(function(drawing) {
         entry.drawing = drawing;
-        if (drawings.get(src.layer) == entry) schedulePreview(true);
+        if (drawings.get(t.layer) == entry && isTarget(t)) schedulePreview(true);
       }, function() {
         entry.failed = true;
-        if (drawings.get(src.layer) == entry && source == src) updatePanelState();
+        if (drawings.get(t.layer) == entry && isTarget(t)) updatePanelState();
       });
       return entry;
     }
 
-    function targetIsReprojected() {
-      return !!(targetLayer && targetLayer.gui && targetLayer.gui.dynamic_crs);
+    function isTarget(t) {
+      var target = controls.getTarget();
+      return !!target && target.layer == t.layer;
+    }
+
+    function targetIsReprojected(t) {
+      return !!(t.layer.gui && t.layer.gui.dynamic_crs);
     }
 
     // The preview stays on the map while -blend runs, which replaces the layer
     // with a blended one, so that the original does not flash up in between
     function apply() {
-      var shading = source && getShading(source.layer);
-      var lyr = targetLayer;
-      var cmd;
-      if (!shading) return;
-      cmd = getBlendCommand(settings,
-        internal.formatOptionValue(internal.getLayerTargetId(gui.model, source.layer)),
-        keepCheckbox.node().checked, drawnTarget ? output : null,
-        drawnTarget && clipCheckbox.node().checked);
+      var t = controls.getTarget();
+      var state, cmd, lyr;
+      if (!shading || !t) return;
+      state = controls.getState();
+      cmd = getBlendCommand(state.settings, getTargetId(sourceLayer), state.keepHillshade,
+        state.output, state.clip, getTargetId(t.layer));
       updatePreviewNow();
+      lyr = previewedTarget;
       keepPreview = true;
       exitMode();
       keepPreview = false;
       runGuiEditCommand(gui, cmd, {
         title: 'Blend error',
         onDone: function() {
-          clearPreview(lyr);
-          gui.dispatchEvent('map-needs-refresh');
+          if (lyr) {
+            clearRasterBlendPreview(lyr);
+            clearDrawnBlendPreview(lyr);
+          }
+          // (not just a refresh: a polygon layer that was shown only for the
+          // preview is dropped from the map's visible layers by a redraw)
+          gui.map.redraw();
         }
       });
     }
 
-    function clearPreview(lyr) {
-      clearRasterBlendPreview(lyr);
-      clearDrawnBlendPreview(lyr);
+    function getTargetId(lyr) {
+      return internal.formatOptionValue(internal.getLayerTargetId(gui.model, lyr));
+    }
+
+    function clearPreview() {
+      if (!previewedTarget) return;
+      clearRasterBlendPreview(previewedTarget);
+      clearDrawnBlendPreview(previewedTarget);
+      previewedTarget = null;
+      gui.map.redraw();
     }
 
     // Slider events come faster than the map can be redrawn on a large image.
@@ -30275,34 +31002,40 @@
 
     function updatePreview() {
       var exact = pendingExact;
-      var shading = source && getShading(source.layer);
+      var t = controls.getTarget();
       var drawing = null;
+      var newTarget;
       pendingExact = false;
-      if (!targetLayer) return;
-      if (shading && drawnTarget && !targetIsReprojected()) {
-        drawing = getDrawing(source).drawing;
+      if (!sourceLayer) return;
+      if (!t || !shading || targetIsReprojected(t)) {
+        clearPreview();
+        return;
       }
-      if (!shading || targetIsReprojected() || drawnTarget && !drawing) {
-        clearPreview(targetLayer);
-      } else if (drawnTarget) {
-        setDrawnBlendPreview(targetLayer, source.layer, drawing, shading, getPreviewSettings(), exact);
+      if (controls.targetIsDrawn()) {
+        drawing = getDrawing(t).drawing;
+        if (!drawing) return;
+      }
+      newTarget = previewedTarget != t.layer;
+      if (newTarget) clearPreview();
+      if (drawing) {
+        setDrawnBlendPreview(t.layer, sourceLayer, drawing, shading, controls.getPreviewSettings(), exact, refreshMap);
       } else {
-        setRasterBlendPreview(targetLayer, source.layer, shading, getPreviewSettings(), exact);
+        setRasterBlendPreview(t.layer, sourceLayer, shading, controls.getPreviewSettings(), exact, refreshMap);
       }
-      gui.dispatchEvent('map-needs-refresh');
+      previewedTarget = t.layer;
+      if (newTarget) {
+        // the layer may have been hidden (see layerIsInView()), and gets its
+        // display data, which says if it is reprojected, when it is shown
+        gui.map.redraw();
+        if (targetIsReprojected(t)) clearPreview();
+        updatePanelState();
+      } else {
+        refreshMap();
+      }
     }
 
-    function getPreviewSettings() {
-      var o = getBlendOptionValues(settings);
-      o.shadow = settings.shadow_color ? hexToRgb(settings.shadow_color) : null;
-      o.highlight = settings.highlight_color ? hexToRgb(settings.highlight_color) : null;
-      o.output = output;
-      o.clip = drawnTarget && clipCheckbox.node().checked;
-      o.depthChroma = settings.depth_chroma;
-      o.depthFade = settings.depth_fade;
-      o.evenness = settings.evenness;
-      o.evennessLightness = settings.evenness_lightness;
-      return o;
+    function refreshMap() {
+      gui.dispatchEvent('map-needs-refresh');
     }
 
     function releaseFocus() {
@@ -30417,6 +31150,537 @@
     return standIn;
   }
 
+  // Rules for drawing a raster that is being displayed larger than its data.
+  // Kept free of browser and mapshaper dependencies so they can be tested
+  // directly.
+
+  // Screen pixels per raster pixel at which a magnified raster is drawn as
+  // squares instead of being smoothed. Below this there is little detail to lose
+  // and smoothing looks better; above it, the smoothing is what a user sees
+  // instead of the data.
+  var MIN_CRISP_MAGNIFICATION = 2;
+
+  // True if a preview image holds every raster pixel in view, and so is showing
+  // the data itself rather than a scaled-down rendering of it. Only such an
+  // image is worth drawing as squares: magnifying a coarser preview would show
+  // crisp squares that are not pixels of the raster.
+  function previewHasSourcePixels(width, height, sourceWidth, sourceHeight) {
+    if (!(sourceWidth > 0) || !(sourceHeight > 0)) return false;
+    return width >= sourceWidth && height >= sourceHeight;
+  }
+
+  // sourcePixels: from previewHasSourcePixels()
+  // magnification: screen pixels per pixel of the preview image
+  function rasterPreviewIsSmoothed(sourcePixels, magnification) {
+    return !sourcePixels || !(magnification >= MIN_CRISP_MAGNIFICATION);
+  }
+
+  var MAX_VIEWPORT_PREVIEW_PIXELS = 6e6;
+  var cache$1 = new WeakMap();
+  var requestId$1 = 0;
+
+  function getCachedRasterViewportPreview(layer, ext) {
+    var entry = cache$1.get(layer);
+    var params = getRasterViewportPreviewParams(layer, ext);
+    if (!entry || !params || !rasterViewportCacheEntryMatches(entry, params)) return null;
+    return entry.preview;
+  }
+
+  function releaseRasterViewportPreview(layer) {
+    cache$1.delete(layer);
+  }
+
+  function scheduleRasterViewportPreview(layer, ext, onReady) {
+    var params = getRasterViewportPreviewParams(layer, ext);
+    var entry = cache$1.get(layer);
+    var id, stats, timing, preview;
+    if (!params || !params.needed) return;
+    if (entry && rasterViewportCacheEntryMatches(entry, params)) return;
+    id = ++requestId$1;
+    cache$1.set(layer, getRasterViewportCacheEntry(params, {pending: id}));
+    setTimeout(function() {
+      var current = cache$1.get(layer);
+      if (!current || current.pending != id) return;
+      timing = {};
+      stats = getCachedRasterScalingStats(params, timing);
+      timing.renderStart = getTimer$1();
+      preview = internal.renderRasterViewportPreview(params.grid, params.recipe, params.bbox, params.width, params.height, stats);
+      if (preview) preview.sourcePixels = params.sourcePixels;
+      timing.renderMs = getTimer$1() - timing.renderStart;
+      logRasterPreviewTiming(params, timing);
+      current = cache$1.get(layer);
+      if (!preview || !current || current.pending != id) return;
+      cache$1.set(layer, getRasterViewportCacheEntry(params, {preview: preview}));
+      onReady();
+    }, 0);
+  }
+
+  function getRasterViewportPreviewParams(layer, ext) {
+    var raster = layer && layer.raster;
+    var grid = internal.getRasterGrid(raster);
+    var rasterBbox = internal.getRasterBBox(raster);
+    var mapBbox = ext.getBounds().toArray();
+    var visibleBbox = rasterBbox && internal.intersectBboxes(rasterBbox, mapBbox);
+    var preview = internal.getRasterPreview(raster);
+    var recipe, pixelRatio, t, p1, p2, displayWidth, displayHeight, crop, width, height, scale, key, needed;
+    if (!grid || !grid.samples || !visibleBbox || !grid.bbox) return null;
+    if (internal.rasterGridIsRotated(grid)) return null;
+    crop = getRasterSourceWindow(grid, visibleBbox);
+    if (!crop) return null;
+    visibleBbox = crop.bbox;
+    recipe = internal.getRasterViewRecipe(grid, raster.view && raster.view.recipe);
+    pixelRatio = GUI.getPixelRatio();
+    t = ext.getTransform(pixelRatio);
+    p1 = t.transform(mapBbox[0], mapBbox[3]);
+    p2 = t.transform(mapBbox[2], mapBbox[1]);
+    displayWidth = Math.max(1, Math.round(Math.abs(p2[0] - p1[0])));
+    displayHeight = Math.max(1, Math.round(Math.abs(p2[1] - p1[1])));
+    width = Math.min(displayWidth, crop.width);
+    height = Math.min(displayHeight, crop.height);
+    scale = Math.min(1, Math.sqrt(MAX_VIEWPORT_PREVIEW_PIXELS / (width * height)));
+    width = Math.max(1, Math.round(width * scale));
+    height = Math.max(1, Math.round(height * scale));
+    needed = viewportPreviewIsSharper(preview, grid, visibleBbox, width, height);
+    key = [
+      visibleBbox.map(roundKeyPart).join(','),
+      width,
+      height,
+      pixelRatio,
+      grid.width,
+      grid.height,
+      grid.samples && grid.samples.length,
+      recipe.type,
+      recipe.scaling,
+      recipe.scaleRange && recipe.scaleRange.join(','),
+      recipe.percentileRange && recipe.percentileRange.join(','),
+      internal.getRasterPaletteKey(recipe.palette)
+    ].join('|');
+    return {
+      key: key,
+      needed: needed,
+      sourcePixels: previewHasSourcePixels(width, height, crop.width, crop.height),
+      raster: raster,
+      grid: grid,
+      recipe: recipe,
+      bbox: visibleBbox,
+      width: width,
+      height: height,
+      sourceWidth: crop.width,
+      sourceHeight: crop.height
+    };
+  }
+
+  function rasterViewportCacheEntryMatches(entry, params) {
+    return entry.key == params.key && entry.grid == params.grid && entry.samples == params.grid.samples;
+  }
+
+  function getRasterViewportCacheEntry(params, entry) {
+    entry.key = params.key;
+    entry.grid = params.grid;
+    entry.samples = params.grid.samples;
+    return entry;
+  }
+
+  function getCachedRasterScalingStats(params, timing) {
+    var cached = params.raster.view && params.raster.view.scalingStats;
+    var key;
+    if (params.recipe.scaling == 'none') {
+      timing.statsMs = 0;
+      timing.statsSource = 'none';
+      return null;
+    }
+    key = internal.getRasterScalingStatsKey(params.grid, params.recipe);
+    if (cached && cached.key == key) {
+      timing.statsMs = 0;
+      timing.statsSource = 'raster-view-cache';
+      return cached.stats;
+    }
+    timing.statsSource = 'computed';
+    timing.statsStart = getTimer$1();
+    cached = internal.getRasterViewScalingStats(params.raster, params.recipe);
+    timing.statsMs = getTimer$1() - timing.statsStart;
+    return cached;
+  }
+
+  function logRasterPreviewTiming(params, timing) {
+    if (!rasterDebugIsOn$1()) return;
+    console.log([
+      'Raster viewport preview:',
+      params.width + 'x' + params.height,
+      'from',
+      params.sourceWidth + 'x' + params.sourceHeight,
+      'source px,',
+      'stats=' + formatMs$1(timing.statsMs),
+      '(' + timing.statsSource + '),',
+      'render=' + formatMs$1(timing.renderMs) + ',',
+      'total=' + formatMs$1(timing.statsMs + timing.renderMs) + ',',
+      'scaling=' + params.recipe.scaling,
+      'type=' + params.recipe.type
+    ].join(' '));
+  }
+
+  function rasterDebugIsOn$1() {
+    var vars = GUI.getUrlVars();
+    return vars['raster-debug'] === true || vars['raster-debug'] == '1' || vars.raster_debug === true || vars.raster_debug == '1';
+  }
+
+  function getTimer$1() {
+    return typeof performance != 'undefined' && performance.now ? performance.now() : Date.now();
+  }
+
+  function formatMs$1(ms) {
+    return Math.round(ms * 10) / 10 + 'ms';
+  }
+
+  function getRasterSourcePixelSize(grid, bbox) {
+    var crop = getRasterSourceWindow(grid, bbox);
+    return crop ? {width: crop.width, height: crop.height} : {width: 0, height: 0};
+  }
+
+  function getRasterSourceWindow(grid, bbox) {
+    var rb = grid.bbox;
+    var dx = (rb[2] - rb[0]) / grid.width;
+    var dy = (rb[3] - rb[1]) / grid.height;
+    var x0 = Math.max(0, Math.floor((bbox[0] - rb[0]) / dx));
+    var x1 = Math.min(grid.width, Math.ceil((bbox[2] - rb[0]) / dx));
+    var y0 = Math.max(0, Math.floor((rb[3] - bbox[3]) / dy));
+    var y1 = Math.min(grid.height, Math.ceil((rb[3] - bbox[1]) / dy));
+    if (x1 <= x0 || y1 <= y0) return null;
+    return {
+      x: x0,
+      y: y0,
+      width: x1 - x0,
+      height: y1 - y0,
+      bbox: [
+        rb[0] + x0 * dx,
+        rb[3] - y1 * dy,
+        rb[0] + x1 * dx,
+        rb[3] - y0 * dy
+      ]
+    };
+  }
+
+  function viewportPreviewIsSharper(preview, grid, bbox, width, height) {
+    var crop = getRasterSourcePixelSize(grid, bbox);
+    var previewWidth = preview && preview.width || 0;
+    var previewHeight = preview && preview.height || 0;
+    var fallbackWidth = crop.width * previewWidth / grid.width;
+    var fallbackHeight = crop.height * previewHeight / grid.height;
+    return width > fallbackWidth * 1.25 || height > fallbackHeight * 1.25;
+  }
+
+  function roundKeyPart(val) {
+    return Math.round(val * 1e9) / 1e9;
+  }
+
+  var MAX_REPROJECTED_PREVIEW_PIXELS = 6e6;
+  // cells on the long side of a blended palette's weights, across the view
+  var BLEND_FIELD_CELLS = 96;
+  var cache = new WeakMap();
+  var requestId = 0;
+
+  function getCachedRasterReprojectedPreview(layer, ext) {
+    var params = getRasterReprojectedPreviewParams(layer, ext);
+    var entry = cache.get(layer);
+    if (!entry || !entry.preview) return null;
+    if (params && !rasterReprojectedCacheSourceMatches(entry, params)) return null;
+    if (!params || entry.key != params.key) return entry.preview;
+    return entry.preview;
+  }
+
+  function releaseRasterReprojectedPreview(layer) {
+    cache.delete(layer);
+  }
+
+  function scheduleRasterReprojectedPreview(layer, ext, onReady) {
+    var params = getRasterReprojectedPreviewParams(layer, ext);
+    var entry = cache.get(layer);
+    var id, timing;
+    if (!params) return;
+    if (entry && rasterReprojectedCacheEntryMatches(entry, params)) return;
+    id = ++requestId;
+    cache.set(layer, getRasterReprojectedCacheEntry(params, {pending: id}));
+    setTimeout(function() {
+      var current = cache.get(layer);
+      var grid, preview;
+      if (!current || current.pending != id) return;
+      timing = {};
+      try {
+        grid = internal.projectRasterGridForward({grid: getPaletteBandGrid(params)}, params.sourceCRS, params.displayCRS, {
+          raster_mesh_interval: params.meshInterval,
+          output_bbox: params.bbox,
+          output_width: params.width,
+          output_height: params.height,
+          sample_method: params.sampleMethod,
+          fill_uncovered: false,
+          timing: timing
+        });
+      } catch(e) {
+        cache.delete(layer);
+        if (typeof console != 'undefined' && console.warn) {
+          console.warn('Unable to reproject raster preview', e);
+        }
+        return;
+      }
+      timing.renderStart = getTimer();
+      preview = internal.renderRasterPreview(grid, params.recipe, grid.width, grid.height, params.stats,
+        getRenderOptions(params, grid));
+      preview.sourcePixels = params.sourcePixels;
+      applyCoverageMask(preview, grid.coverage);
+      timing.renderMs = getTimer() - timing.renderStart;
+      logRasterReprojectionTiming(params, timing);
+      preview.bbox = grid.bbox;
+      current = cache.get(layer);
+      if (!current || current.pending != id) return;
+      cache.set(layer, getRasterReprojectedCacheEntry(params, {preview: preview}));
+      onReady();
+    }, 0);
+  }
+
+  // A blended palette's weights and the sea's seeds are in the raster's
+  // coordinates; the reprojected grid needs them in the display's (or none, to
+  // draw the palette unblended)
+  function getRenderOptions(params, grid) {
+    var palette = params.recipe.palette;
+    var opts = {};
+    if (!palette) return null;
+    if (palette.blend) {
+      opts.blendField = getBlendField(params, grid);
+    }
+    if (palette.sea && palette.seaSeeds) {
+      opts.seaSeeds = internal.getInlandSeaSeeds(params.displayCRS);
+    }
+    return opts;
+  }
+
+  // A display CRS without an inverse gets its weights by projecting the climate
+  // data forward, which is too slow to redo for each view, so its field covers
+  // the whole raster and is kept until the raster or the CRS changes
+  var forwardBlendFields = new WeakMap();
+
+  function getBlendField(params, grid) {
+    var crs = params.displayCRS;
+    var key, entry;
+    if (internal.isLatLngCRS(crs) || internal.isInvertibleCRS(crs)) {
+      return internal.getClimateWeightField(grid.bbox, crs, BLEND_FIELD_CELLS);
+    }
+    key = params.rasterBbox.join(',') + '|' + internal.crsToProj4(crs);
+    entry = forwardBlendFields.get(params.grid);
+    if (!entry || entry.key != key) {
+      entry = {key: key, field: internal.getClimateWeightField(params.rasterBbox, crs)};
+      forwardBlendFields.set(params.grid, entry);
+    }
+    return entry.field;
+  }
+
+  function getRasterReprojectedPreviewParams(layer, ext) {
+    var raster = layer && layer.raster;
+    var gui = layer && layer.gui;
+    var sourceDataset = gui && gui.source && gui.source.dataset;
+    var sourceInfo = sourceDataset && internal.getDatasetCrsInfo(sourceDataset);
+    var sourceCRS = sourceInfo && sourceInfo.crs;
+    var displayCRS = gui && gui.dynamic_crs;
+    var sourceGrid = internal.getRasterGrid(raster);
+    var rasterBbox = gui && gui.bounds && gui.bounds.hasBounds() && gui.bounds.toArray();
+    var viewBbox = ext && ext.getBounds().toArray();
+    var bbox = rasterBbox && viewBbox && internal.intersectBboxes(rasterBbox, viewBbox);
+    var size = bbox && getPreviewSize(ext, sourceGrid);
+    var recipe, stats, sourcePixels;
+    if (!sourceCRS || !displayCRS || !sourceGrid || !sourceGrid.samples || !bbox || !size) return null;
+    recipe = internal.getRasterViewRecipe(sourceGrid, raster.view && raster.view.recipe);
+    stats = internal.getRasterViewScalingStats(raster, recipe);
+    sourcePixels = outputHasSourcePixels(sourceGrid, bbox, sourceCRS, displayCRS, size);
+    return {
+      key: getRasterReprojectedPreviewKey(layer, bbox, size, sourceCRS, displayCRS, recipe, sourcePixels),
+      grid: sourceGrid,
+      sourceCRS: sourceCRS,
+      displayCRS: displayCRS,
+      bbox: bbox,
+      rasterBbox: rasterBbox,
+      width: size.width,
+      height: size.height,
+      recipe: recipe,
+      stats: stats,
+      sourcePixels: sourcePixels,
+      sampleMethod: getRasterReprojectionSampleMethod(sourcePixels, recipe),
+      meshInterval: 32
+    };
+  }
+
+  // Only the band that a palette colors is reprojected. The band is copied once
+  // for each grid (and palette band), not for each view.
+  var paletteBandGrids = new WeakMap();
+
+  function getPaletteBandGrid(params) {
+    var grid = params.grid;
+    var palette = params.recipe.palette;
+    var entry = paletteBandGrids.get(grid);
+    if (!palette) return grid;
+    if (!entry || entry.band != palette.band || entry.samples != grid.samples) {
+      entry = {band: palette.band, samples: grid.samples,
+        grid: internal.getRasterPaletteBandGrid(grid, params.recipe)};
+      paletteBandGrids.set(grid, entry);
+    }
+    return entry.grid;
+  }
+
+  // True if the reprojected grid has room for every source pixel in view, so that
+  // sampling it without interpolation gives back the raster's own pixels. This is
+  // the zoomed-in case: reprojecting a raster to fewer pixels than it has needs
+  // interpolation to avoid dropping data.
+  function outputHasSourcePixels(grid, bbox, sourceCRS, displayCRS, size) {
+    var sourceSize = getSourcePixelsInView(grid, bbox, sourceCRS, displayCRS);
+    return !!sourceSize && previewHasSourcePixels(
+      size.width, size.height, sourceSize.width, sourceSize.height);
+  }
+
+  // Estimates how many of the raster's pixels a view covers, by taking the part
+  // of the source grid that the view maps back onto. Returns null if the view
+  // does not map back (e.g. it includes coordinates outside the projection).
+  function getSourcePixelsInView(grid, bbox, sourceCRS, displayCRS) {
+    var transform = internal.getProjTransform2(displayCRS, sourceCRS);
+    var xx = [bbox[0], (bbox[0] + bbox[2]) / 2, bbox[2]];
+    var yy = [bbox[1], (bbox[1] + bbox[3]) / 2, bbox[3]];
+    var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
+    var p;
+    if (!transform) return null;
+    for (var i = 0; i < xx.length; i++) {
+      for (var j = 0; j < yy.length; j++) {
+        p = transform(xx[i], yy[j]);
+        if (!p || !isFinite(p[0]) || !isFinite(p[1])) continue;
+        if (p[0] < xmin) xmin = p[0];
+        if (p[0] > xmax) xmax = p[0];
+        if (p[1] < ymin) ymin = p[1];
+        if (p[1] > ymax) ymax = p[1];
+      }
+    }
+    if (!(xmax > xmin) || !(ymax > ymin)) return null;
+    return {
+      width: (xmax - xmin) / (grid.bbox[2] - grid.bbox[0]) * grid.width,
+      height: (ymax - ymin) / (grid.bbox[3] - grid.bbox[1]) * grid.height
+    };
+  }
+
+  function getPreviewSize(ext, grid) {
+    var pixelRatio = GUI.getPixelRatio();
+    var t = ext.getTransform(pixelRatio);
+    var mapBbox = ext.getBounds().toArray();
+    var p1 = t.transform(mapBbox[0], mapBbox[3]);
+    var p2 = t.transform(mapBbox[2], mapBbox[1]);
+    var width = Math.max(1, Math.round(Math.abs(p2[0] - p1[0])));
+    var height = Math.max(1, Math.round(Math.abs(p2[1] - p1[1])));
+    var scale = Math.min(1, Math.sqrt(MAX_REPROJECTED_PREVIEW_PIXELS / (width * height)));
+    width = Math.min(grid.width, Math.max(1, Math.round(width * scale)));
+    height = Math.min(grid.height, Math.max(1, Math.round(height * scale)));
+    return {width: width, height: height};
+  }
+
+  function getRasterReprojectedPreviewKey(layer, bbox, size, sourceCRS, displayCRS, recipe, sourcePixels) {
+    return [
+      size.width,
+      size.height,
+      sourcePixels,
+      bbox.join(','),
+      internal.crsToProj4(sourceCRS),
+      internal.crsToProj4(displayCRS),
+      recipe.type,
+      recipe.scaling,
+      recipe.scaleRange && recipe.scaleRange.join(','),
+      recipe.percentileRange && recipe.percentileRange.join(','),
+      internal.getRasterPaletteKey(recipe.palette),
+      getRasterReprojectionSampleMethod(sourcePixels, recipe),
+      layer.raster && layer.raster.grid && layer.raster.grid.samples && layer.raster.grid.samples.length
+    ].join('|');
+  }
+
+  function rasterReprojectedCacheEntryMatches(entry, params) {
+    return entry.key == params.key && rasterReprojectedCacheSourceMatches(entry, params);
+  }
+
+  function rasterReprojectedCacheSourceMatches(entry, params) {
+    return entry.grid == params.grid && entry.samples == params.grid.samples;
+  }
+
+  function getRasterReprojectedCacheEntry(params, entry) {
+    entry.key = params.key;
+    entry.grid = params.grid;
+    entry.samples = params.grid.samples;
+    return entry;
+  }
+
+  function applyCoverageMask(preview, coverage) {
+    var pixels = preview && preview.pixels;
+    if (!pixels || !coverage) return;
+    for (var i = 0; i < coverage.length; i++) {
+      if (!coverage[i]) pixels[i * 4 + 3] = 0;
+    }
+  }
+
+  // Categories are never interpolated, which would give the codes of other
+  // categories
+  function getRasterReprojectionSampleMethod(sourcePixels, recipe) {
+    var vars = GUI.getUrlVars();
+    var val = vars['raster-bilinear'] ?? vars.raster_bilinear;
+    if (val === false || val == '0') return 'nearest';
+    if (internal.rasterPaletteIsCategorical(recipe && recipe.palette)) return 'nearest';
+    // Interpolating between pixels when there is room for all of them would blur
+    // the data away for nothing.
+    return sourcePixels ? 'nearest' : 'bilinear';
+  }
+
+  function logRasterReprojectionTiming(params, timing) {
+    if (!rasterDebugIsOn()) return;
+    console.log([
+      'Raster reprojection preview:',
+      params.width + 'x' + params.height,
+      'mesh=' + formatMs(timing.meshMs),
+      'rasterize=' + formatMs(timing.rasterizeMs),
+      'render=' + formatMs(timing.renderMs),
+      'total=' + formatMs((timing.meshMs || 0) + (timing.rasterizeMs || 0) + (timing.renderMs || 0)) + ',',
+      'vertices=' + timing.meshVertices,
+      'sampling=' + params.sampleMethod
+    ].join(' '));
+  }
+
+  function rasterDebugIsOn() {
+    var vars = GUI.getUrlVars();
+    return vars['raster-debug'] === true || vars['raster-debug'] == '1' || vars.raster_debug === true || vars.raster_debug == '1';
+  }
+
+  function formatMs(ms) {
+    return Math.round((ms || 0) * 10) / 10 + 'ms';
+  }
+
+  function getTimer() {
+    return typeof performance != 'undefined' && performance.now ? performance.now() : Date.now();
+  }
+
+  // The images the map draws a raster layer from: its whole-raster preview (see
+  // createRasterPreview()), with the canvas made from it, and the sharper or
+  // reprojected images of the part in view. The map releases them for layers in
+  // other frames than the one shown (see releaseRasterLayerPreviews()), which in
+  // a session with many frames would otherwise take more memory than the
+  // rasters, and the preview is made again when the layer is drawn.
+
+  // A raster's whole-raster preview, made if it is missing, or null if the
+  // raster has no samples to make it from
+  function getRasterPreview(raster) {
+    var preview = internal.getRasterPreview(raster);
+    var grid = preview ? null : internal.getRasterGrid(raster);
+    if (preview) return preview;
+    if (!grid || !grid.samples) return null;
+    raster.view = raster.view || {};
+    raster.view.preview = internal.createRasterPreview(raster, raster.view.previewOpts || {});
+    return raster.view.preview;
+  }
+
+  function releaseRasterLayerPreviews(lyr) {
+    var view = lyr.raster && lyr.raster.view;
+    if (view) delete view.preview;
+    releaseRasterViewportPreview(lyr);
+    releaseRasterReprojectedPreview(lyr);
+  }
+
   // The hillshade panel's controls (gui-hillshade-tool.mjs) and the -hillshade
   // command they add up to.
   //
@@ -30439,7 +31703,7 @@
   //   color before high-relief= darkens it. The color fields show the
   //   colors under the panel's light, which the command gets (see
   //   getShownHillshadeColors()).
-  // - below_zero is 'shade' or 'flatten', which writes min-elevation=0
+  // - sea is -hillshade's sea=: 'shade', 'flatten' or 'remove'
 
   var HILLSHADE_LIGHTINGS = [
     {value: 'hard', label: 'Hard'},
@@ -30455,9 +31719,10 @@
     {value: 4, label: '4'}
   ];
 
-  var HILLSHADE_BELOW_ZERO = [
+  var HILLSHADE_SEA_OPTIONS = [
     {value: 'shade', label: 'Shade'},
-    {value: 'flatten', label: 'Flatten'}
+    {value: 'flatten', label: 'Flatten'},
+    {value: 'remove', label: 'Remove'}
   ];
 
   // @section the panel section the slider is in
@@ -30487,7 +31752,8 @@
   var HILLSHADE_TEST_SLIDERS = [
     {name: 'texture_detail', label: 'Tex. detail', section: 'effects', min: 0.1, max: 1, step: 0.05, value: 0.6, fields: true, requires: 'texture'},
     {name: 'texture_curve', label: 'Tex. curve', section: 'effects', min: 0.3, max: 1, step: 0.05, value: 0.6, requires: 'texture'},
-    {name: 'texture_highlights', label: 'Tex. lights', section: 'effects', min: 0, max: 1, step: 0.05, value: 0, requires: 'texture'}
+    {name: 'texture_highlights', label: 'Tex. lights', section: 'effects', min: 0, max: 1, step: 0.05, value: 0, requires: 'texture'},
+    {name: 'shadow_softening', label: 'Shad. soft.', section: 'effects', min: 0, max: 1, step: 0.05, value: 0.7, fields: true, requires: 'shadows'}
   ];
 
   // null is a color derived from the base color
@@ -30514,7 +31780,7 @@
   // getColorKey()), rather than the colors they give, which can differ by
   // rounding
   function getDefaultHillshadeSettings() {
-    var settings = {lighting: 'balanced', smoothing: 0, below_zero: 'shade', typed_colors: {}};
+    var settings = {lighting: 'balanced', smoothing: 0, sea: 'shade', typed_colors: {}};
     HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS).forEach(function(slider) {
       settings[slider.name] = slider.value;
     });
@@ -30666,7 +31932,7 @@
       opts.exaggeration = getExaggeration(settings.exaggeration, autoExaggeration);
     }
     if (settings.smoothing != defaults.smoothing) opts.smoothing = settings.smoothing;
-    if (settings.below_zero == 'flatten') opts.min_elevation = 0;
+    if (settings.sea != defaults.sea) opts.sea = settings.sea;
     ['high_relief', 'low_relief', 'texture', 'shadows', 'aerial'].forEach(function(key) {
       if (settings[key] != defaults[key]) opts[key] = settings[key];
     });
@@ -30692,6 +31958,39 @@
     return parts.join(' ');
   }
 
+  // The settings of a hillshade that is blended as it is made: the blend's
+  // colors take the place of the hillshade's, which keeps its default colors
+  function getBlendedHillshadeSettings(settings) {
+    return Object.assign({}, settings, DEFAULT_HILLSHADE_COLORS, {typed_colors: {}});
+  }
+
+  // -hillshade, then -blend with the hillshade it makes
+  // @blend {state, targetId, hillshadeName, self}: state from the blend
+  //   controls (see HillshadeBlendControls), the layer to blend as a target id,
+  //   the name for the hillshade, which -blend removes unless
+  //   state.keepHillshade, and self if the target is the elevation layer (a
+  //   tinted one). Then @keepElevation keeps the tinted layer as it is, and
+  //   the blend is added beside it (-blend +, which keeps the hillshade too);
+  //   otherwise the blend replaces it.
+  function getHillshadeBlendCommand(settings, autoExaggeration, keepElevation, blend) {
+    var s = blend.state;
+    var name = blend.hillshadeName;
+    var hillshade = getHillshadeCommand(getBlendedHillshadeSettings(settings), autoExaggeration,
+      keepElevation || !!blend.self) + ' name=' + name + ' ';
+    if (blend.self && keepElevation) {
+      return hillshade + getBlendCommand(s.settings, name, false, null, false, blend.targetId) + ' +' +
+        (s.keepHillshade ? '' : ' -drop target=' + name);
+    }
+    return hillshade + getBlendCommand(s.settings, name, s.keepHillshade, s.output, s.clip, blend.targetId);
+  }
+
+  // @base, or @base followed by a number, whichever isn't in @names
+  function getUnusedLayerName(names, base) {
+    var name = base;
+    for (var i = 2; names.indexOf(name) > -1; i++) name = base + i;
+    return name;
+  }
+
   function getCompassDegrees(val) {
     return ((Math.round(val) % 360) + 360) % 360;
   }
@@ -30706,6 +32005,9 @@
   var BUSY_DELAY = 250;
   // the fields a draft copies rather than recomputes
   var SAVED_FIELDS = ['texture', 'sky', 'skyEast', 'skyNorth'];
+  // the workers are closed after this long (ms) without work, which frees the
+  // garbage they keep (see createHillshadeWorkerPool())
+  var WORKER_IDLE_TIME = 5000;
 
   // The 'hillshade' mode: controls that preview an opaque -hillshade on an
   // elevation raster. The map shows the hillshade in place of the elevation
@@ -30714,7 +32016,7 @@
   // -- Cancel, the panel's ×, another tool, another layer -- drops the preview.
   //
   // The panel reads the elevations once, and keeps what takes time to compute:
-  // the smoothed terrain for each smoothing level and Bathymetry setting, and
+  // the smoothed terrain for each smoothing level and Sea areas setting, and
   // the fields of shading (see computeShadingFields()), which depend only on the
   // light, the exaggeration, Low relief and the terrain. Other settings recombine the
   // fields. While a slider is dragged, the part of the raster in view is shaded
@@ -30723,7 +32025,15 @@
   // renderWindowDraft()). When the slider is let go of, the preview is made at
   // full size, with the fields recomputed for the new settings (see
   // renderExact()), which gives the same image as -hillshade. The workers that
-  // compute them stay open until the panel closes.
+  // compute them stay open until the panel closes or they have been idle for
+  // WORKER_IDLE_TIME.
+  //
+  // With a layer chosen in the Blend with menu, the map shows that layer
+  // blended with the hillshade (see gui-raster-blend-preview.mjs) in place of
+  // the hillshade, and Apply runs -hillshade and then -blend. The blend's
+  // shading is read from the preview images as -blend reads a hillshade layer
+  // (see readBlendShading()), so the blend previewed is the one Apply makes.
+  // The panel opens with the settings of the last Apply on the layer.
   function HillshadeTool(gui) {
     var parent = gui.container.findChild('.mshp-main-map');
     var panel = El('div').addClass('label-style-panel raster-tone-panel raster-hillshade-panel')
@@ -30738,7 +32048,11 @@
     // opens on a layer, so that work still running for an earlier one is
     // dropped when it finishes. See turnOn().
     var state = null;
-    var noteEl, titleSpinner, keepCheckbox, applyBtn, belowZeroRow;
+    var noteEl, titleSpinner, keepCheckbox, applyBtn, seaRow, colorsSection;
+    var blendControls;
+    var previewedTarget = null; // the layer showing the blend, if any
+    // elevation layer name -> {settings, keepElevation, blend}, as last applied
+    var appliedSettings = {};
     // the button whose setting is being computed, which shows the spinner in
     // place of its label; otherwise the spinner is next to the title
     var busyButton = null;
@@ -30764,44 +32078,59 @@
         // another raster was selected, which starts over on that one
         turnOff();
         turnOn();
+      } else {
+        updateBlendTargets();
       }
     });
 
     function initPanel() {
       var header = El('div').addClass('label-style-panel-title').appendTo(panel);
-      var section, btnRow, keepLabel, title;
+      var section, btnRow, keepGroup, keepLabel, title, blendMenuEl, blendSectionsEl;
       title = El('span').appendTo(header).text('Hillshade');
       titleSpinner = El('span').addClass('raster-hillshade-spinner').appendTo(title);
       El('button').addClass('label-style-close').appendTo(header).text('×').on('click', cancel);
       noteEl = El('div').addClass('raster-blend-note').appendTo(panel);
+      blendMenuEl = El('div').appendTo(panel);
 
       section = makePanelSection(panel, 'Light');
       addSliderRows(section, 'light');
       addButtonRow(section, 'Lighting', 'lighting', HILLSHADE_LIGHTINGS);
 
-      section = makePanelSection(panel, 'Colors');
+      section = colorsSection = makePanelSection(panel, 'Colors');
       HILLSHADE_COLOR_ROWS.forEach(function(o) {
         colorControls[o.name] = addColorRow(section, o);
       });
+      blendSectionsEl = El('div').appendTo(panel);
 
       section = makePanelSection(panel, 'Terrain');
       addButtonRow(section, 'Smoothing', 'smoothing', HILLSHADE_SMOOTHING_LEVELS);
       addSliderRows(section, 'terrain');
-      // shown only if there are elevations below 0, so it doesn't suggest that
-      // an inland scene or a DEM without bathymetry has some
-      belowZeroRow = addButtonRow(section, 'Bathymetry', 'below_zero', HILLSHADE_BELOW_ZERO);
+      // shown only if the raster has sea or nodata (which Remove removes from
+      // -blend output too), so it doesn't suggest that an inland scene has sea
+      seaRow = addButtonRow(section, 'Sea areas', 'sea', HILLSHADE_SEA_OPTIONS);
 
       section = makePanelSection(panel, 'Effects');
       addSliderRows(section, 'effects');
 
       btnRow = El('div').addClass('label-style-row label-panel-button-row raster-tone-buttons').appendTo(panel);
-      keepLabel = El('label').addClass('raster-blend-keep-label').appendTo(btnRow);
+      // Keep elevation, and Keep hillshade under it when blending
+      keepGroup = El('div').addClass('raster-keep-group').appendTo(btnRow);
+      keepLabel = El('label').addClass('raster-blend-keep-label').appendTo(keepGroup);
       keepCheckbox = El('input').attr('type', 'checkbox').appendTo(keepLabel)
         .on('change', releaseFocus);
       keepCheckbox.node().checked = true;
       El('span').appendTo(keepLabel).text('Keep elevation');
       makePanelActionButton(btnRow, 'Cancel', cancel);
       applyBtn = makePanelActionButton(btnRow, 'Apply', apply);
+
+      blendControls = HillshadeBlendControls({
+        menuParent: blendMenuEl,
+        sectionsParent: blendSectionsEl,
+        keepParent: keepGroup,
+        onTarget: onBlendTarget,
+        onChange: onBlendChange,
+        releaseFocus: releaseFocus
+      });
     }
 
     function addSliderRows(section, name) {
@@ -30929,7 +32258,9 @@
           buttonGroups[key][val].classed('selected', String(settings[key]) == val);
         });
       });
-      belowZeroRow.classed('hidden', !(state && state.belowZero));
+      seaRow.classed('hidden', !(state && state.hasSea));
+      // a blended hillshade has the default colors, which the blend's replace
+      colorsSection.node().style.display = blendControls.getTarget() ? 'none' : '';
     }
 
     function showSliderValue(slider) {
@@ -30957,13 +32288,21 @@
       HILLSHADE_COLOR_ROWS.forEach(function(o) {
         colorControls[o.name].picker.hide();
       });
+      blendControls.hidePickers();
     }
 
     function turnOn() {
       var o = gui.model.getActiveLayer();
+      var saved = appliedSettings[o.layer.name] || null;
+      var targets = getHillshadeBlendTargets(gui.model, o.layer);
       var terrain = null;
       targetLayer = o.layer;
-      settings = getDefaultHillshadeSettings();
+      settings = saved ? Object.assign({}, saved.settings) : getDefaultHillshadeSettings();
+      if (saved) keepCheckbox.node().checked = saved.keepElevation;
+      blendControls.setState(saved ? saved.blend.state : null);
+      blendControls.setTargets(targets, saved && targets.find(function(t) {
+        return t.layer.name == saved.blend.targetName;
+      }) || null);
       try {
         terrain = internal.readHillshadeTerrain(o.layer, o.dataset, {});
       } catch (e) {
@@ -30971,22 +32310,29 @@
       }
       state = terrain ? {
         terrain: terrain,
-        // below_zero setting -> its terrain (see getTerrainVariant())
+        // shade or flatten -> its terrain (see getTerrainVariant())
         variants: {shade: makeTerrainVariant(terrain)},
-        belowZero: hasElevationsBelowZero(terrain.grid),
+        hasSea: hasInvalidPixels(terrain.grid) || internal.hillshadeTerrainHasSea(terrain),
         autoExaggeration: internal.getAutoExaggeration(terrain.cells.median),
         draftFactor: getShrinkFactor(terrain.grid.width, terrain.grid.height, DRAFT_MAX_PIXELS),
         fields: {}, // field name -> {key, data}, at full size
         draftFields: {}, // field name -> {key or source, data}, reduced
         exactRaster: null, // the latest full-size image
+        exactVersion: -1, // the version of the settings it was made with
+        exactShading: null, // {raster, shading}, the blend shading of exactRaster
+        blendShading: null, // the blend shading of the latest image
+        lastResult: null, // the latest image, as showResult() takes it
+        // blend target layer -> {drawing, failed}, a polygon layer drawn over
+        // the raster; drawing is null until drawBlendTarget() is done
+        drawings: new WeakMap(),
         version: 0, // incremented with each change of the settings
         exactRunning: false,
         exactAgain: false,
         busyTimer: null,
-        workers: internal.createHillshadeWorkerPool()
+        workers: internal.createHillshadeWorkerPool(WORKER_IDLE_TIME)
       } : null;
       updateControls();
-      showNote(state ? '' : 'This layer can\'t be shaded.');
+      showNote(state ? getBlendNote() : 'This layer can\'t be shaded.');
       applyBtn.classed('disabled', !state);
       panel.show();
       schedulePreview(true);
@@ -31004,7 +32350,8 @@
       showBusy(false);
       if (!keepPreview) {
         clearRasterHillshadePreview(targetLayer);
-        gui.dispatchEvent('map-needs-refresh');
+        clearBlendPreview();
+        refreshMap();
       }
       targetLayer = null;
       // a run in progress closes them when it is done (see requestExact())
@@ -31028,12 +32375,33 @@
 
     // The preview stays on the map while -hillshade runs, which replaces the
     // layer (unless the elevation layer is kept), so that the elevations don't
-    // flash up in between
+    // flash up in between. With a layer to blend with, -blend runs after it, as
+    // one edit.
     function apply() {
       var lyr = targetLayer;
+      var blendLayer = previewedTarget;
+      var target = blendControls.getTarget();
+      var keepElevation = keepCheckbox.node().checked;
       var cmd;
       if (!state) return;
-      cmd = getHillshadeCommand(settings, state.autoExaggeration, keepCheckbox.node().checked);
+      appliedSettings[lyr.name] = {
+        settings: Object.assign({}, settings),
+        keepElevation: keepElevation,
+        blend: {targetName: target ? target.layer.name : null, state: blendControls.getState()}
+      };
+      if (target) {
+        cmd = getHillshadeBlendCommand(settings, state.autoExaggeration, keepElevation, {
+          state: blendControls.getState(),
+          targetId: internal.formatOptionValue(internal.getLayerTargetId(gui.model, target.layer)),
+          hillshadeName: getUnusedLayerName(gui.model.getLayers().map(function(o) {
+            return o.layer.name;
+          }), 'hillshade'),
+          self: !!target.self
+        });
+      } else {
+        cmd = getHillshadeCommand(settings, state.autoExaggeration, keepElevation);
+      }
+      previewedTarget = null;
       keepPreview = true;
       exitMode();
       keepPreview = false;
@@ -31041,7 +32409,12 @@
         title: 'Hillshade error',
         onDone: function() {
           clearRasterHillshadePreview(lyr);
-          gui.dispatchEvent('map-needs-refresh');
+          if (blendLayer) {
+            clearRasterBlendPreview(blendLayer);
+            clearDrawnBlendPreview(blendLayer);
+            gui.map.redraw();
+          }
+          refreshMap();
         }
       });
     }
@@ -31057,33 +32430,46 @@
         if (!state) return;
         if (exactNow) {
           requestExact(state);
-        } else {
+        } else if (state.exactVersion != state.version) {
+          // (a full-size image with these settings may have been made since
+          // the draft was asked for)
           renderDraft(state);
         }
       });
     }
 
-    // The terrain of the below_zero setting, with Flatten's elevations raised
-    // to 0 (as min-elevation=0 raises them), and what is computed from it
+    // The terrain of the sea setting, with the sea flattened for Flatten and
+    // Remove (see flattenHillshadeSea()), and what is computed from it
     function getTerrainVariant(st) {
-      var key = settings.below_zero;
+      var key = getTerrainVariantKey();
       if (!st.variants[key]) {
-        st.variants[key] = makeTerrainVariant(internal.raiseHillshadeTerrain(st.terrain, 0));
+        st.variants[key] = makeTerrainVariant(internal.flattenHillshadeSea(st.terrain));
       }
       return st.variants[key];
+    }
+
+    function getTerrainVariantKey() {
+      return settings.sea == 'shade' ? 'shade' : 'flatten';
+    }
+
+    // Remove leaves the sea of @grid, a grid of the terrain or a crop of it,
+    // transparent
+    function getRemovedMask(grid) {
+      return settings.sea == 'remove' ? grid.sea : null;
     }
 
     // Options as the command will have them, and the settings of shading they
     // give (see getHillshadeShading())
     function getShading(st) {
-      return internal.getHillshadeShading(getHillshadeOptions(settings, st.autoExaggeration),
+      var s = blendControls.getTarget() ? getBlendedHillshadeSettings(settings) : settings;
+      return internal.getHillshadeShading(getHillshadeOptions(s, st.autoExaggeration),
         getTerrainVariant(st).terrain);
     }
 
     // The settings the smoothed terrain depends on, which begin the keys of the
     // fields
     function getTerrainKey(shading) {
-      return shading.smoothing + ',' + settings.below_zero;
+      return shading.smoothing + ',' + getTerrainVariantKey();
     }
 
     // Keys of the settings each field depends on (see computeShadingFields()),
@@ -31095,7 +32481,7 @@
       return {
         shade: [terrainKey, s.azimuth, settings.altitude, settings.lighting, s.exaggeration, s.lowRelief].join(','),
         texture: s.texture > 0 ? [terrainKey, s.textureDetail].join(',') : null,
-        shadow: s.shadows > 0 ? [terrainKey, s.azimuth, s.shadowLength, s.exaggeration].join(',') : null,
+        shadow: s.shadows > 0 ? [terrainKey, s.azimuth, s.shadowLength, s.exaggeration, s.shadowDiscWidth].join(',') : null,
         sky: skyKey,
         skyEast: skyKey,
         skyNorth: skyKey
@@ -31131,7 +32517,7 @@
           st.workers.close();
           return;
         }
-        if (result != 'failed') showNote('');
+        if (result != 'failed') showNote(getBlendNote());
         if (st.exactAgain) {
           st.exactAgain = false;
           requestExact(st);
@@ -31169,8 +32555,10 @@
         return;
       }
       st.exactRaster = makePreviewRaster(st.terrain.source, internal.writeHillshadeRgba(
-        internal.combineShadingFields(current, grid, shading.settings), grid.valid, shading.style, shading.colors), 1);
-      showPreview(st, st.exactRaster, null);
+        internal.combineShadingFields(current, grid, shading.settings), grid.valid, shading.style, shading.colors,
+        getRemovedMask(grid)), 1);
+      st.exactVersion = version;
+      showResult(st, {raster: st.exactRaster, exact: true, params: shading.params});
     }
 
     async function getSmoothedGrid(st, level) {
@@ -31262,6 +32650,7 @@
       grid = {
         elev: cropArray(full.elev, full.width, tile),
         valid: full.valid ? cropArray(full.valid, full.width, tile) : null,
+        sea: full.sea ? cropArray(full.sea, full.width, tile) : null,
         width: tile.xb - tile.xa,
         height: tile.yb - tile.ya,
         cellWidths: full.cellWidths.subarray(tile.ya, tile.yb),
@@ -31285,8 +32674,11 @@
       tones = internal.combineShadingFields(current, grid, getDraftSettings(s, current));
       core = {xa: win.x0 - tile.xa, ya: win.y0 - tile.ya, xb: win.x1 - tile.xa, yb: win.y1 - tile.ya};
       rgba = internal.writeHillshadeRgba(cropArray(tones, grid.width, core),
-        grid.valid ? cropArray(grid.valid, grid.width, core) : null, shading.style, shading.colors);
-      showPreview(st, st.exactRaster, makeInset(st.terrain.source, rgba, win));
+        grid.valid ? cropArray(grid.valid, grid.width, core) : null, shading.style, shading.colors,
+        getRemovedMask(grid) ? cropArray(grid.sea, grid.width, core) : null);
+      showResult(st, {raster: st.exactRaster, params: shading.params,
+        window: {rgba: rgba, win: win, width: win.x1 - win.x0, height: win.y1 - win.y0,
+          bbox: getWindowBbox(st.terrain.source, win)}});
     }
 
     // The rectangle of raster pixels to shade while a slider is dragged:
@@ -31317,9 +32709,9 @@
           getDraftField(st, 'shadow', st.fields.shadow.data) :
           getDraftShadow(st, shading, full, keys.shadow).data;
       }
-      showPreview(st, makePreviewRaster(st.terrain.source, internal.writeHillshadeRgba(
-        internal.combineShadingFields(current, grid, getDraftSettings(s, current)), grid.valid,
-        shading.style, shading.colors), st.draftFactor), null);
+      showResult(st, {params: shading.params, raster: makePreviewRaster(st.terrain.source,
+        internal.writeHillshadeRgba(internal.combineShadingFields(current, grid, getDraftSettings(s, current)),
+          grid.valid, shading.style, shading.colors, getRemovedMask(grid)), st.draftFactor)});
     }
 
     // The smoothed terrain, reduced to about DRAFT_MAX_PIXELS
@@ -31368,10 +32760,152 @@
       return o.data;
     }
 
-    // @inset see setRasterHillshadePreview()
-    function showPreview(st, raster, inset) {
+    // Shows an image of the hillshade, or the blend layer blended with it
+    // @o.raster a hillshade raster covering the elevation raster
+    // @o.window {rgba, win, width, height, bbox}, the part of it shaded in a
+    //   drag (see renderWindowDraft()), drawn over it
+    // @o.exact o.raster is the full-size image, rather than part of a drag
+    // @o.params the shading's params (see getHillshadeShading())
+    function showResult(st, o) {
+      var shading, t;
       if (st != state) return;
-      setRasterHillshadePreview(targetLayer, raster, inset);
+      st.lastResult = o;
+      // the blend of the whole layer is made from full-size shading, which a
+      // draft's may not be, so a draft waits for the first one
+      t = getBlendPreviewTarget();
+      if (t && (o.exact || previewedTarget == t.layer)) {
+        shading = st.blendShading = getResultShading(st, o);
+        if (o.exact) blendControls.setOwnColors(rgbToHex(shading.shadow), rgbToHex(shading.highlight));
+        if (showBlendPreview(st, shading, !!o.exact)) return;
+      }
+      clearBlendPreview();
+      getRasterPreview(o.raster);
+      setRasterHillshadePreview(targetLayer, o.raster,
+        o.window ? makeInset(st.terrain.source, o.window.rgba, o.window.win) : null);
+      refreshMap();
+    }
+
+    // The blend shading of an image, as -blend reads it from a hillshade layer
+    function getResultShading(st, o) {
+      var g, shading;
+      if (o.window) {
+        shading = readBlendShading(o.window.rgba, o.window.width, o.window.height, o.window.bbox, o.params);
+        // a box in the middle of the view: the blend is redone only inside it
+        if (o.window.win.framed) shading.limit = o.window.bbox;
+        return shading;
+      }
+      if (o.exact && st.exactShading && st.exactShading.raster == o.raster) {
+        return st.exactShading.shading;
+      }
+      g = o.raster.grid;
+      shading = readBlendShading(g.samples, g.width, g.height, g.bbox, o.params);
+      if (o.exact) st.exactShading = {raster: o.raster, shading: shading};
+      return shading;
+    }
+
+    // The blend layer, if the map can show the blend
+    function getBlendPreviewTarget() {
+      var t = blendControls.getTarget();
+      return t && !(t.layer.gui && t.layer.gui.dynamic_crs) ? t : null;
+    }
+
+    // Returns false if the blend can't be shown yet (a polygon layer is
+    // still being drawn)
+    function showBlendPreview(st, shading, exact) {
+      var t = getBlendPreviewTarget();
+      var drawing = t && blendControls.targetIsDrawn() ? getDrawing(st, t).drawing : null;
+      var newTarget;
+      if (!t || !shading || blendControls.targetIsDrawn() && !drawing) return false;
+      newTarget = previewedTarget != t.layer;
+      if (newTarget) clearBlendPreview();
+      if (drawing) {
+        setDrawnBlendPreview(t.layer, targetLayer, drawing, shading, blendControls.getPreviewSettings(),
+          exact, refreshMap);
+      } else {
+        setRasterBlendPreview(t.layer, targetLayer, shading, blendControls.getPreviewSettings(), exact, refreshMap);
+      }
+      clearRasterHillshadePreview(targetLayer);
+      previewedTarget = t.layer;
+      if (newTarget) {
+        // the blend layer may have been hidden (see layerIsInView()), and gets
+        // its display data, which says if it is reprojected, when it is shown
+        gui.map.redraw();
+        showNote(getBlendNote());
+        if (!getBlendPreviewTarget()) {
+          clearBlendPreview();
+          return false;
+        }
+      } else {
+        refreshMap();
+      }
+      return true;
+    }
+
+    function clearBlendPreview() {
+      if (!previewedTarget) return;
+      clearRasterBlendPreview(previewedTarget);
+      clearDrawnBlendPreview(previewedTarget);
+      previewedTarget = null;
+      gui.map.redraw();
+    }
+
+    function getDrawing(st, t) {
+      var entry = st.drawings.get(t.layer);
+      if (entry) return entry;
+      entry = {drawing: null, failed: false};
+      st.drawings.set(t.layer, entry);
+      drawBlendTarget(gui.model, t, targetLayer).then(function(drawing) {
+        entry.drawing = drawing;
+        if (st == state && blendControls.getTarget() == t && st.lastResult) showResult(st, st.lastResult);
+      }, function() {
+        entry.failed = true;
+        if (st == state) showNote(getBlendNote());
+      });
+      return entry;
+    }
+
+    function onBlendTarget(t) {
+      hidePickers();
+      updateControls();
+      if (!state) return;
+      if (!t) clearBlendPreview();
+      showNote(getBlendNote());
+      // the hillshade's colors change between a blended and an unblended one
+      state.version++;
+      schedulePreview(true);
+    }
+
+    function onBlendChange(exact) {
+      var st = state;
+      if (!st) return;
+      // a draft's shading may cover only the window
+      showBlendPreview(st, exact && st.exactShading ? st.exactShading.shading : st.blendShading, exact);
+    }
+
+    // Keeps the menu up to date as layers are added, removed and renamed
+    function updateBlendTargets() {
+      var prev = blendControls.getTarget();
+      var targets = getHillshadeBlendTargets(gui.model, targetLayer);
+      var keep = prev && targets.find(function(t) {
+        return t.layer == prev.layer;
+      }) || null;
+      blendControls.setTargets(targets, keep);
+      if (prev && !keep) onBlendTarget(null);
+    }
+
+    function getBlendNote() {
+      var t = blendControls.getTarget();
+      var entry = t && state ? state.drawings.get(t.layer) : null;
+      if (t && !getBlendPreviewTarget()) {
+        return 'The map is in a different projection from the layer to blend with, so the blend can\'t be previewed. Apply still blends it.';
+      }
+      if (entry && entry.failed) {
+        return 'The layer to blend with couldn\'t be drawn for a preview. Apply still blends it.';
+      }
+      return '';
+    }
+
+    function refreshMap() {
       gui.dispatchEvent('map-needs-refresh');
     }
 
@@ -31404,12 +32938,8 @@
     };
   }
 
-  function hasElevationsBelowZero(grid) {
-    var elev = grid.elev, valid = grid.valid;
-    for (var i = 0; i < elev.length; i++) {
-      if (elev[i] < 0 && (!valid || valid[i])) return true;
-    }
-    return false;
+  function hasInvalidPixels(grid) {
+    return !!grid.valid && grid.valid.indexOf(0) > -1;
   }
 
   // Every @k-th pixel of every @k-th row of a grid of the stages of
@@ -31425,6 +32955,7 @@
     return {
       elev: reduceArray(grid.elev, grid.width, grid.height, k),
       valid: grid.valid ? reduceArray(grid.valid, grid.width, grid.height, k) : null,
+      sea: grid.sea ? reduceArray(grid.sea, grid.width, grid.height, k) : null,
       width: w,
       height: h,
       cellWidths: cellWidths,
@@ -31460,13 +32991,27 @@
   // The box of renderWindowDraft(), as setRasterHillshadePreview() takes it
   // @win {x0, y0, x1, y1, framed}, in pixels of the elevation raster @source
   function makeInset(source, rgba, win) {
-    var b = source.bbox;
-    var dx = (b[2] - b[0]) / source.width, dy = (b[3] - b[1]) / source.height;
+    var bbox = getWindowBbox(source, win);
     var w = win.x1 - win.x0, h = win.y1 - win.y0;
-    var bbox = [b[0] + win.x0 * dx, b[3] - win.y1 * dy, b[0] + win.x1 * dx, b[3] - win.y0 * dy];
     // at full resolution, which the map scales down if it's zoomed out
     var raster = makeRgbaRaster(rgba, w, h, bbox, {maxPixels: w * h});
-    return {preview: raster.view.preview, bbox: bbox, framed: win.framed};
+    return {preview: getRasterPreview(raster), bbox: bbox, framed: win.framed};
+  }
+
+  function getWindowBbox(source, win) {
+    var b = source.bbox;
+    var dx = (b[2] - b[0]) / source.width, dy = (b[3] - b[1]) / source.height;
+    return [b[0] + win.x0 * dx, b[3] - win.y1 * dy, b[0] + win.x1 * dx, b[3] - win.y0 * dy];
+  }
+
+  // The shading amounts of an image of the hillshade, read as -blend reads a
+  // layer made by -hillshade with the shading's @params
+  function readBlendShading(rgba, w, h, bbox, params) {
+    return internal.getShadingAmounts({
+      grid: {width: w, height: h, bands: 4, pixelType: 'uint8', samples: rgba, sampleBands: [0, 1, 2, 3],
+        nodata: null, bbox: bbox},
+      derivation: Object.assign({type: 'hillshade'}, params)
+    });
   }
 
   function makeRgbaRaster(rgba, w, h, bbox, previewOpts) {
@@ -31485,9 +33030,8 @@
         bbox: bbox,
         transform: [dx, 0, bbox[0], 0, -dy, bbox[3]]
       },
-      view: {recipe: {type: 'rgb', bands: [0, 1, 2, 3], scaling: 'none'}}
+      view: {recipe: {type: 'rgb', bands: [0, 1, 2, 3], scaling: 'none'}, previewOpts: previewOpts, preview: null}
     };
-    raster.view.preview = internal.createRasterPreview(raster, previewOpts);
     return raster;
   }
 
@@ -31970,34 +33514,6 @@
       });
       return cands;
     }
-  }
-
-  // A point that draws nothing: no symbol, no circle and no label. On its own
-  // layer it is drawn as a dot, but in a layer of symbols or circles the
-  // renderers draw only what the records describe, and such a point would
-  // vanish -- out of sight and out of reach of the tools that could give it a
-  // symbol. The GUI draws it with this marker instead. Export does not.
-  var UNSTYLED_POINT_MARKER = {
-    radius: 2.5,
-    fill: '#223',
-    stroke: '#fff',
-    strokeWidth: 1
-  };
-
-  function pointIsUnstyled(rec) {
-    return !internal.svg.featureHasSvgSymbol(rec) && !internal.svg.featureIsLabel(rec);
-  }
-
-  function renderUnstyledPointMarker() {
-    var m = UNSTYLED_POINT_MARKER;
-    return {
-      tag: 'circle',
-      properties: {
-        class: 'unstyled-point-marker',
-        cx: 0, cy: 0, r: m.radius,
-        fill: m.fill, stroke: m.stroke, 'stroke-width': m.strokeWidth
-      }
-    };
   }
 
   // Attribute identifying a label baseline inside a layer's <defs>, and the
@@ -35204,276 +36720,6 @@
     }
 
     return _self;
-  }
-
-  var darkStroke = "#334",
-      activeStyle = { // outline style for the active layer
-        type: 'outline',
-        strokeColors: [null, darkStroke],
-        strokeWidth: 0.8,
-        dotColor: "#223",
-        dotSize: 1
-      },
-      activeStyleForLabels = {
-        dotColor: "rgba(250, 0, 250, 0.45)", // violet dot with transparency
-        dotSize: 1
-      },
-      referenceStyle = { // outline style for reference layers
-        type: 'outline',
-        strokeColors: [null, '#87b73b'], // was 78c110
-        // strokeColors: [null, 'rgba(79,140,0,0.67)'],
-        strokeWidth: 0.85,
-        dotColor: "#73ba20",
-        dotSize: 1
-      },
-      intersectionStyle = {
-        dotColor: "#FF421D",
-        dotSize: 1.3
-      },
-      compareStyle = { // "before" overlay for the comparison feature
-        type: 'outline',
-        strokeColors: [null, 'rgba(185, 0, 178, 0.45)'],
-        strokeWidth: 1.1,
-        dotColor: 'rgba(185, 0, 178, 0.45)',
-        dotSize: 1
-      };
-
-  function getIntersectionStyle(lyr, opts) {
-    return copyBaseStyle(intersectionStyle);
-  }
-
-  // Style for the temporary "before" comparison overlay (original shapes).
-  function getCompareLayerStyle(lyr, opts) {
-    return copyBaseStyle(compareStyle);
-  }
-
-  // Display style for unselected layers with visibility turned on
-  // (may be fully styled or outlined)
-  function getReferenceLayerStyle(lyr, opts) {
-    var style;
-    if (layerHasDrawableStyle(lyr) && !opts.outlineMode) {
-      // TODO: consider just copying lyr style
-      style = getCanvasDisplayStyle(lyr);
-    } else if (internal.layerHasLabels(lyr) && !opts.outlineMode) {
-      style = {dotSize: 0}; // no reference dots if labels are visible
-    } else {
-      style = copyBaseStyle(referenceStyle);
-    }
-    return style;
-  }
-
-  function getActiveLayerStyle(lyr, opts) {
-    var style;
-    if (layerHasDrawableStyle(lyr) && !opts.outlineMode) {
-      style = getCanvasDisplayStyle(lyr);
-    } else if (internal.layerHasLabels(lyr) && opts.interactionMode == 'label_style') {
-      style = {dotSize: 0};
-    } else if (internal.layerHasLabels(lyr) && !opts.outlineMode) {
-      style = copyBaseStyle(activeStyleForLabels);
-    } else {
-      style = copyBaseStyle(activeStyle);
-    }
-    return style;
-  }
-
-  function copyBaseStyle(baseStyle) {
-    return Object.assign({}, baseStyle);
-  }
-
-  function getCanvasDisplayStyle(lyr) {
-    var styleIndex = {
-          opacity: 'opacity',
-          r: 'radius',
-          'fill': 'fillColor',
-          'fill-pattern': 'fillPattern',
-          'fill-effect': 'fillEffect',
-          'fill-opacity': 'fillOpacity',
-          'stroke': 'strokeColor',
-          'stroke-width': 'strokeWidth',
-          'stroke-dasharray': 'lineDash',
-          'stroke-opacity': 'strokeOpacity',
-          'stroke-linecap': 'lineCap',
-          'stroke-linejoin': 'lineJoin',
-          'stroke-miterlimit': 'miterLimit'
-        },
-        // array of field names of relevant svg display properties
-        fields = getStyleFields(lyr).filter(function(f) {return f in styleIndex;}),
-        records = lyr.data.getRecords();
-    // Arrowheads are drawn by the canvas as shapes, not set as attributes, so
-    // they are not among the attribute fields. Assigned on every call, like the
-    // rest, because the style object is reused from one feature to the next.
-    var arrowFields = getLineArrowFields(lyr);
-    var hasStrokeField = fields.includes('stroke');
-    var hasWidthField = fields.includes('stroke-width');
-    var hasStrokeFields = hasStrokeField || hasWidthField;
-    // Glows are drawn from the record rather than set as attributes, like the
-    // arrowheads. An outer glow that the whole layer shares is drawn once for the
-    // layer (see svg-glow.mjs), so the shapes are then given none of their own.
-    var hasGlows = layerHasGlowFields(lyr);
-    var layerOuterGlow = hasGlows ? internal.svg.getLayerOuterGlow(lyr) : null;
-    // Casings are drawn from the record too, in a pass of their own beneath the
-    // lines (see drawStyledPaths())
-    var hasCasingFields = layerHasCasingFields(lyr);
-    // A layer of circles draws a point with no radius as nothing at all
-    var markUnstyled = lyr.geometry_type == 'point' && fields.includes('r');
-
-    var styler = function(style, i) {
-      var rec = records[i];
-      var fname, val;
-      if (markUnstyled) {
-        if (pointIsUnstyled(rec)) {
-          applyUnstyledMarker(style);
-          return;
-        }
-        // The style object is reused, and this point's fields may not
-        // overwrite everything the marker set
-        if (style.unstyledMarker) clearUnstyledMarker(style);
-      }
-      // The stroke defaults below are worked out for each shape, so a value one
-      // shape was given does not carry over to the next one in the reused style
-      // object. (Without stroke fields, the layer-wide values set on the base
-      // style below are the ones to keep.)
-      if (hasStrokeFields) {
-        if (!hasStrokeField) style.strokeColor = undefined;
-        if (!hasWidthField) style.strokeWidth = undefined;
-      }
-      if (arrowFields) {
-        style.lineStart = rec && rec['line-start'];
-        style.lineEnd = rec && rec['line-end'];
-        style.lineEndSize = rec && rec['line-end-size'];
-        style.lineFade = rec && rec['line-fade'];
-        style.lineTaper = rec && rec['line-taper'];
-      }
-      if (hasGlows) {
-        style.outerGlow = layerOuterGlow ? null : internal.svg.getPolygonGlow(rec, 'outer');
-        style.innerGlow = internal.svg.getPolygonGlow(rec, 'inner');
-      }
-      if (hasCasingFields) {
-        style.casing = internal.svg.getLineCasing(rec);
-      }
-      for (var j=0; j<fields.length; j++) {
-        fname = fields[j];
-        val = rec && rec[fname];
-        if (val == 'none') {
-          val = 'transparent'; // canvas equivalent of CSS 'none'
-        }
-        // convert svg property name to mapshaper style equivalent
-        style[styleIndex[fname]] = val;
-      }
-
-      if (style.strokeWidth && !style.strokeColor) {
-        style.strokeColor = 'black';
-      }
-      // A stroke with no width is 1px wide, as in SVG -- also in a layer whose
-      // other shapes have widths, which gives this one an undefined width
-      if (hasStrokeFields && style.strokeColor && isBlankStyleValue(style.strokeWidth)) {
-        style.strokeWidth = 1;
-      }
-      if (style.radius > 0 && !style.strokeWidth && !style.fillColor && lyr.geometry_type == 'point') {
-        style.fillColor = 'black';
-      }
-    };
-    var style = {styler: styler, type: 'styled'};
-    if (hasGlows) {
-      style.layerOuterGlow = layerOuterGlow;
-      // How far past its shapes the layer draws, which is how far outside the
-      // view a shape can be and still reach into it.
-      style.glowReach = internal.svg.getMaxGlowWidth(records) * internal.svg.GLOW_REACH;
-    }
-    if (hasCasingFields) {
-      style.hasCasings = true;
-    }
-    // A line layer styled with nothing but arrowheads or casings is drawn the
-    // way SVG export draws it, with the black 1px line the layer's group gives it.
-    if ((arrowFields || hasCasingFields) && !hasStrokeFields) {
-      style.strokeColor = 'black';
-      style.strokeWidth = 1;
-    }
-    // use squares if radius is missing... (TODO: check behavior with labels, etc)
-    if (lyr.geometry_type == 'point' && fields.includes('r') === false) {
-      style.dotSize = 1;
-    }
-    return style;
-  }
-
-  var markerStyleKeys = ['radius', 'fillColor', 'strokeColor', 'strokeWidth', 'opacity',
-    'fillOpacity', 'strokeOpacity', 'lineDash', 'fillPattern', 'fillEffect'];
-
-  function applyUnstyledMarker(style) {
-    var m = UNSTYLED_POINT_MARKER;
-    clearUnstyledMarker(style);
-    style.radius = m.radius;
-    style.fillColor = m.fill;
-    style.strokeColor = m.stroke;
-    style.strokeWidth = m.strokeWidth;
-    style.unstyledMarker = true;
-  }
-
-  function clearUnstyledMarker(style) {
-    for (var i = 0; i < markerStyleKeys.length; i++) {
-      style[markerStyleKeys[i]] = undefined;
-    }
-    style.unstyledMarker = false;
-  }
-
-  function isBlankStyleValue(val) {
-    return val === undefined || val === null || val === '';
-  }
-
-  // check if layer should be displayed with a full style
-  function layerHasDrawableStyle(lyr) {
-    var fields = getStyleFields(lyr);
-    if (lyr.geometry_type == 'point') {
-      // return fields.indexOf('r') > -1; // require 'r' field for point symbols
-      fields = fields.filter(function(field) {
-        return field == 'fill' || field == 'r';
-      }); // support colored squares
-    } else {
-      fields = utils.difference(fields, ['opacity', 'class']);
-    }
-    return layerHasStyleValues(lyr, fields) ||
-      layerHasStyleValues(lyr, getLineArrowFields(lyr)) ||
-      layerHasStyleValues(lyr, layerHasGlowFields(lyr) ? internal.svg.glowFields : null) ||
-      layerHasStyleValues(lyr, layerHasCasingFields(lyr) ? ['casing-color'] : null);
-  }
-
-  function layerHasCasingFields(lyr) {
-    return lyr.geometry_type == 'polyline' && !!lyr.data &&
-      lyr.data.fieldExists('casing-color');
-  }
-
-  function layerHasStyleValues(lyr, fields) {
-    if (!lyr.data || !fields || fields.length === 0) return false;
-    // -style field= leaves an undefined key in the table so mixed-feature
-    // columns keep their schema. An entirely empty column is not a drawable
-    // style: the layer should go back to its unstyled map appearance.
-    return lyr.data.getRecords().some(function(rec) {
-      return fields.some(function(field) {
-        return rec && !isBlankStyleValue(rec[field]);
-      });
-    });
-  }
-
-  function layerHasGlowFields(lyr) {
-    if (lyr.geometry_type != 'polygon' || !lyr.data) return false;
-    return lyr.data.getFields().some(function(f) {
-      return internal.svg.glowFields.includes(f);
-    });
-  }
-
-  // The arrowhead fields a line layer has, or null
-  function getLineArrowFields(lyr) {
-    var fields;
-    if (lyr.geometry_type != 'polyline' || !lyr.data) return null;
-    fields = lyr.data.getFields().filter(function(f) {
-      return internal.svg.lineArrowFields.includes(f);
-    });
-    return fields.length > 0 ? fields : null;
-  }
-
-  function getStyleFields(lyr) {
-    var fields = lyr.data ? lyr.data.getFields() : [];
-    return internal.findStylePropertiesBySymbolGeom(fields, lyr.geometry_type);
   }
 
   // Drawing which labels are selected for styling.
@@ -45284,503 +46530,6 @@
 
   utils.inherit(MapExtent, EventDispatcher);
 
-  // Rules for drawing a raster that is being displayed larger than its data.
-  // Kept free of browser and mapshaper dependencies so they can be tested
-  // directly.
-
-  // Screen pixels per raster pixel at which a magnified raster is drawn as
-  // squares instead of being smoothed. Below this there is little detail to lose
-  // and smoothing looks better; above it, the smoothing is what a user sees
-  // instead of the data.
-  var MIN_CRISP_MAGNIFICATION = 2;
-
-  // True if a preview image holds every raster pixel in view, and so is showing
-  // the data itself rather than a scaled-down rendering of it. Only such an
-  // image is worth drawing as squares: magnifying a coarser preview would show
-  // crisp squares that are not pixels of the raster.
-  function previewHasSourcePixels(width, height, sourceWidth, sourceHeight) {
-    if (!(sourceWidth > 0) || !(sourceHeight > 0)) return false;
-    return width >= sourceWidth && height >= sourceHeight;
-  }
-
-  // sourcePixels: from previewHasSourcePixels()
-  // magnification: screen pixels per pixel of the preview image
-  function rasterPreviewIsSmoothed(sourcePixels, magnification) {
-    return !sourcePixels || !(magnification >= MIN_CRISP_MAGNIFICATION);
-  }
-
-  var MAX_VIEWPORT_PREVIEW_PIXELS = 6e6;
-  var cache$1 = new WeakMap();
-  var requestId$1 = 0;
-
-  function getCachedRasterViewportPreview(layer, ext) {
-    var entry = cache$1.get(layer);
-    var params = getRasterViewportPreviewParams(layer, ext);
-    if (!entry || !params || !rasterViewportCacheEntryMatches(entry, params)) return null;
-    return entry.preview;
-  }
-
-  function scheduleRasterViewportPreview(layer, ext, onReady) {
-    var params = getRasterViewportPreviewParams(layer, ext);
-    var entry = cache$1.get(layer);
-    var id, stats, timing, preview;
-    if (!params || !params.needed) return;
-    if (entry && rasterViewportCacheEntryMatches(entry, params)) return;
-    id = ++requestId$1;
-    cache$1.set(layer, getRasterViewportCacheEntry(params, {pending: id}));
-    setTimeout(function() {
-      var current = cache$1.get(layer);
-      if (!current || current.pending != id) return;
-      timing = {};
-      stats = getCachedRasterScalingStats(params, timing);
-      timing.renderStart = getTimer$1();
-      preview = internal.renderRasterViewportPreview(params.grid, params.recipe, params.bbox, params.width, params.height, stats);
-      if (preview) preview.sourcePixels = params.sourcePixels;
-      timing.renderMs = getTimer$1() - timing.renderStart;
-      logRasterPreviewTiming(params, timing);
-      current = cache$1.get(layer);
-      if (!preview || !current || current.pending != id) return;
-      cache$1.set(layer, getRasterViewportCacheEntry(params, {preview: preview}));
-      onReady();
-    }, 0);
-  }
-
-  function getRasterViewportPreviewParams(layer, ext) {
-    var raster = layer && layer.raster;
-    var grid = internal.getRasterGrid(raster);
-    var rasterBbox = internal.getRasterBBox(raster);
-    var mapBbox = ext.getBounds().toArray();
-    var visibleBbox = rasterBbox && internal.intersectBboxes(rasterBbox, mapBbox);
-    var preview = internal.getRasterPreview(raster);
-    var recipe, pixelRatio, t, p1, p2, displayWidth, displayHeight, crop, width, height, scale, key, needed;
-    if (!grid || !grid.samples || !visibleBbox || !grid.bbox) return null;
-    if (internal.rasterGridIsRotated(grid)) return null;
-    crop = getRasterSourceWindow(grid, visibleBbox);
-    if (!crop) return null;
-    visibleBbox = crop.bbox;
-    recipe = internal.getRasterViewRecipe(grid, raster.view && raster.view.recipe);
-    pixelRatio = GUI.getPixelRatio();
-    t = ext.getTransform(pixelRatio);
-    p1 = t.transform(mapBbox[0], mapBbox[3]);
-    p2 = t.transform(mapBbox[2], mapBbox[1]);
-    displayWidth = Math.max(1, Math.round(Math.abs(p2[0] - p1[0])));
-    displayHeight = Math.max(1, Math.round(Math.abs(p2[1] - p1[1])));
-    width = Math.min(displayWidth, crop.width);
-    height = Math.min(displayHeight, crop.height);
-    scale = Math.min(1, Math.sqrt(MAX_VIEWPORT_PREVIEW_PIXELS / (width * height)));
-    width = Math.max(1, Math.round(width * scale));
-    height = Math.max(1, Math.round(height * scale));
-    needed = viewportPreviewIsSharper(preview, grid, visibleBbox, width, height);
-    key = [
-      visibleBbox.map(roundKeyPart).join(','),
-      width,
-      height,
-      pixelRatio,
-      grid.width,
-      grid.height,
-      grid.samples && grid.samples.length,
-      recipe.type,
-      recipe.scaling,
-      recipe.scaleRange && recipe.scaleRange.join(','),
-      recipe.percentileRange && recipe.percentileRange.join(','),
-      internal.getRasterPaletteKey(recipe.palette)
-    ].join('|');
-    return {
-      key: key,
-      needed: needed,
-      sourcePixels: previewHasSourcePixels(width, height, crop.width, crop.height),
-      raster: raster,
-      grid: grid,
-      recipe: recipe,
-      bbox: visibleBbox,
-      width: width,
-      height: height,
-      sourceWidth: crop.width,
-      sourceHeight: crop.height
-    };
-  }
-
-  function rasterViewportCacheEntryMatches(entry, params) {
-    return entry.key == params.key && entry.grid == params.grid && entry.samples == params.grid.samples;
-  }
-
-  function getRasterViewportCacheEntry(params, entry) {
-    entry.key = params.key;
-    entry.grid = params.grid;
-    entry.samples = params.grid.samples;
-    return entry;
-  }
-
-  function getCachedRasterScalingStats(params, timing) {
-    var cached = params.raster.view && params.raster.view.scalingStats;
-    var key;
-    if (params.recipe.scaling == 'none') {
-      timing.statsMs = 0;
-      timing.statsSource = 'none';
-      return null;
-    }
-    key = internal.getRasterScalingStatsKey(params.grid, params.recipe);
-    if (cached && cached.key == key) {
-      timing.statsMs = 0;
-      timing.statsSource = 'raster-view-cache';
-      return cached.stats;
-    }
-    timing.statsSource = 'computed';
-    timing.statsStart = getTimer$1();
-    cached = internal.getRasterViewScalingStats(params.raster, params.recipe);
-    timing.statsMs = getTimer$1() - timing.statsStart;
-    return cached;
-  }
-
-  function logRasterPreviewTiming(params, timing) {
-    if (!rasterDebugIsOn$1()) return;
-    console.log([
-      'Raster viewport preview:',
-      params.width + 'x' + params.height,
-      'from',
-      params.sourceWidth + 'x' + params.sourceHeight,
-      'source px,',
-      'stats=' + formatMs$1(timing.statsMs),
-      '(' + timing.statsSource + '),',
-      'render=' + formatMs$1(timing.renderMs) + ',',
-      'total=' + formatMs$1(timing.statsMs + timing.renderMs) + ',',
-      'scaling=' + params.recipe.scaling,
-      'type=' + params.recipe.type
-    ].join(' '));
-  }
-
-  function rasterDebugIsOn$1() {
-    var vars = GUI.getUrlVars();
-    return vars['raster-debug'] === true || vars['raster-debug'] == '1' || vars.raster_debug === true || vars.raster_debug == '1';
-  }
-
-  function getTimer$1() {
-    return typeof performance != 'undefined' && performance.now ? performance.now() : Date.now();
-  }
-
-  function formatMs$1(ms) {
-    return Math.round(ms * 10) / 10 + 'ms';
-  }
-
-  function getRasterSourcePixelSize(grid, bbox) {
-    var crop = getRasterSourceWindow(grid, bbox);
-    return crop ? {width: crop.width, height: crop.height} : {width: 0, height: 0};
-  }
-
-  function getRasterSourceWindow(grid, bbox) {
-    var rb = grid.bbox;
-    var dx = (rb[2] - rb[0]) / grid.width;
-    var dy = (rb[3] - rb[1]) / grid.height;
-    var x0 = Math.max(0, Math.floor((bbox[0] - rb[0]) / dx));
-    var x1 = Math.min(grid.width, Math.ceil((bbox[2] - rb[0]) / dx));
-    var y0 = Math.max(0, Math.floor((rb[3] - bbox[3]) / dy));
-    var y1 = Math.min(grid.height, Math.ceil((rb[3] - bbox[1]) / dy));
-    if (x1 <= x0 || y1 <= y0) return null;
-    return {
-      x: x0,
-      y: y0,
-      width: x1 - x0,
-      height: y1 - y0,
-      bbox: [
-        rb[0] + x0 * dx,
-        rb[3] - y1 * dy,
-        rb[0] + x1 * dx,
-        rb[3] - y0 * dy
-      ]
-    };
-  }
-
-  function viewportPreviewIsSharper(preview, grid, bbox, width, height) {
-    var crop = getRasterSourcePixelSize(grid, bbox);
-    var previewWidth = preview && preview.width || 0;
-    var previewHeight = preview && preview.height || 0;
-    var fallbackWidth = crop.width * previewWidth / grid.width;
-    var fallbackHeight = crop.height * previewHeight / grid.height;
-    return width > fallbackWidth * 1.25 || height > fallbackHeight * 1.25;
-  }
-
-  function roundKeyPart(val) {
-    return Math.round(val * 1e9) / 1e9;
-  }
-
-  var MAX_REPROJECTED_PREVIEW_PIXELS = 6e6;
-  // cells on the long side of a blended palette's weights, across the view
-  var BLEND_FIELD_CELLS = 96;
-  var cache = new WeakMap();
-  var requestId = 0;
-
-  function getCachedRasterReprojectedPreview(layer, ext) {
-    var params = getRasterReprojectedPreviewParams(layer, ext);
-    var entry = cache.get(layer);
-    if (!entry || !entry.preview) return null;
-    if (params && !rasterReprojectedCacheSourceMatches(entry, params)) return null;
-    if (!params || entry.key != params.key) return entry.preview;
-    return entry.preview;
-  }
-
-  function scheduleRasterReprojectedPreview(layer, ext, onReady) {
-    var params = getRasterReprojectedPreviewParams(layer, ext);
-    var entry = cache.get(layer);
-    var id, timing;
-    if (!params) return;
-    if (entry && rasterReprojectedCacheEntryMatches(entry, params)) return;
-    id = ++requestId;
-    cache.set(layer, getRasterReprojectedCacheEntry(params, {pending: id}));
-    setTimeout(function() {
-      var current = cache.get(layer);
-      var grid, preview;
-      if (!current || current.pending != id) return;
-      timing = {};
-      try {
-        grid = internal.projectRasterGridForward({grid: getPaletteBandGrid(params)}, params.sourceCRS, params.displayCRS, {
-          raster_mesh_interval: params.meshInterval,
-          output_bbox: params.bbox,
-          output_width: params.width,
-          output_height: params.height,
-          sample_method: params.sampleMethod,
-          fill_uncovered: false,
-          timing: timing
-        });
-      } catch(e) {
-        cache.delete(layer);
-        if (typeof console != 'undefined' && console.warn) {
-          console.warn('Unable to reproject raster preview', e);
-        }
-        return;
-      }
-      timing.renderStart = getTimer();
-      preview = internal.renderRasterPreview(grid, params.recipe, grid.width, grid.height, params.stats,
-        getRenderOptions(params, grid));
-      preview.sourcePixels = params.sourcePixels;
-      applyCoverageMask(preview, grid.coverage);
-      timing.renderMs = getTimer() - timing.renderStart;
-      logRasterReprojectionTiming(params, timing);
-      preview.bbox = grid.bbox;
-      current = cache.get(layer);
-      if (!current || current.pending != id) return;
-      cache.set(layer, getRasterReprojectedCacheEntry(params, {preview: preview}));
-      onReady();
-    }, 0);
-  }
-
-  // A blended palette's weights and the sea's seeds are in the raster's
-  // coordinates; the reprojected grid needs them in the display's (or none, to
-  // draw the palette unblended)
-  function getRenderOptions(params, grid) {
-    var palette = params.recipe.palette;
-    var opts = {};
-    if (!palette) return null;
-    if (palette.blend) {
-      opts.blendField = getBlendField(params, grid);
-    }
-    if (palette.sea && palette.seaSeeds) {
-      opts.seaSeeds = internal.getInlandSeaSeeds(params.displayCRS);
-    }
-    return opts;
-  }
-
-  // A display CRS without an inverse gets its weights by projecting the climate
-  // data forward, which is too slow to redo for each view, so its field covers
-  // the whole raster and is kept until the raster or the CRS changes
-  var forwardBlendFields = new WeakMap();
-
-  function getBlendField(params, grid) {
-    var crs = params.displayCRS;
-    var key, entry;
-    if (internal.isLatLngCRS(crs) || internal.isInvertibleCRS(crs)) {
-      return internal.getClimateWeightField(grid.bbox, crs, BLEND_FIELD_CELLS);
-    }
-    key = params.rasterBbox.join(',') + '|' + internal.crsToProj4(crs);
-    entry = forwardBlendFields.get(params.grid);
-    if (!entry || entry.key != key) {
-      entry = {key: key, field: internal.getClimateWeightField(params.rasterBbox, crs)};
-      forwardBlendFields.set(params.grid, entry);
-    }
-    return entry.field;
-  }
-
-  function getRasterReprojectedPreviewParams(layer, ext) {
-    var raster = layer && layer.raster;
-    var gui = layer && layer.gui;
-    var sourceDataset = gui && gui.source && gui.source.dataset;
-    var sourceInfo = sourceDataset && internal.getDatasetCrsInfo(sourceDataset);
-    var sourceCRS = sourceInfo && sourceInfo.crs;
-    var displayCRS = gui && gui.dynamic_crs;
-    var sourceGrid = internal.getRasterGrid(raster);
-    var rasterBbox = gui && gui.bounds && gui.bounds.hasBounds() && gui.bounds.toArray();
-    var viewBbox = ext && ext.getBounds().toArray();
-    var bbox = rasterBbox && viewBbox && internal.intersectBboxes(rasterBbox, viewBbox);
-    var size = bbox && getPreviewSize(ext, sourceGrid);
-    var recipe, stats, sourcePixels;
-    if (!sourceCRS || !displayCRS || !sourceGrid || !sourceGrid.samples || !bbox || !size) return null;
-    recipe = internal.getRasterViewRecipe(sourceGrid, raster.view && raster.view.recipe);
-    stats = internal.getRasterViewScalingStats(raster, recipe);
-    sourcePixels = outputHasSourcePixels(sourceGrid, bbox, sourceCRS, displayCRS, size);
-    return {
-      key: getRasterReprojectedPreviewKey(layer, bbox, size, sourceCRS, displayCRS, recipe, sourcePixels),
-      grid: sourceGrid,
-      sourceCRS: sourceCRS,
-      displayCRS: displayCRS,
-      bbox: bbox,
-      rasterBbox: rasterBbox,
-      width: size.width,
-      height: size.height,
-      recipe: recipe,
-      stats: stats,
-      sourcePixels: sourcePixels,
-      sampleMethod: getRasterReprojectionSampleMethod(sourcePixels, recipe),
-      meshInterval: 32
-    };
-  }
-
-  // Only the band that a palette colors is reprojected. The band is copied once
-  // for each grid (and palette band), not for each view.
-  var paletteBandGrids = new WeakMap();
-
-  function getPaletteBandGrid(params) {
-    var grid = params.grid;
-    var palette = params.recipe.palette;
-    var entry = paletteBandGrids.get(grid);
-    if (!palette) return grid;
-    if (!entry || entry.band != palette.band || entry.samples != grid.samples) {
-      entry = {band: palette.band, samples: grid.samples,
-        grid: internal.getRasterPaletteBandGrid(grid, params.recipe)};
-      paletteBandGrids.set(grid, entry);
-    }
-    return entry.grid;
-  }
-
-  // True if the reprojected grid has room for every source pixel in view, so that
-  // sampling it without interpolation gives back the raster's own pixels. This is
-  // the zoomed-in case: reprojecting a raster to fewer pixels than it has needs
-  // interpolation to avoid dropping data.
-  function outputHasSourcePixels(grid, bbox, sourceCRS, displayCRS, size) {
-    var sourceSize = getSourcePixelsInView(grid, bbox, sourceCRS, displayCRS);
-    return !!sourceSize && previewHasSourcePixels(
-      size.width, size.height, sourceSize.width, sourceSize.height);
-  }
-
-  // Estimates how many of the raster's pixels a view covers, by taking the part
-  // of the source grid that the view maps back onto. Returns null if the view
-  // does not map back (e.g. it includes coordinates outside the projection).
-  function getSourcePixelsInView(grid, bbox, sourceCRS, displayCRS) {
-    var transform = internal.getProjTransform2(displayCRS, sourceCRS);
-    var xx = [bbox[0], (bbox[0] + bbox[2]) / 2, bbox[2]];
-    var yy = [bbox[1], (bbox[1] + bbox[3]) / 2, bbox[3]];
-    var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
-    var p;
-    if (!transform) return null;
-    for (var i = 0; i < xx.length; i++) {
-      for (var j = 0; j < yy.length; j++) {
-        p = transform(xx[i], yy[j]);
-        if (!p || !isFinite(p[0]) || !isFinite(p[1])) continue;
-        if (p[0] < xmin) xmin = p[0];
-        if (p[0] > xmax) xmax = p[0];
-        if (p[1] < ymin) ymin = p[1];
-        if (p[1] > ymax) ymax = p[1];
-      }
-    }
-    if (!(xmax > xmin) || !(ymax > ymin)) return null;
-    return {
-      width: (xmax - xmin) / (grid.bbox[2] - grid.bbox[0]) * grid.width,
-      height: (ymax - ymin) / (grid.bbox[3] - grid.bbox[1]) * grid.height
-    };
-  }
-
-  function getPreviewSize(ext, grid) {
-    var pixelRatio = GUI.getPixelRatio();
-    var t = ext.getTransform(pixelRatio);
-    var mapBbox = ext.getBounds().toArray();
-    var p1 = t.transform(mapBbox[0], mapBbox[3]);
-    var p2 = t.transform(mapBbox[2], mapBbox[1]);
-    var width = Math.max(1, Math.round(Math.abs(p2[0] - p1[0])));
-    var height = Math.max(1, Math.round(Math.abs(p2[1] - p1[1])));
-    var scale = Math.min(1, Math.sqrt(MAX_REPROJECTED_PREVIEW_PIXELS / (width * height)));
-    width = Math.min(grid.width, Math.max(1, Math.round(width * scale)));
-    height = Math.min(grid.height, Math.max(1, Math.round(height * scale)));
-    return {width: width, height: height};
-  }
-
-  function getRasterReprojectedPreviewKey(layer, bbox, size, sourceCRS, displayCRS, recipe, sourcePixels) {
-    return [
-      size.width,
-      size.height,
-      sourcePixels,
-      bbox.join(','),
-      internal.crsToProj4(sourceCRS),
-      internal.crsToProj4(displayCRS),
-      recipe.type,
-      recipe.scaling,
-      recipe.scaleRange && recipe.scaleRange.join(','),
-      recipe.percentileRange && recipe.percentileRange.join(','),
-      internal.getRasterPaletteKey(recipe.palette),
-      getRasterReprojectionSampleMethod(sourcePixels, recipe),
-      layer.raster && layer.raster.grid && layer.raster.grid.samples && layer.raster.grid.samples.length
-    ].join('|');
-  }
-
-  function rasterReprojectedCacheEntryMatches(entry, params) {
-    return entry.key == params.key && rasterReprojectedCacheSourceMatches(entry, params);
-  }
-
-  function rasterReprojectedCacheSourceMatches(entry, params) {
-    return entry.grid == params.grid && entry.samples == params.grid.samples;
-  }
-
-  function getRasterReprojectedCacheEntry(params, entry) {
-    entry.key = params.key;
-    entry.grid = params.grid;
-    entry.samples = params.grid.samples;
-    return entry;
-  }
-
-  function applyCoverageMask(preview, coverage) {
-    var pixels = preview && preview.pixels;
-    if (!pixels || !coverage) return;
-    for (var i = 0; i < coverage.length; i++) {
-      if (!coverage[i]) pixels[i * 4 + 3] = 0;
-    }
-  }
-
-  // Categories are never interpolated, which would give the codes of other
-  // categories
-  function getRasterReprojectionSampleMethod(sourcePixels, recipe) {
-    var vars = GUI.getUrlVars();
-    var val = vars['raster-bilinear'] ?? vars.raster_bilinear;
-    if (val === false || val == '0') return 'nearest';
-    if (internal.rasterPaletteIsCategorical(recipe && recipe.palette)) return 'nearest';
-    // Interpolating between pixels when there is room for all of them would blur
-    // the data away for nothing.
-    return sourcePixels ? 'nearest' : 'bilinear';
-  }
-
-  function logRasterReprojectionTiming(params, timing) {
-    if (!rasterDebugIsOn()) return;
-    console.log([
-      'Raster reprojection preview:',
-      params.width + 'x' + params.height,
-      'mesh=' + formatMs(timing.meshMs),
-      'rasterize=' + formatMs(timing.rasterizeMs),
-      'render=' + formatMs(timing.renderMs),
-      'total=' + formatMs((timing.meshMs || 0) + (timing.rasterizeMs || 0) + (timing.renderMs || 0)) + ',',
-      'vertices=' + timing.meshVertices,
-      'sampling=' + params.sampleMethod
-    ].join(' '));
-  }
-
-  function rasterDebugIsOn() {
-    var vars = GUI.getUrlVars();
-    return vars['raster-debug'] === true || vars['raster-debug'] == '1' || vars.raster_debug === true || vars.raster_debug == '1';
-  }
-
-  function formatMs(ms) {
-    return Math.round((ms || 0) * 10) / 10 + 'ms';
-  }
-
-  function getTimer() {
-    return typeof performance != 'undefined' && performance.now ? performance.now() : Date.now();
-  }
-
   var hatches = {}; // cached patterns
 
   function getCanvasFillEffect(ctx, shp, arcs, ext, style) {
@@ -46329,9 +47078,8 @@
       bbox = preview && preview.bbox;
       sourcePixels = preview && preview.sourcePixels;
       if (!preview) {
-        // The whole-raster preview made at import time, which is scaled down if
-        // the raster is large.
-        preview = raster && internal.getRasterPreview(raster);
+        // The whole-raster preview, which is scaled down if the raster is large
+        preview = raster && getRasterPreview(raster);
         bbox = raster && internal.getRasterBBox(raster);
         grid = raster && internal.getRasterGrid(raster);
         sourcePixels = !!(preview && grid) && previewHasSourcePixels(
@@ -50827,12 +51575,21 @@
       };
     }
 
+    // A layer being blended by the hillshade panel is shown even if it is
+    // hidden, as the active layer is
     function layerIsInView(lyr, dataset, view) {
+      var shown = isActiveLayer(lyr) || layerHasBlendPreview(lyr);
       if (view.members.size > 0) {
-        return view.members.has(lyr) && (isActiveLayer(lyr) || !lyr.frame_hidden);
+        return view.members.has(lyr) && (shown || !lyr.frame_hidden);
       }
       if (view.framed.has(dataset)) return false;
-      return isActiveLayer(lyr) || !!lyr.pinned;
+      return shown || !!lyr.pinned;
+    }
+
+    // The unframed layers count as a frame of their own
+    function layerIsInOtherFrame(lyr, dataset, view) {
+      if (view.members.size > 0) return !view.members.has(lyr);
+      return view.framed.has(dataset);
     }
 
     function isTableView() {
@@ -50878,11 +51635,19 @@
       });
     }
 
+    // The images of rasters in other frames are released, to be made again if
+    // they are shown (see gui-raster-previews.mjs). A raster hidden in this
+    // frame keeps them, so it can be shown again without a wait.
     function updateVisibleMapLayers() {
       var layers = [];
       var view = getMapView();
       model.getLayers().forEach(function(o) {
-        if (!layerIsInView(o.layer, o.dataset, view)) return;
+        if (!layerIsInView(o.layer, o.dataset, view)) {
+          if (o.layer.raster && layerIsInOtherFrame(o.layer, o.dataset, view)) {
+            releaseRasterLayerPreviews(o.layer);
+          }
+          return;
+        }
         if (isActiveLayer(o.layer)) {
           layers.push(_activeLyr);
         } else if (!isTableView()) {

@@ -618,7 +618,9 @@
   // sun too. Slopes facing away from the sun have little of either to lose, and
   // terrain in shadow keeps the light of the sky, which @ambient lowers in
   // valleys. Blocking only the sun's light left the terrain in shadow lit from
-  // the side of the sun, so it didn't read as shadow.
+  // the side of the sun, so it didn't read as shadow. Only a positive tilt is
+  // blocked: the negative tilt of a slope facing away from the sun is light it
+  // doesn't get, and scaling it down made those slopes lighter in shadow.
   // Pixels outside @mask see the whole sky, as flat open ground does, and so do
   // all pixels if @sky is null; in shadow they lose @strength of the sun's
   // light. Written to @shade.
@@ -635,7 +637,7 @@
     var tiltEast = SKY_TILT * Math.sin(azimuth * Math.PI / 180);
     var tiltNorth = SKY_TILT * Math.cos(azimuth * Math.PI / 180);
     var sun = (1 - SKY_SHARE) * (sunScale > 0 ? sunScale : 1);
-    var open, east, north, lit;
+    var open, east, north, lit, tilt;
     if (sky) {
       open = sky.sky;
       east = sky.skyEast;
@@ -643,12 +645,13 @@
     }
     for (var i = 0; i < shade.length; i++) {
       lit = shadow && shadow[i] > 0 ? 1 - strength * shadow[i] : 1;
-      if (mask && !mask[i]) {
+      if (mask && !mask[i] || !sky) {
         shade[i] = sun * shade[i] * lit + SKY_SHARE;
         continue;
       }
-      shade[i] = sun * shade[i] * lit + SKY_SHARE * (sky ?
-        Math.max(0, Math.pow(Math.min(1, open[i]), power) + lit * (tiltEast * east[i] + tiltNorth * north[i])) : 1);
+      tilt = tiltEast * east[i] + tiltNorth * north[i];
+      if (tilt > 0) tilt *= lit;
+      shade[i] = sun * shade[i] * lit + SKY_SHARE * Math.max(0, Math.pow(Math.min(1, open[i]), power) + tilt);
     }
     return shade;
   }
@@ -1039,7 +1042,9 @@
   // interpolated where the light crosses them between pixels. Shadows are then
   // spread sideways (see spreadShadowsAcross()).
   // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
-  function computeCastShadows(elev, valid, width, height, cellWidths, cellHeights, azimuth, lengthRatio, exaggeration) {
+  // @discWidth optional, the half-width of the sun's disc across the light, in
+  //   degrees, if wider than it is high (see getShadowDiscWidth())
+  function computeCastShadows(elev, valid, width, height, cellWidths, cellHeights, azimuth, lengthRatio, exaggeration, discWidth) {
     var n = width * height;
     var out = new Float32Array(n);
     // the distance to the terrain casting the shadow that was kept
@@ -1049,10 +1054,27 @@
     var tx = -Math.sin(a), ty = Math.cos(a);
     var tanMid = 1 / lengthRatio;
     var mid = Math.atan(tanMid), disc = SHADOW_DISC_RADIUS * Math.PI / 180;
+    var across = Math.max(disc, (discWidth || 0) * Math.PI / 180);
     var tanLow = Math.max(tanMid * SHADOW_MIN_LOW, Math.tan(mid - disc));
     // short of vertical, for a sun near the zenith
+    var maxTan = Math.tan(Math.PI / 2 * 0.999);
     var tanHigh = Math.tan(Math.min(mid + disc, Math.PI / 2 * 0.999));
     var zf = exaggeration > 0 ? exaggeration : 1;
+    var t = Math.min(Math.tan(across), MAX_SHADOW_SPREAD);
+    // under a disc wider than it is high, shadows fade evenly with the distance
+    // to the terrain that casts them, as they spread across the light; faded
+    // by the tangent of its height, a fade that starts near the terrain was
+    // almost all light
+    var byDistance = across > disc;
+    if (byDistance) {
+      // the height of a disc wider than it is high: at their ends, shadows
+      // fade along the light over as much as they spread across it there, from
+      // (1 + t) * (1 - 2t) to (1 + t) times their length (from the terrain
+      // that casts them if t >= 0.5), at least as much as with the round disc
+      tanLow = Math.min(tanLow, tanMid / (1 + t));
+      tanHigh = Math.max(tanHigh, t < 0.5 ? Math.min(maxTan, tanMid / ((1 + t) * (1 - 2 * t))) : maxTan);
+    }
+    var cotLow = 1 / tanLow, cotSpan = cotLow - 1 / tanHigh;
     var byColumns = Math.abs(tx) >= Math.abs(ty);
     var lines = byColumns ? width : height;
     var len = byColumns ? height : width;
@@ -1101,8 +1123,13 @@
         cDL[j] = dL;
         cSH[j] = hH;
         cDH[j] = dH;
-        lo = dL > 0 ? (hL - z) / (dL * span) : 0;
-        hi = dH > 0 ? 1 + (hH - z) / (dH * span) : 0;
+        if (byDistance) {
+          lo = dL > 0 ? (cotLow - dL / (hL - z + tanLow * dL)) / cotSpan : 0;
+          hi = dH > 0 ? (cotLow - dH / (hH - z + tanHigh * dH)) / cotSpan : 0;
+        } else {
+          lo = dL > 0 ? (hL - z) / (dL * span) : 0;
+          hi = dH > 0 ? 1 + (hH - z) / (dH * span) : 0;
+        }
         if (hi > lo) {
           out[i] = Math.min(1, hi);
           dist[i] = dH;
@@ -1116,63 +1143,181 @@
       tmp = pSH; pSH = cSH; cSH = tmp;
       tmp = pDH; pDH = cDH; cDH = tmp;
     }
-    return spreadShadowsAcross(out, dist, valid, width, height, cellWidths, cellHeights,
-      byColumns, shift, Math.tan(disc));
+    return spreadShadowsAcross(out, dist, valid, width, height, cellWidths, cellHeights, tx, ty, t);
   }
 
   // Spreads shadows sideways, as the sun's disc does. Each shadowed pixel
-  // spreads its shadow along its line (a column or row of the sweep, across
-  // the light) with a tent of half-width @spread times the distance to the
+  // spreads its shadow along its line, straight across the light: a staircase
+  // of pixels, one per column (or row), so that values are not resampled.
+  // Spread down columns (or rows), as the sweep runs, shadows under a light
+  // from a diagonal were spread at an angle to it, and lines spread very
+  // differently from their neighbors left streaks along the columns. Each
+  // pixel's tent has a half-width of @spread times the distance to the
   // terrain that casts it. The total amount of shadow is kept, apart from what
   // would fall on invalid pixels and what goes past full shadow. A pixel whose
   // shadow comes from far away spreads it widely, but its neighbors may be in
   // full shadow from nearby terrain and spread nothing back, which left light
   // streaks through full shadow, so each pixel is also given the average of
-  // its neighbors under its own tent, if that is darker.
-  function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cellHeights, byColumns, shift, spread) {
+  // its neighbors under a tent, if that is darker. The tent's half-width is
+  // the average of those of the tents spread over the pixel, weighted as they
+  // are spread: with each pixel's own tent, neighbors whose shadows came from
+  // terrain at very different distances got very different averages, which
+  // left streaks along the light under a wide disc (see getShadowDiscWidth()).
+  // A tent's weights are linear on each side of its center, so a line's tents
+  // are added up as differences of their coefficients (out = c + l * j), and
+  // gathered from running sums, which keeps the time per pixel the same
+  // however wide the tents are.
+  // @tx, @ty the direction the light travels, in pixels, y down
+  function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cellHeights, tx, ty, spread) {
     var out = new Float32Array(shadow.length);
-    var gathered = new Float32Array(shadow.length);
-    var lines = byColumns ? width : height;
-    var len = byColumns ? height : width;
-    var line, j, m, i, k, x, y, cw, ch, r, lo, hi, sum, wt, v, g, gw;
-    for (line = 0; line < lines; line++) {
+    // the direction across the light, in pixels, for the cell shape of the
+    // middle row
+    var cw0 = cellWidths[height >> 1], ch0 = cellHeights[height >> 1];
+    var ax = -ty * ch0 / cw0, ay = tx * cw0 / ch0;
+    // lines advance one column (or row) per step, and shift by the rounded
+    // multiple of the slope across them
+    var byRows = Math.abs(ax) >= Math.abs(ay);
+    var steps = byRows ? width : height, across = byRows ? height : width;
+    var slope = byRows ? ay / ax : ax / ay;
+    var offsets = new Int32Array(steps);
+    var minOffset = 0, maxOffset = 0;
+    var len = steps;
+    var lineIndex = new Int32Array(len), lineRow = new Int32Array(len);
+    // differences of the coefficients of the tents, and of their number, which
+    // keeps the rounding of the sums from leaving shadow outside every tent
+    var dc = new Float64Array(len + 1), dl = new Float64Array(len + 1), dn = new Int32Array(len + 1);
+    // running sums along the line of the shadow, the shadow times the position,
+    // valid pixels, and their positions
+    var ps = new Float64Array(len + 1), psj = new Float64Array(len + 1);
+    var pv = new Float64Array(len + 1), pvj = new Float64Array(len + 1);
+    // the same for the tents' weights (wc, wl), unscaled, and their weights
+    // times their half-widths (rc, rl)
+    var dwc = new Float64Array(len + 1), dwl = new Float64Array(len + 1);
+    var drc = new Float64Array(len + 1), drl = new Float64Array(len + 1);
+    // the line's shadows, the half-widths of their tents, and valid pixels
+    var lineShadow = new Float64Array(len), lineRadius = new Float64Array(len), lineValid = new Uint8Array(len);
+    // per row, the tents' half-widths in pixels along the line per unit of
+    // distance to the terrain casting the shadow (one over the length of an
+    // average step along the line)
+    var rowScale = new Float64Array(height);
+    var line, j, i, k, y, cw, ch, r, q, lo, hi, sum, v, ok, cc, ll, nn, wc, wl, rc, rl, val, shaded;
+    for (y = 0; y < height; y++) {
+      cw = cellWidths[y];
+      ch = cellHeights[y];
+      rowScale[y] = spread / (byRows ? Math.sqrt(cw * cw + slope * slope * ch * ch) :
+        Math.sqrt(ch * ch + slope * slope * cw * cw));
+    }
+    for (k = 0; k < steps; k++) {
+      offsets[k] = Math.round(k * slope);
+      if (offsets[k] < minOffset) minOffset = offsets[k];
+      if (offsets[k] > maxOffset) maxOffset = offsets[k];
+    }
+    for (line = -maxOffset; line < across - minOffset; line++) {
+      shaded = false;
+      // the line's pixels, in order
+      len = 0;
+      for (k = 0; k < steps; k++) {
+        j = line + offsets[k];
+        if (j < 0 || j >= across) continue;
+        lineIndex[len] = byRows ? j * width + k : k * width + j;
+        lineRow[len++] = byRows ? j : k;
+      }
       for (j = 0; j < len; j++) {
-        x = byColumns ? line : j;
-        y = byColumns ? j : line;
-        i = y * width + x;
-        v = shadow[i];
+        i = lineIndex[j];
+        ok = !valid || valid[i] ? 1 : 0;
+        v = ok ? shadow[i] : 0;
+        if (v > 0) shaded = true;
+        lineValid[j] = ok;
+        lineShadow[j] = v;
+        lineRadius[j] = v > 0 ? dist[i] * rowScale[lineRow[j]] : 0;
+        ps[j + 1] = ps[j] + v;
+        psj[j + 1] = psj[j] + v * j;
+        pv[j + 1] = pv[j] + ok;
+        pvj[j + 1] = pvj[j] + ok * j;
+      }
+      if (!shaded) continue;
+      for (j = 0; j < len; j++) {
+        v = lineShadow[j];
         if (!(v > 0)) continue;
-        cw = cellWidths[y];
-        ch = cellHeights[y];
-        // pixels along the line, across the light (cw * ch / step is the
-        // distance across the light from one pixel of the line to the next)
-        r = spread * dist[i] * (byColumns ? Math.sqrt(cw * cw + shift * shift * ch * ch) :
-          Math.sqrt(ch * ch + shift * shift * cw * cw)) / (cw * ch);
+        r = lineRadius[j];
         if (r < 0.5) {
-          out[i] += v;
+          dc[j] += v;
+          dc[j + 1] -= v;
+          dn[j]++;
+          dn[j + 1]--;
+          dwc[j] += 1;
+          dwc[j + 1] -= 1;
           continue;
         }
-        lo = Math.max(0, Math.ceil(j - r));
-        hi = Math.min(len - 1, Math.floor(j + r));
-        sum = 0;
-        for (m = lo; m <= hi; m++) sum += 1 - Math.abs(m - j) / (r + 1);
-        g = gw = 0;
-        for (m = lo; m <= hi; m++) {
-          wt = (1 - Math.abs(m - j) / (r + 1)) / sum;
-          k = byColumns ? m * width + line : line * width + m;
-          if (valid && !valid[k]) continue;
-          out[k] += v * wt;
-          g += shadow[k] * wt;
-          gw += wt;
-        }
-        gathered[i] = g / gw;
+        // weights 1 - |m - j| * q, from lo to hi
+        q = 1 / (r + 1);
+        lo = j - Math.min(j, Math.floor(r));
+        hi = j + Math.min(len - 1 - j, Math.floor(r));
+        sum = hi - lo + 1 - q * (triangle(j - lo) + triangle(hi - j));
+        addTent(dc, dl, v / sum, q, lo, j, hi);
+        addTent(dwc, dwl, 1, q, lo, j, hi);
+        addTent(drc, drl, r, q, lo, j, hi);
+        dn[lo]++;
+        dn[hi + 1]--;
       }
-    }
-    for (i = 0; i < out.length; i++) {
-      if (out[i] < gathered[i]) out[i] = gathered[i];
-      if (out[i] > 1) out[i] = 1;
+      // the differences are cleared as they are read, for the next line
+      cc = ll = nn = wc = wl = rc = rl = 0;
+      for (j = 0; j < len; j++) {
+        cc += dc[j];
+        ll += dl[j];
+        nn += dn[j];
+        wc += dwc[j];
+        wl += dwl[j];
+        rc += drc[j];
+        rl += drl[j];
+        dc[j] = dl[j] = dn[j] = dwc[j] = dwl[j] = drc[j] = drl[j] = 0;
+        if (nn === 0) {
+          cc = ll = wc = wl = rc = rl = 0;
+          continue;
+        }
+        if (!lineValid[j]) continue;
+        val = cc + ll * j;
+        r = (rc + rl * j) / (wc + wl * j);
+        if (r >= 0.5) val = Math.max(val, gatherUnderTent(ps, psj, pv, pvj, j, r, len));
+        out[lineIndex[j]] = val > 1 ? 1 : val > 0 ? val : 0;
+      }
+      dc[len] = dl[len] = dn[len] = dwc[len] = dwl[len] = drc[len] = drl[len] = 0;
     }
     return out;
+  }
+
+  function triangle(k) {
+    return k * (k + 1) / 2;
+  }
+
+  // Adds a tent of @c * (1 - |m - j| * @q), from @lo to @hi, to the differences
+  // of the coefficients of a line's tents, @dc and @dl (value = c + l * m)
+  function addTent(dc, dl, c, q, lo, j, hi) {
+    var a = c * (1 - q * j), b = c * (1 + q * j);
+    dc[lo] += a;
+    dc[j + 1] += b - a;
+    dc[hi + 1] -= b;
+    dl[lo] += c * q;
+    dl[j + 1] -= 2 * c * q;
+    dl[hi + 1] += c * q;
+  }
+
+  // The average shadow of the valid pixels under a tent of half-width @r
+  // centered on @j (see spreadShadowsAcross())
+  function gatherUnderTent(ps, psj, pv, pvj, j, r, len) {
+    var q = 1 / (r + 1);
+    var lo = j - Math.min(j, Math.floor(r));
+    var hi = j + Math.min(len - 1 - j, Math.floor(r));
+    return tentSum(ps, psj, lo, j, hi, q) / tentSum(pv, pvj, lo, j, hi, q);
+  }
+
+  // The sum of values from @lo to @hi, weighted by a tent centered on @j
+  // (1 - |m - j| * @q), from running sums of the values (@p) and of the values
+  // times their positions (@pj)
+  function tentSum(p, pj, lo, j, hi, q) {
+    var left = j * (p[j + 1] - p[lo]) - (pj[j + 1] - pj[lo]);
+    var right = (pj[hi + 1] - pj[j + 1]) - j * (p[hi + 1] - p[j + 1]);
+    return p[hi + 1] - p[lo] - q * (left + right);
   }
 
   // The radius of the sun's disc, in degrees: about four times the real sun's,
@@ -1183,6 +1328,9 @@
   // on detailed DEMs (the Tetons, 3DEP 1 m at 4.9 m pixels), and widening the
   // sideways spread to four times that to hide thin streaks blurred them more.
   var SHADOW_DISC_RADIUS = 1;
+  // the most a shadow spreads across the light (and fades along it), as a share
+  // of the distance to the terrain casting it
+  var MAX_SHADOW_SPREAD = 0.75;
   // the slope of the lowest edge of the disc, at least this share of the
   // light's, so that a large disc under a low light can't cast endless shadows
   var SHADOW_MIN_LOW = 0.25;
@@ -1695,10 +1843,11 @@
   // arrays, so they can run in workers (see mapshaper-hillshade-worker.mjs), on
   // overlapping tiles of the grid.
   //
-  // A grid, or a tile of one, is {elev, valid, width, height, cellWidths,
+  // A grid, or a tile of one, is {elev, valid, sea, width, height, cellWidths,
   // cellHeights, origin}: Float32Array elevations, an optional Uint8Array of
-  // valid pixels, the ground size of a pixel in each row (in elevation units),
-  // and for a tile, its position {x, y} in the whole grid.
+  // valid pixels, an optional Uint8Array of flattened sea pixels (see
+  // flattenSeaElevations()), the ground size of a pixel in each row (in
+  // elevation units), and for a tile, its position {x, y} in the whole grid.
   // This module imports only pure raster modules, to keep the worker small.
 
   // Experimental lighting parameters, in raster pixels
@@ -1751,10 +1900,19 @@
     out = fps.levels == 2 ?
       twoLevelSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps, s.refinement) :
       featurePreservingSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps);
-    if (s.minElevation != null) {
+    if (grid.sea) {
+      restoreSeaElevations(out, elev, grid.sea);
+    } else if (s.minElevation != null) {
       restoreLowElevations(out, elev, valid, s.minElevation);
     }
     return {elev: out, thresholds: thresholds};
+  }
+
+  // Smoothing spreads land into a flattened sea, which would shade it
+  function restoreSeaElevations(elev, before, sea) {
+    for (var i = 0; i < elev.length; i++) {
+      if (sea[i]) elev[i] = before[i];
+    }
   }
 
   // @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief, @s.ambient
@@ -1764,7 +1922,8 @@
   // @s.style, @s.toneOpts see getHillshadeTones()
   // @s.textureDetail, @s.textureHighlights, @s.textureCurve, @s.textureMaxScale,
   // @s.textureGainSlope
-  // @s.shadows: 0 for off, @s.shadowLength, @s.shadowStrength
+  // @s.shadows: 0 for off, @s.shadowLength, @s.shadowStrength, @s.shadowDiscWidth
+  //   (optional, see getShadowDiscWidth())
   // @grid.texture optional texture field from computeTextureField(), which has a
   //   much longer reach than the rest of shading, so it can be computed on
   //   larger tiles
@@ -1783,7 +1942,7 @@
   // computeTextureField()): @s.textureDetail, @s.textureMaxScale,
   // @s.textureGainSlope, and whether @s.texture is above 0. The shadow field
   // (see computeShadowField()): @s.azimuth, @s.shadowLength, @s.exaggeration,
-  // and whether @s.shadows is above 0. All but the shadow field:
+  // @s.shadowDiscWidth, and whether @s.shadows is above 0. All but the shadow field:
   // @s.minElevation.
   // @s.skipSky optional: leaves out the sky fields, for the hillshade panel
   // Returns {shade, texture, sky, skyEast, skyNorth, shadow}: texture is null
@@ -1809,7 +1968,7 @@
   // min-elevation= gets the shadows of the coast, as flat ground does.
   function computeShadowField(grid, s) {
     return computeCastShadows(grid.elev, grid.valid, grid.width, grid.height,
-      grid.cellWidths, grid.cellHeights, s.azimuth, s.shadowLength, s.exaggeration);
+      grid.cellWidths, grid.cellHeights, s.azimuth, s.shadowLength, s.exaggeration, s.shadowDiscWidth);
   }
 
   // The shade field of computeShadingFields()
@@ -1868,7 +2027,16 @@
 
   // a flattened sea stays flat, rather than shading along the coast
   function getLandMask(grid, s) {
+    if (grid.sea) return getLandOfSeaMask(grid.sea, grid.valid);
     return s.minElevation != null ? getAboveMinimumMask(grid.elev, grid.valid, s.minElevation) : grid.valid;
+  }
+
+  function getLandOfSeaMask(sea, valid) {
+    var mask = new Uint8Array(sea.length);
+    for (var i = 0; i < sea.length; i++) {
+      mask[i] = (!valid || valid[i]) && !sea[i] ? 1 : 0;
+    }
+    return mask;
   }
 
   function getRowCellSizes(grid) {
