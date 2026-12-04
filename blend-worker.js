@@ -29,7 +29,7 @@
   // depthChroma fades in until a shadow has removed this share of a color's
   // lightness, so that faint shadows match unshaded ground
   var DEFAULT_DEPTH_FADE = 0.4;
-  var DEFAULT_EVENNESS_LIGHTNESS = 0.8;
+  var DEFAULT_EVENNESS_LIGHTNESS = 0.9;
 
   var decodeTable = null; // sRGB byte -> linear
   var encodeTable = null; // linear (scaled to ENCODE_SIZE - 1) -> sRGB byte
@@ -76,7 +76,7 @@
   //     depthFade (default 0.4) of the image's lightness);
   //     evenness (0-1) moves the lightness change of shadows and highlights
   //     from stacking's toward the change stacking makes on a color of
-  //     lightness evennessLightness (default 0.8), so that lighter colors get
+  //     lightness evennessLightness (default 0.9), so that lighter colors get
   //     fainter shadows and stronger highlights, and darker colors the
   //     opposite (see getEvenLightness())
   // Where the image is partly or fully transparent, the shading is stacked on
