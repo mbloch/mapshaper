@@ -12,15 +12,15 @@ Difficulty: easy
 
 ### Steps
 
-1. Draw a rectangle over the basemap, project it (`-proj merc`) and click **+ New frame**.
+1. Create a map frame: draw a rectangle over one of the built-in basemaps, project it (`-proj merc`) and click **+ New frame**.
 
 ![A rectangle drawn over the basemap](/docs/images/canyon0.jpg)
 
-2. Load a DEM: `-fetch 3dep-1m`. The DEM is needed both for removing shadows from the imagery and for creating the hillshade.
+2. Load a DEM into the frame: `-fetch 3dep-1m`. The DEM is needed both for removing shadows from the imagery and for creating the hillshade.
 
 ![Elevation data](/docs/images/canyon1.jpg)
 
-3. Load imagery: `-fetch naip`
+3. Load imagery into the frame: `-fetch naip`
 
 ![Aerial imagery](/docs/images/canyon2.jpg)
 
@@ -36,7 +36,7 @@ Difficulty: easy
 
 ![Hillshade](/docs/images/canyon5.jpg)
 
-7. Blend the hillshade with the imagery: choose **blend** from the hillshade layer's menu, and the imagery under **Blend with**. You can also create the hillshade and blend it in one step: choose the imagery under **Blend with** in the **hillshade** panel, and the map shows the blended result as you adjust the hillshade settings.
+7. Blend the hillshade with the imagery: choose **blend** from the hillshade layer's menu, and the layer containing the imagery from the panel that pops up.
 
 ![Imagery blended with the hillshade](/docs/examples/data/canyon6.jpg)
 
