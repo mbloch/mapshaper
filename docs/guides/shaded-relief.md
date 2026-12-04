@@ -197,7 +197,7 @@ Start with a hillshade and a polygon layer in the same map frame (see [create a 
 
 ## Create a hillshade and blend it at the same time
 
-The hillshade panel has a new **Blend with** layer selector, which give you an expanded hillshade panel for creating a hillshade and adjusting the blend settings at the same time, while previewing the blended image. The image below shows relief applied to a hypsometric tint, but the expanded panel works with imagery and styled polygons too.
+The hillshade panel has a new **Blend with** layer selector, which gives you an expanded hillshade panel for creating a hillshade and adjusting the blend settings at the same time, while previewing the blended image. The image below shows relief applied to a hypsometric tint. The expanded panel works with imagery and styled polygons too.
 
 ![The hillshade panel with the Blend with menu, beside a hypsometric-tinted map of Mexico blended with a hillshade that has long cast shadows](/docs/images/shaded-relief-hillshade-blend.jpg)
 
