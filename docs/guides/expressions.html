@@ -95,7 +95,7 @@
   -o out.geojson
 </code></pre>
 <h2 id="quoting-expressions">Quoting expressions</h2>
-<p>An expression containing spaces or special characters needs to be quoted, otherwise mapshaper will interpret the parts as separate arguments and produce a syntax error. Single quotes are the most common style:</p>
+<p>An expression containing spaces or special characters needs to be quoted, otherwise mapshaper will interpret the parts as separate command line arguments and produce a syntax error. Single quotes are the most common style:</p>
 <pre><code class="hljs language-bash">mapshaper data.geojson -filter <span class="hljs-string">&#x27;POPULATION &gt; 1000000&#x27;</span> -o out.geojson
 </code></pre>
 <p>If the expression itself contains single quotes — for example, a string literal — wrap it in double quotes instead, and vice versa:</p>

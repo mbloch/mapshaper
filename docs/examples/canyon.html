@@ -53,15 +53,15 @@
 <p><img src="/docs/examples/data/canyon6.jpg" alt="Finished image"></p>
 <h3 id="steps">Steps</h3>
 <ol>
-<li>Draw a rectangle over the basemap, project it (<code>-proj merc</code>) and click <strong>+ New frame</strong>.</li>
+<li>Create a map frame: draw a rectangle over one of the built-in basemaps, project it (<code>-proj merc</code>) and click <strong>+ New frame</strong>.</li>
 </ol>
 <p><img src="/docs/images/canyon0.jpg" alt="A rectangle drawn over the basemap"></p>
 <ol start="2">
-<li>Load a DEM: <code>-fetch 3dep-1m</code>. The DEM is needed both for removing shadows from the imagery and for creating the hillshade.</li>
+<li>Load a DEM into the frame: <code>-fetch 3dep-1m</code>. The DEM is needed both for removing shadows from the imagery and for creating the hillshade.</li>
 </ol>
 <p><img src="/docs/images/canyon1.jpg" alt="Elevation data"></p>
 <ol start="3">
-<li>Load imagery: <code>-fetch naip</code></li>
+<li>Load imagery into the frame: <code>-fetch naip</code></li>
 </ol>
 <p><img src="/docs/images/canyon2.jpg" alt="Aerial imagery"></p>
 <ol start="4">
@@ -77,7 +77,7 @@
 </ol>
 <p><img src="/docs/images/canyon5.jpg" alt="Hillshade"></p>
 <ol start="7">
-<li>Blend the hillshade with the imagery: choose <strong>blend</strong> from the hillshade layer&#39;s menu, and the imagery under <strong>Blend with</strong>. You can also create the hillshade and blend it in one step: choose the imagery under <strong>Blend with</strong> in the <strong>hillshade</strong> panel, and the map shows the blended result as you adjust the hillshade settings.</li>
+<li>Blend the hillshade with the imagery: choose <strong>blend</strong> from the hillshade layer&#39;s menu, and the layer containing the imagery from the panel that pops up.</li>
 </ol>
 <p><img src="/docs/examples/data/canyon6.jpg" alt="Imagery blended with the hillshade"></p>
 <p>Another style of shaded relief, made with a lower sun angle and cast shadows:</p>

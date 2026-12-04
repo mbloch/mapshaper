@@ -79,7 +79,7 @@ mapshaper data.geojson \
 
 ## Quoting expressions
 
-An expression containing spaces or special characters needs to be quoted, otherwise mapshaper will interpret the parts as separate arguments and produce a syntax error. Single quotes are the most common style:
+An expression containing spaces or special characters needs to be quoted, otherwise mapshaper will interpret the parts as separate command line arguments and produce a syntax error. Single quotes are the most common style:
 
 ```bash
 mapshaper data.geojson -filter 'POPULATION > 1000000' -o out.geojson
