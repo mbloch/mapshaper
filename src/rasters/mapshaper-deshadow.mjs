@@ -18,11 +18,13 @@
 //    of dates), only positions on the sun's path are tried.
 //    A mosaic of images taken at different times gets the sun position of
 //    each region that matches its lighting better than the image's.
-// 2. c is fitted to each band and class of ground (by color, after a first
-//    correction): it's the median, over tiles where the band varies with I,
-//    of the intercept of the band's regression on I over its slope. Shadows
-//    darken forest less than rock or snow (sunlit forest is partly shadowed
-//    by its own trees), so forest has a larger c.
+// 2. c is fitted to each band from the ratios of sunlit to shadowed ground in
+//    tiles (see fitShadowRatios()), or, without shadows large enough to
+//    measure, from the bands' regressions on I across slopes (see
+//    fitDiffuseRatios()); and to each class of ground, by color (see
+//    fitGroundClasses()). Shadows darken forest less than rock or snow
+//    (sunlit forest is partly shadowed by its own trees), so forest has a
+//    larger c.
 
 import { getMessagePortClient, serveMessagePort } from '../utils/mapshaper-worker-messages';
 
@@ -127,6 +129,9 @@ var REGION_MARGIN = 2000;
 var C_TILE = 300;
 var MIN_C_TILE = 32;
 var MAX_C_TILES = 400;
+var MIN_C_FIT = 0.5;
+var MIN_C_SPREAD = 0.05;
+var MIN_C_PIXELS = 64;
 // c is measured from shadowed and sunlit pixels at least this many DEM pixels
 // (or image pixels, if larger) from the edges of shadows, in groups of at
 // least MIN_GROUP_PIXELS, with sunlit pixels lit within FLAT_RANGE of flat
@@ -186,9 +191,6 @@ var NIR_FACTOR = 1.6;
 var MAX_NIR_SHARE = 0.25;
 // the mask's edges are blurred over this distance
 var EDGE_BLUR_RADIUS = 1.2;
-var MIN_C_FIT = 0.5;
-var MIN_C_SPREAD = 0.05;
-var MIN_C_PIXELS = 64;
 // Without shadows large enough to measure c (e.g. in imagery with pixels of
 // tens of meters), c is fitted from the slopes; if fewer than this share of
 // the tiles where a band varies with I give a positive c, the ground is
@@ -228,6 +230,7 @@ var GUIDE_EPSILON = 0.001;
 // many tiles, and classes are blended over CLASS_RADIUS meters
 var GROUND_CLASSES = 6;
 var CLASS_PRIOR = 20;
+var CLASS_RADIUS = 2.4;
 var CLASS_LUMA_WEIGHT = 0.5;
 var CLASS_PRIOR_PIXELS = 1000;
 var CLASS_ROUNDS = 3;
@@ -335,7 +338,6 @@ var RANK_PRIOR = 200;
 var RANK_MAX_RADIUS = 3;
 var RANK_PAIR_DIFF = 0.15; // log luma (see weighRankGains())
 var RANK_PAIR_PRIOR = 20;
-var CLASS_RADIUS = 2.4;
 // meters; the share of the DEM's lighting of sunlit ground that the image
 // shows is measured within this distance (see getLightingResponse())
 var RESPONSE_RADIUS = 100;
@@ -529,17 +531,16 @@ export function isPossibleSun(latitude, azimuth, altitude) {
 // @brightness one value per cell, linear in the light reaching the ground; NaN
 //   to ignore a cell
 // @region {x0, y0, x1, y1}: the cells that have brightness values
-// @start optional sun position to refine, instead of searching all positions
 // @path optional {latitude, declination} or {latitude, declinations: [min,
 //   max]} (degrees): the sun is searched along its path on the image's date
-//   (or dates), instead of at all positions (@start is ignored)
+//   (or dates), instead of at all positions
 // @demPixelSize optional ground size of the DEM's own pixels, in meters
 // Returns {azimuth, altitude, score, shadowScore} (radians; score is
 //   scoreSun()'s correlation, -1 to 1, and shadowScore scoreShadowEdges()'s,
 //   0 to 1); with @path, also {hour, declination} in degrees
-export function fitSunPosition(Z, brightness, w, h, cellW, cellH, region, start, path, demPixelSize) {
-  var levels = getFitLevels(Z, brightness, w, h, cellW, cellH, region, !start, demPixelSize);
-  return path ? fitSunPath(levels, path) : fitFreeSun(levels, start);
+export function fitSunPosition(Z, brightness, w, h, cellW, cellH, region, path, demPixelSize) {
+  var levels = getFitLevels(Z, brightness, w, h, cellW, cellH, region, true, demPixelSize);
+  return runFitSteps(path ? fitPathSun(levels, path) : fitImageSun(levels), levels);
 }
 
 // The levels that the image's sun is fitted on: {fit, coarse, edges,
@@ -632,17 +633,9 @@ function scorePosition(levels, azimuth, altitude, fine) {
   return {total: r > -1 ? r + e : -1, score: r, shadowScore: e};
 }
 
-// @levels see getFitLevels(): with just {fit}, positions are scored by
-//   scoreSun() alone; the coarse levels are searched every 10 degrees, if
-//   there's no @start (see fitImageSun())
-function fitFreeSun(levels, start) {
-  var deg = Math.PI / 180;
-  if (!start) return runFitSteps(fitImageSun(levels), levels);
-  return searchFineSun(levels, {azimuth: start.azimuth / deg, altitude: start.altitude / deg}, 5);
-}
-
-// fitFreeSun() without a start, as a generator of its batches of independent
-// work (see runFitTask())
+// The sun position that best matches, searched every 10 degrees on the coarse
+// levels and refined on the fine ones (see getFitLevels()), as a generator of
+// its batches of independent work (see runFitTask())
 // @grid optional array receiving the grid's positions ({azimuth, altitude}
 //   in degrees), with their scores in each tile (see scoreTiles())
 function* fitImageSun(levels, grid) {
@@ -717,14 +710,8 @@ function getLevelLogBrightness(level) {
 
 // The time of day (hour angle), and the declination within the range of
 // @path.declinations, whose sun position best matches; hours are searched
-// every half hour and refined to about a minute
-// @levels see fitFreeSun()
-function fitSunPath(levels, path) {
-  return runFitSteps(fitPathSun(levels, path), levels);
-}
-
-// fitSunPath() as a generator of its batch of independent work (see
-// runFitTask())
+// every half hour and refined to about a minute; as a generator of its batch
+// of independent work (see runFitTask())
 // @grid see fitImageSun(), with each position's {hour, declination}
 function* fitPathSun(levels, path, grid) {
   var range = getPathRange(path), positions = [], best = null;
@@ -796,7 +783,7 @@ function searchPathSun(levels, path, start, fine, from, to) {
 // from 0 (no more than by chance) to 1 (see COARSE_EDGE_CELLS)
 // @level an edge level (see getFitLevels())
 function scoreShadowEdges(level, azimuth, altitude) {
-  return Math.max(0, 2 * getEdgeBounds(countShadowEdges(level, azimuth, altitude)).lo - 1);
+  return getEdgeScore(countShadowEdges(level, azimuth, altitude));
 }
 
 // The pairs of cells compared by scoreShadowEdges() and how many of them the
@@ -872,7 +859,7 @@ function scoreTiles(levels, azimuth, altitude) {
       darker: new Float32Array(tileR.length)};
   }
   c = countShadowEdges(edges, azimuth, altitude, null, tiles);
-  e = Math.max(0, 2 * getEdgeBounds(c).lo - 1);
+  e = getEdgeScore(c);
   return {total: r + e, score: r, shadowScore: e, tileR: tileR, pairs: c.tilePairs, darker: c.tileDarker};
 }
 
@@ -893,7 +880,7 @@ function sumTileScores(sc, tiles) {
 
 // scorePosition()'s total of sumTileScores()'s sums
 function getSummedTotal(o) {
-  return o.r + Math.max(0, 2 * getEdgeBounds(o).lo - 1);
+  return o.r + getEdgeScore(o);
 }
 
 // How many standard errors more often the shadowed cell is darker in the
@@ -919,16 +906,17 @@ function getEdgeShare(counts) {
   return {f: f, v: p * (1 - p) / n};
 }
 
-// The Wilson score interval (EDGE_SCORE_Z standard errors) of the share of
-// pairs with the darker cell in shadow (see countShadowEdges()): {f, lo, hi};
-// 0 to 1 without pairs
-function getEdgeBounds(counts) {
+// The score of shadow edges (see countShadowEdges()), from the lower bound of
+// the Wilson score interval (EDGE_SCORE_Z standard errors) of the share of
+// pairs with the darker cell in shadow: 0 at or below a share of half (or
+// without pairs), up to 1
+function getEdgeScore(counts) {
   var n = counts.pairs / EDGE_PAIR_REDUNDANCY, z = EDGE_SCORE_Z, z2 = z * z, f, mid, half;
-  if (!(n > 0)) return {f: NaN, lo: 0, hi: 1};
+  if (!(n > 0)) return 0;
   f = counts.darker / counts.pairs;
   mid = (f + z2 / (2 * n)) / (1 + z2 / n);
   half = z * Math.sqrt(f * (1 - f) / n + z2 / (4 * n * n)) / (1 + z2 / n);
-  return {f: f, lo: mid - half, hi: mid + half};
+  return Math.max(0, 2 * (mid - half) - 1);
 }
 
 var PAIR_DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -1000,15 +988,14 @@ function scoreSun(level, azimuth, altitude, tileR) {
     if (tileR) tileR.fill(NaN);
     return -1;
   }
-  var r = level.region, w = level.w, B = level.B, T = level.tile, scored = level.scoredTiles;
+  var r = level.region, w = level.w, T = level.tile, scored = level.scoredTiles;
   var tw = Math.ceil((r.x1 - r.x0) / T), th = Math.ceil((r.y1 - r.y0) / T);
   var nrm = getLevelNormals(level), NX = nrm.x, NY = nrm.y, NZ = nrm.z;
   var P = castTerrainShadow(level.Z, w, level.h, level.cellW, level.cellH,
     {azimuth: azimuth, altitude: altitude}, r);
-  var sx = Math.sin(azimuth) * Math.cos(altitude), sy = Math.cos(azimuth) * Math.cos(altitude);
-  var sz = Math.sin(altitude);
+  var sun = getSunVector(azimuth, altitude), sx = sun[0], sy = sun[1], sz = sun[2];
   var acc = new Float64Array(tw * 7), total = 0, wsum = 0;
-  var tx, ty, x, y, y1, i, k, a, b, n, cov, va, vb, rr;
+  var tx, ty, x, y, y1, i, k, a, b, n, cov, va, vb, rr, B;
   if (level.work) level.work.fit(getRegionCells(r));
   B = getLevelLogBrightness(level);
   for (ty = 0; ty < th; ty++) {
@@ -1295,7 +1282,7 @@ function getTileTotals(sc, tw, th) {
           darker += sc.darker[v * tw + u];
         }
       }
-      out[t] = sc.tileR[t] + Math.max(0, 2 * getEdgeBounds({pairs: pairs, darker: darker}).lo - 1);
+      out[t] = sc.tileR[t] + getEdgeScore({pairs: pairs, darker: darker});
     }
   }
   return out;
@@ -1338,7 +1325,7 @@ function* mergeUnsupportedAreas(regions, cache, sun, base, refit) {
     return k < j ? getAreaSupport(zr, ze, d.a, d.b, ref, edgeBased) : getAreaSupport(zr, ze, d.b, d.a, ref, edgeBased);
   }
   for (;;) {
-    areas = getLabelAreas(labels, tw, th).sort(function(a, b) { return a.length - b.length || a[0] - b[0]; });
+    areas = getLabelAreas(labels, tw).sort(function(a, b) { return a.length - b.length || a[0] - b[0]; });
     areaLabels = new Int32Array(tw * th);
     tasks = [];
     areas.forEach(function(area, a) {
@@ -1397,7 +1384,7 @@ function* mergeUnsupportedAreas(regions, cache, sun, base, refit) {
 //   resolution)
 // @a, @b countShadowEdges() of the area's sun and of the other in the area,
 //   without the cells that the other sun shadows
-// @ref the share of darker pairs of the image's sun (see getEdgeBounds())
+// @ref the share of darker pairs of the image's sun (see countShadowEdges())
 // @edgeBased whether the image's sun was fitted partly by its shadow edges
 export function getAreaSupport(zr, ze, a, b, ref, edgeBased) {
   var ea = getEdgeEvidence(a, ref), eb = getEdgeEvidence(b, ref), strength = -Infinity;
@@ -1469,7 +1456,7 @@ function getMeanScore(arr, tiles) {
 // another, taken at the same azimuth but different altitudes)
 // @refit see runFitTask()
 function* fitAreaSuns(regions, refit) {
-  var tw = regions.tw, th = regions.th, areas = getLabelAreas(regions.labels, tw, th);
+  var tw = regions.tw, th = regions.th, areas = getLabelAreas(regions.labels, tw);
   var areaLabels = new Int32Array(tw * th), suns = [], labels = new Int8Array(tw * th), fits;
   areas.forEach(function(area, a) {
     area.forEach(function(t) { areaLabels[t] = a; });
@@ -1616,7 +1603,7 @@ function getNeighborMeans(arr, tw, th) {
 // Gives each 4-connected area of fewer than @minSize tiles the most common
 // label of the tiles bordering it (smallest areas first)
 export function mergeSmallAreas(labels, tw, th, K, minSize) {
-  var areas = getLabelAreas(labels, tw, th), counts = new Uint32Array(K), i, a, k, best, t, u;
+  var areas = getLabelAreas(labels, tw), counts = new Uint32Array(K), i, a, k, best, t, u;
   areas.sort(function(a, b) { return a.length - b.length; });
   for (i = 0; i < areas.length; i++) {
     a = areas[i];
@@ -1636,7 +1623,7 @@ export function mergeSmallAreas(labels, tw, th, K, minSize) {
 }
 
 // 4-connected areas of tiles with the same label: arrays of tile indexes
-function getLabelAreas(labels, tw, th) {
+function getLabelAreas(labels, tw) {
   var seen = new Uint8Array(labels.length), areas = [], stack, area, t, u, s;
   for (s = 0; s < labels.length; s++) {
     if (seen[s]) continue;
@@ -1718,10 +1705,7 @@ function getCellLighting(terrain, region, demPixelSize, regions, level) {
       {azimuth: sun.azimuth, altitude: alt}, region);
   });
   var near = new Uint8Array(w * h), inNear;
-  var vecs = suns.map(function(sun) {
-    return [Math.sin(sun.azimuth) * Math.cos(sun.altitude), Math.cos(sun.azimuth) * Math.cos(sun.altitude),
-      Math.sin(sun.altitude)];
-  });
+  var vecs = suns.map(function(sun) { return getSunVector(sun.azimuth, sun.altitude); });
   var I = new Float32Array(w * h).fill(NaN), flat = new Float32Array(w * h).fill(NaN);
   var direct = new Float32Array(w * h).fill(NaN);
   var weights = new Float64Array(suns.length);
@@ -1882,7 +1866,7 @@ function* deshadowSteps(image, terrain, nir, pixelSize, demPixelSize, path, prog
     result.failure = 'empty';
     return result;
   }
-  var brightness = getCellMeans(getLinearLumas(lin, N), W, H, terrain, valid);
+  var brightness = getCellMeans(getLinearLumas(lin, N), cells, terrain, valid);
   var levels = getFitLevels(terrain.Z, brightness, terrain.width, terrain.height, terrain.cellWidth,
     terrain.cellHeight, region, !path, demPixelSize);
   var level = levels.fit;
@@ -1938,7 +1922,7 @@ function* deshadowSteps(image, terrain, nir, pixelSize, demPixelSize, path, prog
   if (shadows.masked) {
     for (i = 0; i < N; i++) hardI[i] = (1 - shadows.shadow[i]) * direct[i];
   }
-  all = fitShadowRatios(image, valid, hardI, flat, W, H, null, 1, tile, margin)[0];
+  all = fitShadowRatios(image, valid, hardI, flat, W, H, tile, margin);
   if (!all.c.every(function(c) { return c > 0; })) {
     all = fitDiffuseRatios(lin, valid, hardI, W, H, null, 1, tile)[0];
     byShadows = false;
@@ -2177,7 +2161,7 @@ var PROGRESS = {setup: 0.01, lighting: 0.05, mask: 0.12, casts: 0.17, shadows: 0
   classes: 0.58, sunlit: 0.74, relit: 0.91};
 // The work of fitting the sun along its path (path) or anywhere (free, where
 // each cell of the coarse level is also scored once per position of
-// fitFreeSun()'s grid, FREE_SEARCH_FITS): the image's fit, in units per cell
+// fitImageSun()'s grid, FREE_SEARCH_FITS): the image's fit, in units per cell
 // of the fit level, and if the image may be a mosaic (see fitRegionSuns()),
 // the fits of the candidates and the refits, and the fits of the mosaic's
 // areas, in units per cell of the fit and coarse edge levels. An image that
@@ -2421,12 +2405,6 @@ function rectifyColors(lin, gains, valid, hardI, pixelI, flat, W, H, pixelSize, 
   var src = lin.samples, bands = lin.bands, decode = lin.decode;
   var i, j, b, x, y, tx, ty, l, k, o, y0, y1, cr, cb, u, v, sc, env, x0, x1, gMax;
 
-  function getLinearY(i) {
-    var j = i * bands;
-    return LUMA_WEIGHTS[0] * decode[src[j]] + LUMA_WEIGHTS[1] * decode[src[j + 1]] +
-      LUMA_WEIGHTS[2] * decode[src[j + 2]];
-  }
-
   function makeEnvelope() {
     return {hist: new Float64Array(size), total: new Float64Array(LB), min: new Float64Array(LB),
       nearest: new Int16Array(size)};
@@ -2491,7 +2469,7 @@ function rectifyColors(lin, gains, valid, hardI, pixelI, flat, W, H, pixelSize, 
   near = boxMean(shadow, W, H, margin, shadow);
   for (i = 0; i < N; i++) {
     if (!valid[i] || !(hardI[i] > 0) || near[i] > 0.001 || !(pixelI[i] >= LIT_SHARE * flat[i])) continue;
-    y0 = getLinearY(i);
+    y0 = getLinearLuma(lin, i);
     measure(i);
     if (!(y1 < y0 * BOOSTED_GAIN)) continue;
     hist[(Math.floor(i / W / T) * tw + Math.floor(i % W / T)) * size + k]++;
@@ -2514,7 +2492,7 @@ function rectifyColors(lin, gains, valid, hardI, pixelI, flat, W, H, pixelSize, 
         for (x = x0; x < x1; x++) {
           i = y * W + x;
           if (!valid[i] || !(gains[0][i] === gains[0][i])) continue;
-          y0 = getLinearY(i);
+          y0 = getLinearLuma(lin, i);
           measure(i);
           if (!(y1 >= y0 * BOOSTED_GAIN)) continue;
           env = local.total[l] >= MIN_COLOR_SAMPLES ? local : whole;
@@ -2578,46 +2556,41 @@ function getSunShares(regions, level, light, cells, w, valid, N) {
   return suns.map(function(s, k) { return Object.assign({share: total > 0 ? counts[k] / total : 0}, s); });
 }
 
-// c of each band for each class, from the ratio of sunlit to shadowed values
-// in tiles of @tile pixels: v_lit / v_shadow = (I_lit + c) / c, from medians
-// of pixels at least @margin pixels inside shadows (I = 0) and inside sunlit
-// ground lit like flat ground (I within FLAT_RANGE of it)
+// c of each band, from the ratio of sunlit to shadowed values in tiles of
+// @tile pixels: v_lit / v_shadow = (I_lit + c) / c, from medians of pixels at
+// least @margin pixels inside shadows (I = 0) and inside sunlit ground lit
+// like flat ground (I within FLAT_RANGE of it)
 // @I, @flat I and I of flat ground, of each pixel
-// @labels optional class of each pixel (0 to @K - 1)
-// Returns an array of {c, tiles} for each class (see fitDiffuseRatios())
-export function fitShadowRatios(image, valid, I, flat, W, H, labels, K, tile, margin) {
-  var tiles = getTileMedians(image, valid, I, flat, W, H, labels, K, tile, margin);
-  var nt = tiles.length / K, out = [], ratios, k, t, b, m, med;
-  for (k = 0; k < K; k++) {
-    ratios = [[], [], []];
-    for (t = 0; t < nt; t++) {
-      m = tiles[k * nt + t];
-      if (!m) continue;
-      for (b = 0; b < 3; b++) {
-        med = m.shadow[b] > 0 ? m.lit[b] / m.shadow[b] : 0;
-        if (med > 1) ratios[b].push(m.I / (med - 1));
-      }
+// Returns {c, tiles} (see fitDiffuseRatios())
+export function fitShadowRatios(image, valid, I, flat, W, H, tile, margin) {
+  var tiles = getTileMedians(image, valid, I, flat, W, H, tile, margin);
+  var ratios = [[], [], []], t, b, m, med;
+  for (t = 0; t < tiles.length; t++) {
+    m = tiles[t];
+    if (!m) continue;
+    for (b = 0; b < 3; b++) {
+      med = m.shadow[b] > 0 ? m.lit[b] / m.shadow[b] : 0;
+      if (med > 1) ratios[b].push(m.I / (med - 1));
     }
-    out.push({
-      c: ratios.map(function(arr) { return arr.length > 0 ? getMedian(arr) : NaN; }),
-      tiles: ratios.map(function(arr) { return arr.length; })
-    });
   }
-  return out;
+  return {
+    c: ratios.map(function(arr) { return arr.length > 0 ? getMedian(arr) : NaN; }),
+    tiles: ratios.map(function(arr) { return arr.length; })
+  };
 }
 
-// Medians (linear) of each band in each tile of each class, of shadowed and
-// sunlit pixels (see fitShadowRatios())
-// Returns an array (K x tiles) of {shadow, lit, I} (null for tiles with fewer
-//   than MIN_GROUP_PIXELS of either): I is the mean I of the sunlit pixels
-function getTileMedians(image, valid, I, flat, W, H, labels, K, tile, margin) {
+// Medians (linear) of each band in each tile, of shadowed and sunlit pixels
+// (see fitShadowRatios())
+// Returns an array of {shadow, lit, I} for each tile (null for tiles with
+//   fewer than MIN_GROUP_PIXELS of either): I is the mean I of the sunlit pixels
+function getTileMedians(image, valid, I, flat, W, H, tile, margin) {
   var N = W * H, src = image.samples, bands = image.bands, decode = getDecodeTable();
   var tw = Math.ceil(W / tile), th = Math.ceil(H / tile), nt = tw * th;
   var inShadow = new Float32Array(N), near, hist, isum, x, y, i, g, o, b, k, n, nl, a, out = [];
   for (i = 0; i < N; i++) inShadow[i] = I[i] === 0 ? 1 : 0;
   near = boxMean(inShadow, W, H, margin, inShadow);
-  hist = new Uint32Array(K * nt * 2 * 3 * 256);
-  isum = new Float64Array(K * nt);
+  hist = new Uint32Array(nt * 2 * 3 * 256);
+  isum = new Float64Array(nt);
   for (y = 0; y < H; y++) {
     for (x = 0; x < W; x++) {
       i = y * W + x;
@@ -2630,13 +2603,13 @@ function getTileMedians(image, valid, I, flat, W, H, labels, K, tile, margin) {
       } else {
         continue;
       }
-      k = (labels ? labels[i] : 0) * nt + Math.floor(y / tile) * tw + Math.floor(x / tile);
+      k = Math.floor(y / tile) * tw + Math.floor(x / tile);
       if (g == 1) isum[k] += a;
       o = k * 6 + g * 3;
       for (b = 0; b < 3; b++) hist[(o + b) * 256 + src[i * bands + b]]++;
     }
   }
-  for (k = 0; k < K * nt; k++) {
+  for (k = 0; k < nt; k++) {
     o = k * 6;
     n = countHistogram(hist, o * 256);
     nl = countHistogram(hist, (o + 3) * 256);
@@ -2886,19 +2859,10 @@ export function fitDiffuseRatios(lin, valid, I, W, H, labels, K, tile) {
     out.push({
       c: ratios.map(function(arr) { return arr.length > 0 ? getMedian(arr) : NaN; }),
       tiles: ratios.map(function(arr) { return arr.length; }),
-      correlated: correlated,
-      spread: ratios.map(getLogSpread)
+      correlated: correlated
     });
   }
   return out;
-}
-
-// Robust standard deviation (from the median absolute deviation) of the logs
-// of @arr's values
-function getLogSpread(arr) {
-  if (arr.length < 2) return NaN;
-  var logs = arr.map(Math.log), m = getMedian(logs);
-  return 1.4826 * getMedian(logs.map(function(v) { return Math.abs(v - m); }));
 }
 
 // c of each band for each class, from sunlit ground at least @margin pixels
@@ -2981,12 +2945,12 @@ export function fitGroundClasses(lin, valid, I, flat, all, W, H, margin) {
   ratios = m.map(function() { return all.slice(); });
   for (round = 0; round < CLASS_ROUNDS; round++) {
     hist = new Uint32Array(K * 6 * 256);
-    counts = new Float64Array(K * 2);
+    counts = new Float64Array(K);
     for (i = 0; i < N; i++) {
       if (group[i] < 0) continue;
       k = nearestLitClass(m, ratios, logColor(i, f), I[i], flat[i]);
       for (b = 0; b < 3; b++) hist[((k * 2 + group[i]) * 3 + b) * 256 + src[i * bands + b]]++;
-      counts[k * 2 + group[i]] += group[i] == 1 ? I[i] : 1;
+      if (group[i] == 1) counts[k] += I[i];
     }
     ratios = ratios.map(function(r, k) {
       var n = countHistogram(hist, k * 6 * 256), nl = countHistogram(hist, (k * 6 + 3) * 256);
@@ -2995,7 +2959,7 @@ export function fitGroundClasses(lin, valid, I, flat, all, W, H, margin) {
       all.forEach(function(c, b) {
         var sh = decode[getHistogramMedian(hist, (k * 6 + b) * 256, n)];
         var ratio = sh > 0 ? decode[getHistogramMedian(hist, (k * 6 + 3 + b) * 256, nl)] / sh : 0;
-        var ck = ratio > 1 ? counts[k * 2 + 1] / nl / (ratio - 1) : c;
+        var ck = ratio > 1 ? counts[k] / nl / (ratio - 1) : c;
         logK += LUMA_WEIGHTS[b] * Math.log(ck / c);
       });
       logK = n * logK / (n + CLASS_PRIOR_PIXELS);
@@ -3008,16 +2972,10 @@ export function fitGroundClasses(lin, valid, I, flat, all, W, H, margin) {
   return {labels: labels, ratios: ratios};
 }
 
+// groupIndexes(), with @getValue of each index in place of the index
 function groupValues(group, n, getValue) {
-  var start = new Uint32Array(n + 1), next, values, i, c;
-  for (i = 0; i < group.length; i++) if (group[i] >= 0) start[group[i] + 1]++;
-  for (c = 0; c < n; c++) start[c + 1] += start[c];
-  next = start.slice();
-  values = new Float32Array(start[n]);
-  for (i = 0; i < group.length; i++) {
-    if (group[i] >= 0) values[next[group[i]]++] = getValue(i);
-  }
-  return {values: values, start: start};
+  var g = groupIndexes(group, n);
+  return {values: Float32Array.from(g.values, function(i) { return getValue(i); }), start: g.start};
 }
 
 function groupMedian(groups, c) {
@@ -3088,7 +3046,7 @@ function relightShadows(image, L, valid, mask, pixelSize, sun) {
   // gains are smoothed, as neighboring pixels can be in different classes
   var r = toPixels(CHROMA_RADIUS, pixelSize), mw = boxMean(wt, W, H, r, wt);
   logG.forEach(function(arr) { boxMean(arr, W, H, r, arr); });
-  applyRankGains(logG, mw, rg, L, cls, bare, W, H);
+  applyRankGains(logG, mw, rg, L, cls, bare, W);
   if (mask.small) applySmallShadowGains(logG, mw, alpha, mask.small);
   // the relit values are written over the log gains
   relit = logG;
@@ -3618,12 +3576,8 @@ function measureClassGains(src, bands, L, valid, hard, edge, inner, pairs, W, H,
   var tw = Math.ceil(W / tileSize), th = Math.ceil(H / tileSize);
   var classLog = new Float64Array(K * 3);
   for (k = 0; k < K * 3; k++) classLog[k] = Math.log(classGains[k]);
-  var tileLog = getLocalGains(src, bands, pairs, classOf, K, W, tileSize, tw, th, classLog, TILE_PRIOR);
-  out.tileLog = tileLog;
-  out.tileSize = tileSize;
-  out.tw = tw;
-  out.th = th;
-  return out;
+  return Object.assign(out, {tileLog: getLocalGains(src, bands, pairs, classOf, K, W, tileSize, tw, th, classLog,
+    TILE_PRIOR), tileSize: tileSize, tw: tw, th: th});
 }
 
 // Log gains of each class of shadowed ground in each tile, from the @pairs of
@@ -3636,7 +3590,7 @@ function measureClassGains(src, bands, L, valid, hard, edge, inner, pairs, W, H,
 // Returns a Float32Array of K x tw x th x 3 log gains
 function getLocalGains(src, bands, pairs, classOf, K, W, tileSize, tw, th, classLog, tilePrior) {
   var nt = tw * th, np = pairs.lit.length, keys = new Int32Array(np);
-  var out = new Float32Array(K * nt * 3), p, k, s, t, tx, ty, sx, sy, u, j, m, mn, g, gn, w, lv, sv, nb, base;
+  var out = new Float32Array(K * nt * 3), p, k, s, t, tx, ty, sx, sy, u, j, m, mn, g, gn, w, nb, base;
   for (p = 0; p < np; p++) {
     keys[p] = classOf[p] < 0 ? -1 : classOf[p] * nt + getTileIndex(pairs.shadow[p], W, tileSize, tw);
   }
@@ -3686,12 +3640,19 @@ function getTileIndex(i, W, tileSize, tw) {
 
 // A class's log gain at a pixel, interpolated between the tiles' centers
 function getTileLogGain(classes, s, x, y, k) {
-  var T = classes.tileSize, tw = classes.tw, th = classes.th, base = s * tw * th;
-  var fx = Math.max(0, Math.min(tw - 1, x / T - 0.5)), fy = Math.max(0, Math.min(th - 1, y / T - 0.5));
-  var x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(tw - 1, x0 + 1), y1 = Math.min(th - 1, y0 + 1);
-  var ax = fx - x0, ay = fy - y0, v = classes.tileLog;
-  function at(tx, ty) { return v[(base + ty * tw + tx) * 3 + k]; }
-  return (at(x0, y0) * (1 - ax) + at(x1, y0) * ax) * (1 - ay) + (at(x0, y1) * (1 - ax) + at(x1, y1) * ax) * ay;
+  var tw = classes.tw, th = classes.th;
+  return interpolateCells(classes.tileLog, tw, th, classes.tileSize, x, y, 3, s * tw * th * 3 + k);
+}
+
+// The value at pixel (@x, @y) of a grid of @gw x @gh cells of @T pixels,
+// interpolated (bilinear) between the cells' centers; a cell's value is at
+// grid[(cell row * @gw + cell column) * @stride + @offset]
+function interpolateCells(grid, gw, gh, T, x, y, stride, offset) {
+  var fx = Math.max(0, Math.min(gw - 1, x / T - 0.5)), fy = Math.max(0, Math.min(gh - 1, y / T - 0.5));
+  var x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(gw - 1, x0 + 1), y1 = Math.min(gh - 1, y0 + 1);
+  var ax = fx - x0, ay = fy - y0;
+  return (grid[(y0 * gw + x0) * stride + offset] * (1 - ax) + grid[(y0 * gw + x1) * stride + offset] * ax) *
+    (1 - ay) + (grid[(y1 * gw + x0) * stride + offset] * (1 - ax) + grid[(y1 * gw + x1) * stride + offset] * ax) * ay;
 }
 
 // Pixel color features for classifying ground: two log chromaticities, and
@@ -3703,9 +3664,6 @@ function getColorFeatures(src, bands, L, i, out) {
   out[2] = CLASS_LUMA_WEIGHT * Math.log(L[i] + 1);
   return out;
 }
-
-
-
 
 // Luma halfway between the shadows' cores and the pixels outside them, near
 // the DEM's shadows (medians)
@@ -3821,21 +3779,8 @@ function getBareShare(src, bands, valid, hard, gap, near, W, H, pixelSize) {
     }
   }
   fillEmptyCells(share, gw, gh, 0);
-  var out = new Float32Array(N), x, y, fx, fy, x0, y0, x1, y1, ax, ay;
-  for (i = 0; i < N; i++) {
-    x = i % W;
-    y = Math.floor(i / W);
-    fx = Math.max(0, Math.min(gw - 1, x / cell - 0.5));
-    fy = Math.max(0, Math.min(gh - 1, y / cell - 0.5));
-    x0 = Math.floor(fx);
-    y0 = Math.floor(fy);
-    x1 = Math.min(gw - 1, x0 + 1);
-    y1 = Math.min(gh - 1, y0 + 1);
-    ax = fx - x0;
-    ay = fy - y0;
-    out[i] = (share[y0 * gw + x0] * (1 - ax) + share[y0 * gw + x1] * ax) * (1 - ay) +
-      (share[y1 * gw + x0] * (1 - ax) + share[y1 * gw + x1] * ax) * ay;
-  }
+  var out = new Float32Array(N);
+  for (i = 0; i < N; i++) out[i] = interpolateCells(share, gw, gh, cell, i % W, Math.floor(i / W), 1, 0);
   return out;
 }
 
@@ -4013,7 +3958,7 @@ function getSliceMean(src, bands, ids, a, b, k) {
 // by the tiles' weights and the pixel's share of bare ground nearby (@bare):
 // shadowed forest is darker than the sunlit ground around it is likely to
 // be, e.g. clearings
-function applyRankGains(logG, mw, rg, L, cls, bare, W, H) {
+function applyRankGains(logG, mw, rg, L, cls, bare, W) {
   var T = rg.tileSize, tw = rg.tw, th = rg.th, B = RANK_BINS, q = [0, 0, 0];
   var i, k, x, y, fx, fy, x0, y0, ax, ay, corners, c, t, wt, w, j, u, base, sum;
   for (i = 0; i < L.length; i++) {
@@ -4443,21 +4388,15 @@ function getPixelCells(terrain, W, H) {
   return out;
 }
 
-// Mean of each terrain cell's pixel values; NaN outside the image
-// @valid optional: pixels to include
-function getCellMeans(values, W, H, terrain, valid) {
-  var tw = terrain.width, f = terrain.factor;
+// Mean of each terrain cell's valid pixel values; NaN outside the image
+// @cells see getPixelCells()
+function getCellMeans(values, cells, terrain, valid) {
   var sum = new Float64Array(terrain.width * terrain.height), count = new Uint32Array(sum.length);
-  var out = new Float32Array(sum.length).fill(NaN);
-  var x, y, i, j;
-  for (y = 0; y < H; y++) {
-    for (x = 0; x < W; x++) {
-      i = y * W + x;
-      if (valid && !valid[i]) continue;
-      j = (terrain.y0 + Math.floor(y / f)) * tw + terrain.x0 + Math.floor(x / f);
-      sum[j] += values[i];
-      count[j]++;
-    }
+  var out = new Float32Array(sum.length).fill(NaN), i, j;
+  for (i = 0; i < cells.length; i++) {
+    if (!valid[i]) continue;
+    sum[cells[i]] += values[i];
+    count[cells[i]]++;
   }
   for (j = 0; j < out.length; j++) if (count[j] > 0) out[j] = sum[j] / count[j];
   return out;
@@ -4483,23 +4422,23 @@ function softenShadows(shadow, direct, W, H, r) {
 // @imageShadows optional 'on' to use the mask whatever its size (see
 //   MAX_MASK_RATIO), or 'off' to use the DEM's shadows
 // @despeckle, @demSpacing, @lighting see addSmallShadows()
-// Returns {shadow, masked, count, ratio, mask, sun}: masked is true if the
+// Returns {masked, ratio, shadow, count, mask, sun}: masked is true if the
 //   shadows are from the mask (see getShadowMask()), cast by @sun; ratio is
-//   the mask's size over the DEM's shadows'
+//   the mask's size over the DEM's shadows'; shadow, count, mask and sun are
+//   only returned with the mask
 function getPixelShadows(image, nir, valid, predicted, nearShadows, cells, terrain, region, regions,
     W, H, pixelSize, demPixelSize, progress, balanced, imageShadows, despeckle, demSpacing, lighting) {
   var N = W * H, L = getLuma(image.samples, image.bands, N);
   var band = Math.max(MIN_BAND, demPixelSize * BAND_DEM_PIXELS);
-  var shadow = new Float32Array(N), stretch = 1, mask, n, i, maskSun, dark, lowered;
+  var stretch = 1, mask, n, i, maskSun, dark, lowered;
   for (i = 0, n = 0; i < N; i++) if (predicted[i] && valid[i]) n++;
   if (imageShadows == 'off') {
-    for (i = 0; i < N; i++) shadow[i] = predicted[i];
     progress(PROGRESS.mask);
-    return {shadow: shadow, masked: false, count: n, ratio: 0};
+    return {masked: false, ratio: 0};
   }
   if (regions.suns.length == 1 && n > 0) {
     dark = thresholdPixels(L, valid, getShadowMidpoint(L, valid, predicted));
-    maskSun = lowerSunAltitude(terrain.Z, getCellMeans(dark, W, H, terrain, valid),
+    maskSun = lowerSunAltitude(terrain.Z, getCellMeans(dark, cells, terrain, valid),
       terrain.width, terrain.height, terrain.cellWidth, terrain.cellHeight, region, regions.suns[0]);
     lowered = getPixelValues(castTerrainShadow(terrain.Z, terrain.width, terrain.height,
       terrain.cellWidth, terrain.cellHeight, maskSun, region), cells, Uint8Array);
@@ -4515,12 +4454,10 @@ function getPixelShadows(image, nir, valid, predicted, nearShadows, cells, terra
     addSmallShadows(mask, image, valid, nearShadows, W, H, pixelSize, demPixelSize, despeckle,
       despeckle ? getSteepness(terrain, cells, demPixelSize) : null, demSpacing, lighting);
     mask.signature = null;
-    for (i = 0; i < N; i++) shadow[i] = mask.hard[i];
-    return {shadow: shadow, masked: true, count: mask.count, ratio: mask.count / n, mask: mask,
-      sun: maskSun || regions.suns[0]};
+    return {shadow: Float32Array.from(mask.hard), masked: true, count: mask.count, ratio: mask.count / n,
+      mask: mask, sun: maskSun || regions.suns[0]};
   }
-  for (i = 0; i < N; i++) shadow[i] = predicted[i];
-  return {shadow: shadow, masked: false, count: n, ratio: mask ? mask.count / Math.max(1, n) : 0};
+  return {masked: false, ratio: mask ? mask.count / n : 0};
 }
 
 // The mean slope (degrees) of the terrain within SMALL_SHADOW_REF DEM cells of
@@ -4568,17 +4505,13 @@ export function addSignatureShadows(mask, image, valid, predicted, cells, terrai
   var N = W * H, hard = mask.hard, d = 3, shadows = getShadowCache(terrain, region);
   var plausible = getPixelValues(getPlausibleShadows(terrain, region, suns, shadows), cells, Uint8Array);
   if (progress) progress(PROGRESS.casts);
-  var agreed = new Float32Array(N), pred = new Float32Array(N), inMask = new Float32Array(N);
+  var agreed = new Float32Array(N);
   var shadowIdx = [], litIdx = [], nValid = 0, added = 0, core, near, nearMask, features, F, S, L, llr, cand;
   var areas, i;
-  for (i = 0; i < N; i++) {
-    agreed[i] = hard[i] && predicted[i] && !(mask.dem && mask.dem[i]) ? 1 : 0;
-    pred[i] = predicted[i] ? 1 : 0;
-    inMask[i] = hard[i] ? 1 : 0;
-  }
+  for (i = 0; i < N; i++) agreed[i] = hard[i] && predicted[i] && !(mask.dem && mask.dem[i]) ? 1 : 0;
   core = boxMean(agreed, W, H, 1, agreed);
-  near = boxMean(pred, W, H, Math.max(1, Math.round(bandPx)), pred);
-  nearMask = boxMean(inMask, W, H, 2, inMask);
+  near = maskMean(predicted, W, H, Math.max(1, Math.round(bandPx)));
+  nearMask = maskMean(hard, W, H, 2);
   for (i = 0; i < N; i++) {
     if (!valid[i]) continue;
     nValid++;
@@ -4622,7 +4555,7 @@ export function addSignatureShadows(mask, image, valid, predicted, cells, terrai
   edges = getEdgeTest(image, agreed, hard, valid, lit, wide, W, H);
   for (i = 0; i < N; i++) cand[i] = llr[i] > 0 && plausible[i] && !hard[i] ? 1 : 0;
   areas = getCandidateAreas(cand, llr, W, H);
-  matchAreaSuns(areas, hard, cells, terrain, region, suns, W, H,
+  matchAreaSuns(areas, hard, cells, terrain, suns, W, H,
     Math.max(1, Math.round(bandPx * SHADOW_REFERENCE)), shadows);
   areas = areas.filter(function(a) { return a.explained; });
   // these are shadows by their color and a plausible sun: they're left out
@@ -4636,7 +4569,7 @@ export function addSignatureShadows(mask, image, valid, predicted, cells, terrai
       cand[i] = predicted[i] && plausible[i] && valid[i] && !hard[i] && wide[i] > 0 ? 1 : 0;
     }
     areas = getCandidateAreas(cand, wide, W, H);
-    matchAreaSuns(areas, hard, cells, terrain, region, suns, W, H,
+    matchAreaSuns(areas, hard, cells, terrain, suns, W, H,
       Math.max(1, Math.round(bandPx * SHADOW_REFERENCE)), shadows);
     // the partly shadowed pixels along the edges of other shadows are too
     var neighbors = boxMean(Float32Array.from(cand), W, H, 1);
@@ -4912,7 +4845,7 @@ function getCandidateAreas(cand, llr, W, H, min) {
 // shadows of small relief nearby (and the rims of the area's own shadow) are
 // often too small to show in the image.
 // @shadows see getShadowCache()
-function matchAreaSuns(areas, mask, cells, terrain, region, suns, W, H, margin, shadows) {
+function matchAreaSuns(areas, mask, cells, terrain, suns, W, H, margin, shadows) {
   var w = terrain.width, h = terrain.height, deg = Math.PI / 180;
   var shade = new Uint8Array(w * h), areaId = new Int32Array(W * H).fill(-1);
   var left = areas.length, boxSize = 0, seen, queue, stamp = 0;
@@ -5099,12 +5032,9 @@ function getSignatureFeatures(image, sets) {
 // fitGaussianMixture() of the features (see getSignatureFeatures()) of the
 // pixels in @idx, computed for the pixels it samples
 function fitSignature(features, idx, K) {
-  var ids = getMixtureSample(idx), X = new Float32Array(ids.length * 3), rows = new Int32Array(ids.length);
-  for (var j = 0; j < ids.length; j++) {
-    features(ids[j], X, j);
-    rows[j] = j;
-  }
-  return fitGaussianMixture(X, 3, rows, K);
+  var ids = getMixtureSample(idx), X = new Float32Array(ids.length * 3);
+  for (var j = 0; j < ids.length; j++) features(ids[j], X, j);
+  return fitGaussianMixture(X, 3, getRowIds(X), K);
 }
 
 // Up to SIGNATURE_SAMPLES of @idx, evenly spaced
@@ -5417,7 +5347,7 @@ function getDarkLikelihoods(L, valid, fitted, near, W, H, pixelSize, bandPx) {
   var hist = [new Float64Array(nt * B), new Float64Array(nt * B)];
   var all = [new Float64Array(B), new Float64Array(B)];
   var table = new Float32Array(nt * B), bin = new Uint8Array(N);
-  var out = new Float32Array(N), i, g, t, b, x, y, tx, ty, k, sx, sy, n, p, q;
+  var out = new Float32Array(N), i, g, t, b, tx, ty, k, sx, sy, n, p, q;
   for (i = 0; i < N; i++) {
     bin[i] = Math.min(B - 1, Math.floor(Math.log(L[i] + 1) * scale));
     if (!valid[i]) continue;
@@ -5457,22 +5387,9 @@ function getDarkLikelihoods(L, valid, fitted, near, W, H, pixelSize, bandPx) {
       for (b = 0; b < B; b++) table[(ty * tw + tx) * B + b] = Math.log(dens[0][b] / dens[1][b]);
     }
   }
-  var fx, fy, x0, y0, x1, y1, ax, ay;
   for (i = 0; i < N; i++) {
     if (!(near[i] > 0.01) || !valid[i]) continue;
-    x = i % W;
-    y = Math.floor(i / W);
-    fx = Math.max(0, Math.min(tw - 1, x / T - 0.5));
-    fy = Math.max(0, Math.min(th - 1, y / T - 0.5));
-    x0 = Math.floor(fx);
-    y0 = Math.floor(fy);
-    x1 = Math.min(tw - 1, x0 + 1);
-    y1 = Math.min(th - 1, y0 + 1);
-    ax = fx - x0;
-    ay = fy - y0;
-    b = bin[i];
-    out[i] = (table[(y0 * tw + x0) * B + b] * (1 - ax) + table[(y0 * tw + x1) * B + b] * ax) * (1 - ay) +
-      (table[(y1 * tw + x0) * B + b] * (1 - ax) + table[(y1 * tw + x1) * B + b] * ax) * ay;
+    out[i] = interpolateCells(table, tw, th, T, i % W, Math.floor(i / W), B, bin[i]);
   }
   return out;
 }

@@ -323,7 +323,7 @@ describe('mapshaper-deshadow.mjs', function () {
       var shadow = internal.castTerrainShadow(Z, w, h, 1, 1,
         {azimuth: pos.azimuth * deg, altitude: pos.altitude * deg});
       var fit = internal.fitSunPosition(Z, shadowBrightness(shadow), w, h, 1, 1,
-        {x0: 0, y0: 0, x1: w, y1: h}, null, path);
+        {x0: 0, y0: 0, x1: w, y1: h}, path);
       assert(Math.abs(fit.hour + 35) < 2, 'hour ' + fit.hour);
       assert(Math.abs(fit.azimuth / deg - pos.azimuth) < 3);
       assert(fit.score > 0.6, 'score ' + fit.score);
@@ -336,7 +336,7 @@ describe('mapshaper-deshadow.mjs', function () {
       var shadow = internal.castTerrainShadow(Z, w, h, 1, 1,
         {azimuth: pos.azimuth * deg, altitude: pos.altitude * deg});
       var fit = internal.fitSunPosition(Z, shadowBrightness(shadow), w, h, 1, 1,
-        {x0: 0, y0: 0, x1: w, y1: h}, null, {latitude: 35, declinations: [0, 20]});
+        {x0: 0, y0: 0, x1: w, y1: h}, {latitude: 35, declinations: [0, 20]});
       assert(fit.declination >= 0 && fit.declination <= 20);
       assert(Math.abs(fit.azimuth / deg - pos.azimuth) < 3, 'azimuth ' + fit.azimuth / deg);
       assert(Math.abs(fit.altitude / deg - pos.altitude) < 3, 'altitude ' + fit.altitude / deg);
