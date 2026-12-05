@@ -3169,8 +3169,7 @@ body.pan.panning .map-layers:not(.drawing) {
 	   every row of every panel, so that the field edges line up down the
 	   whole stack. */
 	--label-split-b-width: 74px;
-	/* Same glyph on native <select>s and the saved-style menu. The custom menu
-	   used a CSS triangle; the font menus used the OS arrow. A drawn stroke
+	/* The glyph on the panel's native <select>s. A drawn stroke
 	   rather than a filled triangle: it is lighter than the text beside it,
 	   which is what a menu's arrow should be. */
 	--label-menu-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7' viewBox='0 0 10 7'%3E%3Cpath fill='none' stroke='%23666' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round' d='M1 1.5l4 4 4-4'/%3E%3C/svg%3E");
@@ -3415,8 +3414,7 @@ body.pan.panning .map-layers:not(.drawing) {
 	width: 54px;
 }
 
-.label-style-panel select,
-.label-saved-style-btn {
+.label-style-panel select {
 	background-image: var(--label-menu-chevron);
 	background-repeat: no-repeat;
 	background-position: right 6px center;
@@ -3586,99 +3584,13 @@ body.pan.panning .map-layers:not(.drawing) {
 	margin-right: 5px;
 }
 
-/* Saved styles: a menu that applies one and a button that saves the current
-   one, under a heading. The menu is built from divs rather than being a
-   <select>, because each row carries its own delete button -- see
-   gui-style-preset-control.mjs.
-
-   A section of the panel like Text and Icon, so the spacing above it is the
-   whitespace those sections are separated by, in the panel that has them, and
-   this margin in the layer panel, which does not. */
-.label-saved-style-row {
-	margin-top: 11px;
-}
-
-/* The two controls sit in the panel's A and B columns, on the same grid as a
-   split row: Apply style lines up with the fields and menus above it, and
-   Save current with the narrow column beside them. Every style panel is the
-   same width, so one grid does for all three. */
-.label-saved-style-controls {
-	display: grid;
-	grid-template-columns: 1fr var(--label-split-b-width);
-	column-gap: 10px;
-	margin-top: 4px;
-}
-
-/* min-width:0 lets the menu shrink to its column: a grid track is otherwise
-   at least as wide as its contents, and the names in the list can be long. */
-.label-saved-style-menu {
-	position: relative;
-	min-width: 0;
-}
-
-/* Sized, bordered and lettered like the panel's fields rather than like its
-   19px icon buttons, because that is what these two are: a menu the width of
-   a field, and a button beside it. The type is the fields' own -- these are
-   divs, so the panel's rule for button, select and input does not reach them
-   and they were left at the app's 14px. */
-.label-saved-style-button {
-	box-sizing: border-box;
-	display: flex;
-	align-items: center;
-	height: var(--label-field-height);
-	padding: 0 6px;
-	border: 1px solid var(--label-field-border);
-	border-radius: var(--label-field-radius);
-	background-color: white;
-	font-size: 12px;
-	color: #000;
-	cursor: pointer;
-	user-select: none;
-}
-
-/* "Save current" is 63px of SourceSans3 and 68px of the Arial it falls back
-   to, in a column of 74: too near its edges to read as inset from them, so
-   the label is centred and the padding is only what keeps the widest of the
-   two fonts off the border. */
-.label-saved-style-save {
-	justify-content: center;
-	padding: 0 2px;
-}
-
-/* The panel's own disabled look: live colours, faded as a whole. */
-.label-saved-style-button.disabled {
-	opacity: 0.45;
-	cursor: default;
-}
-
-.label-saved-style-button:hover:not(.disabled),
-.label-saved-style-button.open {
-	background-color: #f0f0f0;
-}
-
-.label-saved-style-btn {
-	padding-right: 20px;
-}
-
-/* The label gives way to the chevron rather than running under it. */
-.label-saved-style-btn span {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	white-space: nowrap;
-	text-overflow: ellipsis;
-}
-
-/* Above the panel's own rows, and free to hang past its bottom edge -- the
-   panel does not clip, and this row is the last thing in it. */
+/* The saved settings menu's list (gui-saved-settings-menu.mjs). Free to hang
+   past the panel's bottom edge, which does not clip; past the height and
+   width limits, the list scrolls and names ellipsize. */
 .label-saved-style-list {
 	position: absolute;
 	top: 100%;
 	left: 0;
-	/* At least as wide as the menu, and wider if the names need it: the button
-	   is only as wide as the space left over beside Save current, and a style
-	   name is what the user is trying to read. It can hang over the map --
-	   nothing clips it -- but not indefinitely; past that, names ellipsize. */
 	min-width: 100%;
 	width: max-content;
 	max-width: 240px;
@@ -3688,17 +3600,10 @@ body.pan.panning .map-layers:not(.drawing) {
 	max-height: 40vh;
 	overflow-y: auto;
 	background: white;
-	/* The size of the button it drops from, which is the size of a field. */
 	font-size: 12px;
 	border: 1px solid #bbb;
 	border-radius: var(--label-field-radius);
 	box-shadow: 0 2px 8px rgba(0,0,0,0.18);
-}
-
-.label-saved-style-list.drop-up {
-	top: auto;
-	bottom: 100%;
-	margin: 0 0 2px 0;
 }
 
 .label-saved-style-item {
@@ -3753,8 +3658,8 @@ body.pan.panning .map-layers:not(.drawing) {
 }
 
 /* Saved settings (gui-saved-settings-menu.mjs): a bookmark in a panel's title
-   bar, to the left of its ×, and a menu that drops from it, made of the saved
-   styles menu's rows. The title's type is not the menu's. */
+   bar, to the left of its ×, and a menu that drops from it. The title's type
+   is not the menu's. */
 .saved-settings {
 	position: absolute;
 	top: 50%;
@@ -3780,9 +3685,15 @@ body.pan.panning .map-layers:not(.drawing) {
 	cursor: pointer;
 }
 
-.saved-settings-btn:hover,
+.saved-settings-btn:hover:not(.disabled),
 .saved-settings-btn.open {
 	background-color: #f0f0f0;
+}
+
+/* The panel's own disabled look */
+.saved-settings-btn.disabled {
+	opacity: 0.45;
+	cursor: default;
 }
 
 .saved-settings .saved-settings-list {

@@ -3,7 +3,8 @@ import {
   FontControls, MIXED_TEXT, getFontChangeValues, getFontStyleValues
 } from './gui-font-controls';
 import { ColorPicker, isHexColor } from './gui-color-picker';
-import { StylePresetControl } from './gui-style-preset-control';
+import { SavedSettingsMenu } from './gui-saved-settings-menu';
+import { readSavedStyleValues } from './gui-saved-settings';
 import { SizeField } from './gui-size-field';
 import {
   claimFieldKeys, isTextInput, opensAMenu, releasePanelFocus
@@ -81,7 +82,6 @@ var defaultLineHeight = internal.svg.DEFAULT_LINE_HEIGHT;
 var labelStyleMode = 'label_style';
 var labelStylePanelMode = 'label_style_tool';
 var labelMode = 'label';
-var savedStylesKey = 'label_styles';
 var savedStyleFields = [
   fontField,
   fontSizeField,
@@ -218,7 +218,7 @@ export function LabelTool(gui) {
   // label-style-panel carries the styling the point and layer panels share; the
   // second class is this panel's own, as theirs are
   var panel = El('div').addClass('label-style-panel text-style-panel rollover').appendTo(parent).hide();
-  var presetControl, fontControls, colorFieldBox, colorChit, colorInput, colorPicker, opacityInput, letterSpacingInput, lineHeightInput, alignBtns, cssInput, posBtns, dragModeBtns, haloWidthInput, haloColorFieldBox, haloColorChit, haloColorInput, haloColorPicker, haloOpacityInput, iconGroupEl, iconBtns, iconSizeInput, iconColorFieldBox, iconColorChit, iconColorInput, iconColorPicker, iconOpacityInput, iconStrokeFieldBox, iconStrokeChit, iconStrokeInput, iconStrokePicker, iconStrokeWidthInput, iconStrokeWidthCell, haloControl, iconControl, calloutControl, calloutShapeGroupEl, calloutShapeBtns, calloutEndGroupEl, calloutEndBtns, calloutColorFieldBox, calloutColorChit, calloutColorInput, calloutColorPicker, calloutOpacityInput, calloutWidthInput, calloutEndSizeInput, calloutGapInput, backgroundColorFieldBox, backgroundColorChit, backgroundColorInput, backgroundColorPicker, backgroundOpacityInput, paddingInput, editingStatus, clearLink, closeBtn, hit;
+  var savedMenu, fontControls, colorFieldBox, colorChit, colorInput, colorPicker, opacityInput, letterSpacingInput, lineHeightInput, alignBtns, cssInput, posBtns, dragModeBtns, haloWidthInput, haloColorFieldBox, haloColorChit, haloColorInput, haloColorPicker, haloOpacityInput, iconGroupEl, iconBtns, iconSizeInput, iconColorFieldBox, iconColorChit, iconColorInput, iconColorPicker, iconOpacityInput, iconStrokeFieldBox, iconStrokeChit, iconStrokeInput, iconStrokePicker, iconStrokeWidthInput, iconStrokeWidthCell, haloControl, iconControl, calloutControl, calloutShapeGroupEl, calloutShapeBtns, calloutEndGroupEl, calloutEndBtns, calloutColorFieldBox, calloutColorChit, calloutColorInput, calloutColorPicker, calloutOpacityInput, calloutWidthInput, calloutEndSizeInput, calloutGapInput, backgroundColorFieldBox, backgroundColorChit, backgroundColorInput, backgroundColorPicker, backgroundOpacityInput, paddingInput, editingStatus, clearLink, closeBtn, hit;
   // The shape the symbol's size and colour defaults are shown for while there
   // is no symbol: the last one shown.
   var lastIconShape = defaultIconShape;
@@ -359,6 +359,17 @@ export function LabelTool(gui) {
     });
 
     var header = El('div').addClass('label-style-panel-title').appendTo(panel).text('Label styles');
+    savedMenu = SavedSettingsMenu(header, {
+      kind: 'label',
+      label: 'style',
+      title: 'Saved styles',
+      getSettings: getCurrentStyle,
+      applySettings: applySavedStyle,
+      onOpen: hideColorPicker,
+      disabled: function() {
+        return !controlsEnabled();
+      }
+    });
     // In label mode the × hides the panel and leaves the tool on, as in the
     // line and polygon modes; the toolbar's Done button leaves the tool.
     closeBtn = El('button').addClass('label-style-close').appendTo(header).text('×').on('click', function() {
@@ -645,20 +656,6 @@ export function LabelTool(gui) {
         .attr('data-drag-mode', item.name)
         .attr('aria-label', item.title);
     });
-
-    presetControl = new StylePresetControl(panel, {
-      storageKey: savedStylesKey,
-      type: 'label',
-      useType: false,
-      saveTitle: 'Save label style',
-      styleLabel: 'label style',
-      getStyle: getCurrentStyle,
-      applyStyle: applyStyleObject,
-      getItemId: getStyleId,
-      disabled: function() {
-        return !controlsEnabled();
-      }
-    });
   }
 
   // Added and removed like the symbol, and shaped like it: the choices on the
@@ -857,6 +854,7 @@ export function LabelTool(gui) {
 
   function hidePanel() {
     panel.hide();
+    savedMenu.close();
     hideColorPicker();
     iconBtns.closeMenu();
     haloPending = {};
@@ -1677,7 +1675,7 @@ export function LabelTool(gui) {
   }
 
   function updateSavedStyleControls() {
-    presetControl.update();
+    savedMenu.update();
   }
 
   function getCommonValue(ids, field, opts) {
@@ -1843,10 +1841,6 @@ export function LabelTool(gui) {
     applyStyleValues([[cssField, css || '']]);
   }
 
-  function getStyleId(item) {
-    return item.id || 'label-' + item.name;
-  }
-
   function getCurrentStyle() {
     var style = {};
     var fontStyle = fontControls.getFace();
@@ -1958,14 +1952,12 @@ export function LabelTool(gui) {
     return shownIconTypes;
   }
 
-  function applyStyleObject(style) {
-    var styles = [];
-    savedStyleFields.forEach(function(field) {
-      if (field in style) {
-        styles.push([field, style[field]]);
-      }
-    });
-    applyStyleValues(styles);
+  // Checked, since a saved style can come from a project made anywhere
+  function applySavedStyle(style) {
+    var values = readSavedStyleValues(style, savedStyleFields);
+    applyStyleValues(Object.keys(values).map(function(field) {
+      return [field, values[field]];
+    }));
   }
 
   function applyLabelPosition(pos) {

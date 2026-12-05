@@ -2452,8 +2452,8 @@ Escape, on Enter, and on leaving label mode.
 
 **Enter ends the session; shift-Enter is how a line gets broken.** Most map
 labels are one line, and Enter is the key that ends entry of a field everywhere
-else in this app — the console submits on it, and so does the style-preset name
-field.
+else in this app — the console submits on it, and so does the name field in the saved styles
+menu.
 
 Enter used to add a line to an anchored label while committing a path label, so
 the key did two different things depending on which kind of label was open, with
@@ -2771,10 +2771,8 @@ This lands alongside a reorganization of the panel into **Text**, **Icon**,
 **Label position** and **Saved styles** sections; only the position part is
 specified here. One control the reorganization must not lose: the **deselect**
 link, which is how a selection is given up in favour of styling the next label.
-
-The preset **Delete** button is not on that list: it goes on purpose, and
-deletion moves into the apply menu. See "Saved styles is an apply menu, not a
-selection".
+(Saved styles later moved to a menu in the title bar; see "Saved styles are a
+bookmark menu in the title bar".)
 
 #### Fixed and Draggable
 
@@ -2830,9 +2828,8 @@ dragged when the toggle goes back to Fixed. That is deliberate: a per-label
 
 Three consequences:
 
-- it is excluded from `NEW_LABEL_STYLE_FIELDS` and from what
-  `StylePresetControl` saves, or a saved style would carry a pointer mode around
-  with it;
+- it is excluded from `NEW_LABEL_STYLE_FIELDS` and from what a saved style
+  holds, or a saved style would carry a pointer mode around with it;
 - it defaults to **Fixed** when the tool opens, so a stray drag cannot displace
   text in a session that never asked for it, and is remembered while the tool
   stays on. Text blocks (labels with a `label-width`) keep a mode of their own,
@@ -3353,7 +3350,7 @@ map for in-place editing.
 
 Its controls are reused rather than rebuilt: the font family and style selects,
 the size stepper, the `ColorPicker` wiring and the position grid in
-`gui-label-tool.mjs`, plus `StylePresetControl` for saved styles. Alignment
+`gui-label-tool.mjs`, plus the saved styles menu. Alignment
 buttons are new, and write `text-anchor`: on an anchored label that is which
 way multi-line text lines up, and on a path label it chooses which part of the
 text sits at the point the label was slid to. The two properties that place a
@@ -3570,14 +3567,14 @@ the line stops clear of, and the field shows what that comes to. It had shown
 
 ##### Sections open from their headings, and say what the selection has
 
-Every section of the panel — Text, Halo, Icon, Callout and Saved styles —
+Every section of the panel — Text, Halo, Icon and Callout —
 opens and closes from its heading, which carries a chevron at the left,
 pointing right when closed and down when open. (A filled triangle read as a
 bullet point.) Only Text starts open, and a section stays as it was left for the
 rest of the session. Opening and closing is the panel's state and not the
 data's: closing a section changes no style, and selecting other labels never
 opens or closes one. The line and polygon panel's Arrowheads, Patterns,
-Effects and Saved styles sections are built the same way, by
+Effects sections are built the same way, by
 `makeCollapsibleSection()` in `gui-panel-controls.mjs`.
 
 The heading of a section for a style a label can have or not — a halo, a
@@ -4140,91 +4137,37 @@ history entries for one gesture, and the second one styling a label the user may
 have abandoned. Both properties go in the `-add-label` declaration and in
 `NEW_LABEL_STYLE_FIELDS`.
 
-#### Saved styles is an apply menu, not a selection
+#### Saved styles are a bookmark menu in the title bar
 
-The Presets row is now **Saved styles**, a section of the panel headed like
-Text and Icon, holding two controls: a menu that applies a style and a button
-that saves the current one. The menu shows what it is for rather than what was
-last chosen — "Apply style", before and after it closes.
+Saved styles were a section of the panel: a menu that applied a style and a
+*Save current* button beside it, kept in `localStorage`. They are now the
+bookmark menu that the hillshade and color palette panels have
+(`SavedSettingsMenu` in `gui-saved-settings-menu.mjs`), in the title bar next
+to the ×, and they work the same way in every panel. "Saved styles" in
+`terrain-fetch-hillshade.md` describes the menu; what follows is what is
+particular to the label panel and the layer style panel.
 
-The wording is split between the three of them rather than repeated in each.
-The heading says what these are, so the menu does not have to: "Apply saved
-style" said "saved" twice in two inches, and the shorter label leaves the menu
-narrower, which is where the style names go. The button is "Save current"
-rather than "Save", which left the reader to work out what was being saved —
-in a panel over a map, above a *Save current* that might plausibly have meant
-the file.
-
-The two sit side by side where they fit and stack where they do not, which is
-what separated the panels while the layer panel was still 185px and the label
-panel 216px. The menu's `flex-basis` is `max-content`, so it asks for the width
-its own label needs and the row wraps exactly when the pair will not fit —
-rather than a width written once per panel, which would have to be revisited
-every time either label changed, or a panel was rewidened.
-
-That simplified behaviour and not just appearance. The old control applied a
-style on `change` and then went on displaying it, so the display had to be
-walked back whenever a style was edited by hand: `clearSelection()` was called
-from five places across the label and layer panels, each behind a
-`preservePreset` flag that told a style command whether it came from the menu or
-from a font being picked. With nothing displayed there is no claim to keep
-honest, and the five calls, the flag and `clearSelection()` itself are gone.
-
-**Deleting moved into the menu, one small button per row**, since a Delete
-button outside it would refer to nothing on screen. That is what cost the
-native `<select>`: an `<option>` holds text and nothing else, so a per-row
-button means a menu of divs (`gui-style-preset-control.mjs`).
-
-The gain is that it **drops the panel's focus exception for this control**: a
-native menu is drawn by the OS and closes the instant its element is blurred,
-which is why the caret must not be handed back on the click that opens one (see
-"Keeping the caret while the panel is used"). The div menu never takes the caret
-in the first place, so the ordinary rule covers it. The font menus stay native,
-so the exception stays for them.
-
-What it costs is that the states a `<select>` expressed in markup have to be
-drawn and closed by hand:
-
-- **"No saved styles" is an inert row** rather than a disabled `<option>`, so
-  that an empty menu still says why it is empty, and the menu does not open at
-  all while the panel's controls are off.
-- **Escape and a click outside close it**, from two document listeners in the
-  module rather than one per control. Escape is captured at the document, ahead
-  of the GUI's own keydown listener, and stops there — in label mode the same
-  key ends the editing session, and closing a menu should not also do that.
-
-Keyboard navigation is not among the costs, because there is none to write: the
-interface is pointer-only, and no custom control carries a tabindex (see the
-focus note in `page.css`).
-
-The delete button appears on hover of its row, right-aligned, with the row
-highlight stopping short of it so that applying and deleting read as two
-targets. It is hidden by `visibility` rather than left out of the layout, so a
-name is the same width whether or not the pointer is on it. Hiding it at all is
-the opposite of what the size fields do with their steppers, and the trade
-differs in both directions: those buttons are the primary affordance of a
-frequently used control and compete for space with the number being read, while
-this is a rare destructive action at the empty end of a row, in a menu that
-exists only while it is open — and a destructive action is better for waiting
-until intent is shown.
-
-**The confirmation stays.** Saved styles live in `localStorage` through
-`GUI.getSavedValue()`, outside the command pipeline, so deleting one cannot be
-undone and `showPrompt()` is all there is between a misclick and a lost style.
-The menu closes before the prompt opens, rather than sitting behind a dialog
-that is about one of its rows.
-
-The menu list is at least as wide as the button and wider if the names need it,
-up to a limit. The button is only as wide as the space left beside *Save
-current*, and a style's name is the thing being read; nothing clips a menu
-hanging over the map.
-
-`StylePresetControl` is shared with the layer style panel, which gets the same
-two-control row. The field measurements it styles itself from
-(`--label-field-height` and friends) moved from `.text-style-panel` up to
-`.label-style-panel` for that reason, and the menu's arrow is the one the
-native `<select>`s use — `--label-menu-chevron`, a drawn stroke rather than a
-filled triangle, which is lighter than the text beside it.
+- **They are saved with the project, not in the browser.** Each panel has a
+  kind of saved settings: `label`, and `polygon` or `line` for the layer style
+  panel, which picks the kind from its layer, so a line style is never offered
+  to a polygon layer. The lists are kept in memory for the session and written
+  into snapshots. Styles saved in `localStorage` by earlier versions
+  (`label_styles`, `layer_style_presets`) are not read.
+- **Deleting has no confirmation.** It was there because a deleted style was
+  gone from the browser for good. Now a style belongs to the session, and the
+  menu is a list of a few short names, so the × deletes at once.
+- **A saved style is checked before it is applied** (`readSavedStyleValues()`):
+  only the panel's own fields, with string or finite number values. A snapshot
+  can come from anywhere, and a style is applied by a `-style` command. A value
+  with a backslash is dropped, because `quoteCommandValue()` cannot quote one
+  safely.
+- **The label menu is disabled while the panel's controls are**, when there is
+  nothing to style (see `controlsEnabled()`). The panel calls the menu's
+  `update()` when it refreshes its controls. The menu doesn't ask when it is
+  built, because that happens before the panel can answer.
+- **Applying a style is one edit**, the same as setting those fields by hand:
+  one `-style` command in the history and one undo step. With nothing
+  selected, the style is applied to new labels instead.
 
 ### Why the panel can take focus
 
@@ -4821,8 +4764,7 @@ Still to write:
 - Icon opacity: turning the icon on writes `icon-opacity`, so setting the text
   to 50% leaves the icon at the opacity the panel shows for it. That a `ring`
   fades too, which a `fill-opacity` would not have done.
-- Saved styles: the menu applies a style and still reads "Apply style"
-  afterwards; a row's delete button removes that style and only that style, and
-  the confirmation can be declined; editing a style by hand leaves the menu
-  alone, since there is no longer anything to walk back; and the menu leaves the
-  caret in the textarea, which the native `<select>` needed an exception for.
+- Saved styles in the label panel: saving and applying one, and the menu being
+  disabled with nothing to style. These were checked by hand;
+  `layer-style-panel.spec.mjs` covers saving, applying and undoing a layer
+  style.

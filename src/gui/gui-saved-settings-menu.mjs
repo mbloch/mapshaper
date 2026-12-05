@@ -19,14 +19,16 @@ import {
 // elsewhere, keeps the typed name; Escape keeps the old one. A name another
 // item has is outlined in red, which Enter leaves to be fixed, and a click
 // elsewhere drops. Rows delete, without asking, with an × that shows under the
-// pointer, as in the saved styles menu (gui-style-preset-control.mjs), whose
-// rows these borrow.
-// @o.kind a key of SAVED_SETTINGS_KINDS
+// pointer.
+// @o.kind a key of SAVED_SETTINGS_KINDS, or a function that gives one (the
+//   layer style panel's depends on the layer)
 // @o.label what an item is, e.g. 'style'
 // @o.title the button's accessible name, e.g. 'Saved styles'
 // @o.getSettings function() the current settings, or null if they can't be saved
 // @o.applySettings function(settings)
 // @o.onOpen optional function(), called when the menu opens
+// @o.disabled optional function(), whether there is nothing to save or
+//   apply settings to (see update())
 
 var BOOKMARK_ICON = '<svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true">' +
   '<path d="M2.5 1.5h7v11l-3.5-2.6-3.5 2.6z" fill="none" stroke="currentColor" stroke-width="1.25" ' +
@@ -63,6 +65,8 @@ export function SavedSettingsMenu(parent, o) {
   var list = El('div').addClass('label-saved-style-list saved-settings-list').appendTo(wrap).hide();
   // the name being edited: {name, input}
   var editing = null;
+  // the kind the open menu shows, which closes if the panel's changes
+  var openKind = null;
 
   // A click in the menu leaves the focus in a name field, since a field that
   // lost it would render the rows again under the pointer, and the click
@@ -74,14 +78,31 @@ export function SavedSettingsMenu(parent, o) {
   btn.on('click', function() {
     if (list.visible()) {
       close();
-    } else {
+    } else if (!isDisabled()) {
       open();
     }
   });
 
+  function getKind() {
+    return typeof o.kind == 'function' ? o.kind() : o.kind;
+  }
+
+  function isDisabled() {
+    return !!o.disabled && o.disabled();
+  }
+
+  // For a panel whose settings can be disabled, when its controls are updated
+  // (not when the menu is made, which may be before the panel can say)
+  function update() {
+    var disabled = isDisabled();
+    btn.classed('disabled', disabled).attr('aria-disabled', disabled ? 'true' : 'false');
+    if (disabled || getKind() != openKind) close();
+  }
+
   function open() {
     if (openMenu) openMenu();
     if (o.onOpen) o.onOpen();
+    openKind = getKind();
     render(null);
     list.show();
     btn.addClass('open');
@@ -98,15 +119,15 @@ export function SavedSettingsMenu(parent, o) {
   // @highlight the name of an item just saved or renamed
   // @edit the name of an item to open for editing
   function render(highlight, edit) {
-    var items = getSavedSettingsList(o.kind);
-    var unapplied = getUnappliedSettings(o.kind);
+    var items = getSavedSettingsList(getKind());
+    var unapplied = getUnappliedSettings(getKind());
     list.empty();
     addRow('Save current settings', function() {
       var settings, name;
       finishEdit(true);
       settings = o.getSettings();
       if (!settings) return;
-      name = saveSettings(o.kind, settings).name;
+      name = saveSettings(getKind(), settings).name;
       render(name, name);
     }).addClass('saved-settings-action');
     El('div').addClass('saved-settings-divider').appendTo(list);
@@ -124,13 +145,13 @@ export function SavedSettingsMenu(parent, o) {
         .on('click', function(e) {
           e.stopPropagation();
           finishEdit(true);
-          deleteSavedSettings(o.kind, item.name);
+          deleteSavedSettings(getKind(), item.name);
           render(null);
         });
       if (item.name == highlight) row.addClass('saved-settings-new');
       if (item.name == edit) {
         editName(row, item.name, item.name, function(value) {
-          return value != item.name && renameSavedSettings(o.kind, item.name, value) ?
+          return value != item.name && renameSavedSettings(getKind(), item.name, value) ?
             readSavedName(value) : item.name;
         });
       }
@@ -150,14 +171,14 @@ export function SavedSettingsMenu(parent, o) {
       o.applySettings(unapplied.settings);
     });
     var same = findSavedSettings(items, unapplied.settings);
-    var initial = same ? same.name : getNextSavedName(items, SAVED_SETTINGS_KINDS[o.kind].prefix);
+    var initial = same ? same.name : getNextSavedName(items, SAVED_SETTINGS_KINDS[getKind()].prefix);
     addPencil(row, 'Name last unapplied settings', UNAPPLIED);
     // where the other rows' × is, so that the pencils line up
     El('div').addClass('label-saved-style-delete saved-settings-no-delete').attr('aria-hidden', 'true')
       .appendTo(row).html('&times;');
     if (!edit) return;
     editName(row, initial, same ? same.name : null, function(value, enter) {
-      var item = enter || value != initial ? saveUnappliedSettings(o.kind, value) : null;
+      var item = enter || value != initial ? saveUnappliedSettings(getKind(), value) : null;
       return item ? item.name : null;
     });
   }
@@ -192,7 +213,7 @@ export function SavedSettingsMenu(parent, o) {
     input.node().value = initial;
     editing = {input: input, commit: commit};
     input.on('input', function() {
-      input.classed('invalid', !isSavedNameAvailable(getSavedSettingsList(o.kind), input.node().value, current));
+      input.classed('invalid', !isSavedNameAvailable(getSavedSettingsList(getKind()), input.node().value, current));
     });
     input.on('keydown', function(e) {
       e.stopPropagation();
@@ -220,6 +241,7 @@ export function SavedSettingsMenu(parent, o) {
   }
   return {
     close: close,
+    update: update,
     // for a panel that saves settings for some layers only
     show: function(show) {
       if (show) {

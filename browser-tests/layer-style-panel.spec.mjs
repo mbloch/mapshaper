@@ -162,6 +162,37 @@ test('line caps are a three-way toggle, round by default', async function({page}
 var POLY_FIXTURE = 'test/data/features/join/ex1_polyB.json';
 var POLY_LAYER = 'ex1_polyB';
 
+test('a saved style is applied as one undoable edit', async function({page}) {
+  var errors = collectPageErrors(page);
+  await loadFixture(page, POLY_FIXTURE);
+  var fill = colorRow(page, 'Fill').locator('.label-color-input');
+  var menu = page.locator(PANEL + ' .saved-settings-list');
+  await setField(fill, '#3366cc');
+  await setField(colorRow(page, 'Stroke').locator('.label-color-input'), '#ff0000');
+
+  await page.locator(PANEL).getByRole('button', {name: 'Saved styles'}).click();
+  await menu.getByText('Save current settings').click();
+  await page.keyboard.press('Enter');
+  await expect(menu.locator('.label-saved-style-name')).toHaveText(['Save current settings', 'Style 1']);
+  await page.keyboard.press('Escape');
+
+  await setField(fill, '#eeeeee');
+  await setField(colorRow(page, 'Stroke').locator('.label-color-input'), '#000000');
+  await page.locator(PANEL).getByRole('button', {name: 'Saved styles'}).click();
+  await menu.getByText('Style 1').click();
+  await page.waitForTimeout(250);
+  await expect(menu).toBeHidden();
+  expect(await getStyleValue(page, 'fill', POLY_LAYER)).toBe('#3366cc');
+  expect(await getStyleValue(page, 'stroke', POLY_LAYER)).toBe('#ff0000');
+  await expect(fill).toHaveValue('#3366cc');
+
+  await page.evaluate(function() { window.mapshaper.undoTest.undo(); });
+  await page.waitForTimeout(250);
+  expect(await getStyleValue(page, 'fill', POLY_LAYER)).toBe('#eeeeee');
+  expect(await getStyleValue(page, 'stroke', POLY_LAYER)).toBe('#000000');
+  expect(errors).toEqual([]);
+});
+
 test('a hatch pattern is drawn over the fill, and follows it', async function({page}) {
   var errors = collectPageErrors(page);
   await loadFixture(page, POLY_FIXTURE, null, {open: false});

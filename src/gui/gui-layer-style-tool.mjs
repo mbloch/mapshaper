@@ -12,7 +12,8 @@ import {
   parseOpacityValue, formatOpacityPct, formatColorOpacityPct, normalizeDashArrayInput,
   getNextStrokeWidth
 } from './gui-style-values';
-import { StylePresetControl } from './gui-style-preset-control';
+import { SavedSettingsMenu } from './gui-saved-settings-menu';
+import { readSavedStyleValues } from './gui-saved-settings';
 import { PatternFillControl } from './gui-pattern-fill-control';
 import { GlowEffectsControl } from './gui-glow-control';
 import { LineCasingControl } from './gui-casing-control';
@@ -29,7 +30,6 @@ import {
 import { getSelectionChangeTest } from './gui-selection-change';
 import { isSelectAllObjectsKey } from './gui-keyboard';
 
-var savedStylesKey = 'layer_style_presets';
 var styleFields = ['stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap', 'line-start', 'line-end', 'line-end-size', 'line-fade', 'line-taper', 'fill', 'fill-opacity', 'fill-pattern'].concat(internal.svg.glowFields, internal.svg.casingFields);
 var arrowPositions = [{
   name: 'start',
@@ -61,7 +61,7 @@ var lineCaps = [{
 export function LayerStyleTool(gui) {
   var parent = gui.container.findChild('.mshp-main-map');
   var panel = El('div').addClass('label-style-panel layer-style-panel rollover').appendTo(parent).hide();
-  var title, editingStatus, clearLink, strokeControl, fillControl, strokeWidthField, capControl, dashControl, arrowControl, casingControl, presetControl, patternControl, glowControl, hit;
+  var title, editingStatus, clearLink, strokeControl, fillControl, strokeWidthField, capControl, dashControl, arrowControl, casingControl, savedMenu, patternControl, glowControl, hit;
   var schemeBtn, schemeStrip, schemePanel;
   var targetLayer = null;
   var selectionChanged = getSelectionChangeTest();
@@ -168,6 +168,11 @@ export function LayerStyleTool(gui) {
   }
 
   function closePanelPopups() {
+    savedMenu.close();
+    closePickers();
+  }
+
+  function closePickers() {
     schemePanel.close();
     strokeControl.picker.hide();
     fillControl.picker.hide();
@@ -288,6 +293,14 @@ export function LayerStyleTool(gui) {
 
     var header = El('div').addClass('label-style-panel-title').appendTo(panel);
     title = El('span').appendTo(header);
+    savedMenu = SavedSettingsMenu(header, {
+      kind: getStyleType,
+      label: 'style',
+      title: 'Saved styles',
+      getSettings: getCurrentStyle,
+      applySettings: applySavedStyle,
+      onOpen: closePickers
+    });
     El('button').addClass('label-style-close').appendTo(header).text('×').on('click', closePanel);
 
     var editRow = El('div').addClass('label-style-row label-style-selection-row layer-style-selection-row').appendTo(panel);
@@ -329,22 +342,6 @@ export function LayerStyleTool(gui) {
       applyEdits: runStyleEdits,
       revert: updateControls,
       releaseFocus: releaseFocus
-    });
-
-    presetControl = new StylePresetControl(panel, {
-      storageKey: savedStylesKey,
-      type: getStyleType,
-      saveTitle: 'Save layer style',
-      styleLabel: 'layer style',
-      getStyle: getCurrentStyle,
-      applyStyle: applyStyleObject,
-      filter: function(item, type) {
-        return item.type == type;
-      },
-      sort: function(a, b) {
-        return getSortKey(a) < getSortKey(b) ? -1 :
-          getSortKey(a) > getSortKey(b) ? 1 : 0;
-      }
     });
   }
 
@@ -860,7 +857,6 @@ export function LayerStyleTool(gui) {
     if (geom == 'polygon') patternControl.update();
     glowControl.section.classed('hidden', geom != 'polygon');
     if (geom == 'polygon') glowControl.update();
-    presetControl.render();
     updateSavedStyleControls();
   }
 
@@ -1042,12 +1038,11 @@ export function LayerStyleTool(gui) {
     });
   }
 
-  function applyStyleObject(style) {
-    var styles = [];
-    styleFields.forEach(function(field) {
-      if (field in style) {
-        styles.push([field, style[field]]);
-      }
+  // Checked, since a saved style can come from a project made anywhere
+  function applySavedStyle(style) {
+    var values = readSavedStyleValues(style, styleFields);
+    var styles = Object.keys(values).map(function(field) {
+      return [field, values[field]];
     });
     if (styles.length > 0) {
       runStyleEdits(patternControl.getStyleEdits(styles));
@@ -1093,15 +1088,12 @@ export function LayerStyleTool(gui) {
   }
 
   function updateSavedStyleControls() {
-    presetControl.update();
+    savedMenu.update();
   }
 
+  // the kind of saved settings (see gui-saved-settings.mjs)
   function getStyleType() {
     return targetLayer && targetLayer.geometry_type == 'polygon' ? 'polygon' : 'line';
-  }
-
-  function getSortKey(item) {
-    return (item.type || '') + '\t' + String(item.name || '').toLowerCase() + '\t' + (item.id || '');
   }
 
   function clearLayerStyle() {

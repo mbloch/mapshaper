@@ -1,7 +1,7 @@
 import assert from 'assert';
 import {
   addNamedSavedSettings, addSavedSettings, getNextSavedName, getSavedSettingsKey, isSavedNameAvailable, mergeSavedSettings,
-  readSavedName, readSavedSettingsList, removeSavedSettings, renameSavedItem
+  readSavedName, readSavedSettingsList, readSavedStyleValues, removeSavedSettings, renameSavedItem
 } from '../src/gui/gui-saved-settings.mjs';
 
 describe('gui-saved-settings.mjs', function () {
@@ -79,5 +79,25 @@ describe('gui-saved-settings.mjs', function () {
       {name: 'Style 1', created: 5, settings: {a: 1}},
       {name: 'Style 3', created: 0, settings: {}}
     ]);
+  })
+
+  it('reads the listed style fields with string and finite number values', function () {
+    var style = {fill: 'red', 'font-size': 12, 'stroke-width': Infinity, opacity: '0.5',
+      stroke: {}, other: 'x', 'font-family': 'a'.repeat(1001)};
+    assert.deepEqual(readSavedStyleValues(style,
+      ['fill', 'font-size', 'stroke-width', 'opacity', 'stroke', 'font-family', 'missing']),
+      {fill: 'red', 'font-size': 12, opacity: '0.5'});
+    assert.deepEqual(readSavedStyleValues(null, ['fill']), {});
+    assert.deepEqual(readSavedStyleValues([], ['fill']), {});
+  })
+
+  it('ignores a style value with a backslash, which a command could not quote', function () {
+    assert.deepEqual(readSavedStyleValues({fill: 'red\\', stroke: 'blue'}, ['fill', 'stroke']),
+      {stroke: 'blue'});
+  })
+
+  it('ignores inherited properties', function () {
+    var style = Object.create({fill: 'red'});
+    assert.deepEqual(readSavedStyleValues(style, ['fill']), {});
   })
 })

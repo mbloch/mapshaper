@@ -1,5 +1,6 @@
-// Saved settings: a panel's settings, saved to apply later -- the hillshade
-// panel's styles, and the color scheme panel's raster palettes. Saving
+// Saved settings: a panel's settings, saved to apply later -- the styles of
+// the label, layer style and hillshade panels, and the color scheme panel's
+// raster palettes. Saving
 // takes one click: each gets the next of "Style 1", "Style 2", and so on,
 // rather than a name typed into a prompt, and can be renamed in the menu
 // (gui-saved-settings-menu.mjs). They belong to the session: they are kept
@@ -12,10 +13,17 @@
 // checks before using it, since a session can come from anywhere.
 
 // The kinds of saved settings, by their key in a session
+// (the layer style panel's styles are by geometry type, as -style has
+// different properties for each)
 export var SAVED_SETTINGS_KINDS = {
+  label: {prefix: 'Style'},
+  polygon: {prefix: 'Style'},
+  line: {prefix: 'Style'},
   hillshade: {prefix: 'Style'},
   palette: {prefix: 'Palette'}
 };
+
+var MAX_STYLE_VALUE_LENGTH = 1000;
 
 // the most items read from a snapshot
 var MAX_ITEMS = 200;
@@ -125,6 +133,23 @@ export function readSavedSettingsList(list) {
       settings: item.settings
     };
   });
+}
+
+// A saved label or layer style as {property: value}, with only the
+// properties in @fields, and values that are numbers or strings. The values
+// go into -labels and -style commands, quoted, and a string with a backslash
+// is left out: a backslash before the closing quote would escape it.
+export function readSavedStyleValues(style, fields) {
+  var out = {};
+  if (!isPlainObject(style)) return out;
+  fields.forEach(function(field) {
+    var val = Object.prototype.hasOwnProperty.call(style, field) ? style[field] : undefined;
+    if (typeof val == 'number' ? isFinite(val) :
+        typeof val == 'string' && val.length <= MAX_STYLE_VALUE_LENGTH && val.indexOf('\\') == -1) {
+      out[field] = val;
+    }
+  });
+  return out;
 }
 
 // The same string for the same settings, whatever the order of their keys

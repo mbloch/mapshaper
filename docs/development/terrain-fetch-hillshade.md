@@ -1656,16 +1656,23 @@ end up in commands, `readSavedHillshadeSettings()` and
 are clamped to the slider's range, choices must be one of the menu's, colors
 must be `#rrggbb`, and anything else gets the default.
 
-The list logic is shared with the color palettes panel's saved palettes (see
-`raster-palette-design.md`): `gui-saved-settings.mjs` has the pure list helpers
-(naming, renaming, duplicates, merging, validation) and the kinds of saved settings,
+The same menu, working the same way, saves the color palettes panel's palettes
+(see `raster-palette-design.md`) and the styles of the label panel and the
+layer style panel (see "Saved styles are a bookmark menu in the title bar" in
+`label-tool-design.md`). `gui-saved-settings.mjs` has the pure list helpers
+(naming, renaming, duplicates, merging, validation), the kinds of saved settings,
+and `readSavedStyleValues()`, which checks the label and layer styles.
 `gui-saved-settings-store.mjs` keeps the lists in memory, and
 `gui-saved-settings-menu.mjs` is the title-bar menu, which takes functions that
 get and set the panel's settings. A new kind needs an entry in
-`SAVED_SETTINGS_KINDS`, a reader that checks its settings, and the menu.
-Save current settings does nothing when `getSettings()` gives null (a palette
-with no classes), and `show()` hides the bookmark for layers that a panel
-doesn't save settings for.
+`SAVED_SETTINGS_KINDS`, a reader that checks its settings, and the menu. The
+kind can be a function, for a panel whose kind depends on its layer (the layer
+style panel's `polygon` or `line`). Save current settings does nothing when
+`getSettings()` gives null (a palette with no classes), and `show()` hides the
+bookmark for layers that a panel doesn't save settings for. A panel with an
+`o.disabled()` test calls `update()` when it refreshes its controls, which
+disables the bookmark and closes the menu when the panel has nothing to style,
+or when the kind has changed.
 
 ## -smooth-terrain
 
