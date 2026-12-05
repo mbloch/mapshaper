@@ -1,3 +1,8 @@
+v0.8.19
+* [web] Added an icon menu for saving hillshade style and color palettes in the current project.
+* [web] Switched other style panels to the new saved-styles interface.
+* Adjusted the contrast curve for blending hillshades with other layers.
+
 v0.8.18
 * [web] Added a "Blend with" option to the hillshade panel, which combines hillshade creation and blending for better interactive control over the final blended image.
 * Improved shadow blur.
