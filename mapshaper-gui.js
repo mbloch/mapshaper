@@ -1373,6 +1373,178 @@
     return mb + 'MB';
   }
 
+  // Saved settings: a panel's settings, saved to apply later -- the styles of
+  // the label, layer style and hillshade panels, and the color scheme panel's
+  // raster palettes. Saving
+  // takes one click: each gets the next of "Style 1", "Style 2", and so on,
+  // rather than a name typed into a prompt, and can be renamed in the menu
+  // (gui-saved-settings-menu.mjs). They belong to the session: they are kept
+  // in memory (gui-saved-settings-store.mjs) and saved in snapshots (see
+  // formatSnapshotGuiState()), not in the browser, and opening a snapshot adds
+  // its saved settings to the session's.
+  //
+  // A list is [{name, created, settings}], newest first, with names unique
+  // within it. @settings is an object of the panel's own, which the panel
+  // checks before using it, since a session can come from anywhere.
+
+  // The kinds of saved settings, by their key in a session
+  // (the layer style panel's styles are by geometry type, as -style has
+  // different properties for each)
+  var SAVED_SETTINGS_KINDS = {
+    label: {prefix: 'Style'},
+    polygon: {prefix: 'Style'},
+    line: {prefix: 'Style'},
+    hillshade: {prefix: 'Style'},
+    palette: {prefix: 'Palette'}
+  };
+
+  var MAX_STYLE_VALUE_LENGTH = 1000;
+
+  // the most items read from a snapshot
+  var MAX_ITEMS = 200;
+  var MAX_NAME_LENGTH = 60;
+
+  // Adds @settings at the top of @list under the next name, or if an item has
+  // the same settings, moves it to the top
+  // Returns {list, item}
+  function addSavedSettings(list, settings, prefix, created) {
+    var same = findSavedSettings(list, settings);
+    return moveToTop(list, same, same ? Object.assign({}, same, {created: created}) :
+      {name: getNextSavedName(list, prefix), created: created, settings: settings});
+  }
+
+  // Like addSavedSettings(), under @name, which an item with the same settings
+  // takes. Returns null if another item has the name.
+  function addNamedSavedSettings(list, settings, name, created) {
+    var same = findSavedSettings(list, settings);
+    if (!isSavedNameAvailable(list, name, same ? same.name : null)) return null;
+    return moveToTop(list, same, {name: readSavedName(name), created: created,
+      settings: same ? same.settings : settings});
+  }
+
+  // The item with the same settings as @settings, if any
+  function findSavedSettings(list, settings) {
+    var key = getSavedSettingsKey(settings);
+    return list.find(function(item) {
+      return getSavedSettingsKey(item.settings) == key;
+    }) || null;
+  }
+
+  function moveToTop(list, prev, item) {
+    return {
+      list: [item].concat(list.filter(function(other) { return other != prev; })),
+      item: item
+    };
+  }
+
+  function removeSavedSettings(list, name) {
+    return list.filter(function(item) {
+      return item.name != name;
+    });
+  }
+
+  // A typed name as it would be saved, or '' if there's nothing to it
+  function readSavedName(name) {
+    return String(name).trim().slice(0, MAX_NAME_LENGTH);
+  }
+
+  // Whether @name, as typed, can be the name of the item called @current
+  function isSavedNameAvailable(list, name, current) {
+    name = readSavedName(name);
+    return name !== '' && !list.some(function(item) {
+      return item.name == name && item.name != current;
+    });
+  }
+
+  // Returns the list with the item called @name renamed, or null if @newName
+  // can't be used
+  function renameSavedItem(list, name, newName) {
+    if (!isSavedNameAvailable(list, newName, name)) return null;
+    newName = readSavedName(newName);
+    return list.map(function(item) {
+      return item.name == name ? Object.assign({}, item, {name: newName}) : item;
+    });
+  }
+
+  // Adds the items of @incoming whose settings aren't in @list, renamed if
+  // their name is taken, and puts them in order
+  function mergeSavedSettings(list, incoming, prefix) {
+    var keys = list.map(function(item) { return getSavedSettingsKey(item.settings); });
+    var out = list.slice();
+    incoming.forEach(function(item) {
+      var key = getSavedSettingsKey(item.settings);
+      var taken = out.some(function(other) { return other.name == item.name; });
+      if (keys.indexOf(key) > -1) return;
+      keys.push(key);
+      out.push({name: taken ? getNextSavedName(out, prefix) : item.name, created: item.created,
+        settings: item.settings});
+    });
+    return out.sort(function(a, b) {
+      return b.created - a.created;
+    });
+  }
+
+  // "<prefix> <n>", one more than the highest number of a name like that
+  function getNextSavedName(list, prefix) {
+    var re = new RegExp('^' + prefix + ' (\\d+)$');
+    var n = list.reduce(function(memo, item) {
+      var match = re.exec(item.name);
+      return match ? Math.max(memo, +match[1]) : memo;
+    }, 0);
+    return prefix + ' ' + (n + 1);
+  }
+
+  // A list as it is stored or saved in a session, leaving out items that
+  // aren't {name, settings}
+  function readSavedSettingsList(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function(item) {
+      return !!item && typeof item == 'object' && typeof item.name == 'string' && item.name !== '' &&
+        isPlainObject(item.settings);
+    }).slice(0, MAX_ITEMS).map(function(item) {
+      return {
+        name: item.name.slice(0, MAX_NAME_LENGTH),
+        created: item.created > 0 ? +item.created : 0,
+        settings: item.settings
+      };
+    });
+  }
+
+  // A saved label or layer style as {property: value}, with only the
+  // properties in @fields, and values that are numbers or strings. The values
+  // go into -labels and -style commands, quoted, and a string with a backslash
+  // is left out: a backslash before the closing quote would escape it.
+  function readSavedStyleValues(style, fields) {
+    var out = {};
+    if (!isPlainObject(style)) return out;
+    fields.forEach(function(field) {
+      var val = Object.prototype.hasOwnProperty.call(style, field) ? style[field] : undefined;
+      if (typeof val == 'number' ? isFinite(val) :
+          typeof val == 'string' && val.length <= MAX_STYLE_VALUE_LENGTH && val.indexOf('\\') == -1) {
+        out[field] = val;
+      }
+    });
+    return out;
+  }
+
+  // The same string for the same settings, whatever the order of their keys
+  function getSavedSettingsKey(settings) {
+    return JSON.stringify(sortKeys(settings));
+  }
+
+  function sortKeys(val) {
+    if (Array.isArray(val)) return val.map(sortKeys);
+    if (!isPlainObject(val)) return val;
+    return Object.keys(val).sort().reduce(function(memo, key) {
+      memo[key] = sortKeys(val[key]);
+      return memo;
+    }, {});
+  }
+
+  function isPlainObject(val) {
+    return !!val && typeof val == 'object' && !Array.isArray(val);
+  }
+
   // The view settings a snapshot saves in its gui field, so that a snapshot
   // that starts a session opens as it was saved. The layers that are shown and
   // the selected layer are saved with the layers themselves (see exportLayer()).
@@ -1380,29 +1552,44 @@
   // gui: {
   //   preview_mode: true,             // the preview toggle is on
   //   active_layer_hidden: true,      // the selected layer's eye is off
-  //   closed_layer_sections: ['', 'd2'] // closed sections of the Layers panel:
+  //   closed_layer_sections: ['', 'd2'], // closed sections of the Layers panel:
   //                                   // '' for the Layers section, otherwise
   //                                   // a frame's dataset ID
+  //   saved_settings: {hillshade: [...]} // the session's saved settings, by
+  //                                   // kind (see gui-saved-settings.mjs)
   // }
   // Settings at their defaults are left out, and a snapshot with none of them
   // has no gui field (as in snapshots from before these settings were saved).
 
-  // view: {previewMode, activeLayerHidden, closedSections: {<key>: true}}
+  // view: {previewMode, activeLayerHidden, closedSections: {<key>: true},
+  //   savedSettings: {<kind>: list}}
   function formatSnapshotGuiState(view) {
     var state = {};
     var closed = Object.keys(view.closedSections || {}).filter(function(key) {
       return !!view.closedSections[key];
     });
+    var saved = view.savedSettings || {};
+    var kinds = Object.keys(saved).filter(function(kind) {
+      return saved[kind] && saved[kind].length > 0;
+    });
     if (view.previewMode) state.preview_mode = true;
     if (view.activeLayerHidden) state.active_layer_hidden = true;
     if (closed.length > 0) state.closed_layer_sections = closed;
+    if (kinds.length > 0) {
+      state.saved_settings = kinds.reduce(function(memo, kind) {
+        memo[kind] = saved[kind];
+        return memo;
+      }, {});
+    }
     return Object.keys(state).length > 0 ? state : null;
   }
 
   // Returns the settings of a snapshot's gui field, as formatSnapshotGuiState()
-  // takes them; anything missing or malformed is left at its default
+  // takes them; anything missing or malformed is left at its default, and
+  // savedSettings is left out unless there are any
   function parseSnapshotGuiState(state) {
     var view = {previewMode: false, activeLayerHidden: false, closedSections: {}};
+    var saved;
     if (!state || typeof state != 'object') return view;
     view.previewMode = state.preview_mode === true;
     view.activeLayerHidden = state.active_layer_hidden === true;
@@ -1411,7 +1598,84 @@
         if (typeof key == 'string') view.closedSections[key] = true;
       });
     }
+    if (state.saved_settings && typeof state.saved_settings == 'object') {
+      saved = Object.keys(SAVED_SETTINGS_KINDS).reduce(function(memo, kind) {
+        var list = readSavedSettingsList(state.saved_settings[kind]);
+        if (list.length > 0) memo[kind] = list;
+        return memo;
+      }, {});
+      if (Object.keys(saved).length > 0) view.savedSettings = saved;
+    }
     return view;
+  }
+
+  // The session's lists of saved settings (see gui-saved-settings.mjs), and
+  // for each kind the settings a panel was last closed with unapplied. They are
+  // kept in memory, not in the browser: snapshots save the lists, and the
+  // unapplied settings last until the page is closed.
+
+  // {kind: list}
+  var lists = {};
+  // {kind: {created, settings}}
+  var unapplied = {};
+
+  function getSavedSettingsList(kind) {
+    return lists[kind] || [];
+  }
+
+  // Returns the item, which may be one with the same settings, moved to the top
+  function saveSettings(kind, settings) {
+    var result = addSavedSettings(getSavedSettingsList(kind), settings, SAVED_SETTINGS_KINDS[kind].prefix, Date.now());
+    lists[kind] = result.list;
+    return result.item;
+  }
+
+  // Saves the last unapplied settings under @name, in their place. Returns the
+  // item, or null if another item has the name.
+  function saveUnappliedSettings(kind, name) {
+    var o = getUnappliedSettings(kind);
+    var result = o && addNamedSavedSettings(getSavedSettingsList(kind), o.settings, name, Date.now());
+    if (!result) return null;
+    lists[kind] = result.list;
+    delete unapplied[kind];
+    return result.item;
+  }
+
+  function deleteSavedSettings(kind, name) {
+    lists[kind] = removeSavedSettings(getSavedSettingsList(kind), name);
+  }
+
+  // Returns false if @newName can't be used
+  function renameSavedSettings(kind, name, newName) {
+    var list = renameSavedItem(getSavedSettingsList(kind), name, newName);
+    if (list) lists[kind] = list;
+    return !!list;
+  }
+
+  // For a snapshot: {kind: list}, with the kinds that have any
+  function getAllSavedSettings() {
+    return Object.keys(SAVED_SETTINGS_KINDS).reduce(function(memo, kind) {
+      var list = getSavedSettingsList(kind);
+      if (list.length > 0) memo[kind] = list;
+      return memo;
+    }, {});
+  }
+
+  // @saved {kind: list}, from a snapshot
+  function addSessionSavedSettings(saved) {
+    Object.keys(saved).forEach(function(kind) {
+      if (!SAVED_SETTINGS_KINDS[kind]) return;
+      lists[kind] = mergeSavedSettings(getSavedSettingsList(kind), saved[kind], SAVED_SETTINGS_KINDS[kind].prefix);
+    });
+  }
+
+  // Returns {created, settings} or null
+  function getUnappliedSettings(kind) {
+    return unapplied[kind] || null;
+  }
+
+  function setUnappliedSettings(kind, settings) {
+    unapplied[kind] = {created: Date.now(), settings: settings};
   }
 
   var idb$2 = require$1('idb-keyval');
@@ -1609,7 +1873,10 @@
     }
     var data = await internal.unpackSessionData(buf);
     var fullRestore = gui.model.isEmpty();
-    importDatasets(data.datasets, gui, fullRestore ? parseSnapshotGuiState(data.gui) : null);
+    var view = parseSnapshotGuiState(data.gui);
+    // added either way, like the datasets
+    if (view.savedSettings) addSessionSavedSettings(view.savedSettings);
+    importDatasets(data.datasets, gui, fullRestore ? view : null);
     if (fullRestore) {
       gui.session.restoreHistorySnapshot(data.history);
     }
@@ -1622,7 +1889,8 @@
     return formatSnapshotGuiState({
       previewMode: !!gui.state.preview_mode,
       activeLayerHidden: !!(active && active.layer.hidden),
-      closedSections: gui.state.closed_layer_sections
+      closedSections: gui.state.closed_layer_sections,
+      savedSettings: getAllSavedSettings()
     });
   }
 
@@ -7876,10 +8144,10 @@
     if (e.target.closest?.('.contextmenu')) {
       return;
     }
-    closeOpenMenu$1();
+    closeOpenMenu();
   });
 
-  function closeOpenMenu$1(immediate) {
+  function closeOpenMenu(immediate) {
     if (openMenu$1) {
       openMenu$1.close(immediate);
       openMenu$1 = null;
@@ -7902,10 +8170,10 @@
 
   function openContextMenu(e, lyr, parent) {
     if (e.contextMenuId && e.contextMenuId == openMenuId) {
-      closeOpenMenu$1(true);
+      closeOpenMenu(true);
       return;
     }
-    closeOpenMenu$1(true);
+    closeOpenMenu(true);
     getContextMenu(parent).open(e, lyr);
     openMenuId = e.contextMenuId || null;
   }
@@ -7977,7 +8245,7 @@
       var item = createMenuItem(label, prefixArg);
       GUI.onClick(item, function(e) {
         func();
-        closeOpenMenu$1();
+        closeOpenMenu();
       });
     }
 
@@ -16478,288 +16746,6 @@
     }
   }
 
-  function makeStylePresetId(styles, prefix, name) {
-    var base = prefix + '-' + makeSlug(name);
-    var ids = (styles || []).reduce(function(memo, item) {
-      if (item && item.id) memo[item.id] = true;
-      if (item && !item.id && item.name) memo[prefix + '-' + makeSlug(item.name)] = true;
-      return memo;
-    }, {});
-    var id = base;
-    var i = 2;
-    while (ids[id]) {
-      id = base + '-' + i++;
-    }
-    return id;
-  }
-
-  function makeSlug(str) {
-    var slug = String(str || '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    return slug || 'style';
-  }
-
-  // Saved styles: a menu that applies one, and a button that saves the current
-  // one. Shared by the label panel and the layer style panel.
-  //
-  // The menu shows what it is for rather than what was last chosen -- "Apply
-  // saved style", before and after it closes. That is less display than a
-  // <select> gives, and it is less bookkeeping too: a menu that goes on naming
-  // the style it applied is making a claim that the next edit falsifies, so the
-  // display had to be walked back from every control in both panels, through a
-  // preservePreset flag that told a style command whether it came from the menu
-  // or from a font being picked by hand. With nothing displayed there is no
-  // claim to keep honest.
-  //
-  // Deleting is in the menu, one small button per row, because a Delete button
-  // outside it would refer to nothing on screen once the menu stopped naming a
-  // style. That is what costs the native <select>: an <option> holds text and
-  // nothing else, so a per-row button means a menu of divs.
-  //
-  // The gain is that the row now refuses focus like the rest of the panel. A
-  // native menu is drawn by the OS and closes the moment its element is blurred,
-  // which is why a label being typed into must not be handed its caret back on
-  // the click that opens one (see "Keeping the caret while the panel is used" in
-  // gui-label-tool.mjs). Divs never take the caret in the first place. The font
-  // menus are still native, so the exception stays for them.
-
-  // The one open menu, if any. Both panels build one of these, and only one
-  // panel is up at a time, but closing whatever was open is cheaper to keep true
-  // than the argument that two cannot overlap.
-  var openMenu = null;
-
-  document.addEventListener('mousedown', function(e) {
-    if (!openMenu) return;
-    // Clicks inside are the menu's own business: a name applies a style and
-    // closes, a delete button opens a prompt.
-    if (e.target.closest?.('.label-saved-style-menu')) return;
-    closeOpenMenu();
-  }, true);
-
-  // Escape closes the menu and stops there, so that the key does not also reach
-  // whatever it means to the map behind the panel -- in label mode it ends the
-  // editing session. Captured at the document, before the GUI's own keydown
-  // listener, which bubbles.
-  document.addEventListener('keydown', function(e) {
-    if (!openMenu || e.keyCode != 27) return;
-    e.stopPropagation();
-    closeOpenMenu();
-  }, true);
-
-  function closeOpenMenu() {
-    if (openMenu) openMenu();
-  }
-
-  function StylePresetControl(parent, opts) {
-    // A section of the panel like Text and Icon, and headed like them.
-    var row = makeCollapsibleSection(parent, 'Saved styles', {
-      onToggle: function(open) {
-        if (!open) closeMenu();
-      }
-    }).section.addClass('label-saved-style-row');
-    var menu, menuBtn, list, saveBtn;
-
-    var controls = El('div').addClass('label-saved-style-controls').appendTo(row);
-    menu = El('div').addClass('label-saved-style-menu').appendTo(controls);
-    // "Apply style", not "Apply saved style": the heading above it has already
-    // said what these styles are. "Save current" rather than "Save", which left
-    // it to the reader to guess what was being saved.
-    menuBtn = makeButton(menu, 'label-saved-style-btn', 'Apply style', toggleMenu);
-    list = El('div').addClass('label-saved-style-list').appendTo(menu).hide();
-    saveBtn = makeButton(controls, 'label-saved-style-save', 'Save current', openSaveStylePopup);
-
-    render();
-
-    this.render = render;
-    this.update = updateControls;
-
-    function makeButton(parent, className, label, action) {
-      // No tabindex: the GUI is pointer-only (see the focus note in page.css).
-      var btn = El('div').addClass('label-saved-style-button').addClass(className)
-        .attr('role', 'button').appendTo(parent);
-      El('span').appendTo(btn).text(label);
-      btn.on('click', function() {
-        if (this.classList.contains('disabled')) return;
-        action();
-      });
-      return btn;
-    }
-
-    function toggleMenu() {
-      if (menuIsOpen()) {
-        closeMenu();
-      } else {
-        openTheMenu();
-      }
-    }
-
-    function menuIsOpen() {
-      return list.visible();
-    }
-
-    function openTheMenu() {
-      closeOpenMenu();
-      renderList();
-      list.show();
-      // Opens downward unless that would run off the bottom of the window. The
-      // row is the last thing in the panel, so there is usually room below it --
-      // the panel itself does not clip -- but a short window or a long list can
-      // put the far end of the menu out of reach.
-      list.classed('drop-up', false);
-      if (list.node().getBoundingClientRect().bottom > window.innerHeight - 8) {
-        list.classed('drop-up', true);
-      }
-      menuBtn.addClass('open');
-      openMenu = closeMenu;
-    }
-
-    function closeMenu() {
-      list.hide();
-      menuBtn.removeClass('open');
-      if (openMenu == closeMenu) openMenu = null;
-    }
-
-    function openSaveStylePopup() {
-      closeMenu();
-      var popup = showPopupAlert('', opts.saveTitle);
-      var el = popup.container();
-      el.addClass('option-menu');
-      el.html(`<div><input type="text" class="style-name text-input" placeholder="style name"></div>
-      <div class="btn dialog-btn">Save</div>`);
-      var input = el.findChild('.style-name');
-      var btn = el.findChild('.btn');
-      input.node().focus();
-      btn.on('click', function() {
-        var name = input.node().value.trim();
-        if (!name) return;
-        saveStyleWithName(name);
-        popup.close();
-      });
-      input.on('keydown', function(e) {
-        if (e.key == 'Enter') {
-          btn.node().click();
-        }
-      });
-    }
-
-    function saveStyleWithName(name) {
-      var styles = getSavedStyles();
-      var type = getType();
-      var id = makeStylePresetId(styles, type, name);
-      var item = {
-        id: id,
-        name: name,
-        style: opts.getStyle()
-      };
-      if (opts.useType !== false) {
-        item.type = type;
-      }
-      styles.push(item);
-      styles.sort(opts.sort || sortByName);
-      setSavedStyles(styles);
-      render();
-    }
-
-    // Saved styles live in localStorage, outside the command pipeline, so
-    // deleting one cannot be undone and this prompt is all there is between a
-    // misclick and a lost style. The menu closes first: the prompt is a dialog
-    // of its own, and leaving a menu open behind it would only raise the
-    // question of what the menu is showing while it is answered.
-    async function deleteStyle(item) {
-      var id = getItemId(item);
-      closeMenu();
-      if (!await showPrompt('Delete ' + opts.styleLabel + ' "' + item.name + '"?', 'Delete saved style')) return;
-      setSavedStyles(getSavedStyles().filter(function(other) {
-        return getItemId(other) != id;
-      }));
-      render();
-    }
-
-    function render() {
-      if (menuIsOpen()) renderList();
-      updateControls();
-    }
-
-    // Built when the menu opens, rather than kept in step with the saved styles:
-    // it is off screen the rest of the time, and the two things that change it
-    // -- a save and a delete -- are both done from here.
-    function renderList() {
-      var styles = getVisibleStyles();
-      list.empty();
-      if (styles.length === 0) {
-        // Drawn rather than left out, so that the menu says why it is empty. A
-        // disabled <option> used to do this.
-        El('div').addClass('label-saved-style-empty').appendTo(list).text('No saved styles');
-        return;
-      }
-      styles.forEach(function(item) {
-        var itemEl = El('div').addClass('label-saved-style-item').appendTo(list);
-        // The name is the target for applying, and it stops short of the delete
-        // button, so that the row reads as two things to click rather than one
-        // with a hazard at the end of it.
-        El('span').addClass('label-saved-style-name').appendTo(itemEl).text(item.name)
-          .on('click', function() {
-            closeMenu();
-            opts.applyStyle(item.style);
-          });
-        // Hidden until the row is under the pointer -- the opposite of what the
-        // size fields do with their steppers, and deliberately: those are the
-        // point of a control in constant use, this is a rare destructive action
-        // in a menu that is only on screen while it is being used, and a
-        // destructive action is better for waiting until intent is shown.
-        El('div').addClass('label-saved-style-delete').attr('role', 'button')
-          .attr('aria-label', 'Delete this ' + opts.styleLabel)
-          .appendTo(itemEl).html('&times;')
-          .on('click', function() {
-            deleteStyle(item);
-          });
-      });
-    }
-
-    function updateControls() {
-      var disabled = opts.disabled ? opts.disabled() : false;
-      setButtonDisabled(menuBtn, disabled);
-      setButtonDisabled(saveBtn, disabled);
-      if (disabled && menuIsOpen()) closeMenu();
-    }
-
-    function setButtonDisabled(btn, disabled) {
-      btn.classed('disabled', !!disabled).attr('aria-disabled', disabled ? 'true' : 'false');
-    }
-
-    function getVisibleStyles() {
-      var type = getType();
-      return getSavedStyles().filter(function(item) {
-        return opts.filter ? opts.filter(item, type) : true;
-      });
-    }
-
-    function getSavedStyles() {
-      var styles = GUI.getSavedValue(opts.storageKey);
-      return Array.isArray(styles) ? styles : [];
-    }
-
-    function setSavedStyles(styles) {
-      GUI.setSavedValue(opts.storageKey, styles);
-    }
-
-    function getType() {
-      return typeof opts.type == 'function' ? opts.type() : opts.type;
-    }
-
-    function getItemId(item) {
-      return opts.getItemId ? opts.getItemId(item) : item.id;
-    }
-  }
-
-  function sortByName(a, b) {
-    var aName = String(a.name || '').toLowerCase();
-    var bName = String(b.name || '').toLowerCase();
-    return aName < bName ? -1 : aName > bName ? 1 : 0;
-  }
-
   // Who owns the keyboard while a style panel is open, and what happens to a
   // field that has been used.
   //
@@ -16847,6 +16833,256 @@
     if (!node) return false;
     if (node.nodeName == 'BUTTON') return true;
     return node.nodeName == 'INPUT' && /^(range|button|submit|reset)$/.test(node.type);
+  }
+
+  // A button in a panel's title bar that opens a menu of saved settings (see
+  // gui-saved-settings.mjs): Save current settings, then the settings the
+  // panel was last closed with unapplied, if any, then the saved ones, newest
+  // first. Choosing one applies it. The menu stays open after a save, with the
+  // new item's name in a text field, selected, so that typing names it and
+  // anything else keeps the numbered name. A pencil that shows under the
+  // pointer opens the same field on an older item, or on the last unapplied
+  // settings, which naming saves (see renderUnapplied()). Enter, or a click
+  // elsewhere, keeps the typed name; Escape keeps the old one. A name another
+  // item has is outlined in red, which Enter leaves to be fixed, and a click
+  // elsewhere drops. Rows delete, without asking, with an × that shows under the
+  // pointer.
+  // @o.kind a key of SAVED_SETTINGS_KINDS, or a function that gives one (the
+  //   layer style panel's depends on the layer)
+  // @o.label what an item is, e.g. 'style'
+  // @o.title the button's accessible name, e.g. 'Saved styles'
+  // @o.getSettings function() the current settings, or null if they can't be saved
+  // @o.applySettings function(settings)
+  // @o.onOpen optional function(), called when the menu opens
+  // @o.disabled optional function(), whether there is nothing to save or
+  //   apply settings to (see update())
+
+  var BOOKMARK_ICON = '<svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true">' +
+    '<path d="M2.5 1.5h7v11l-3.5-2.6-3.5 2.6z" fill="none" stroke="currentColor" stroke-width="1.25" ' +
+    'stroke-linejoin="round"/></svg>';
+
+  var PENCIL_ICON = '<svg width="11" height="11" viewBox="0 0 11 11" aria-hidden="true">' +
+    '<path d="M1.5 9.5l.5-2.5 5.5-5.5 2 2-5.5 5.5z M6.5 2.5l2 2" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.2" stroke-linejoin="round"/></svg>';
+
+  // the open menu's close function, if any
+  var openMenu = null;
+
+  // render()'s @edit for the last unapplied settings
+  var UNAPPLIED = {};
+
+  document.addEventListener('mousedown', function(e) {
+    if (!openMenu || e.target.closest?.('.saved-settings')) return;
+    openMenu();
+  }, true);
+
+  // Escape closes the menu and stops there, rather than also reaching the map.
+  // In a name field it is the field's (see editName()).
+  document.addEventListener('keydown', function(e) {
+    if (!openMenu || e.keyCode != 27) return;
+    if (isTextInput(e.target) && e.target.closest('.saved-settings')) return;
+    e.stopPropagation();
+    openMenu();
+  }, true);
+
+  function SavedSettingsMenu(parent, o) {
+    var wrap = El('div').addClass('saved-settings').appendTo(parent);
+    var btn = El('div').addClass('saved-settings-btn').attr('role', 'button')
+      .attr('aria-label', o.title).html(BOOKMARK_ICON).appendTo(wrap);
+    var list = El('div').addClass('label-saved-style-list saved-settings-list').appendTo(wrap).hide();
+    // the name being edited: {name, input}
+    var editing = null;
+    // the kind the open menu shows, which closes if the panel's changes
+    var openKind = null;
+
+    // A click in the menu leaves the focus in a name field, since a field that
+    // lost it would render the rows again under the pointer, and the click
+    // would be lost. What the click does finishes the edit first.
+    list.on('mousedown', function(e) {
+      if (!isTextInput(e.target)) e.preventDefault();
+    });
+
+    btn.on('click', function() {
+      if (list.visible()) {
+        close();
+      } else if (!isDisabled()) {
+        open();
+      }
+    });
+
+    function getKind() {
+      return typeof o.kind == 'function' ? o.kind() : o.kind;
+    }
+
+    function isDisabled() {
+      return !!o.disabled && o.disabled();
+    }
+
+    // For a panel whose settings can be disabled, when its controls are updated
+    // (not when the menu is made, which may be before the panel can say)
+    function update() {
+      var disabled = isDisabled();
+      btn.classed('disabled', disabled).attr('aria-disabled', disabled ? 'true' : 'false');
+      if (disabled || getKind() != openKind) close();
+    }
+
+    function open() {
+      if (openMenu) openMenu();
+      if (o.onOpen) o.onOpen();
+      openKind = getKind();
+      render(null);
+      list.show();
+      btn.addClass('open');
+      openMenu = close;
+    }
+
+    function close() {
+      finishEdit(true);
+      list.hide();
+      btn.removeClass('open');
+      if (openMenu == close) openMenu = null;
+    }
+
+    // @highlight the name of an item just saved or renamed
+    // @edit the name of an item to open for editing
+    function render(highlight, edit) {
+      var items = getSavedSettingsList(getKind());
+      var unapplied = getUnappliedSettings(getKind());
+      list.empty();
+      addRow('Save current settings', function() {
+        var settings, name;
+        finishEdit(true);
+        settings = o.getSettings();
+        if (!settings) return;
+        name = saveSettings(getKind(), settings).name;
+        render(name, name);
+      }).addClass('saved-settings-action');
+      El('div').addClass('saved-settings-divider').appendTo(list);
+      if (unapplied) {
+        renderUnapplied(unapplied, items, edit == UNAPPLIED);
+      }
+      items.forEach(function(item) {
+        var row = addRow(item.name, function() {
+          close();
+          o.applySettings(item.settings);
+        });
+        addPencil(row, 'Rename ' + item.name, item.name);
+        El('div').addClass('label-saved-style-delete').attr('role', 'button')
+          .attr('aria-label', 'Delete ' + item.name).appendTo(row).html('&times;')
+          .on('click', function(e) {
+            e.stopPropagation();
+            finishEdit(true);
+            deleteSavedSettings(getKind(), item.name);
+            render(null);
+          });
+        if (item.name == highlight) row.addClass('saved-settings-new');
+        if (item.name == edit) {
+          editName(row, item.name, item.name, function(value) {
+            return value != item.name && renameSavedSettings(getKind(), item.name, value) ?
+              readSavedName(value) : item.name;
+          });
+        }
+      });
+      if (!unapplied && items.length === 0) {
+        El('div').addClass('label-saved-style-empty').appendTo(list).text('No saved ' + o.label + 's');
+      }
+    }
+
+    // Naming the last unapplied settings saves them in their place. The field
+    // starts with the next numbered name, or the name of an item with the same
+    // settings, which saving them renames. Leaving that name as it is saves
+    // them only on Enter, since the pencil may have been clicked by mistake.
+    function renderUnapplied(unapplied, items, edit) {
+      var row = addRow('Last unapplied settings', function() {
+        close();
+        o.applySettings(unapplied.settings);
+      });
+      var same = findSavedSettings(items, unapplied.settings);
+      var initial = same ? same.name : getNextSavedName(items, SAVED_SETTINGS_KINDS[getKind()].prefix);
+      addPencil(row, 'Name last unapplied settings', UNAPPLIED);
+      // where the other rows' × is, so that the pencils line up
+      El('div').addClass('label-saved-style-delete saved-settings-no-delete').attr('aria-hidden', 'true')
+        .appendTo(row).html('&times;');
+      if (!edit) return;
+      editName(row, initial, same ? same.name : null, function(value, enter) {
+        var item = enter || value != initial ? saveUnappliedSettings(getKind(), value) : null;
+        return item ? item.name : null;
+      });
+    }
+
+    function addRow(label, action) {
+      var row = El('div').addClass('label-saved-style-item').appendTo(list);
+      El('span').addClass('label-saved-style-name').appendTo(row).text(label).on('click', action);
+      return row;
+    }
+
+    // @edit what render() opens for editing
+    function addPencil(row, label, edit) {
+      El('div').addClass('saved-settings-rename').attr('role', 'button')
+        .attr('aria-label', label).appendTo(row).html(PENCIL_ICON)
+        .on('click', function(e) {
+          e.stopPropagation();
+          finishEdit(true);
+          render(null, edit);
+        });
+    }
+
+    // A field in place of a row's name. Its keys stay in it, so that typing
+    // doesn't reach the map.
+    // @current the name of the item being named, which the field may keep
+    // @commit function(value, enter) uses the name, and returns the name of the
+    //   item to highlight, if any
+    function editName(row, initial, current, commit) {
+      // Not just "Name": LastPass reads a field called that, in a panel with an
+      // Opacity field (it finds "city" in it), as an address form, and puts its
+      // icon in the field. data-lpignore doesn't stop it.
+      var label = o.label.charAt(0).toUpperCase() + o.label.slice(1) + ' name';
+      var input = El('input').attr('type', 'text').attr('aria-label', label)
+        .attr('spellcheck', 'false').addClass('saved-settings-name-input');
+      row.node().insertBefore(input.node(), row.node().firstChild);
+      row.addClass('editing');
+      input.node().value = initial;
+      editing = {input: input, commit: commit};
+      input.on('input', function() {
+        input.classed('invalid', !isSavedNameAvailable(getSavedSettingsList(getKind()), input.node().value, current));
+      });
+      input.on('keydown', function(e) {
+        e.stopPropagation();
+        if (e.key != 'Enter' && e.key != 'Escape') return;
+        e.preventDefault();
+        if (e.key == 'Enter' && input.hasClass('invalid')) return;
+        finishEdit(e.key == 'Enter', e.key == 'Enter');
+      });
+      // removing the field when the list is rendered again can also blur it
+      input.on('blur', function() {
+        if (editing && editing.input == input) finishEdit(true);
+      });
+      input.node().focus();
+      input.node().select();
+    }
+
+    // @keep whether to use the typed name; an unusable one is dropped
+    // @enter whether Enter was pressed
+    function finishEdit(keep, enter) {
+      if (!editing) return;
+      var e = editing;
+      editing = null;
+      var highlight = keep ? e.commit(e.input.node().value, !!enter) : null;
+      if (list.visible()) render(highlight);
+    }
+    return {
+      close: close,
+      update: update,
+      // for a panel that saves settings for some layers only
+      show: function(show) {
+        if (show) {
+          wrap.show();
+        } else {
+          close();
+          wrap.hide();
+        }
+      }
+    };
   }
 
   // The icon shapes the label panel and the symbol panel offer, and how each is
@@ -18513,7 +18749,6 @@
   var labelStyleMode = 'label_style';
   var labelStylePanelMode = 'label_style_tool';
   var labelMode = 'label';
-  var savedStylesKey$1 = 'label_styles';
   var savedStyleFields = [
     fontField,
     fontSizeField,
@@ -18650,7 +18885,7 @@
     // label-style-panel carries the styling the point and layer panels share; the
     // second class is this panel's own, as theirs are
     var panel = El('div').addClass('label-style-panel text-style-panel rollover').appendTo(parent).hide();
-    var presetControl, fontControls, colorFieldBox, colorChit, colorInput, colorPicker, opacityInput, letterSpacingInput, lineHeightInput, alignBtns, cssInput, posBtns, dragModeBtns, haloWidthInput, haloColorFieldBox, haloColorChit, haloColorInput, haloColorPicker, haloOpacityInput, iconGroupEl, iconBtns, iconSizeInput, iconColorFieldBox, iconColorChit, iconColorInput, iconColorPicker, iconOpacityInput, iconStrokeFieldBox, iconStrokeChit, iconStrokeInput, iconStrokePicker, iconStrokeWidthInput, iconStrokeWidthCell, haloControl, iconControl, calloutControl, calloutShapeGroupEl, calloutShapeBtns, calloutEndGroupEl, calloutEndBtns, calloutColorFieldBox, calloutColorChit, calloutColorInput, calloutColorPicker, calloutOpacityInput, calloutWidthInput, calloutEndSizeInput, calloutGapInput, backgroundColorFieldBox, backgroundColorChit, backgroundColorInput, backgroundColorPicker, backgroundOpacityInput, paddingInput, editingStatus, clearLink, closeBtn, hit;
+    var savedMenu, fontControls, colorFieldBox, colorChit, colorInput, colorPicker, opacityInput, letterSpacingInput, lineHeightInput, alignBtns, cssInput, posBtns, dragModeBtns, haloWidthInput, haloColorFieldBox, haloColorChit, haloColorInput, haloColorPicker, haloOpacityInput, iconGroupEl, iconBtns, iconSizeInput, iconColorFieldBox, iconColorChit, iconColorInput, iconColorPicker, iconOpacityInput, iconStrokeFieldBox, iconStrokeChit, iconStrokeInput, iconStrokePicker, iconStrokeWidthInput, iconStrokeWidthCell, haloControl, iconControl, calloutControl, calloutShapeGroupEl, calloutShapeBtns, calloutEndGroupEl, calloutEndBtns, calloutColorFieldBox, calloutColorChit, calloutColorInput, calloutColorPicker, calloutOpacityInput, calloutWidthInput, calloutEndSizeInput, calloutGapInput, backgroundColorFieldBox, backgroundColorChit, backgroundColorInput, backgroundColorPicker, backgroundOpacityInput, paddingInput, editingStatus, clearLink, closeBtn, hit;
     // The shape the symbol's size and colour defaults are shown for while there
     // is no symbol: the last one shown.
     var lastIconShape = defaultIconShape;
@@ -18791,6 +19026,17 @@
       });
 
       var header = El('div').addClass('label-style-panel-title').appendTo(panel).text('Label styles');
+      savedMenu = SavedSettingsMenu(header, {
+        kind: 'label',
+        label: 'style',
+        title: 'Saved styles',
+        getSettings: getCurrentStyle,
+        applySettings: applySavedStyle,
+        onOpen: hideColorPicker,
+        disabled: function() {
+          return !controlsEnabled();
+        }
+      });
       // In label mode the × hides the panel and leaves the tool on, as in the
       // line and polygon modes; the toolbar's Done button leaves the tool.
       closeBtn = El('button').addClass('label-style-close').appendTo(header).text('×').on('click', function() {
@@ -19077,20 +19323,6 @@
           .attr('data-drag-mode', item.name)
           .attr('aria-label', item.title);
       });
-
-      presetControl = new StylePresetControl(panel, {
-        storageKey: savedStylesKey$1,
-        type: 'label',
-        useType: false,
-        saveTitle: 'Save label style',
-        styleLabel: 'label style',
-        getStyle: getCurrentStyle,
-        applyStyle: applyStyleObject,
-        getItemId: getStyleId,
-        disabled: function() {
-          return !controlsEnabled();
-        }
-      });
     }
 
     // Added and removed like the symbol, and shaped like it: the choices on the
@@ -19289,6 +19521,7 @@
 
     function hidePanel() {
       panel.hide();
+      savedMenu.close();
       hideColorPicker();
       iconBtns.closeMenu();
       haloPending = {};
@@ -20109,7 +20342,7 @@
     }
 
     function updateSavedStyleControls() {
-      presetControl.update();
+      savedMenu.update();
     }
 
     function getCommonValue(ids, field, opts) {
@@ -20275,10 +20508,6 @@
       applyStyleValues([[cssField, css || '']]);
     }
 
-    function getStyleId(item) {
-      return item.id || 'label-' + item.name;
-    }
-
     function getCurrentStyle() {
       var style = {};
       var fontStyle = fontControls.getFace();
@@ -20390,14 +20619,12 @@
       return shownIconTypes;
     }
 
-    function applyStyleObject(style) {
-      var styles = [];
-      savedStyleFields.forEach(function(field) {
-        if (field in style) {
-          styles.push([field, style[field]]);
-        }
-      });
-      applyStyleValues(styles);
+    // Checked, since a saved style can come from a project made anywhere
+    function applySavedStyle(style) {
+      var values = readSavedStyleValues(style, savedStyleFields);
+      applyStyleValues(Object.keys(values).map(function(field) {
+        return [field, values[field]];
+      }));
     }
 
     function applyLabelPosition(pos) {
@@ -24841,6 +25068,18 @@
     return o;
   }
 
+  // A scheme as a saved palette (see gui-saved-settings.mjs): the JSON format
+  // without what an import doesn't read, which is given back by importing it.
+  // Returns null if the scheme has no classes to export.
+  function getSavedPaletteData(scheme, lyr) {
+    var data = getSchemeExportData(scheme, lyr);
+    if (!data) return null;
+    ['expression', 'breaks', 'colors', 'interpolation', 'pivot'].forEach(function(key) {
+      delete data[key];
+    });
+    return data;
+  }
+
   function formatSchemeJSON(scheme, lyr) {
     var data = getSchemeExportData(scheme, lyr);
     return data ? formatCompactJSON(data) + '\n' : null;
@@ -25490,6 +25729,10 @@
     if (!o || !Array.isArray(o.colors) || o.colors.length < 2 || !o.field) return null;
     // breaks given as percentages ("30%") depend on the data they were used with
     if (o.breaks && !o.breaks.every(isFinite)) return null;
+    // the method and pivot go back into the panel's command as they are, and a
+    // palette can come from anywhere
+    if (o.method !== undefined && !isCommandMethod(o.method) ||
+        o.pivot !== undefined && !isCommandPivot(o.pivot)) return null;
     colors = o.colors.map(function(c) { return internal.parseColor(c); });
     if (!colors.every(Boolean)) return null;
     colors = colors.map(internal.formatColor);
@@ -25503,6 +25746,18 @@
       if (!scheme) return null;
     }
     return {scheme: findPreset(scheme, palette.preset, colors, lyr), note: null};
+  }
+
+  function isCommandMethod(method) {
+    return method == 'breaks' || method == 'categorical' || classifyMethods.some(function(item) {
+      return item.name == method;
+    });
+  }
+
+  function isCommandPivot(pivot) {
+    return isNumber(String(pivot)) || pivotOptions.some(function(item) {
+      return item.name == pivot && item.name != 'value';
+    });
   }
 
   function parseClassifyCommand(str) {
@@ -25873,7 +26128,8 @@
 
   // A popup beside the polygon style panel for coloring a layer's fills by a
   // data field, with -classify. On a data raster (see gui-raster-palette-tool.mjs)
-  // it sets the raster's palette, coloring a band. Edits are applied as they are made, in a command
+  // it sets the raster's palette, coloring a band, and a bookmark in its title
+  // bar keeps palettes to use again (see gui-saved-settings-menu.mjs). Edits are applied as they are made, in a command
   // session, so that the whole time the panel is open on a layer is one undo
   // state and one command in the session history.
   // See docs/development/color-scheme-panel-design.md
@@ -25912,7 +26168,7 @@
         noFieldsNote, controlsEl, vibranceRow, vibranceInput,
         longHueBtn, continuousBtn, reverseBtn, shuffleBtn, dropMarker, nullControl, nullCount, countLabel,
         rangeEl, rangeStrip, rangeShades, rangeHandles, clearRow,
-        divergingEl, pivotSelect, pivotInput, pivotNote, neutralToggle, splitSelect;
+        divergingEl, pivotSelect, pivotInput, pivotNote, neutralToggle, splitSelect, savedMenu;
     // set while a tile is being dragged, so that letting go isn't a click
     var tileDrag = null;
 
@@ -25959,6 +26215,7 @@
 
     function close() {
       var wasOpen = !!targetLayer;
+      savedMenu.close();
       picker.hide();
       nullControl.picker.hide();
       hidePaletteMenu();
@@ -25991,6 +26248,20 @@
 
       var header = El('div').addClass('label-style-panel-title').appendTo(panel);
       El('span').appendTo(header).text('Color palettes');
+      savedMenu = SavedSettingsMenu(header, {
+        kind: 'palette',
+        label: 'palette',
+        title: 'Saved palettes',
+        getSettings: function() {
+          return canApply(scheme) ? getSavedPaletteData(scheme, targetLayer) : null;
+        },
+        applySettings: applySavedPalette,
+        onOpen: function() {
+          picker.hide();
+          nullControl.picker.hide();
+          hidePaletteMenu();
+        }
+      });
       El('button').addClass('label-style-close').appendTo(header).text('×').on('click', function() {
         close();
         opts.onUpdate();
@@ -26389,6 +26660,7 @@
       var categorical, fields, colors, tiles, tab, elevation;
       if (!targetLayer || !scheme) return;
       clearRow.classed('hidden', !isRaster());
+      savedMenu.show(isRaster());
       categorical = scheme.type == 'categorical';
       tab = getSchemeTab(scheme);
       elevation = tab == 'elevation';
@@ -26453,6 +26725,16 @@
       // a palette without a no-data color keeps the panel's
       changeScheme(Object.assign({nullColor: scheme.nullColor}, result.scheme));
       return result.note;
+    }
+
+    // Saved palettes are imported, which checks them, since a session can come
+    // from anywhere
+    function applySavedPalette(settings) {
+      try {
+        importPalette(JSON.stringify(settings));
+      } catch(e) {
+        showPopupAlert(e.message, 'Saved palette');
+      }
     }
 
     function exportScheme(ext) {
@@ -27356,7 +27638,6 @@
     return true;
   }
 
-  var savedStylesKey = 'layer_style_presets';
   var styleFields = ['stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap', 'line-start', 'line-end', 'line-end-size', 'line-fade', 'line-taper', 'fill', 'fill-opacity', 'fill-pattern'].concat(internal.svg.glowFields, internal.svg.casingFields);
   var arrowPositions = [{
     name: 'start',
@@ -27388,7 +27669,7 @@
   function LayerStyleTool(gui) {
     var parent = gui.container.findChild('.mshp-main-map');
     var panel = El('div').addClass('label-style-panel layer-style-panel rollover').appendTo(parent).hide();
-    var title, editingStatus, clearLink, strokeControl, fillControl, strokeWidthField, capControl, dashControl, arrowControl, casingControl, presetControl, patternControl, glowControl, hit;
+    var title, editingStatus, clearLink, strokeControl, fillControl, strokeWidthField, capControl, dashControl, arrowControl, casingControl, savedMenu, patternControl, glowControl, hit;
     var schemeBtn, schemeStrip, schemePanel;
     var targetLayer = null;
     var selectionChanged = getSelectionChangeTest();
@@ -27495,6 +27776,11 @@
     }
 
     function closePanelPopups() {
+      savedMenu.close();
+      closePickers();
+    }
+
+    function closePickers() {
       schemePanel.close();
       strokeControl.picker.hide();
       fillControl.picker.hide();
@@ -27615,6 +27901,14 @@
 
       var header = El('div').addClass('label-style-panel-title').appendTo(panel);
       title = El('span').appendTo(header);
+      savedMenu = SavedSettingsMenu(header, {
+        kind: getStyleType,
+        label: 'style',
+        title: 'Saved styles',
+        getSettings: getCurrentStyle,
+        applySettings: applySavedStyle,
+        onOpen: closePickers
+      });
       El('button').addClass('label-style-close').appendTo(header).text('×').on('click', closePanel);
 
       var editRow = El('div').addClass('label-style-row label-style-selection-row layer-style-selection-row').appendTo(panel);
@@ -27656,22 +27950,6 @@
         applyEdits: runStyleEdits,
         revert: updateControls,
         releaseFocus: releaseFocus
-      });
-
-      presetControl = new StylePresetControl(panel, {
-        storageKey: savedStylesKey,
-        type: getStyleType,
-        saveTitle: 'Save layer style',
-        styleLabel: 'layer style',
-        getStyle: getCurrentStyle,
-        applyStyle: applyStyleObject,
-        filter: function(item, type) {
-          return item.type == type;
-        },
-        sort: function(a, b) {
-          return getSortKey(a) < getSortKey(b) ? -1 :
-            getSortKey(a) > getSortKey(b) ? 1 : 0;
-        }
       });
     }
 
@@ -28187,7 +28465,6 @@
       if (geom == 'polygon') patternControl.update();
       glowControl.section.classed('hidden', geom != 'polygon');
       if (geom == 'polygon') glowControl.update();
-      presetControl.render();
       updateSavedStyleControls();
     }
 
@@ -28369,12 +28646,11 @@
       });
     }
 
-    function applyStyleObject(style) {
-      var styles = [];
-      styleFields.forEach(function(field) {
-        if (field in style) {
-          styles.push([field, style[field]]);
-        }
+    // Checked, since a saved style can come from a project made anywhere
+    function applySavedStyle(style) {
+      var values = readSavedStyleValues(style, styleFields);
+      var styles = Object.keys(values).map(function(field) {
+        return [field, values[field]];
       });
       if (styles.length > 0) {
         runStyleEdits(patternControl.getStyleEdits(styles));
@@ -28420,15 +28696,12 @@
     }
 
     function updateSavedStyleControls() {
-      presetControl.update();
+      savedMenu.update();
     }
 
+    // the kind of saved settings (see gui-saved-settings.mjs)
     function getStyleType() {
       return targetLayer && targetLayer.geometry_type == 'polygon' ? 'polygon' : 'line';
-    }
-
-    function getSortKey(item) {
-      return (item.type || '') + '\t' + String(item.name || '').toLowerCase() + '\t' + (item.id || '');
     }
 
     function clearLayerStyle() {
@@ -30384,6 +30657,25 @@
     return settings;
   }
 
+  // The blend settings of a saved hillshade style (see
+  // readSavedHillshadeSettings()): values the panel couldn't have given are
+  // the defaults
+  function readSavedBlendSettings(obj) {
+    var settings = getDefaultBlendSettings();
+    if (!obj || typeof obj != 'object') return settings;
+    BLEND_SLIDERS.concat(BLEND_TEST_SLIDERS).forEach(function(slider) {
+      var val = obj[slider.name];
+      if (typeof val == 'number' && isFinite(val)) {
+        settings[slider.name] = Math.max(slider.min, Math.min(slider.max, val));
+      }
+    });
+    BLEND_SECTIONS.forEach(function(section) {
+      var val = obj[section.color];
+      if (typeof val == 'string' && /^#[0-9a-f]{6}$/i.test(val)) settings[section.color] = val.toLowerCase();
+    });
+    return settings;
+  }
+
   function roundBlendValue(val) {
     return Math.round(val * 100) / 100;
   }
@@ -30716,6 +31008,13 @@
         sliders.forEach(updateSlider);
         BLEND_SECTIONS.forEach(showColor);
         showOutput();
+      },
+      // @s blend settings, as getState() gives them; the output and the
+      // checkboxes stay as they are
+      setSettings: function(s) {
+        settings = Object.assign(getDefaultBlendSettings(), s);
+        sliders.forEach(updateSlider);
+        BLEND_SECTIONS.forEach(showColor);
       },
       // Puts the sliders and colors back at their defaults, apart from the
       // Testing sliders; the output and the checkboxes stay as they are
@@ -31787,6 +32086,40 @@
     return Object.assign(settings, DEFAULT_HILLSHADE_COLORS);
   }
 
+  // The settings of a saved style (see gui-saved-settings.mjs), which can come
+  // from a session made anywhere and go into commands: each is kept only if it
+  // is a value the panel could have given it, otherwise it is the default
+  function readSavedHillshadeSettings(obj) {
+    var settings = getDefaultHillshadeSettings();
+    var typed = obj && obj.typed_colors;
+    if (!obj || typeof obj != 'object') return settings;
+    HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS).forEach(function(slider) {
+      var val = obj[slider.name];
+      if (typeof val == 'number' && isFinite(val)) {
+        settings[slider.name] = Math.max(slider.min, Math.min(slider.max, val));
+      }
+    });
+    [['lighting', HILLSHADE_LIGHTINGS], ['smoothing', HILLSHADE_SMOOTHING_LEVELS],
+      ['sea', HILLSHADE_SEA_OPTIONS]].forEach(function(pair) {
+      if (pair[1].some(function(choice) { return choice.value === obj[pair[0]]; })) {
+        settings[pair[0]] = obj[pair[0]];
+      }
+    });
+    HILLSHADE_COLOR_ROWS.forEach(function(o) {
+      var hex = readHexColor(obj[o.name]);
+      if (hex || o.derived && obj[o.name] === null) settings[o.name] = hex;
+      if (typed && typed[o.name] && readHexColor(typed[o.name].hex) && typeof typed[o.name].key == 'string') {
+        settings.typed_colors[o.name] = {hex: readHexColor(typed[o.name].hex), key: typed[o.name].key};
+      }
+    });
+    return settings;
+  }
+
+  // '#rrggbb', lowercase, or null
+  function readHexColor(val) {
+    return typeof val == 'string' && /^#[0-9a-f]{6}$/i.test(val) ? val.toLowerCase() : null;
+  }
+
   // The colors of the color fields: flat open ground's, and the ramp's shadow
   // and highlight colors, under the panel's light
   // Returns {base_color, shadow_color, highlight_color}, as hex
@@ -32034,6 +32367,13 @@
   // shading is read from the preview images as -blend reads a hillshade layer
   // (see readBlendShading()), so the blend previewed is the one Apply makes.
   // The panel opens with the settings of the last Apply on the layer.
+  //
+  // The bookmark in the title bar saves the settings as a style, and applies
+  // saved ones (see gui-saved-settings.mjs), so that a style can be kept while
+  // the elevations or the layer to blend with are edited. A style has the
+  // hillshade's settings and the blend's, but not the layer to blend with.
+  // Closing the panel without Apply keeps its settings, if they changed, as the
+  // menu's Last unapplied settings.
   function HillshadeTool(gui) {
     var parent = gui.container.findChild('.mshp-main-map');
     var panel = El('div').addClass('label-style-panel raster-tone-panel raster-hillshade-panel')
@@ -32059,6 +32399,10 @@
     var pendingFrame = null;
     var pendingExact = false;
     var keepPreview = false;
+    var savedMenu;
+    // the style settings the panel opened with (see getSavedSettingsKey())
+    var openedStyleKey = null;
+    var applying = false;
 
     initPanel();
 
@@ -32088,6 +32432,14 @@
       var section, btnRow, keepGroup, keepLabel, title, blendMenuEl, blendSectionsEl;
       title = El('span').appendTo(header).text('Hillshade');
       titleSpinner = El('span').addClass('raster-hillshade-spinner').appendTo(title);
+      savedMenu = SavedSettingsMenu(header, {
+        kind: 'hillshade',
+        label: 'style',
+        title: 'Saved styles',
+        getSettings: getStyleSettings,
+        applySettings: applyStyleSettings,
+        onOpen: hidePickers
+      });
       El('button').addClass('label-style-close').appendTo(header).text('×').on('click', cancel);
       noteEl = El('div').addClass('raster-blend-note').appendTo(panel);
       blendMenuEl = El('div').appendTo(panel);
@@ -32230,6 +32582,18 @@
       changeSettings(change, exact, btn);
     }
 
+    // A saved style's settings (see gui-saved-settings.mjs)
+    function getStyleSettings() {
+      return {hillshade: Object.assign({}, settings), blend: blendControls.getState().settings};
+    }
+
+    function applyStyleSettings(style) {
+      settings = readSavedHillshadeSettings(style.hillshade);
+      blendControls.setSettings(readSavedBlendSettings(style.blend));
+      hidePickers();
+      changeSettings({}, true);
+    }
+
     // @hex the color the field is to show, or null for a derived color
     function setColor(name, hex, exact) {
       changeSettings(getHillshadeColorChange(settings, name, hex), exact);
@@ -32334,12 +32698,19 @@
       updateControls();
       showNote(state ? getBlendNote() : 'This layer can\'t be shaded.');
       applyBtn.classed('disabled', !state);
+      openedStyleKey = getSavedSettingsKey(getStyleSettings());
       panel.show();
       schedulePreview(true);
     }
 
     function turnOff() {
+      var style;
       if (!targetLayer) return;
+      savedMenu.close();
+      style = getStyleSettings();
+      if (!applying && getSavedSettingsKey(style) != openedStyleKey) {
+        setUnappliedSettings('hillshade', style);
+      }
       if (pendingFrame !== null) {
         cancelAnimationFrame(pendingFrame);
         pendingFrame = null;
@@ -32402,9 +32773,9 @@
         cmd = getHillshadeCommand(settings, state.autoExaggeration, keepElevation);
       }
       previewedTarget = null;
-      keepPreview = true;
+      keepPreview = applying = true;
       exitMode();
-      keepPreview = false;
+      keepPreview = applying = false;
       runGuiEditCommand(gui, cmd, {
         title: 'Hillshade error',
         onDone: function() {
