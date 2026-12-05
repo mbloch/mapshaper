@@ -206,7 +206,11 @@ export function SavedSettingsMenu(parent, o) {
   // @commit function(value, enter) uses the name, and returns the name of the
   //   item to highlight, if any
   function editName(row, initial, current, commit) {
-    var input = El('input').attr('type', 'text').attr('aria-label', 'Name')
+    // Not just "Name": LastPass reads a field called that, in a panel with an
+    // Opacity field (it finds "city" in it), as an address form, and puts its
+    // icon in the field. data-lpignore doesn't stop it.
+    var label = o.label.charAt(0).toUpperCase() + o.label.slice(1) + ' name';
+    var input = El('input').attr('type', 'text').attr('aria-label', label)
       .attr('spellcheck', 'false').addClass('saved-settings-name-input');
     row.node().insertBefore(input.node(), row.node().firstChild);
     row.addClass('editing');
