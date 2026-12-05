@@ -10,7 +10,7 @@ import { SAVED_SETTINGS_KINDS, readSavedSettingsList } from './gui-saved-setting
 //   closed_layer_sections: ['', 'd2'], // closed sections of the Layers panel:
 //                                   // '' for the Layers section, otherwise
 //                                   // a frame's dataset ID
-//   saved_settings: {hillshade: [...]} // the browser's saved settings, by
+//   saved_settings: {hillshade: [...]} // the session's saved settings, by
 //                                   // kind (see gui-saved-settings.mjs)
 // }
 // Settings at their defaults are left out, and a snapshot with none of them

@@ -6,7 +6,9 @@ import { runGuiEditCommand } from './gui-edit-command';
 import { makeColorRow, makeColorControl, makePanelToggle, makePanelActionButton, setPanelButtonDisabled } from './gui-panel-controls';
 import { ClassBreaksDialog } from './gui-class-breaks-dialog';
 import { getContinuousIcon } from './gui-color-scheme-icons';
-import { formatSchemeCPT, formatSchemeJSON, getSchemeExportFileName } from './gui-color-scheme-export';
+import { formatSchemeCPT, formatSchemeJSON, getSavedPaletteData, getSchemeExportFileName } from './gui-color-scheme-export';
+import { SavedSettingsMenu } from './gui-saved-settings-menu';
+import { showPopupAlert } from './gui-alert';
 import { ColorSchemeImportDialog } from './gui-color-scheme-import-dialog';
 import { importColorPalette } from './gui-color-scheme-import';
 import { saveBlobToLocalFile } from './gui-save';
@@ -38,7 +40,8 @@ import { getRasterBandLabel, getRasterUnitsLabel, getRasterLayerPaletteKey } fro
 
 // A popup beside the polygon style panel for coloring a layer's fills by a
 // data field, with -classify. On a data raster (see gui-raster-palette-tool.mjs)
-// it sets the raster's palette, coloring a band. Edits are applied as they are made, in a command
+// it sets the raster's palette, coloring a band, and a bookmark in its title
+// bar keeps palettes to use again (see gui-saved-settings-menu.mjs). Edits are applied as they are made, in a command
 // session, so that the whole time the panel is open on a layer is one undo
 // state and one command in the session history.
 // See docs/development/color-scheme-panel-design.md
@@ -77,7 +80,7 @@ export function ColorSchemePanel(gui, opts) {
       noFieldsNote, controlsEl, vibranceRow, vibranceInput,
       longHueBtn, continuousBtn, reverseBtn, shuffleBtn, dropMarker, nullControl, nullCount, countLabel,
       rangeEl, rangeStrip, rangeShades, rangeHandles, clearRow,
-      divergingEl, pivotSelect, pivotInput, pivotNote, neutralToggle, splitSelect;
+      divergingEl, pivotSelect, pivotInput, pivotNote, neutralToggle, splitSelect, savedMenu;
   // set while a tile is being dragged, so that letting go isn't a click
   var tileDrag = null;
 
@@ -124,6 +127,7 @@ export function ColorSchemePanel(gui, opts) {
 
   function close() {
     var wasOpen = !!targetLayer;
+    savedMenu.close();
     picker.hide();
     nullControl.picker.hide();
     hidePaletteMenu();
@@ -156,6 +160,20 @@ export function ColorSchemePanel(gui, opts) {
 
     var header = El('div').addClass('label-style-panel-title').appendTo(panel);
     El('span').appendTo(header).text('Color palettes');
+    savedMenu = SavedSettingsMenu(header, {
+      kind: 'palette',
+      label: 'palette',
+      title: 'Saved palettes',
+      getSettings: function() {
+        return canApply(scheme) ? getSavedPaletteData(scheme, targetLayer) : null;
+      },
+      applySettings: applySavedPalette,
+      onOpen: function() {
+        picker.hide();
+        nullControl.picker.hide();
+        hidePaletteMenu();
+      }
+    });
     El('button').addClass('label-style-close').appendTo(header).text('×').on('click', function() {
       close();
       opts.onUpdate();
@@ -554,6 +572,7 @@ export function ColorSchemePanel(gui, opts) {
     var categorical, fields, colors, tiles, tab, elevation;
     if (!targetLayer || !scheme) return;
     clearRow.classed('hidden', !isRaster());
+    savedMenu.show(isRaster());
     categorical = scheme.type == 'categorical';
     tab = getSchemeTab(scheme);
     elevation = tab == 'elevation';
@@ -618,6 +637,16 @@ export function ColorSchemePanel(gui, opts) {
     // a palette without a no-data color keeps the panel's
     changeScheme(Object.assign({nullColor: scheme.nullColor}, result.scheme));
     return result.note;
+  }
+
+  // Saved palettes are imported, which checks them, since a session can come
+  // from anywhere
+  function applySavedPalette(settings) {
+    try {
+      importPalette(JSON.stringify(settings));
+    } catch(e) {
+      showPopupAlert(e.message, 'Saved palette');
+    }
   }
 
   function exportScheme(ext) {

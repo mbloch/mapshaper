@@ -165,6 +165,18 @@ function getElevationExportData(scheme, lyr) {
   return o;
 }
 
+// A scheme as a saved palette (see gui-saved-settings.mjs): the JSON format
+// without what an import doesn't read, which is given back by importing it.
+// Returns null if the scheme has no classes to export.
+export function getSavedPaletteData(scheme, lyr) {
+  var data = getSchemeExportData(scheme, lyr);
+  if (!data) return null;
+  ['expression', 'breaks', 'colors', 'interpolation', 'pivot'].forEach(function(key) {
+    delete data[key];
+  });
+  return data;
+}
+
 export function formatSchemeJSON(scheme, lyr) {
   var data = getSchemeExportData(scheme, lyr);
   return data ? formatCompactJSON(data) + '\n' : null;

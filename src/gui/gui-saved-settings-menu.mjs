@@ -24,7 +24,7 @@ import {
 // @o.kind a key of SAVED_SETTINGS_KINDS
 // @o.label what an item is, e.g. 'style'
 // @o.title the button's accessible name, e.g. 'Saved styles'
-// @o.getSettings function() the current settings
+// @o.getSettings function() the current settings, or null if they can't be saved
 // @o.applySettings function(settings)
 // @o.onOpen optional function(), called when the menu opens
 
@@ -102,9 +102,11 @@ export function SavedSettingsMenu(parent, o) {
     var unapplied = getUnappliedSettings(o.kind);
     list.empty();
     addRow('Save current settings', function() {
-      var name;
+      var settings, name;
       finishEdit(true);
-      name = saveSettings(o.kind, o.getSettings()).name;
+      settings = o.getSettings();
+      if (!settings) return;
+      name = saveSettings(o.kind, settings).name;
       render(name, name);
     }).addClass('saved-settings-action');
     El('div').addClass('saved-settings-divider').appendTo(list);
@@ -216,5 +218,16 @@ export function SavedSettingsMenu(parent, o) {
     var highlight = keep ? e.commit(e.input.node().value, !!enter) : null;
     if (list.visible()) render(highlight);
   }
-  return {close: close};
+  return {
+    close: close,
+    // for a panel that saves settings for some layers only
+    show: function(show) {
+      if (show) {
+        wrap.show();
+      } else {
+        close();
+        wrap.hide();
+      }
+    }
+  };
 }

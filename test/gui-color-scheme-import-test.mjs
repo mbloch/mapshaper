@@ -6,7 +6,7 @@ import {
   getContinuousTileStops, chooseBlendedElevations, chooseSeaPreset, getSeaScheme, setSeaScheme,
   setLandTransparent, setElevationChipColor, getBlendRampColors, getSchemeTab, isBlendedScheme
 } from '../src/gui/gui-color-scheme-model';
-import { formatSchemeJSON, formatSchemeCPT } from '../src/gui/gui-color-scheme-export';
+import { formatSchemeJSON, formatSchemeCPT, getSavedPaletteData } from '../src/gui/gui-color-scheme-export';
 import { importColorPalette, parsePalette, parseCPT } from '../src/gui/gui-color-scheme-import';
 import api from '../mapshaper.js';
 
@@ -21,6 +21,12 @@ function makeLayer(records) {
 function testLayer() {
   return makeLayer(values.map(function(v) { return {change: v, name: v < 0 ? 'down town' : 'up'}; })
     .concat([{change: null, name: ''}]));
+}
+
+// a file, or a saved palette, as the panel applies it
+function formatPalette(scheme, lyr, ext) {
+  if (ext == 'saved') return JSON.stringify(getSavedPaletteData(scheme, lyr));
+  return ext == 'cpt' ? formatSchemeCPT(scheme, lyr) : formatSchemeJSON(scheme, lyr);
 }
 
 // the command that colors the layer: the same command, the same fills
@@ -52,10 +58,10 @@ describe('gui-color-scheme-import.mjs', function () {
     };
 
     Object.keys(schemes).forEach(function(name) {
-      ['cpt', 'json'].forEach(function(ext) {
+      ['cpt', 'json', 'saved'].forEach(function(ext) {
         it(name + ' (' + ext + ')', function() {
           var scheme = updateDivergingLayout(schemes[name], lyr);
-          var text = ext == 'cpt' ? formatSchemeCPT(scheme, lyr) : formatSchemeJSON(scheme, lyr);
+          var text = formatPalette(scheme, lyr, ext);
           var result = importColorPalette(text, getDefaultScheme('change'), lyr);
           assert.equal(result.note, null);
           assert.equal(result.scheme.type, scheme.type);
@@ -70,6 +76,15 @@ describe('gui-color-scheme-import.mjs', function () {
       var json = JSON.parse(formatSchemeJSON(seq, lyr));
       assert(cpt.includes('\n# mapshaper: ' + getCommand(seq, lyr) + '\n'));
       assert.equal(json.command, getCommand(seq, lyr));
+    });
+
+    it('a command\'s method and pivot are only ones the panel writes, since they go back into its command', function() {
+      var data = JSON.parse(formatSchemeJSON(div, lyr));
+      ['method="quantile -o out.json"', 'pivot="0 -o out.json"', 'pivot=value'].forEach(function(opt) {
+        var text = JSON.stringify(Object.assign({}, data, {command: data.command + ' ' + opt}));
+        var cmd = getCommand(importColorPalette(text, getDefaultScheme('change'), lyr).scheme, lyr);
+        assert(!cmd.includes('out.json') && !cmd.includes('pivot=value'), opt);
+      });
     });
 
     it('a palette for a field this layer doesn\'t have keeps its colors', function() {
@@ -128,12 +143,12 @@ describe('gui-color-scheme-import.mjs', function () {
       };
     }
 
-    it('round trips (cpt and json)', function() {
+    it('round trips (cpt, json and saved palettes)', function() {
       var schemes = elevationSchemes();
       Object.keys(schemes).forEach(function(name) {
-        ['cpt', 'json'].forEach(function(ext) {
+        ['cpt', 'json', 'saved'].forEach(function(ext) {
           var scheme = schemes[name];
-          var text = ext == 'cpt' ? formatSchemeCPT(scheme, lyr) : formatSchemeJSON(scheme, lyr);
+          var text = formatPalette(scheme, lyr, ext);
           var result = importColorPalette(text, getDefaultScheme('band1'), lyr, points);
           assert.equal(result.note, null, name + ' ' + ext);
           assert.equal(getSchemeTab(result.scheme), 'elevation', name + ' ' + ext);

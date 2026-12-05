@@ -85,6 +85,41 @@ test('undo while the panel is open takes back the palette and closes the panel',
   expect(errors).toEqual([]);
 });
 
+test('the color palettes panel saves a palette, and applies it after the palette changes', async function({page}) {
+  var errors = collectPageErrors(page);
+  var panel = page.locator('.color-scheme-panel:visible');
+  var menu = panel.locator('.saved-settings-list');
+  await loadFixture(page);
+  await page.evaluate(function() {
+    window.mapshaper.undoTest.setInteractionMode('palette');
+  });
+  await expect(panel).toBeVisible();
+  await panel.getByRole('tab', {name: 'Sequential'}).click();
+  await panel.locator('.continuous-btn').click();
+  await setField(panel.locator('.size-field-input'), '4');
+  await expect.poll(function() {
+    return getPalette(page).then(function(p) { return p && !p.continuous && p.breaks.length; });
+  }).toBe(3);
+
+  await panel.getByRole('button', {name: 'Saved palettes'}).click();
+  await menu.getByText('Save current settings').click();
+  await expect(menu.getByRole('textbox', {name: 'Name'})).toHaveValue('Palette 1');
+  await page.keyboard.type('Four classes');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  await panel.getByRole('tab', {name: 'Elevation'}).click();
+  await expect.poll(function() { return getPalette(page).then(function(p) { return p && p.sea; }); }).toBe('transparent');
+  await panel.getByRole('button', {name: 'Saved palettes'}).click();
+  await menu.getByText('Four classes').click();
+  await expect(panel.getByRole('tab', {name: 'Sequential'})).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(function() {
+    return getPalette(page).then(function(p) { return p && !p.sea && !p.continuous && p.breaks.length; });
+  }).toBe(3);
+  expect(errors).toEqual([]);
+});
+
 function isGray(hex) {
   return hex.slice(1, 3) == hex.slice(3, 5) && hex.slice(3, 5) == hex.slice(5, 7);
 }

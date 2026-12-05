@@ -600,7 +600,11 @@ Parsing and conversion are in `gui-color-scheme-import.mjs`.
   comes back as that preset. What the command doesn't have is what was
   baked into the colors: vibrance, the long hue path, part of a preset's
   range. If the layer doesn't have the command's field, the palette is
-  imported as one from another program.
+  imported as one from another program. The method and pivot go back into
+  the panel's command as they are, so a command with a method the panel
+  doesn't write, or a pivot that isn't a number or one of the Pivot menu's
+  choices, is imported the same way: a file, or a saved palette from a
+  session, can come from anywhere.
 - Fixed elevations come back from their command (`land-colors=`,
   `land-breaks=`, `land-classed`, `sea-colors=`, `sea-breaks=`,
   `sea-classed`, or the older `hypsometric=`, `colors=` and `breaks=` with

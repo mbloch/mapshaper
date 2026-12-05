@@ -1,11 +1,11 @@
 // Saved settings: a panel's settings, saved to apply later -- the hillshade
-// panel's styles, and later the color scheme panel's custom palettes. Saving
+// panel's styles, and the color scheme panel's raster palettes. Saving
 // takes one click: each gets the next of "Style 1", "Style 2", and so on,
 // rather than a name typed into a prompt, and can be renamed in the menu
-// (gui-saved-settings-menu.mjs). They are kept in the browser
-// (gui-saved-settings-store.mjs), and sessions save them too (see
-// formatSnapshotGuiState()); opening a session adds its saved settings to the
-// browser's.
+// (gui-saved-settings-menu.mjs). They belong to the session: they are kept
+// in memory (gui-saved-settings-store.mjs) and saved in snapshots (see
+// formatSnapshotGuiState()), not in the browser, and opening a snapshot adds
+// its saved settings to the session's.
 //
 // A list is [{name, created, settings}], newest first, with names unique
 // within it. @settings is an object of the panel's own, which the panel
@@ -13,10 +13,11 @@
 
 // The kinds of saved settings, by their key in a session
 export var SAVED_SETTINGS_KINDS = {
-  hillshade: {storageKey: 'hillshade_styles', prefix: 'Style'}
+  hillshade: {prefix: 'Style'},
+  palette: {prefix: 'Palette'}
 };
 
-// the most items read from a session or from storage
+// the most items read from a snapshot
 var MAX_ITEMS = 200;
 var MAX_NAME_LENGTH = 60;
 

@@ -565,12 +565,33 @@ tested.
    GeoTIFFs, `-tone` on palette rasters), GeoTIFF `ColorMap` import as a default categorical palette (NLCD
    and other palette TIFFs), category labels from raster attribute tables,
    palette keys, and a palette in the pixel readout (the class under the
-   cursor). Saved custom hypsometric palettes can use the saved-settings
-   pieces built for hillshade styles (see Saved styles in
-   `terrain-fetch-hillshade.md`): a `SAVED_SETTINGS_KINDS` entry (a storage
-   key and a name prefix such as "Palette"), a function that checks a saved
-   palette before it's applied, and the bookmark menu in the palette panel's
-   title bar. Sessions already save and merge every kind in the list.
+   cursor).
+8. Saved palettes. A bookmark in the panel's title bar, shown for rasters
+   only, opens the menu of saved palettes that the hillshade panel has for
+   its styles (see Saved styles in `terrain-fetch-hillshade.md`): Save
+   current settings adds "Palette 1", "Palette 2" and so on, with the name
+   in a field to type over, a pencil renames one, and clicking one applies
+   it. A polygon layer's classification depends on its fields, so the
+   panel has no bookmark there.
+
+   A saved palette is the panel's JSON export (`getSavedPaletteData()`),
+   without the style expression and the other parts that an import doesn't
+   read, and applying one imports it (`importColorPalette()`), as if it were a
+   file. The import already turns an export back into the scheme, it checks
+   what it reads, which matters since sessions save the palettes and can
+   come from anywhere, and it adapts a palette to another raster: a
+   method's breaks are worked out again from the new data, elevation
+   stops are converted to the band's units, and a palette for a band the
+   raster doesn't have keeps its colors. Like an import, what was baked
+   into the colors (vibrance, the long hue path, part of a preset's range)
+   comes back as pinned colors rather than as settings. Elevations without a
+   band of elevations to use give an alert. The panel applies its changes
+   as they're made, with no Cancel, so there are no "Last unapplied
+   settings".
+
+   Like hillshade styles, they belong to the session, not the browser: they
+   are kept in memory and saved in snapshots, under
+   `gui.saved_settings.palette`.
 
 ## Open questions
 

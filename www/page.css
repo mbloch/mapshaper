@@ -3761,6 +3761,9 @@ body.pan.panning .map-layers:not(.drawing) {
 	right: 16px;
 	/* raised from the middle so that the icon's bottom is on the title's baseline */
 	transform: translateY(calc(-50% - 2px));
+	/* the transform makes the menu's z-index count only in here, so this one
+	   keeps it over the panel's positioned rows */
+	z-index: 30;
 	font-size: 12px;
 	font-weight: normal;
 }

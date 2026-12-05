@@ -201,7 +201,7 @@ export async function importSessionData(buf, gui) {
   var data = await internal.unpackSessionData(buf);
   var fullRestore = gui.model.isEmpty();
   var view = parseSnapshotGuiState(data.gui);
-  // added either way: they are the browser's, not the session's
+  // added either way, like the datasets
   if (view.savedSettings) addSessionSavedSettings(view.savedSettings);
   importDatasets(data.datasets, gui, fullRestore ? view : null);
   if (fullRestore) {

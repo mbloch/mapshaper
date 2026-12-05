@@ -5,7 +5,7 @@ import {
   getCategoryFields, getCategories, getCategoricalPresetColors, getContinuousTileStops,
   updateDivergingLayout, resetSchemeBreaks, setTileCount, setSchemeNullColor,
   getElevationFields, getElevationPresetNames, getClimatePresetNames, getElevationPresetColors,
-  setSchemeField, getElevationSchemeFromSpec, isElevationScheme, setSchemeMethod
+  setSchemeField, getElevationSchemeFromSpec, isElevationScheme, setSchemeMethod, classifyMethods, pivotOptions
 } from './gui-color-scheme-model';
 import { getRasterUnitMeters } from './gui-raster-band-values';
 
@@ -381,6 +381,10 @@ function importCommand(palette, lyr, points) {
   if (!o || !Array.isArray(o.colors) || o.colors.length < 2 || !o.field) return null;
   // breaks given as percentages ("30%") depend on the data they were used with
   if (o.breaks && !o.breaks.every(isFinite)) return null;
+  // the method and pivot go back into the panel's command as they are, and a
+  // palette can come from anywhere
+  if (o.method !== undefined && !isCommandMethod(o.method) ||
+      o.pivot !== undefined && !isCommandPivot(o.pivot)) return null;
   colors = o.colors.map(function(c) { return internal.parseColor(c); });
   if (!colors.every(Boolean)) return null;
   colors = colors.map(internal.formatColor);
@@ -394,6 +398,18 @@ function importCommand(palette, lyr, points) {
     if (!scheme) return null;
   }
   return {scheme: findPreset(scheme, palette.preset, colors, lyr), note: null};
+}
+
+function isCommandMethod(method) {
+  return method == 'breaks' || method == 'categorical' || classifyMethods.some(function(item) {
+    return item.name == method;
+  });
+}
+
+function isCommandPivot(pivot) {
+  return isNumber(String(pivot)) || pivotOptions.some(function(item) {
+    return item.name == pivot && item.name != 'value';
+  });
 }
 
 function parseClassifyCommand(str) {

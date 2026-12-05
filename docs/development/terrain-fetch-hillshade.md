@@ -1644,25 +1644,28 @@ the row. Escape, or a click elsewhere without changing the name, leaves them
 unsaved, since the pencil may have been clicked by mistake; Enter saves them
 under the name in the field.
 
-Styles are kept in the browser (localStorage, under `hillshade_styles`, and
-`hillshade_styles_unapplied` for the last unapplied settings) and in session
-snapshots (`gui.saved_settings`, `{hillshade: [{name, created, settings}]}`;
-the unapplied settings aren't included). Opening a session, whether it starts
-the session or is added to one, merges its styles into the browser's: styles
-whose settings are already saved are skipped, and one whose name is taken gets
-the next free number. Since a session can come from anywhere and the settings
+Styles belong to the session, not the browser: they are kept in memory and
+saved in snapshots (`gui.saved_settings`, `{hillshade: [{name, created,
+settings}]}`), including the snapshots kept for recovering a session. The last
+unapplied settings are kept in memory only, until the page is closed. Opening
+a snapshot, whether it starts the session or is added to one, merges its
+styles into the session's: styles whose settings are already saved are
+skipped, and one whose name is taken gets the next free number. Since a session can come from anywhere and the settings
 end up in commands, `readSavedHillshadeSettings()` and
 `readSavedBlendSettings()` check each setting when a style is applied: numbers
 are clamped to the slider's range, choices must be one of the menu's, colors
 must be `#rrggbb`, and anything else gets the default.
 
-The list logic is meant to be shared with saved custom palettes (see
+The list logic is shared with the color palettes panel's saved palettes (see
 `raster-palette-design.md`): `gui-saved-settings.mjs` has the pure list helpers
 (naming, renaming, duplicates, merging, validation) and the kinds of saved settings,
-`gui-saved-settings-store.mjs` keeps the lists in localStorage, and
+`gui-saved-settings-store.mjs` keeps the lists in memory, and
 `gui-saved-settings-menu.mjs` is the title-bar menu, which takes functions that
 get and set the panel's settings. A new kind needs an entry in
 `SAVED_SETTINGS_KINDS`, a reader that checks its settings, and the menu.
+Save current settings does nothing when `getSettings()` gives null (a palette
+with no classes), and `show()` hides the bookmark for layers that a panel
+doesn't save settings for.
 
 ## -smooth-terrain
 
