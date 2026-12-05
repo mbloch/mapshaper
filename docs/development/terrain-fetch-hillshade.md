@@ -1614,6 +1614,56 @@ The panel opens with the settings of the last Apply on the elevation layer
 (hillshade settings, blend target and blend settings), so a blend can be
 adjusted by undoing it and opening the panel again.
 
+#### Saved styles
+
+A bookmark button in the panel's title bar opens a menu of saved styles, so
+that settings being worked on can be kept while the panel is closed (to blur
+the elevations, fetch a larger area, or edit the layer being blended with) and
+used again later. A style is the hillshade settings and the blend settings,
+without the blend target or output, which depend on the layers. Saving takes
+one click, with no prompt for a name: "Save current settings" adds "Style 1",
+"Style 2", and so on, numbered after the highest number in use, and saving
+settings that are already saved moves that style to the top instead of adding
+a copy. The menu stays open with the new style's name selected in a text field
+in its row, so typing a name and pressing Enter names it, and anything else
+(Escape, or a click elsewhere) keeps the numbered name. A pencil, shown on the
+row under the pointer, opens the same field to rename an older style. Names
+are unique: a name another style has gets a red border, Enter leaves it to be
+fixed, and a click elsewhere keeps the old name. Clicking a style sets the
+panel's settings (the blend target, output and checkboxes stay as they are);
+each style has a delete button, which deletes it without asking and leaves
+the menu open.
+
+When the panel is closed without Apply after its settings changed, the
+settings are kept as "Last unapplied settings" at the top of the menu, replacing
+the last ones. The panel itself still opens with the settings of the last
+Apply. The row's pencil saves them as a style: its field starts with the next
+numbered name (or the name of a style that already has these settings, which
+then moves to the top under the typed name), and a name saves them in place of
+the row. Escape, or a click elsewhere without changing the name, leaves them
+unsaved, since the pencil may have been clicked by mistake; Enter saves them
+under the name in the field.
+
+Styles are kept in the browser (localStorage, under `hillshade_styles`, and
+`hillshade_styles_unapplied` for the last unapplied settings) and in session
+snapshots (`gui.saved_settings`, `{hillshade: [{name, created, settings}]}`;
+the unapplied settings aren't included). Opening a session, whether it starts
+the session or is added to one, merges its styles into the browser's: styles
+whose settings are already saved are skipped, and one whose name is taken gets
+the next free number. Since a session can come from anywhere and the settings
+end up in commands, `readSavedHillshadeSettings()` and
+`readSavedBlendSettings()` check each setting when a style is applied: numbers
+are clamped to the slider's range, choices must be one of the menu's, colors
+must be `#rrggbb`, and anything else gets the default.
+
+The list logic is meant to be shared with saved custom palettes (see
+`raster-palette-design.md`): `gui-saved-settings.mjs` has the pure list helpers
+(naming, renaming, duplicates, merging, validation) and the kinds of saved settings,
+`gui-saved-settings-store.mjs` keeps the lists in localStorage, and
+`gui-saved-settings-menu.mjs` is the title-bar menu, which takes functions that
+get and set the panel's settings. A new kind needs an entry in
+`SAVED_SETTINGS_KINDS`, a reader that checks its settings, and the menu.
+
 ## -smooth-terrain
 
 ```
@@ -1689,6 +1739,8 @@ Smoothing runs in tiles on the worker pool, like the smoothing stage of
 - `src/gui/gui-hillshade-tool.mjs`, `gui-hillshade-settings.mjs`,
   `gui-hillshade-preview.mjs`, `gui-hillshade-blend-controls.mjs` — the GUI's
   hillshade panel.
+- `src/gui/gui-saved-settings.mjs`, `gui-saved-settings-store.mjs`,
+  `gui-saved-settings-menu.mjs` — saved styles (see Saved styles).
 
 ## Testing
 

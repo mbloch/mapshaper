@@ -10,7 +10,10 @@ import { clearRasterHillshadePreview, setRasterHillshadePreview } from './gui-hi
 import { getRasterPreview } from './gui-raster-previews';
 import { HillshadeBlendControls } from './gui-hillshade-blend-controls';
 import { getHillshadeBlendTargets } from './gui-blend-sources';
-import { rgbToHex } from './gui-blend-settings';
+import { readSavedBlendSettings, rgbToHex } from './gui-blend-settings';
+import { SavedSettingsMenu } from './gui-saved-settings-menu';
+import { setUnappliedSettings } from './gui-saved-settings-store';
+import { getSavedSettingsKey } from './gui-saved-settings';
 import {
   clearDrawnBlendPreview, clearRasterBlendPreview, drawBlendTarget, setDrawnBlendPreview, setRasterBlendPreview
 } from './gui-raster-blend-preview';
@@ -20,7 +23,7 @@ import {
   HILLSHADE_TEST_SLIDERS,
   formatHillshadeSliderValue, getBlendedHillshadeSettings, getDefaultHillshadeSettings, getHillshadeBlendCommand,
   getHillshadeColorChange, getHillshadeCommand, getHillshadeOptions, getHillshadeSliderPosition,
-  getHillshadeSliderValue, getShownHillshadeColors, getUnusedLayerName
+  getHillshadeSliderValue, getShownHillshadeColors, getUnusedLayerName, readSavedHillshadeSettings
 } from './gui-hillshade-settings';
 
 // While a slider is dragged, the most pixels that are shaded at full
@@ -62,6 +65,13 @@ var WORKER_IDLE_TIME = 5000;
 // shading is read from the preview images as -blend reads a hillshade layer
 // (see readBlendShading()), so the blend previewed is the one Apply makes.
 // The panel opens with the settings of the last Apply on the layer.
+//
+// The bookmark in the title bar saves the settings as a style, and applies
+// saved ones (see gui-saved-settings.mjs), so that a style can be kept while
+// the elevations or the layer to blend with are edited. A style has the
+// hillshade's settings and the blend's, but not the layer to blend with.
+// Closing the panel without Apply keeps its settings, if they changed, as the
+// menu's Last unapplied settings.
 export function HillshadeTool(gui) {
   var parent = gui.container.findChild('.mshp-main-map');
   var panel = El('div').addClass('label-style-panel raster-tone-panel raster-hillshade-panel')
@@ -87,6 +97,10 @@ export function HillshadeTool(gui) {
   var pendingFrame = null;
   var pendingExact = false;
   var keepPreview = false;
+  var savedMenu;
+  // the style settings the panel opened with (see getSavedSettingsKey())
+  var openedStyleKey = null;
+  var applying = false;
 
   initPanel();
 
@@ -116,6 +130,14 @@ export function HillshadeTool(gui) {
     var section, btnRow, keepGroup, keepLabel, title, blendMenuEl, blendSectionsEl;
     title = El('span').appendTo(header).text('Hillshade');
     titleSpinner = El('span').addClass('raster-hillshade-spinner').appendTo(title);
+    savedMenu = SavedSettingsMenu(header, {
+      kind: 'hillshade',
+      label: 'style',
+      title: 'Saved styles',
+      getSettings: getStyleSettings,
+      applySettings: applyStyleSettings,
+      onOpen: hidePickers
+    });
     El('button').addClass('label-style-close').appendTo(header).text('×').on('click', cancel);
     noteEl = El('div').addClass('raster-blend-note').appendTo(panel);
     blendMenuEl = El('div').appendTo(panel);
@@ -258,6 +280,18 @@ export function HillshadeTool(gui) {
     changeSettings(change, exact, btn);
   }
 
+  // A saved style's settings (see gui-saved-settings.mjs)
+  function getStyleSettings() {
+    return {hillshade: Object.assign({}, settings), blend: blendControls.getState().settings};
+  }
+
+  function applyStyleSettings(style) {
+    settings = readSavedHillshadeSettings(style.hillshade);
+    blendControls.setSettings(readSavedBlendSettings(style.blend));
+    hidePickers();
+    changeSettings({}, true);
+  }
+
   // @hex the color the field is to show, or null for a derived color
   function setColor(name, hex, exact) {
     changeSettings(getHillshadeColorChange(settings, name, hex), exact);
@@ -362,12 +396,19 @@ export function HillshadeTool(gui) {
     updateControls();
     showNote(state ? getBlendNote() : 'This layer can\'t be shaded.');
     applyBtn.classed('disabled', !state);
+    openedStyleKey = getSavedSettingsKey(getStyleSettings());
     panel.show();
     schedulePreview(true);
   }
 
   function turnOff() {
+    var style;
     if (!targetLayer) return;
+    savedMenu.close();
+    style = getStyleSettings();
+    if (!applying && getSavedSettingsKey(style) != openedStyleKey) {
+      setUnappliedSettings('hillshade', style);
+    }
     if (pendingFrame !== null) {
       cancelAnimationFrame(pendingFrame);
       pendingFrame = null;
@@ -430,9 +471,9 @@ export function HillshadeTool(gui) {
       cmd = getHillshadeCommand(settings, state.autoExaggeration, keepElevation);
     }
     previewedTarget = null;
-    keepPreview = true;
+    keepPreview = applying = true;
     exitMode();
-    keepPreview = false;
+    keepPreview = applying = false;
     runGuiEditCommand(gui, cmd, {
       title: 'Hillshade error',
       onDone: function() {

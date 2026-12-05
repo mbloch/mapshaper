@@ -28,6 +28,15 @@ describe('gui-snapshot-view-state.mjs', function () {
     assert.deepEqual(parseSnapshotGuiState(null), defaults);
   });
 
+  it('saves and reads the saved settings of each kind', function () {
+    var list = [{name: 'Style 1', created: 5, settings: {hillshade: {azimuth: 200}}}];
+    var state = formatSnapshotGuiState({savedSettings: {hillshade: list, other: []}});
+    assert.deepEqual(state, {saved_settings: {hillshade: list}});
+    assert.deepEqual(parseSnapshotGuiState(state), Object.assign({}, defaults, {savedSettings: {hillshade: list}}));
+    assert.strictEqual(formatSnapshotGuiState({savedSettings: {hillshade: []}}), null);
+    assert.deepEqual(parseSnapshotGuiState({saved_settings: {hillshade: [{name: 3}], palettes: list}}), defaults);
+  });
+
   it('ignores settings it does not know or cannot read', function () {
     assert.deepEqual(parseSnapshotGuiState('x'), defaults);
     assert.deepEqual(parseSnapshotGuiState({

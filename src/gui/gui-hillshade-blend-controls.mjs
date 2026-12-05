@@ -278,6 +278,13 @@ export function HillshadeBlendControls(o) {
       BLEND_SECTIONS.forEach(showColor);
       showOutput();
     },
+    // @s blend settings, as getState() gives them; the output and the
+    // checkboxes stay as they are
+    setSettings: function(s) {
+      settings = Object.assign(getDefaultBlendSettings(), s);
+      sliders.forEach(updateSlider);
+      BLEND_SECTIONS.forEach(showColor);
+    },
     // Puts the sliders and colors back at their defaults, apart from the
     // Testing sliders; the output and the checkboxes stay as they are
     resetSettings: function() {

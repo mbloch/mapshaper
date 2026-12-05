@@ -3,6 +3,7 @@ import { internal, stop, require } from './gui-core';
 import { saveBlobToLocalFile2 } from './gui-save';
 import { logStartupCleanup, formatCleanupSize } from './gui-startup-cleanup-report';
 import { formatSnapshotGuiState, parseSnapshotGuiState } from './gui-snapshot-view-state';
+import { addSessionSavedSettings, getAllSavedSettings } from './gui-saved-settings-store';
 
 var idb = require('idb-keyval');
 // https://github.com/jakearchibald/idb
@@ -199,7 +200,10 @@ export async function importSessionData(buf, gui) {
   }
   var data = await internal.unpackSessionData(buf);
   var fullRestore = gui.model.isEmpty();
-  importDatasets(data.datasets, gui, fullRestore ? parseSnapshotGuiState(data.gui) : null);
+  var view = parseSnapshotGuiState(data.gui);
+  // added either way: they are the browser's, not the session's
+  if (view.savedSettings) addSessionSavedSettings(view.savedSettings);
+  importDatasets(data.datasets, gui, fullRestore ? view : null);
   if (fullRestore) {
     gui.session.restoreHistorySnapshot(data.history);
   }
@@ -212,7 +216,8 @@ export function getSnapshotGuiState(gui) {
   return formatSnapshotGuiState({
     previewMode: !!gui.state.preview_mode,
     activeLayerHidden: !!(active && active.layer.hidden),
-    closedSections: gui.state.closed_layer_sections
+    closedSections: gui.state.closed_layer_sections,
+    savedSettings: getAllSavedSettings()
   });
 }
 

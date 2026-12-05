@@ -3,7 +3,7 @@ import api from '../mapshaper.js';
 import {
   formatAzimuth, formatHillshadeSliderValue, getDefaultHillshadeSettings, getHillshadeBlendCommand,
   getHillshadeColorChange, getHillshadeCommand, getHillshadeSlider, getHillshadeSliderPosition,
-  getHillshadeSliderValue, getShownHillshadeColors, getUnusedLayerName
+  getHillshadeSliderValue, getShownHillshadeColors, getUnusedLayerName, readSavedHillshadeSettings
 } from '../src/gui/gui-hillshade-settings.mjs';
 import { getDefaultBlendSettings } from '../src/gui/gui-blend-settings.mjs';
 
@@ -188,6 +188,29 @@ describe('gui-hillshade-settings.mjs', function () {
     assert.equal(d.base_color, '#e0d6c4');
     assert.equal(d.shadow_color, '#403830');
     assert.equal(d.azimuth, 40);
+  })
+
+  it('reads a saved style\'s settings, keeping only values the panel could give', function () {
+    var saved = Object.assign(getDefaultHillshadeSettings(), {
+      azimuth: 200, altitude: 95, shadows: 2, lighting: 'soft', smoothing: 2, sea: 'flatten',
+      base_color: '#E0D6C4', shadow_color: null, highlight_color: '#fff',
+      typed_colors: {base_color: {hex: '#e0d6c5', key: 'k'}, shadow_color: {hex: 'x', key: 'k'}}
+    });
+    var s = readSavedHillshadeSettings(saved);
+    assert.equal(s.azimuth, 200);
+    assert.equal(s.altitude, 80);
+    assert.equal(s.shadows, 2);
+    assert.equal(s.lighting, 'soft');
+    assert.equal(s.smoothing, 2);
+    assert.equal(s.sea, 'flatten');
+    assert.equal(s.base_color, '#e0d6c4');
+    assert.equal(s.highlight_color, null);
+    assert.deepEqual(s.typed_colors, {base_color: {hex: '#e0d6c5', key: 'k'}});
+    s = readSavedHillshadeSettings({lighting: 'soft -run "x"', smoothing: '2', azimuth: '200', base_color: null,
+      exaggeration: Infinity});
+    assert.deepEqual(s, getDefaultHillshadeSettings());
+    assert.match(command(readSavedHillshadeSettings(saved)), new RegExp('^-hillshade base-color=#[0-9a-f]{6} ' +
+      'azimuth=200 altitude=80 lighting=soft smoothing=2 sea=flatten shadows=2$'));
   })
 
   describe('blending as the hillshade is made', function () {

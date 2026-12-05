@@ -46,6 +46,51 @@ test('the hillshade panel previews a hillshade on a DEM and applies -hillshade, 
   expect(errors).toEqual([]);
 });
 
+test('the hillshade panel saves and names styles, and keeps the settings it was closed with unapplied', async function({page}) {
+  var errors = collectPageErrors(page);
+  var panel = page.locator('.raster-hillshade-panel:visible');
+  var menu = panel.locator('.saved-settings-list');
+  var azimuth = panel.locator('.raster-tone-slider-value').first();
+  await loadFixture(page);
+  await openLayersPanel(page);
+  await openHillshadePanel(page);
+
+  await panel.getByLabel('Azimuth').fill('200');
+  await panel.getByRole('button', {name: 'Saved styles'}).click();
+  await menu.getByText('Save current settings').click();
+  await expect(menu.getByRole('textbox', {name: 'Name'})).toHaveValue('Style 1');
+  await page.keyboard.type('Red rocks');
+  await page.keyboard.press('Enter');
+  await expect(menu.locator('.label-saved-style-name')).toHaveText(['Save current settings', 'Red rocks']);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  await panel.getByLabel('Azimuth').fill('250');
+  await panel.getByRole('button', {name: 'Saved styles'}).click();
+  await menu.getByText('Red rocks').click();
+  await expect(azimuth).toHaveText('200° S');
+
+  await panel.getByLabel('Azimuth').fill('260');
+  await panel.getByRole('button', {name: 'Cancel'}).click();
+  await expect(panel).toBeHidden();
+  await openHillshadePanel(page);
+  await expect(azimuth).toHaveText('315° NW');
+  await panel.getByRole('button', {name: 'Saved styles'}).click();
+  await menu.getByText('Last unapplied settings').click();
+  await expect(azimuth).toHaveText('260° W');
+
+  await panel.getByRole('button', {name: 'Apply'}).click();
+  await expect.poll(function() { return getHillshadeCommands(page); })
+    .toEqual(['-hillshade opaque azimuth=260 +']);
+  expect(errors).toEqual([]);
+});
+
+async function openHillshadePanel(page) {
+  await openLayerMenu(page, LAYER);
+  await page.locator('.contextmenu-item').filter({hasText: /^hillshade$/}).click();
+  await expect(page.locator('.raster-hillshade-panel:visible')).toBeVisible();
+}
+
 async function waitForNewColors(page, prev) {
   await expect.poll(function() {
     return readMapColors(page).then(function(colors) { return colors.join() != prev.join(); });

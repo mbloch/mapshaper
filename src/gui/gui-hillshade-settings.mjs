@@ -106,6 +106,40 @@ export function getDefaultHillshadeSettings() {
   return Object.assign(settings, DEFAULT_HILLSHADE_COLORS);
 }
 
+// The settings of a saved style (see gui-saved-settings.mjs), which can come
+// from a session made anywhere and go into commands: each is kept only if it
+// is a value the panel could have given it, otherwise it is the default
+export function readSavedHillshadeSettings(obj) {
+  var settings = getDefaultHillshadeSettings();
+  var typed = obj && obj.typed_colors;
+  if (!obj || typeof obj != 'object') return settings;
+  HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS).forEach(function(slider) {
+    var val = obj[slider.name];
+    if (typeof val == 'number' && isFinite(val)) {
+      settings[slider.name] = Math.max(slider.min, Math.min(slider.max, val));
+    }
+  });
+  [['lighting', HILLSHADE_LIGHTINGS], ['smoothing', HILLSHADE_SMOOTHING_LEVELS],
+    ['sea', HILLSHADE_SEA_OPTIONS]].forEach(function(pair) {
+    if (pair[1].some(function(choice) { return choice.value === obj[pair[0]]; })) {
+      settings[pair[0]] = obj[pair[0]];
+    }
+  });
+  HILLSHADE_COLOR_ROWS.forEach(function(o) {
+    var hex = readHexColor(obj[o.name]);
+    if (hex || o.derived && obj[o.name] === null) settings[o.name] = hex;
+    if (typed && typed[o.name] && readHexColor(typed[o.name].hex) && typeof typed[o.name].key == 'string') {
+      settings.typed_colors[o.name] = {hex: readHexColor(typed[o.name].hex), key: typed[o.name].key};
+    }
+  });
+  return settings;
+}
+
+// '#rrggbb', lowercase, or null
+function readHexColor(val) {
+  return typeof val == 'string' && /^#[0-9a-f]{6}$/i.test(val) ? val.toLowerCase() : null;
+}
+
 // The colors of the color fields: flat open ground's, and the ramp's shadow
 // and highlight colors, under the panel's light
 // Returns {base_color, shadow_color, highlight_color}, as hex

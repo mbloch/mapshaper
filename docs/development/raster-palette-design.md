@@ -565,7 +565,12 @@ tested.
    GeoTIFFs, `-tone` on palette rasters), GeoTIFF `ColorMap` import as a default categorical palette (NLCD
    and other palette TIFFs), category labels from raster attribute tables,
    palette keys, and a palette in the pixel readout (the class under the
-   cursor).
+   cursor). Saved custom hypsometric palettes can use the saved-settings
+   pieces built for hillshade styles (see Saved styles in
+   `terrain-fetch-hillshade.md`): a `SAVED_SETTINGS_KINDS` entry (a storage
+   key and a name prefix such as "Palette"), a function that checks a saved
+   palette before it's applied, and the bookmark menu in the palette panel's
+   title bar. Sessions already save and merge every kind in the list.
 
 ## Open questions
 

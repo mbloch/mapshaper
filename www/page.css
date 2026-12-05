@@ -3440,6 +3440,7 @@ body.pan.panning .map-layers:not(.drawing) {
 .label-style-close {
 	position: absolute;
 	right: -5px;
+	top: 1px;
 	border: 0;
 	background: transparent;
 	cursor: pointer;
@@ -3742,13 +3743,107 @@ body.pan.panning .map-layers:not(.drawing) {
 }
 
 .label-saved-style-delete:hover {
-	color: #c00;
+	color: black;
 }
 
 .label-saved-style-empty {
 	padding: 3px 8px;
 	color: #999;
 	cursor: default;
+}
+
+/* Saved settings (gui-saved-settings-menu.mjs): a bookmark in a panel's title
+   bar, to the left of its ×, and a menu that drops from it, made of the saved
+   styles menu's rows. The title's type is not the menu's. */
+.saved-settings {
+	position: absolute;
+	top: 50%;
+	right: 16px;
+	/* raised from the middle so that the icon's bottom is on the title's baseline */
+	transform: translateY(calc(-50% - 2px));
+	font-size: 12px;
+	font-weight: normal;
+}
+
+.saved-settings-btn {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 4px;
+	color: black;
+	cursor: pointer;
+}
+
+.saved-settings-btn:hover,
+.saved-settings-btn.open {
+	background-color: #f0f0f0;
+}
+
+.saved-settings .saved-settings-list {
+	left: auto;
+	right: 0;
+	min-width: 170px;
+}
+
+.saved-settings-action .label-saved-style-name {
+	color: var(--normal-text);
+	font-weight: 600;
+}
+
+.saved-settings-divider {
+	margin: 3px 4px;
+	border-top: 1px solid #e4e4e4;
+}
+
+.saved-settings-new .label-saved-style-name {
+	background: var(--lt-theme-col);
+}
+
+/* Shows under the pointer, like the × beside it */
+.saved-settings-rename {
+	flex: none;
+	display: flex;
+	padding: 2px 3px;
+	color: #999;
+	cursor: pointer;
+	visibility: hidden;
+}
+
+.label-saved-style-item:hover .saved-settings-rename {
+	visibility: visible;
+}
+
+.saved-settings-rename:hover {
+	color: black;
+}
+
+.label-saved-style-item:hover .saved-settings-no-delete {
+	visibility: hidden;
+}
+
+/* In place of the name, at the name's size, with the row's buttons gone. The
+   border is the panel's text field's. */
+.saved-settings-name-input {
+	flex: 1;
+	min-width: 0;
+	margin: 0 2px;
+	padding: 2px 6px;
+	font: inherit;
+	color: var(--normal-text);
+}
+
+/* over the panel's focused field */
+.saved-settings .saved-settings-list input.saved-settings-name-input.invalid {
+	border-color: #c00;
+}
+
+.label-saved-style-item.editing .label-saved-style-name,
+.label-saved-style-item.editing .saved-settings-rename,
+.label-saved-style-item.editing .label-saved-style-delete {
+	display: none;
 }
 
 /* Two controls on one line: a font style and its size, a colour and its

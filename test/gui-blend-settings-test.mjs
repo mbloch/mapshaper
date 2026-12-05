@@ -1,7 +1,7 @@
 import assert from 'assert';
 import {
   BLEND_SLIDERS, getBlendColorSetting, getBlendCommand, getBlendOptionValues,
-  getDefaultBlendSettings, hexToRgb, rgbToHex
+  getDefaultBlendSettings, hexToRgb, readSavedBlendSettings, rgbToHex
 } from '../src/gui/gui-blend-settings.mjs';
 
 describe('gui-blend-settings.mjs', function () {
@@ -73,6 +73,17 @@ describe('gui-blend-settings.mjs', function () {
     assert.equal(settings.highlight_color, null);
     assert.equal(getBlendCommand(settings, 'relief'), '-blend source=relief shadow-color=#2a2550');
     assert.equal(getBlendColorSetting('', '#000000'), null);
+  })
+
+  it('reads a saved style\'s settings, keeping only values the panel could give', function () {
+    var s = readSavedBlendSettings({
+      shadow_strength: 1.5, highlight_strength: 9, shadow_chroma: '1 -o x.json', evenness: NaN,
+      shadow_color: '#2A2550', highlight_color: 'red; -run', depth_fade: 0.25, other: 1
+    });
+    assert.deepEqual(s, Object.assign(getDefaultBlendSettings(), {
+      shadow_strength: 1.5, highlight_strength: 2, shadow_color: '#2a2550', depth_fade: 0.25
+    }));
+    assert.deepEqual(readSavedBlendSettings(null), getDefaultBlendSettings());
   })
 
   it('converts colors to and from hex', function () {

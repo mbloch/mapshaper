@@ -55,6 +55,25 @@ export function getDefaultBlendSettings() {
   return settings;
 }
 
+// The blend settings of a saved hillshade style (see
+// readSavedHillshadeSettings()): values the panel couldn't have given are
+// the defaults
+export function readSavedBlendSettings(obj) {
+  var settings = getDefaultBlendSettings();
+  if (!obj || typeof obj != 'object') return settings;
+  BLEND_SLIDERS.concat(BLEND_TEST_SLIDERS).forEach(function(slider) {
+    var val = obj[slider.name];
+    if (typeof val == 'number' && isFinite(val)) {
+      settings[slider.name] = Math.max(slider.min, Math.min(slider.max, val));
+    }
+  });
+  BLEND_SECTIONS.forEach(function(section) {
+    var val = obj[section.color];
+    if (typeof val == 'string' && /^#[0-9a-f]{6}$/i.test(val)) settings[section.color] = val.toLowerCase();
+  });
+  return settings;
+}
+
 export function roundBlendValue(val) {
   return Math.round(val * 100) / 100;
 }
