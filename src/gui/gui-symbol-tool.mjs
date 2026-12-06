@@ -609,10 +609,11 @@ export function initSymbolTool(gui, ext, hit) {
     var t = Object.assign({}, newStyle.text);
     var variant;
     t.font = t.font || getNewLabelFontName();
-    variant = getNearestFontStyleVariant(t.font, t.style, t.weight);
+    variant = getNearestFontStyleVariant(t.font, t.style, t.weight, t.stretch);
     if (variant) {
       t.style = variant.style;
       t.weight = variant.weight;
+      t.stretch = variant.stretch;
     }
     return t;
   }

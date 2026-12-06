@@ -37,7 +37,7 @@ export function measureCapHeight(rec) {
   var metrics;
   if (!ctx) return null;
   ctx.font = [rec && rec['font-style'] || 'normal', rec && rec['font-weight'] || 'normal',
-    CAP_SAMPLE_SIZE + 'px', rec && rec['font-family'] || defaults['font-family']].join(' ');
+    rec && rec['font-stretch'] || 'normal', CAP_SAMPLE_SIZE + 'px', rec && rec['font-family'] || defaults['font-family']].join(' ');
   metrics = ctx.measureText('H');
   return metrics.actualBoundingBoxAscent > 0 ?
     metrics.actualBoundingBoxAscent / CAP_SAMPLE_SIZE : null;

@@ -50,6 +50,7 @@ var STYLE_DEFAULTS = {
   'font-size': 12,
   'font-style': 'normal',
   'font-weight': '400',
+  'font-stretch': 'normal',
   'letter-spacing': 0,
   fill: '#000000'
 };

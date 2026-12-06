@@ -28,13 +28,13 @@ export function getMarkerIconSize(size) {
   return size >= MIN_MARKER_SIZE ? size : MARKER_SIZE;
 }
 
-// The panel's text style: {text, font, style, weight, size, color, baseline},
-// where text is '' for a symbol with no text, font is '' until the panel picks
+// The panel's text style: {text, font, style, weight, stretch, size, color,
+// baseline}, where text is '' for a symbol with no text, font is '' until the panel picks
 // the font new labels get, and baseline is the text's baseline below the
 // symbol's centre in px, or '' for where the font's capitals are centred.
 export function getDefaultMarkerTextStyle() {
-  return {text: '', font: '', style: 'normal', weight: '700', size: 12,
-    color: '#ffffff', baseline: ''};
+  return {text: '', font: '', style: 'normal', weight: '700', stretch: 'normal',
+    size: 12, color: '#ffffff', baseline: ''};
 }
 
 // The record fields that put @text (a panel text style) on a symbol, apart
@@ -50,6 +50,7 @@ export function getMarkerTextFields(text) {
     o['font-style'] = text.style;
     o['font-weight'] = text.weight;
   }
+  if (text.stretch && text.stretch != 'normal') o['font-stretch'] = text.stretch;
   o.fill = text.color || '#000000';
   if (text.baseline !== '' && isFinite(text.baseline)) {
     o.dy = getBaselineEm(text.baseline, text.size);
@@ -65,6 +66,7 @@ export function getMarkerTextStyle(rec) {
     font: rec['font-family'] || '',
     style: rec['font-style'] || 'normal',
     weight: String(rec['font-weight'] || '400'),
+    stretch: rec['font-stretch'] || 'normal',
     size: size,
     color: rec.fill || '',
     baseline: parseBaseline(rec.dy, size)
@@ -158,7 +160,7 @@ export function getAddMarkerTextCommand(text, groups, stroked) {
 // takes off. fill= goes too: -symbols writes a circle's own, and the text's
 // would otherwise color a square's outline.
 var TEXT_FIELDS = ['label-pos', 'font-family', 'font-size', 'font-style',
-  'font-weight', 'fill', 'dx', 'dy', 'text-anchor'];
+  'font-weight', 'font-stretch', 'fill', 'dx', 'dy', 'text-anchor'];
 
 // The command that takes the text off markers, leaving their symbols, as one
 // undo step. label-text goes with -each because -style keeps an empty

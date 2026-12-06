@@ -32,7 +32,7 @@ var CURVE_FIELDS = ['stroke', 'stroke-width', 'stroke-opacity', 'opacity']
 // The text style of a numbered marker, as the symbol panel writes it (see
 // getMarkerTextFields()). dy is in em, so it goes with the font size.
 var MARKER_TEXT_FIELDS = ['font-family', 'font-size', 'font-style', 'font-weight',
-  'fill', 'dy'];
+  'font-stretch', 'fill', 'dy'];
 
 // The style of @obj, or null for an object with none that can be pasted
 export function copyObjectStyle(obj) {

@@ -155,7 +155,11 @@ export function SymbolPanel(gui, opts) {
         var size = Number(fontControls.getSize());
         if (size > 0) applyTextSize(Math.max(1, size + delta));
       },
-      onDone: releaseFocus
+      onDone: releaseFocus,
+      getFontTarget: function() {
+        return state.mode == 'new' ? ['new symbols'] :
+          ['symbols', state.target, state.markers];
+      }
     });
 
     textColor = makeColorRow(section, {
@@ -439,7 +443,7 @@ export function SymbolPanel(gui, opts) {
       return o;
     }
     o = {};
-    keys = ['text', 'font', 'style', 'weight', 'size', 'color', 'baseline'];
+    keys = ['text', 'font', 'style', 'weight', 'stretch', 'size', 'color', 'baseline'];
     keys.forEach(function(key) {
       var val = commonValue(state.markers, function(rec) { return getMarkerTextStyle(rec)[key]; });
       o[key] = val === null ? '' : val;
@@ -465,7 +469,8 @@ export function SymbolPanel(gui, opts) {
     // style, which the selection has no say in until then
     fontControls.showFont({value: t.font, mixed: !!t.fontMixed}, noMarkers);
     fontControls.showFace(t.font, t.styleMixed ? '' : t.style || 'normal',
-      t.weightMixed ? '' : t.weight || '400', noMarkers);
+      t.weightMixed ? '' : t.weight || '400',
+      t.stretchMixed ? '' : t.stretch || 'normal', noMarkers);
     fontControls.showSize({value: t.size, mixed: !!t.sizeMixed}, noMarkers);
     textColor.showColor(t.color || '');
     textColor.input.node().disabled = noMarkers;
@@ -494,7 +499,7 @@ export function SymbolPanel(gui, opts) {
     var em, size = Number(t.size);
     if (!(size > 0)) return null;
     em = parseFloat(internal.getCapCentredOffset({'font-family': t.font,
-      'font-style': t.style, 'font-weight': t.weight}));
+      'font-style': t.style, 'font-weight': t.weight, 'font-stretch': t.stretch}));
     return isFinite(em) ? Math.round(em * size * 10) / 10 : null;
   }
 
@@ -802,16 +807,17 @@ export function SymbolPanel(gui, opts) {
     var variant;
     if (state.mode == 'new') {
       t.font = fontName;
-      variant = getNearestFontStyleVariant(fontName, t.style, t.weight);
+      variant = getNearestFontStyleVariant(fontName, t.style, t.weight, t.stretch);
       if (variant) {
         t.style = variant.style;
         t.weight = variant.weight;
+        t.stretch = variant.stretch;
       }
       return update();
     }
     applyPerMarker(function(rec) {
       return getFontChangeValues(fontName, rec['font-style'] || 'normal',
-        String(rec['font-weight'] || '400'));
+        String(rec['font-weight'] || '400'), rec['font-stretch'] || 'normal');
     });
   }
 
@@ -820,9 +826,12 @@ export function SymbolPanel(gui, opts) {
     if (state.mode == 'new') {
       t.style = variant.style;
       t.weight = variant.weight;
+      t.stretch = variant.stretch;
       return update();
     }
-    applyPerMarker(function() { return getFontStyleValues(variant); });
+    applyPerMarker(function(rec) {
+      return getFontStyleValues(variant, !!rec['font-stretch']);
+    });
   }
 
   function applyTextSize(size) {

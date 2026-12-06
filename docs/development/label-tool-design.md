@@ -3539,6 +3539,105 @@ Behaviours in it that are not visible in the markup:
   as in CSS, and is written to SVG in ems; the other measure fields read a
   bare number as px.
 
+##### Fonts beyond the recommended list
+
+The font menus list the recommended fonts in `gui-label-fonts.mjs` that are
+installed, and can list every other font on the computer as well.
+`gui-font-menu.mjs` fills all three menus (label panel, symbol panel, scale
+bar) in this order:
+
+1. **Show all fonts on this computer**, while the other fonts have not been
+   loaded. Choosing it calls `queryLocalFonts()` and puts the menu back as it
+   was.
+2. **Recent**: the last six fonts chosen in any font menu, saved in
+   `localStorage`. Ones not installed here are left out. Fonts picked one after
+   another for the same labels, symbols or scale bar are tries at one choice,
+   so only the last is kept, and a listed font that was only tried goes back
+   to where it was (`noteFontChoice()`). Each menu says what a pick is for:
+   the layer and the target ids, which change when the selection does.
+3. The recommended groups, unchanged: sans serif and serif faces suited to map
+   labels and titles. Narrow families such as Arial Narrow sit in the sans
+   serif group, where their names say what they are. Display faces, operating-system interface
+   fonts, near-duplicates and monospace fonts are left to the full list, now
+   that Chromium browsers can show it.
+4. **Other fonts**: every other family, A–Z.
+
+How the API behaves, and how the code handles it:
+
+- **Only desktop Chromium has `queryLocalFonts()`.** Elsewhere the first
+  entry never appears and the menus are as before.
+- **The permission is asked once.** Chromium needs a click only before its
+  permission prompt. Once permission is granted it lists the fonts without one,
+  so `initSystemFonts()` checks the permission and loads them when a menu is
+  first filled. The menu item is a one-time thing per browser.
+- **The choice in the menu may not count as a click.** An activation lasts a
+  few seconds from the click that opened the menu. If Chromium refuses with
+  `SecurityError`, a popup with a Continue button asks again, and a button
+  click always counts.
+- **A refusal is an empty list, not an error**, and so is a prompt closed
+  without an answer. The permission state tells them apart: `denied` removes
+  the entry for the session and says how to allow it; anything else leaves
+  the entry for another try, silently.
+- **`family` is the name a stylesheet uses.** On macOS it is the typographic
+  family: "NYTFranklin", not "NYTFranklin Light". That is the name
+  `mapshaper-font-lookup.mjs` indexes, so a label in a font from this list
+  measures and exports from Node as well. Families like "Arial Black" and
+  "Avenir Next Condensed" really are separate families and are listed as such.
+- **Each family is checked with the recommended fonts' detector.** It drops
+  names CSS cannot resolve. Because the detector measures Latin text, it also
+  drops fonts with no Latin letters (Geeza Pro, Kailasa, Zapf Dingbats). It
+  runs in 30 ms slices because the first check of a font loads it.
+
+**Condensed faces are in the face menu.** Some families keep their condensed
+faces in the family itself rather than in a family of their own: "Frutiger
+Neue LT W1G", and Helvetica Neue on a Mac. A stylesheet can only reach those
+faces through `font-stretch`. `detectFontStyleVariants()` measures each family
+at normal width and then at each condensed keyword. A browser does not squeeze
+a font that has no face that narrow, so a keyword that measures the same as
+one already tried is the same faces. The faces found are listed after the
+normal-width ones as "Bold Condensed", "Bold Italic Condensed" and so on,
+plus "Semi Condensed" and "Extra Condensed" where a family has more than one
+narrow width.
+
+- **The value is `style|weight|stretch`** for a condensed face.
+  `getFontStyleValues()` writes `font-stretch` for a condensed face. For a
+  normal-width face it writes an unset, and only where the labels carry a
+  `font-stretch`, so that a face change on an ordinary label does not grow a
+  `font-stretch=` in the command history. A change of font carries the width
+  across like the slant and weight, and a font with no condensed faces takes
+  it off.
+- **Width is matched first**, as CSS matches it: for a condensed request, the
+  nearest narrower width, then the nearest wider one.
+  `getWidthDistance()` does this in the GUI, and `pickFace()` in Node now does
+  the same. Before, Node took the nearest width either way, which could
+  disagree with the browser for a family with Semi Condensed and Extra
+  Condensed faces.
+- **A face is named for its own weight, not the weight asked for.**
+  Helvetica Neue's condensed faces are Bold and Black, and a request for 400
+  is drawn in the Bold. `getFaceWeights()` finds the weights that would group
+  the requests the way the browser did. It tries both the CSS rule and
+  nearest-weight matching, because Chrome on a Mac follows the second for
+  installed fonts (Avenir Next draws a 300 request in its Regular, which the
+  CSS rule cannot produce).
+- **The scale bar's face menu leaves condensed faces out**, since `-scalebar`
+  has no option to set a width with.
+
+Measured on a Mac with 261 families (910 faces) in headless Chromium:
+`queryLocalFonts()` 0.45 s, the detector 0.3 s for all families (8 ms the
+second time), building a menu of them 2 ms. The detector dropped 14 families,
+all of them fonts without Latin letters.
+
+Not done yet:
+
+- **Fonts for other writing systems.** These would go in groups named for
+  the script, decided with a canvas glyph test per script and cached by family
+  name. The groups would not be exclusive: Arial and Tahoma draw Arabic and
+  Hebrew, so a group can only mean "fonts that can draw this".
+- **Serif and sans-serif labels for unlisted fonts**, which nothing reliable
+  can tell apart.
+- **Firefox and Safari.** Typing a family name to add would work in any
+  browser.
+
 ##### A default is shown as a value
 
 A field for a property the labels do not carry shows the value the renderer

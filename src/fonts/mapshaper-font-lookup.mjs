@@ -91,7 +91,7 @@ export function pickFace(faces, weight, italic, stretch) {
   var bestScore = null;
   (faces || []).forEach(function(face) {
     var score = [
-      Math.abs((face.width || 5) - wantedWidth),
+      getWidthDistance(face.width || 5, wantedWidth),
       !!face.italic === !!italic ? 0 : 1,
       Math.abs(face.weight - wanted),
       face.weight < wanted ? 1 : 0
@@ -102,6 +102,16 @@ export function pickFace(faces, weight, italic, stretch) {
     }
   });
   return best;
+}
+
+// How far a face of width class @have is from a request for @want, in the
+// order CSS tries widths: for a request at or below normal width the nearest
+// narrower face and then the nearest wider one, and the reverse above it. A
+// browser given "condensed" for a family with Semi Condensed and Extra
+// Condensed faces draws the Extra Condensed, and so must this.
+function getWidthDistance(have, want) {
+  if (want <= 5) return have <= want ? want - have : 10 + have - want;
+  return have >= want ? have - want : 10 + want - have;
 }
 
 // A font-stretch as the width class it names, or normal width for anything

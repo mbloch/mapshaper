@@ -18,7 +18,7 @@ import {
   parseSizeValue, getSizeFieldKeyAction, getLowerModeValue
 } from '../src/gui/gui-size-field';
 import { quoteCommandValue } from '../src/gui/gui-command-utils';
-import { chooseNewLabelFont, getNearestVariant,
+import { chooseNewLabelFont, getNearestVariant, getWidthDistance, getFaceWeights,
   variantIsRegular } from '../src/gui/gui-label-fonts';
 
 var layerHasLabels = api.internal.layerHasLabels;
@@ -831,6 +831,83 @@ describe('gui label tool state', function() {
 
     it('a font with no faces has no nearest', function() {
       assert.equal(getNearestVariant([], 'normal', '400'), null);
+    });
+
+    describe('widths', function() {
+      var widths = [['normal', 'normal', 400], ['normal', 'normal', 700],
+        ['normal', 'condensed', 400], ['normal', 'condensed', 700],
+        ['italic', 'condensed', 700]].map(function(o) {
+        return {style: o[0], stretch: o[1], weight: String(o[2]),
+          value: o[0] + '|' + o[2] + (o[1] == 'normal' ? '' : '|' + o[1])};
+      });
+
+      it('width is kept ahead of slant and weight', function() {
+        assert.equal(getNearestVariant(widths, 'italic', '400', 'condensed').value,
+          'italic|700|condensed');
+      });
+
+      it('a face with no width of its own is normal width', function() {
+        assert.equal(getNearestVariant(widths, 'normal', '700').value, 'normal|700');
+      });
+
+      it('a condensed face carries into a font without one as normal width', function() {
+        var normalOnly = widths.slice(0, 2);
+        assert.equal(getNearestVariant(normalOnly, 'normal', '700', 'condensed').value,
+          'normal|700');
+      });
+
+      it('another condensed width answers a condensed request before normal does', function() {
+        assert.equal(getNearestVariant(widths, 'normal', '700', 'extra-condensed').value,
+          'normal|700|condensed');
+        assert.equal(getNearestVariant(widths, 'normal', '700', 'semi-condensed').value,
+          'normal|700|condensed');
+      });
+    });
+  });
+
+  describe('getFaceWeights()', function() {
+    it('names a face by its own weight, not the weight asked for', function() {
+      // Helvetica Neue's condensed faces: Bold draws every request to 700
+      assert.deepEqual(getFaceWeights([[100, 200, 300, 400, 500, 600, 700], [800, 900]]),
+        [700, 900]);
+    });
+
+    it('finds the faces of a family with a light, a regular and a bold', function() {
+      assert.deepEqual(getFaceWeights([[100, 200, 300], [400, 500], [600, 700, 800, 900]]),
+        [300, 400, 700]);
+    });
+
+    it('calls a bold the browser makes up Bold', function() {
+      assert.deepEqual(getFaceWeights([[100, 200, 300, 400, 500], [600, 700, 800, 900]]),
+        [400, 700]);
+    });
+
+    it('fits weights drawn by nearest match, as Chrome on a Mac draws them', function() {
+      // Helvetica Neue: Thin, Light, Regular, Medium, Bold
+      assert.deepEqual(getFaceWeights([[100], [200, 300], [400], [500], [600, 700, 800, 900]]),
+        [100, 300, 400, 500, 700]);
+      // Avenir Next, whose 300 request is drawn in the Regular
+      assert.deepEqual(getFaceWeights([[100, 200], [300, 400], [500], [600], [700], [800, 900]]),
+        [200, 400, 500, 600, 700, 900]);
+    });
+
+    it('a family with one face is that face', function() {
+      assert.deepEqual(getFaceWeights([[100, 200, 300, 400, 500, 600, 700, 800, 900]]), [400]);
+    });
+  });
+
+  describe('getWidthDistance()', function() {
+    it('tries narrower widths before wider ones, as CSS does', function() {
+      assert.equal(getWidthDistance('condensed', 'condensed'), 0);
+      assert.ok(getWidthDistance('extra-condensed', 'condensed') <
+        getWidthDistance('semi-condensed', 'condensed'));
+      assert.ok(getWidthDistance('semi-condensed', 'condensed') <
+        getWidthDistance('normal', 'condensed'));
+    });
+
+    it('reads an unknown or missing width as normal', function() {
+      assert.equal(getWidthDistance(undefined, 'normal'), 0);
+      assert.equal(getWidthDistance('normal', '87.5%'), 0);
     });
   });
 

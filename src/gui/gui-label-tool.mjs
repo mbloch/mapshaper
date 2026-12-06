@@ -39,6 +39,7 @@ var fontField = 'font-family';
 var fontSizeField = 'font-size';
 var fontStyleField = 'font-style';
 var fontWeightField = 'font-weight';
+var fontStretchField = 'font-stretch';
 var fillField = 'fill';
 var opacityField = 'opacity';
 var letterSpacingField = 'letter-spacing';
@@ -70,6 +71,7 @@ var defaultCalloutWidth = 1;
 var defaultFontSize = 12;
 var defaultFontStyle = 'normal';
 var defaultFontWeight = '400';
+var defaultFontStretch = 'normal';
 var defaultLabelColor = '#000000';
 // The width a halo is given when a colour adds it: past the edge of the
 // glyphs, so a stroke of twice this.
@@ -87,6 +89,7 @@ var savedStyleFields = [
   fontSizeField,
   fontStyleField,
   fontWeightField,
+  fontStretchField,
   fillField,
   opacityField,
   letterSpacingField,
@@ -402,7 +405,10 @@ export function LabelTool(gui) {
         applyStyleValues([[fontSizeField, value]]);
       },
       onSizeStep: nudgeFontSize,
-      onDone: releaseFocus
+      onDone: releaseFocus,
+      getFontTarget: function() {
+        return ['labels', hit && hit.getHitTarget(), getTargetIds()];
+      }
     });
 
     // Letter spacing beside the colour, above line height: the two spacing
@@ -981,6 +987,7 @@ export function LabelTool(gui) {
     var fontSize = getShownValue(ids, fontSizeField, {useDefault: true, defaultValue: defaultFontSize});
     var fontStyleVal = getCommonValue(ids, fontStyleField, {useDefault: true, defaultValue: defaultFontStyle});
     var fontWeightVal = getCommonValue(ids, fontWeightField, {useDefault: true, defaultValue: defaultFontWeight});
+    var fontStretchVal = getCommonValue(ids, fontStretchField, {useDefault: true, defaultValue: defaultFontStretch});
     var fill = getShownValue(ids, fillField, {useDefault: true, defaultValue: defaultLabelColor});
     var opacity = getShownValue(ids, opacityField, {useDefault: true, defaultValue: 1});
     var letterSpacing = getShownValue(ids, letterSpacingField, {useDefault: true, defaultValue: 0});
@@ -1003,7 +1010,7 @@ export function LabelTool(gui) {
     updateEditingStatus(manualIds.length, !!getLabelTextSession(gui));
     updateSavedStyleControls();
     fontControls.showFont(font, !showValues);
-    fontControls.showFace(font.value, fontStyleVal, fontWeightVal, !showValues);
+    fontControls.showFace(font.value, fontStyleVal, fontWeightVal, fontStretchVal, !showValues);
     fontControls.showSize(fontSize, !showValues);
     updateColorControls(fill);
     updateOpacityControl(opacityInput, opacity);
@@ -1771,7 +1778,8 @@ export function LabelTool(gui) {
     var ids = getTargetIds();
     var style = getCommonValue(ids, fontStyleField, {useDefault: true, defaultValue: defaultFontStyle});
     var weight = getCommonValue(ids, fontWeightField, {useDefault: true, defaultValue: defaultFontWeight});
-    applyStyleValues(getFontChangeValues(fontName, style, weight));
+    var stretch = getCommonValue(ids, fontStretchField, {useDefault: true, defaultValue: defaultFontStretch});
+    applyStyleValues(getFontChangeValues(fontName, style, weight, stretch));
   }
 
   function nudgeFontSize(delta) {
@@ -1792,7 +1800,7 @@ export function LabelTool(gui) {
   // does not exist yet is left alone here and given its font when it is made.
   function applyFontStyleVariant(variant) {
     var ids = getTargetIds();
-    var values = getFontStyleValues(variant);
+    var values = getFontStyleValues(variant, targetsHaveField(fontStretchField));
     if (ids.length > 0 && !getCommonValue(ids, fontField) && getDefaultFontName()) {
       values.unshift([fontField, getDefaultFontName()]);
     }
@@ -1821,19 +1829,19 @@ export function LabelTool(gui) {
     // Only blanked if there is one to blank: -style writes an empty value as a
     // field with nothing in it, and a label that never had a text-anchor
     // should not acquire an empty column for one.
-    if (targetsHaveTextAnchor()) values.push([textAnchorField, '']);
+    if (targetsHaveField(textAnchorField)) values.push([textAnchorField, '']);
     applyStyleValues(values);
   }
 
-  function targetsHaveTextAnchor() {
+  function targetsHaveField(field) {
     var records = getActiveTable() && getActiveTable().getRecords();
     var ids = getTargetIds();
     if (ids.length === 0) {
-      return !!(editingNewLabels() && getNewLabelStyle(gui)[textAnchorField]);
+      return !!(editingNewLabels() && getNewLabelStyle(gui)[field]);
     }
     return ids.some(function(id) {
       var rec = records && records[id];
-      return !!(rec && rec[textAnchorField]);
+      return !!(rec && rec[field]);
     });
   }
 
@@ -1849,6 +1857,7 @@ export function LabelTool(gui) {
     if (fontStyle) {
       style[fontStyleField] = fontStyle.style;
       style[fontWeightField] = fontStyle.weight;
+      if (fontStyle.stretch != 'normal') style[fontStretchField] = fontStyle.stretch;
     }
     addStyleValue(style, fontSizeField, fontControls.getSize());
     addStyleValue(style, fillField, colorInput.node().value.trim());
@@ -1953,8 +1962,15 @@ export function LabelTool(gui) {
   }
 
   // Checked, since a saved style can come from a project made anywhere
+  //
+  // A face is saved with a font-stretch only when it is condensed, so a saved
+  // face of normal width takes a condensed label's off.
   function applySavedStyle(style) {
     var values = readSavedStyleValues(style, savedStyleFields);
+    if (fontStyleField in values && !(fontStretchField in values) &&
+        targetsHaveField(fontStretchField)) {
+      values[fontStretchField] = '';
+    }
     applyStyleValues(Object.keys(values).map(function(field) {
       return [field, values[field]];
     }));

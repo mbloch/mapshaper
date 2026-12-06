@@ -97,7 +97,16 @@ describe('gui-marker-style.mjs', function () {
       var t = text({text: '3', baseline: 6, color: '#cccccc'});
       var rec = Object.assign({'label-text': '3'}, getMarkerTextFields(t));
       assert.deepEqual(getMarkerTextStyle(rec), {text: '3', font: 'Arial',
-        style: 'normal', weight: '700', size: 12, color: '#cccccc', baseline: 6});
+        style: 'normal', weight: '700', stretch: 'normal', size: 12,
+        color: '#cccccc', baseline: 6});
+    });
+
+    it('writes a condensed face, and no font-stretch for normal width', function () {
+      var t = text({stretch: 'condensed'});
+      var rec = Object.assign({'label-text': '3'}, getMarkerTextFields(t));
+      assert.equal(rec['font-stretch'], 'condensed');
+      assert.equal(getMarkerTextStyle(rec).stretch, 'condensed');
+      assert.ok(!('font-stretch' in getMarkerTextFields(text({}))));
     });
   });
 

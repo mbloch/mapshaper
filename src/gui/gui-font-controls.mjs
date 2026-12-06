@@ -1,8 +1,9 @@
 import { El } from './gui-el';
 import { SizeField } from './gui-size-field';
 import {
-  appendFontOptions, getFontStyleVariants, getNearestFontStyleVariant, variantIsRegular
+  getFontStyleVariants, getNearestFontStyleVariant, variantIsRegular, variantIsCondensed
 } from './gui-label-fonts';
+import { appendFontOptions, readFontMenuChoice, onFontMenuChange } from './gui-font-menu';
 
 // The font menu, and the face menu and size field under it: the label panel's
 // Text section and the symbol panel's marker text share them, so that a
@@ -22,12 +23,22 @@ export var MIXED_TEXT = 'mixed';
 //   onSize(px)         a size was typed
 //   onSizeStep(delta)  the size field's arrows or arrow keys
 //   onDone()           the size field is finished with
+//   getFontTarget()    what a font chosen now is for (see readFontMenuChoice())
 export function FontControls(parent, opts) {
+  var self = this;
   var fontRow = El('div').addClass('label-style-row').appendTo(parent);
   var fontSelect = El('select').attr('aria-label', 'Font').addClass('font-menu')
     .appendTo(fontRow).on('change', function() {
-      if (fontSelect.node().value) opts.onFont(fontSelect.node().value);
+      var fontName = readFontMenuChoice(fontSelect.node(), opts.getFontTarget());
+      if (fontName) {
+        opts.onFont(fontName);
+      } else if (shownFont) {
+        self.showFont(shownFont.shown, shownFont.disabled);
+      }
     });
+  // What showFont() was last asked for, to put back after the menu is rebuilt
+  // or an entry that is not a font is chosen
+  var shownFont = null;
   var styleSizeRow = El('div').addClass('label-style-row label-split-row').appendTo(parent);
   var faceCell = El('div').addClass('label-split-cell label-font-style-row').appendTo(styleSizeRow);
   var faceSelect = El('select').attr('aria-label', 'Font style').appendTo(faceCell)
@@ -57,6 +68,13 @@ export function FontControls(parent, opts) {
     appendFontOptions(fontSelect.node());
   };
 
+  onFontMenuChange(function() {
+    if (!fontOptionsRendered) return;
+    fontOptionsRendered = false;
+    self.renderFontOptions();
+    if (shownFont) self.showFont(shownFont.shown, shownFont.disabled);
+  });
+
   // A font the menu does not list still has to show, or the label would look
   // as though it had no font: a file can name a font that is not installed
   // here, and a project moves between machines. It is added to the menu as
@@ -66,6 +84,7 @@ export function FontControls(parent, opts) {
   // shown: {value, mixed}
   this.showFont = function(shown, disabled) {
     var fontVal = shown.value;
+    shownFont = {shown: shown, disabled: disabled};
     fontSelect.node().disabled = !!disabled;
     // A font menu is a list of fonts, so "they are in different fonts" cannot
     // be one of the fonts: it is an entry that appears only while it is true,
@@ -88,16 +107,16 @@ export function FontControls(parent, opts) {
   // and is named as one. With no font chosen the menu is empty and dead --
   // there are no faces to list, and a face belongs to a font.
   //
-  // style, weight: what the features agree on, or '' if they disagree
-  this.showFace = function(fontName, style, weight, disabled) {
+  // style, weight, stretch: what the features agree on, or '' if they
+  // disagree
+  this.showFace = function(fontName, style, weight, stretch, disabled) {
     // Empty means the selection disagrees, here as everywhere in the panels;
     // an unset style reads as Regular, because that is what it renders as.
-    var mixed = !!fontName && !(style && weight);
-    // A font-style and font-weight the font has no face for still has to
-    // show as something, and the nearest face is what the browser is
-    // rendering it as anyway.
+    var mixed = !!fontName && !(style && weight && stretch);
+    // A face the font does not have still has to show as something, and the
+    // nearest face is what the browser is rendering it as anyway.
     var shown = mixed || !fontName ? null :
-      getNearestFontStyleVariant(fontName, style, weight);
+      getNearestFontStyleVariant(fontName, style, weight, stretch);
     faceSelect.empty();
     if (fontName) {
       getFontStyleVariants(fontName).forEach(function(variant) {
@@ -131,12 +150,14 @@ export function FontControls(parent, opts) {
 // thing the new font is installed with. Both go in one command, so the change
 // is one undo step and the text is never briefly in a face the font does not
 // have.
-//   style, weight: what the features are set in, with their defaults filled in
-export function getFontChangeValues(fontName, style, weight) {
+//   style, weight, stretch: what the features are set in, with their defaults
+//   filled in
+export function getFontChangeValues(fontName, style, weight, stretch) {
   var values = [['font-family', fontName]];
-  var variant = getNearestFontStyleVariant(fontName, style, weight);
-  if (variant && !(variant.style == style && variant.weight == weight)) {
-    values = values.concat(getFontStyleValues(variant));
+  var variant = getNearestFontStyleVariant(fontName, style, weight, stretch);
+  if (variant && !(variant.style == style && variant.weight == weight &&
+      variant.stretch == stretch)) {
+    values = values.concat(getFontStyleValues(variant, stretch != 'normal'));
   }
   return values;
 }
@@ -144,21 +165,29 @@ export function getFontChangeValues(fontName, style, weight) {
 // Regular is stored as no face at all, for the same reason full opacity is
 // stored as no opacity: normal 400 is what a font renders as when nothing
 // says otherwise, and a column of them on every feature a panel has touched
-// is noise in the user's table.
-export function getFontStyleValues(variant) {
-  if (variantIsRegular(variant)) {
-    return [['font-style', ''], ['font-weight', '']];
+// is noise in the user's table. Normal width is likewise no font-stretch, and
+// is only written, as an unset, where @stretchSet says there is one to remove.
+export function getFontStyleValues(variant, stretchSet) {
+  var values = variantIsRegular(variant) ?
+    [['font-style', ''], ['font-weight', '']] :
+    [['font-style', variant.style], ['font-weight', variant.weight]];
+  if (variantIsCondensed(variant)) {
+    values.push(['font-stretch', variant.stretch]);
+  } else if (stretchSet) {
+    values.push(['font-stretch', '']);
   }
-  return [['font-style', variant.style], ['font-weight', variant.weight]];
+  return values;
 }
 
-// A face menu's value is 'style|weight'
+// A face menu's value is 'style|weight', or 'style|weight|stretch' for a face
+// narrower than normal
 export function parseFontStyleVariant(value) {
   var parts = String(value).split('|');
-  if (parts.length != 2) return null;
+  if (parts.length != 2 && parts.length != 3) return null;
   return {
     style: parts[0],
-    weight: parts[1]
+    weight: parts[1],
+    stretch: parts[2] || 'normal'
   };
 }
 

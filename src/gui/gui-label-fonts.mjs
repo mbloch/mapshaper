@@ -8,37 +8,36 @@ var sans = [{
 }, {
   name: 'Arial'
 }, {
+  name: 'Arial Narrow'
+}, {
   name: 'Avenir',
   alternates: ['Avenir Next']
 }, {
   name: 'Bahnschrift'
 }, {
+  name: 'Barlow Condensed'
+}, {
   name: 'Brandon Grotesque'
 }, {
-  name: 'Cabin'
-}, {
   name: 'Calibri'
-}, {
-  name: 'Candara'
-}, {
-  name: 'Cantarell'
-}, {
-  name: 'Century Gothic'
 }, {
   name: 'Clearview'
 }, {
   name: 'Corbel'
 }, {
-  name: 'DejaVu Sans'
-}, {
   name: 'DIN 1451',
   alternates: ['DIN']
 }, {
-  name: 'DM Sans'
+  name: 'DIN Condensed'
 }, {
   name: 'FF Meta'
 }, {
   name: 'Fira Sans'
+}, {
+  name: 'Fira Sans Condensed'
+}, {
+  name: 'Franklin Gothic',
+  alternates: ['Franklin Gothic Medium']
 }, {
   name: 'Frutiger',
   alternates: ['Frutiger Next']
@@ -50,10 +49,10 @@ var sans = [{
 }, {
   name: 'Gotham'
 }, {
-  name: 'Gudea'
-}, {
   name: 'Helvetica',
   alternates: ['Helvetica Neue']
+}, {
+  name: 'Helvetica Condensed'
 }, {
   name: 'IBM Plex Sans'
 }, {
@@ -63,13 +62,7 @@ var sans = [{
 }, {
   name: 'ITC Stone Sans'
 }, {
-  name: 'Josefin Sans'
-}, {
-  name: 'Karla'
-}, {
   name: 'Lato'
-}, {
-  name: 'Liberation Sans'
 }, {
   name: 'Lucida Grande',
   alternates: ['Lucida Sans', 'Lucida Sans Unicode']
@@ -83,6 +76,8 @@ var sans = [{
   name: 'Neue Haas Grotesk',
   alternates: ['Neue Haas Grotesk Text Pro']
 }, {
+  name: 'News Gothic MT'
+}, {
   name: 'Nunito Sans',
   alternates: ['Nunito']
 }, {
@@ -92,115 +87,32 @@ var sans = [{
 }, {
   name: 'Overpass'
 }, {
-  name: 'Poppins'
-}, {
   name: 'Proxima Nova'
 }, {
   name: 'PT Sans'
 }, {
-  name: 'Raleway'
+  name: 'PT Sans Narrow'
 }, {
   name: 'Roboto',
   alternates: ['Noto Sans']
 }, {
+  name: 'Roboto Condensed'
+}, {
   name: 'Rotis Sans Serif'
 }, {
-  name: 'Rubik'
-}, {
-  name: 'San Francisco',
-  alternates: ['SF Pro']
-}, {
   name: 'Scala Sans'
-}, {
-  name: 'Segoe UI'
 }, {
   name: 'Source Sans Pro',
   alternates: ['Source Sans 3']
 }, {
-  name: 'Tahoma'
-}, {
-  name: 'Trebuchet MS'
-}, {
-  name: 'Tw Cen MT'
-}, {
-  name: 'Ubuntu'
-}, {
-  name: 'Univers'
-}, {
-  name: 'Verdana'
-}, {
-  name: 'Work Sans'
-}
-];
-
-var condensed = [{
-  name: 'Arial Narrow'
-}, {
-  name: 'Barlow Condensed'
-}, {
-  name: 'Bebas Neue'
-}, {
-  name: 'DIN Condensed'
-}, {
-  name: 'Franklin Gothic',
-  alternates: ['Franklin Gothic Medium']
-}, {
-  name: 'Fira Sans Condensed'
-}, {
-  name: 'Helvetica Condensed'
-}, {
-  name: 'Impact'
-}, {
-  name: 'News Gothic MT'
-}, {
-  name: 'Oswald'
-}, {
-  name: 'PT Sans Narrow'
-}, {
-  name: 'Roboto Condensed'
-}, {
   name: 'Trade Gothic',
   alternates: ['Trade Gothic Next']
 }, {
+  name: 'Univers'
+}, {
   name: 'Univers Condensed'
-}];
-
-var mono = [{
-  name: 'Andale Mono'
 }, {
-  name: 'Cascadia Code',
-  alternates: ['Cascadia Mono']
-}, {
-  name: 'Consolas'
-}, {
-  name: 'Courier New'
-}, {
-  name: 'DejaVu Sans Mono'
-}, {
-  name: 'Fira Mono',
-  alternates: ['Fira Code']
-}, {
-  name: 'IBM Plex Mono'
-}, {
-  name: 'Inconsolata'
-}, {
-  name: 'JetBrains Mono'
-}, {
-  name: 'Liberation Mono'
-}, {
-  name: 'Lucida Console'
-}, {
-  name: 'Menlo'
-}, {
-  name: 'Monaco'
-}, {
-  name: 'Roboto Mono'
-}, {
-  name: 'SF Mono'
-}, {
-  name: 'Source Code Pro'
-}, {
-  name: 'Ubuntu Mono'
+  name: 'Verdana'
 }];
 
 var serif = [{
@@ -217,24 +129,14 @@ var serif = [{
   name: 'Bodoni',
   alternates: ['Bodoni MT', 'Bodoni 72']
 }, {
-  name: 'Book Antiqua'
-}, {
-  name: 'Bookman Old Style'
-}, {
   name: 'Cambria'
 }, {
   name: 'Century Schoolbook'
 }, {
   name: 'Clarendon'
 }, {
-  name: 'Cochin'
-}, {
-  name: 'Constantia'
-}, {
   name: 'Crimson Pro',
   alternates: ['Crimson Text']
-}, {
-  name: 'DejaVu Serif'
 }, {
   name: 'Didot'
 }, {
@@ -242,15 +144,11 @@ var serif = [{
 }, {
   name: 'Georgia'
 }, {
-  name: 'Goudy Old Style'
-}, {
   name: 'Hoefler Text'
 }, {
   name: 'IBM Plex Serif'
 }, {
   name: 'IM Fell'
-}, {
-  name: 'Liberation Serif'
 }, {
   name: 'Libre Baskerville'
 }, {
@@ -265,15 +163,9 @@ var serif = [{
   name: 'Palatino',
   alternates: ['Palatino Linotype']
 }, {
-  name: 'Perpetua'
-}, {
-  name: 'Playfair Display'
-}, {
   name: 'PT Serif'
 }, {
   name: 'Roboto Slab'
-}, {
-  name: 'Rockwell'
 }, {
   name: 'Sabon',
   alternates: ['Sabon Next']
@@ -292,14 +184,8 @@ var fontCategories = [{
   name: 'Sans serif',
   fonts: sans
 }, {
-  name: 'Condensed',
-  fonts: condensed
-}, {
   name: 'Serif',
   fonts: serif
-}, {
-  name: 'Monospace',
-  fonts: mono
 }];
 
 var DEFAULT_FONT_WEIGHT = 400;
@@ -319,8 +205,26 @@ var defaultFontCandidates = ['Helvetica', 'Arial', 'Segoe UI', 'Liberation Sans'
 var cachedFonts = null;
 var cachedFontStyles = {};
 var cachedDefaultFont;
+var cachedDetector = null;
+var cachedAvailability = {};
 var fontWeights = [100, 200, 300, 400, 500, 600, 700, 800, 900];
 var fontStyles = ['normal', 'italic'];
+// The widths the face menu offers. Expanded faces are rare enough to leave out.
+var fontWidths = ['normal', 'condensed', 'semi-condensed', 'extra-condensed',
+  'ultra-condensed'];
+var widthClasses = {
+  'ultra-condensed': 1,
+  'extra-condensed': 2,
+  condensed: 3,
+  'semi-condensed': 4,
+  normal: 5
+};
+var widthNames = {
+  'semi-condensed': 'Semi Condensed',
+  condensed: 'Condensed',
+  'extra-condensed': 'Extra Condensed',
+  'ultra-condensed': 'Ultra Condensed'
+};
 var preferredWeights = [400, 700, 900, 500, 300, 600, 800, 200, 100];
 var weightNames = {
   100: 'Thin',
@@ -421,19 +325,124 @@ export function chooseNewLabelFont(preferred, installed, drawnFont) {
   return drawnFont || '';
 }
 
-export function appendFontOptions(select) {
-  getInstalledFonts().forEach(function(group) {
-    var optgroup = document.createElement('optgroup');
-    optgroup.label = group.name;
-    group.fonts.forEach(function(fontName) {
-      var option = document.createElement('option');
-      option.value = fontName;
-      option.textContent = fontName;
-      option.style.fontFamily = quoteFontName(fontName);
-      optgroup.appendChild(option);
-    });
-    select.appendChild(optgroup);
+// The font menu's groups, in order: the fonts chosen most recently, the
+// recommended fonts above, and then every other font the computer has listed.
+// A recent font is in its own group as well; the rest are listed once.
+//   recommended: getInstalledFonts()
+//   others: family names from the computer's own font list, if it was read
+//   recent: names of installed fonts, most recent first
+export function getFontMenuGroups(recommended, others, recent) {
+  var listed = {};
+  var groups = [];
+  var otherFonts;
+  recommended.forEach(function(group) {
+    group.fonts.forEach(function(name) { listed[name] = true; });
   });
+  otherFonts = (others || []).filter(function(name) { return !listed[name]; });
+  if (recent && recent.length > 0) {
+    groups.push({name: 'Recent', fonts: recent});
+  }
+  groups = groups.concat(recommended);
+  if (otherFonts.length > 0) {
+    groups.push({name: 'Other fonts', fonts: otherFonts});
+  }
+  return groups;
+}
+
+// @list with @name moved to the front, as a most-recent-first list of at most
+// @max names
+export function addRecentFont(list, name, max) {
+  return [name].concat((list || []).filter(function(item) {
+    return item != name;
+  })).slice(0, max);
+}
+
+// The recent-font list after @name is chosen for @target, where @trial is what
+// the previous call returned, or null. Fonts chosen one after another for the
+// same target are tries at a single choice, so only the last of them is kept:
+// each is added to the list as it was before the first, which also puts back
+// a font that was moved up only to be tried.
+//   target: an array of parts that say what the font is for, compared with ===
+//     (a part that is an array is compared item by item)
+// Returns {list, trial}
+export function noteFontChoice(list, trial, target, name, max) {
+  var base = trial && sameFontTarget(trial.target, target) ? trial.base : list;
+  return {
+    list: addRecentFont(base, name, max),
+    trial: {target: target, base: base}
+  };
+}
+
+function sameFontTarget(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length != b.length) return false;
+  return a.every(function(part, i) {
+    var other = b[i];
+    if (Array.isArray(part) && Array.isArray(other)) {
+      return part.length == other.length && part.every(function(item, j) {
+        return item === other[j];
+      });
+    }
+    return part === other;
+  });
+}
+
+// The families in a list of faces from the browser's queryLocalFonts(), each
+// once, in alphabetical order. Chromium already leaves out the fonts macOS
+// keeps out of font menus (names beginning with a dot), and LastResort is a
+// placeholder glyph for every character rather than a typeface.
+export function getSystemFontFamilies(faces) {
+  var seen = {};
+  var names = [];
+  (faces || []).forEach(function(face) {
+    var name = face && face.family;
+    if (!name || seen[name] || /^[.#]/.test(name) || /lastresort/i.test(name)) return;
+    seen[name] = true;
+    names.push(name);
+  });
+  return names.sort(sortNames);
+}
+
+// The families in @names that a stylesheet can name, found with the same check
+// as the recommended fonts. That check measures Latin text, so it also leaves
+// out fonts with no Latin letters (Geeza Pro, Zapf Dingbats), which the menu
+// has no place for yet.
+//
+// In slices, so that a computer with thousands of fonts does not freeze the
+// page while they are checked: the first check of a font loads it.
+export function filterUsableFontFamilies(names) {
+  var detector = getCanvasFontDetector();
+  var found = [];
+  var i = 0;
+  if (!detector) return Promise.resolve([]);
+  return new Promise(function(resolve) {
+    next();
+    function next() {
+      var start = Date.now();
+      while (i < names.length && Date.now() - start < 30) {
+        if (detector(names[i])) found.push(names[i]);
+        i++;
+      }
+      if (i < names.length) {
+        setTimeout(next, 0);
+      } else {
+        resolve(found);
+      }
+    }
+  });
+}
+
+// Whether @fontName is installed here, whether or not it is one of the fonts
+// above
+export function fontIsAvailable(fontName) {
+  if (!(fontName in cachedAvailability)) {
+    if (!cachedDetector) cachedDetector = getCanvasFontDetector();
+    cachedAvailability[fontName] = !!cachedDetector && cachedDetector(fontName);
+  }
+  return cachedAvailability[fontName];
+}
+
+export function quoteFontName(name) {
+  return '"' + String(name).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 }
 
 // Whether @fontName is one of the fonts above and installed here.
@@ -458,20 +467,21 @@ function getDefaultFontSearchOrder() {
   }));
 }
 
-// The face of @fontName to show for a label set in (@style, @weight), which is
-// how a font that is being changed keeps the face it was in: Bold Italic in
-// one font is Bold Italic in the next, and the nearest thing to it in a font
-// that has no such face.
-export function getNearestFontStyleVariant(fontName, style, weight) {
-  return getNearestVariant(getFontStyleVariants(fontName), style, weight);
+// The face of @fontName to show for a label set in (@style, @weight,
+// @stretch), which is how a font that is being changed keeps the face it was
+// in: Bold Italic in one font is Bold Italic in the next, and the nearest thing
+// to it in a font that has no such face.
+export function getNearestFontStyleVariant(fontName, style, weight, stretch) {
+  return getNearestVariant(getFontStyleVariants(fontName), style, weight, stretch);
 }
 
-// Upright before oblique, then the nearest weight. Slant is the more visible
-// of the two, and the one a user chose on purpose: a Light Italic asked for in
-// a font with no italic is better answered by Light than by Bold Italic. A tie
-// between two weights goes to the heavier, which is the direction a display
-// face is usually missing weights in.
-export function getNearestVariant(variants, style, weight) {
+// Width first, as CSS matches it, then upright before oblique, then the
+// nearest weight. Slant is the more visible of the last two, and the one a
+// user chose on purpose: a Light Italic asked for in a font with no italic is
+// better answered by Light than by Bold Italic. A tie between two weights goes
+// to the heavier, which is the direction a display face is usually missing
+// weights in.
+export function getNearestVariant(variants, style, weight, stretch) {
   var wanted = isFinite(Number(weight)) && Number(weight) > 0 ?
     Number(weight) : DEFAULT_FONT_WEIGHT;
   var wantedStyle = style == 'italic' ? 'italic' : 'normal';
@@ -479,6 +489,7 @@ export function getNearestVariant(variants, style, weight) {
   var bestScore;
   (variants || []).forEach(function(variant) {
     var score = [
+      getWidthDistance(variant.stretch, stretch),
       variant.style == wantedStyle ? 0 : 1,
       Math.abs(Number(variant.weight) - wanted),
       Number(variant.weight) < wanted ? 1 : 0
@@ -497,6 +508,21 @@ export function getNearestVariant(variants, style, weight) {
 export function variantIsRegular(variant) {
   return !!variant && variant.style == 'normal' &&
     Number(variant.weight) == DEFAULT_FONT_WEIGHT;
+}
+
+// Whether a variant is narrower than the font's normal width, and so is
+// written with a font-stretch
+export function variantIsCondensed(variant) {
+  return !!variant && !!variant.stretch && variant.stretch != 'normal';
+}
+
+// How far faces of width @have are from a request for @want, in the order CSS
+// tries them: for a condensed request the nearest narrower width, then the
+// nearest wider one. A width this menu does not offer counts as normal.
+export function getWidthDistance(have, want) {
+  var h = widthClasses[have] || 5;
+  var w = widthClasses[want] || 5;
+  return h <= w ? w - h : 10 + h - w;
 }
 
 function compareScores(a, b) {
@@ -578,45 +604,134 @@ function measureFont(ctx, fontFamily) {
   return ctx.measureText('mmmmmmmmmmlliMW@#0123456789').width;
 }
 
-function quoteFontName(name) {
-  return '"' + String(name).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-}
-
+// A browser does not squeeze a font it has no condensed face of, so a width
+// that measures the same as another is the same faces. Width is matched before
+// slant and weight, across the whole family, which is why one measurement per
+// width is enough to tell. The widths are tried with condensed first, so that
+// a family with one condensed width is offered under that name whichever of
+// the four keywords it answers to.
 function detectFontStyleVariants(fontName) {
   var ctx = getCanvasContext();
-  var groups;
+  var widthSigs = [];
+  var variants = [];
   if (!ctx) return getDefaultFontStyleVariants();
-  groups = {};
+  fontWidths.forEach(function(stretch) {
+    var sig = measureFontVariant(ctx, fontName, DEFAULT_FONT_WEIGHT, 'normal', stretch);
+    if (widthSigs.indexOf(sig) > -1) return;
+    widthSigs.push(sig);
+    variants = variants.concat(detectWidthVariants(ctx, fontName, stretch));
+  });
+  return variants.length > 0 ? variants.sort(sortFontStyleVariants) :
+    getDefaultFontStyleVariants();
+}
+
+function detectWidthVariants(ctx, fontName, stretch) {
+  var variants = [];
   fontStyles.forEach(function(style) {
+    var groups = {};
+    var weightGroups;
     fontWeights.forEach(function(weight) {
-      var sig = measureFontVariant(ctx, fontName, weight, style);
-      var key = style + '|' + sig;
-      if (!groups[key]) {
-        groups[key] = {
-          style: style,
-          weights: []
-        };
-      }
-      groups[key].weights.push(weight);
+      var sig = measureFontVariant(ctx, fontName, weight, style, stretch);
+      if (!groups[sig]) groups[sig] = [];
+      groups[sig].push(weight);
+    });
+    weightGroups = Object.keys(groups).map(function(sig) { return groups[sig]; });
+    getFaceWeights(weightGroups).forEach(function(weight) {
+      variants.push(getFontStyleVariant(weight, style, stretch));
     });
   });
-  var variants = Object.keys(groups).map(function(key) {
-    var group = groups[key];
-    return getFontStyleVariant(getPreferredWeight(group.weights), group.style);
-  }).sort(sortFontStyleVariants);
-  return variants.length > 0 ? variants : getDefaultFontStyleVariants();
+  return variants;
+}
+
+// The weight of the face behind each of @groups, where a group is the weights
+// a browser drew with one face. The face is named for its own weight, not for
+// the weight asked for: Helvetica Neue's condensed faces are Bold and Black,
+// and a request for 400 is drawn in the Bold, which is not "Condensed".
+//
+// Found by trying weights from each group until faces of those weights would
+// have drawn every request with the face it was drawn with. Two rules of
+// matching are tried, because browsers do not all follow the CSS one for an
+// installed font: Chrome on a Mac draws a request with the nearest weight, a
+// tie going to the heavier. Nine weights cannot be grouped more than 27 ways,
+// so the search is short. If nothing fits, which a synthesized face could
+// cause, each group is named by the weight it would most likely have been
+// chosen for.
+export function getFaceWeights(groups) {
+  var candidates = groups.map(function(weights) {
+    return preferredWeights.filter(function(w) {
+      return weights.indexOf(w) > -1;
+    }).concat(weights.filter(function(w) {
+      return preferredWeights.indexOf(w) == -1;
+    }));
+  });
+  var found = null;
+  search([], 0);
+  return found || groups.map(getPreferredWeight);
+
+  function search(chosen, i) {
+    if (found) return;
+    if (i == groups.length) {
+      if (weightsFit(chosen, groups)) found = chosen.slice();
+      return;
+    }
+    candidates[i].forEach(function(w) {
+      search(chosen.concat(w), i + 1);
+    });
+  }
+}
+
+function weightsFit(faces, groups) {
+  return [matchFontWeight, matchNearestWeight].some(function(match) {
+    return groups.every(function(weights, i) {
+      return weights.every(function(w) {
+        return match(faces, w) == faces[i];
+      });
+    });
+  });
+}
+
+function matchNearestWeight(faces, wanted) {
+  var best = null;
+  faces.forEach(function(w) {
+    var d = Math.abs(w - wanted);
+    if (best === null || d < Math.abs(best - wanted) ||
+        d == Math.abs(best - wanted) && w > best) {
+      best = w;
+    }
+  });
+  return best;
+}
+
+// The weight among @faces that CSS font matching draws a request for @wanted
+// with
+function matchFontWeight(faces, wanted) {
+  var lighter = faces.filter(function(w) { return w < wanted; })
+    .sort(function(a, b) { return b - a; });
+  var heavier = faces.filter(function(w) { return w > wanted; })
+    .sort(function(a, b) { return a - b; });
+  var upTo500;
+  if (faces.indexOf(wanted) > -1) return wanted;
+  if (wanted >= 400 && wanted <= 500) {
+    upTo500 = heavier.filter(function(w) { return w <= 500; });
+    return upTo500.concat(lighter, heavier.filter(function(w) { return w > 500; }))[0];
+  }
+  return wanted < 400 ? lighter.concat(heavier)[0] : heavier.concat(lighter)[0];
 }
 
 function getDefaultFontStyleVariants() {
-  return [getFontStyleVariant(400, 'normal')];
+  return [getFontStyleVariant(400, 'normal', 'normal')];
 }
 
-function getFontStyleVariant(weight, style) {
+// A normal-width face's value is 'style|weight', and a narrower one's
+// 'style|weight|stretch'
+function getFontStyleVariant(weight, style, stretch) {
+  var condensed = stretch && stretch != 'normal';
   return {
-    label: getFontStyleLabel(weight, style),
-    value: style + '|' + weight,
+    label: getFontStyleLabel(weight, style, stretch),
+    value: style + '|' + weight + (condensed ? '|' + stretch : ''),
     style: style,
-    weight: String(weight)
+    weight: String(weight),
+    stretch: condensed ? stretch : 'normal'
   };
 }
 
@@ -629,39 +744,50 @@ function getPreferredWeight(weights) {
   return weights[0];
 }
 
+// Widest first, then upright before italic, then by weight
 function sortFontStyleVariants(a, b) {
+  var wa = widthClasses[a.stretch] || 5;
+  var wb = widthClasses[b.stretch] || 5;
+  if (wa != wb) return wb - wa;
   if (a.style != b.style) {
     return a.style == 'normal' ? -1 : 1;
   }
   return Number(a.weight) - Number(b.weight);
 }
 
-function getFontStyleLabel(weight, style) {
+// "Bold Italic Condensed": the width goes last, and stands alone for Regular, as
+// Italic does
+function getFontStyleLabel(weight, style, stretch) {
   var name = weightNames[weight] || String(weight);
+  var label = name;
   if (style == 'italic') {
-    return weight == 400 ? 'Italic' : name + ' Italic';
+    label = weight == 400 ? 'Italic' : name + ' Italic';
   }
-  return name;
+  if (widthNames[stretch]) {
+    label = (label == 'Regular' ? '' : label + ' ') + widthNames[stretch];
+  }
+  return label;
 }
 
-function measureFontVariant(ctx, fontName, weight, style) {
+function measureFontVariant(ctx, fontName, weight, style, stretch) {
   return measureFamilyVariant(ctx, quoteFontName(fontName) + ',sans-serif',
-    weight, style);
+    weight, style, stretch);
 }
 
 // @family is a CSS font-family list, so that a generic can be measured as
 // itself rather than as a family of that name.
-function measureFamilyVariant(ctx, family, weight, style) {
+function measureFamilyVariant(ctx, family, weight, style, stretch) {
+  var font = style + ' ' + weight + ' ' + (stretch || 'normal') + ' 72px ' + family;
   return [
-    measureFontSample(ctx, family, weight, style, 'Hamburgefonts 0123456789'),
-    measureFontSample(ctx, family, weight, style, 'mmmmmmmmmmlliMW@#'),
-    measureFontSample(ctx, family, weight, style, 'Quick brown fox')
+    measureFontSample(ctx, font, 'Hamburgefonts 0123456789'),
+    measureFontSample(ctx, font, 'mmmmmmmmmmlliMW@#'),
+    measureFontSample(ctx, font, 'Quick brown fox')
   ].join('|');
 }
 
-function measureFontSample(ctx, family, weight, style, text) {
+function measureFontSample(ctx, font, text) {
   var metrics;
-  ctx.font = style + ' ' + weight + ' 72px ' + family;
+  ctx.font = font;
   metrics = ctx.measureText(text);
   return [
     metrics.width,

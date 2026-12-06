@@ -6,8 +6,9 @@ import { makePanelSection, makeColorField, makePanelActionButton } from './gui-p
 import { ColorPicker, isHexColor } from './gui-color-picker';
 import { getScalebarCommand } from './gui-scalebar-command';
 import { appendSizeFieldStepper, parseSizeValue, getSizeFieldKeyAction } from './gui-size-field';
-import { getDefaultFontName, getFontStyleVariants, appendFontOptions,
-  getNearestFontStyleVariant, variantIsRegular } from './gui-label-fonts';
+import { getDefaultFontName, getFontStyleVariants,
+  getNearestFontStyleVariant, variantIsRegular, variantIsCondensed } from './gui-label-fonts';
+import { appendFontOptions, readFontMenuChoice, onFontMenuChange } from './gui-font-menu';
 
 var positionOptions = [
   ['top-left', 'Top left'],
@@ -49,6 +50,7 @@ var defaultColor = '#000000';
 export function ScalebarProperties(gui) {
   var popup, form, note;
   var stopPanelDrag = null;
+  var stopFontMenuUpdates = null;
   var labelInput, unitsSelect, styleSelect, labelCaseSelect, positionSelect,
     labelPositionSelect, labelPositionTitle, labelPositionField, fontSizeInput, barWidthInput, marginInput,
     fontSelect, fontStyleSelect, colorChit, colorInput, colorPicker;
@@ -94,7 +96,8 @@ export function ScalebarProperties(gui) {
     });
     popup.onClose(function() {
       if (stopPanelDrag) stopPanelDrag();
-      stopPanelDrag = null;
+      if (stopFontMenuUpdates) stopFontMenuUpdates();
+      stopPanelDrag = stopFontMenuUpdates = null;
       popup = form = null;
     });
     popup.container().addClass('scalebar-properties-popup');
@@ -181,9 +184,21 @@ export function ScalebarProperties(gui) {
     fontSelect = El('select').attr('aria-label', 'Font').addClass('scalebar-font-select font-menu')
       .appendTo(makeCell(row, 'Font'))
       .on('change', function() {
-        if (fontSelect.node().value) applyFont(fontSelect.node().value);
+        var fontName = readFontMenuChoice(fontSelect.node(), ['scale bar']);
+        if (fontName) {
+          applyFont(fontName);
+        } else {
+          updateFontControls(getScalebarRecord());
+        }
       });
     renderFontOptions();
+    stopFontMenuUpdates = onFontMenuChange(function() {
+      var d = getScalebarRecord();
+      if (!d) return;
+      fontSelect.empty();
+      renderFontOptions();
+      updateFontControls(d);
+    });
     fontStyleSelect = El('select').attr('aria-label', 'Font style')
       .addClass('scalebar-font-style-select')
       .appendTo(makeCell(row, 'Font style'))
@@ -312,7 +327,10 @@ export function ScalebarProperties(gui) {
       fontSelect.node().selectedIndex = -1;
     }
     fontStyleSelect.empty();
-    getFontStyleVariants(font).forEach(function(variant) {
+    // -scalebar has no font-stretch to set a condensed face with
+    getFontStyleVariants(font).filter(function(variant) {
+      return !variantIsCondensed(variant);
+    }).forEach(function(variant) {
       El('option').attr('value', variant.value).appendTo(fontStyleSelect).text(variant.label);
     });
     fontStyleSelect.node().disabled = !font;

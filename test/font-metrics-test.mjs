@@ -90,6 +90,18 @@ describe('Font metrics in Node', function () {
       assert.equal(pickFace(wide, 700, false, 'condensed').name, 'condensed bold');
       assert.equal(pickFace(wide, 400, false).name, 'regular');
     });
+
+    it('tries narrower widths first for a condensed request, as CSS does', function () {
+      var faces = [
+        {name: 'extra condensed', weight: 400, width: 2, italic: false},
+        {name: 'semi condensed', weight: 400, width: 4, italic: false},
+        {name: 'regular', weight: 400, width: 5, italic: false}
+      ];
+      assert.equal(pickFace(faces, 400, false, 'condensed').name, 'extra condensed');
+      assert.equal(pickFace(faces, 400, false, 'semi-condensed').name, 'semi condensed');
+      assert.equal(pickFace(faces.slice(1), 400, false, 'ultra-condensed').name, 'semi condensed');
+      assert.equal(pickFace(faces, 400, false, 'expanded').name, 'regular');
+    });
   });
 
   describe('parseFontStretch()', function () {
