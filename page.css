@@ -3519,8 +3519,10 @@ body.pan.panning .map-layers:not(.drawing) {
 		color: #888;
 	}
 
+	/* The headings and the entry that is not a font start where the closed
+	   menu's font name does */
 	.label-style-panel select.font-menu optgroup legend {
-		padding: 6px 10px 2px;
+		padding: 6px 10px 2px 6px;
 	}
 
 	.label-style-panel select.font-menu option {
@@ -3531,10 +3533,30 @@ body.pan.panning .map-layers:not(.drawing) {
 		white-space: nowrap;
 	}
 
+	/* A font's name in its own script, after its Latin name (see
+	   gui-font-menu.mjs) */
+	.label-style-panel select.font-menu option[data-sample]::after {
+		content: attr(data-sample);
+		margin-left: 0.35em;
+		color: #777;
+	}
+
 	.label-style-panel select.font-menu option::checkmark {
 		width: 12px;
 		font-family: system-ui, sans-serif;
 		font-size: 11px;
+	}
+
+	/* An entry that is not a font, set like the group headings, since there is
+	   nothing for a checkmark to mark */
+	.label-style-panel select.font-menu option.font-menu-action {
+		padding: 4px 10px 3px 6px;
+		font-family: SourceSans3;
+		font-size: 11.5px;
+	}
+
+	.label-style-panel select.font-menu option.font-menu-action::checkmark {
+		display: none;
 	}
 
 	.label-style-panel select.font-menu option:hover,

@@ -89,7 +89,7 @@ This guide shows hillshade creation and blending as separate steps first.
 
 ![The hillshade panel, with Light, Colors, Terrain and Effects controls, beside a grayscale preview of a hillshade of a winding river canyon](/docs/images/shaded-relief-hillshade-panel.jpg)
 
-Note: the hillshade panel makes opaque hillshades. To make a transparent hillshade, with translucent shadows and highlights, run [`-hillshade`](/docs/reference.html.md#-hillshade) in the console.
+Note: the hillshade panel makes opaque hillshades. To make a transparent hillshade, with translucent shadows and highlights, you'll have to use the [`-hillshade`](/docs/reference.html.md#-hillshade) console command without the `opaque` flag.
 
 
 #### Light

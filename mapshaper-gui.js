@@ -14438,6 +14438,230 @@
     }
   }
 
+  // A TrueType font that has every character and draws each one as nothing, with
+  // no width. Set after another font in a stack, it is what the characters that
+  // font lacks fall back to, so text measured in the stack is as wide as the
+  // part the first font can draw: zero means the font has none of it.
+  //
+  // It is built here rather than shipped as a file because it is a few hundred
+  // bytes of tables. Browsers check a downloaded font's tables before using it
+  // (Chrome with OTS), so every table a TrueType font needs is present and
+  // consistent, though only cmap, hmtx and maxp matter to what it draws.
+  //
+  // cmap format 13 maps a whole range of characters to one glyph, which is what
+  // lets two glyphs cover all of Unicode. The surrogate range is left out
+  // because those are not characters.
+  function makeBlankFont() {
+    var tables = {
+      'OS/2': makeOS2(),
+      cmap: makeCmap([[0, 0xD7FF], [0xE000, 0x10FFFF]]),
+      // No outlines, but OTS rejects a table with no bytes
+      glyf: [u32(0)],
+      head: makeHead(),
+      hhea: makeHhea(),
+      hmtx: [u16(0), i16(0), u16(0), i16(0)],
+      loca: [u16(0), u16(0), u16(0)],
+      maxp: makeMaxp(),
+      name: makeName(['Mapshaper Blank', 'Regular', 'Mapshaper Blank',
+        'Mapshaper Blank', 'Version 1.0', 'MapshaperBlank']),
+      post: makePost()
+    };
+    return buildFont(tables);
+  }
+
+  var UNITS_PER_EM = 1000;
+  var ASCENT = 800;
+  var DESCENT = 200;
+  var GLYPH_COUNT = 2;
+
+  function makeHead() {
+    return [
+      u32(0x00010000), u32(0x00010000), // version, fontRevision
+      u32(0), // checkSumAdjustment, set once the font is assembled
+      u32(0x5F0F3CF5), // magicNumber
+      u16(0x0003), // flags: baseline and left side bearing at 0
+      u16(UNITS_PER_EM),
+      u32(0), u32(0), u32(0), u32(0), // created, modified
+      i16(0), i16(0), i16(0), i16(0), // xMin, yMin, xMax, yMax
+      u16(0), // macStyle
+      u16(8), // lowestRecPPEM
+      i16(2), // fontDirectionHint
+      i16(0), // indexToLocFormat: short offsets
+      i16(0) // glyphDataFormat
+    ];
+  }
+
+  function makeHhea() {
+    return [
+      u32(0x00010000),
+      i16(ASCENT), i16(-DESCENT), i16(0), // ascender, descender, lineGap
+      u16(0), // advanceWidthMax
+      i16(0), i16(0), i16(0), // minLeftSideBearing, minRightSideBearing, xMaxExtent
+      i16(1), i16(0), i16(0), // caretSlopeRise, caretSlopeRun, caretOffset
+      i16(0), i16(0), i16(0), i16(0), // reserved
+      i16(0), // metricDataFormat
+      u16(GLYPH_COUNT) // numberOfHMetrics
+    ];
+  }
+
+  function makeMaxp() {
+    return [
+      u32(0x00010000),
+      u16(GLYPH_COUNT),
+      u16(0), u16(0), u16(0), u16(0), // points, contours, composite points and contours
+      u16(2), // maxZones
+      u16(0), u16(0), u16(0), u16(0), u16(0), u16(0), u16(0), u16(0)
+    ];
+  }
+
+  function makeOS2() {
+    return [
+      u16(4), // version
+      i16(0), // xAvgCharWidth
+      u16(400), u16(5), // usWeightClass, usWidthClass
+      u16(0), // fsType: installable
+      i16(650), i16(600), i16(0), i16(75), // subscript size and offset
+      i16(650), i16(600), i16(0), i16(350), // superscript size and offset
+      i16(50), i16(250), // strikeout size and position
+      i16(0), // sFamilyClass
+      u32(0), u32(0), u16(0), // panose
+      u32(0), u32(0), u32(0), u32(0), // ulUnicodeRange1-4
+      u8(78), u8(79), u8(78), u8(69), // achVendID "NONE"
+      u16(0x0040), // fsSelection: regular
+      u16(0), u16(0xFFFF), // usFirstCharIndex, usLastCharIndex
+      i16(ASCENT), i16(-DESCENT), i16(0), // sTypoAscender, sTypoDescender, sTypoLineGap
+      u16(ASCENT), u16(DESCENT), // usWinAscent, usWinDescent
+      u32(1), u32(0), // ulCodePageRange1-2
+      i16(0), i16(0), // sxHeight, sCapHeight
+      u16(0), u16(32), u16(0) // usDefaultChar, usBreakChar, usMaxContext
+    ];
+  }
+
+  // One subtable, Windows Unicode full repertoire (3, 10), mapping each range
+  // to glyph 1
+  function makeCmap(ranges) {
+    var parts = [
+      u16(0), u16(1), // version, numTables
+      u16(3), u16(10), u32(12), // platformID, encodingID, offset
+      u16(13), u16(0), // format, reserved
+      u32(16 + ranges.length * 12), // length
+      u32(0), // language
+      u32(ranges.length)
+    ];
+    ranges.forEach(function(range) {
+      parts.push(u32(range[0]), u32(range[1]), u32(1));
+    });
+    return parts;
+  }
+
+  // Windows English names, in nameID order from 1
+  function makeName(strings) {
+    var count = strings.length;
+    var parts = [u16(0), u16(count), u16(6 + count * 12)];
+    var offset = 0;
+    var data = [];
+    strings.forEach(function(str, i) {
+      var bytes = utf16be(str);
+      parts.push(u16(3), u16(1), u16(0x409), u16(i + 1), u16(bytes.length), u16(offset));
+      offset += bytes.length;
+      data.push(bytes);
+    });
+    return parts.concat(data);
+  }
+
+  function makePost() {
+    return [
+      u32(0x00030000), // version 3: no glyph names
+      u32(0), // italicAngle
+      i16(-100), i16(50), // underlinePosition, underlineThickness
+      u32(0), // isFixedPitch
+      u32(0), u32(0), u32(0), u32(0) // memory usage
+    ];
+  }
+
+  // Tables in tag order, each starting on a four-byte boundary, as the sfnt
+  // format requires
+  function buildFont(tables) {
+    var tags = Object.keys(tables).sort();
+    var data = tags.map(function(tag) { return concatBytes(tables[tag]); });
+    var dirSize = 12 + tags.length * 16;
+    var size = dirSize;
+    var offsets = data.map(function(bytes) {
+      var offset = size;
+      size += padLength(bytes.length);
+      return offset;
+    });
+    var font = new Uint8Array(size);
+    var view = new DataView(font.buffer);
+    var log2 = Math.floor(Math.log2(tags.length));
+    var searchRange = Math.pow(2, log2) * 16;
+    var headOffset;
+    view.setUint32(0, 0x00010000);
+    view.setUint16(4, tags.length);
+    view.setUint16(6, searchRange);
+    view.setUint16(8, log2);
+    view.setUint16(10, tags.length * 16 - searchRange);
+    tags.forEach(function(tag, i) {
+      var entry = 12 + i * 16;
+      font.set(data[i], offsets[i]);
+      for (var j = 0; j < 4; j++) view.setUint8(entry + j, tag.charCodeAt(j));
+      view.setUint32(entry + 4, checksum(font, offsets[i], padLength(data[i].length)));
+      view.setUint32(entry + 8, offsets[i]);
+      view.setUint32(entry + 12, data[i].length);
+      if (tag == 'head') headOffset = offsets[i];
+    });
+    view.setUint32(headOffset + 8, (0xB1B0AFBA - checksum(font, 0, size)) >>> 0);
+    return font.buffer;
+  }
+
+  function checksum(bytes, start, length) {
+    var view = new DataView(bytes.buffer);
+    var sum = 0;
+    for (var i = start; i < start + length; i += 4) {
+      sum = (sum + view.getUint32(i)) >>> 0;
+    }
+    return sum;
+  }
+
+  function padLength(n) {
+    return (n + 3) & ~3;
+  }
+
+  function concatBytes(parts) {
+    var length = parts.reduce(function(sum, part) { return sum + part.length; }, 0);
+    var bytes = new Uint8Array(length);
+    var offset = 0;
+    parts.forEach(function(part) {
+      bytes.set(part, offset);
+      offset += part.length;
+    });
+    return bytes;
+  }
+
+  function u8(n) {
+    return [n & 0xFF];
+  }
+
+  function u16(n) {
+    return [(n >> 8) & 0xFF, n & 0xFF];
+  }
+
+  function i16(n) {
+    return u16(n & 0xFFFF);
+  }
+
+  function u32(n) {
+    return [(n >>> 24) & 0xFF, (n >>> 16) & 0xFF, (n >>> 8) & 0xFF, n & 0xFF];
+  }
+
+  function utf16be(str) {
+    var bytes = [];
+    for (var i = 0; i < str.length; i++) {
+      bytes.push.apply(bytes, u16(str.charCodeAt(i)));
+    }
+    return bytes;
+  }
+
   var sans = [{
     name: 'NYTFranklin'
   }, {
@@ -14447,37 +14671,36 @@
   }, {
     name: 'Arial'
   }, {
+    name: 'Arial Narrow'
+  }, {
     name: 'Avenir',
     alternates: ['Avenir Next']
   }, {
     name: 'Bahnschrift'
   }, {
+    name: 'Barlow Condensed'
+  }, {
     name: 'Brandon Grotesque'
   }, {
-    name: 'Cabin'
-  }, {
     name: 'Calibri'
-  }, {
-    name: 'Candara'
-  }, {
-    name: 'Cantarell'
-  }, {
-    name: 'Century Gothic'
   }, {
     name: 'Clearview'
   }, {
     name: 'Corbel'
   }, {
-    name: 'DejaVu Sans'
-  }, {
     name: 'DIN 1451',
     alternates: ['DIN']
   }, {
-    name: 'DM Sans'
+    name: 'DIN Condensed'
   }, {
     name: 'FF Meta'
   }, {
     name: 'Fira Sans'
+  }, {
+    name: 'Fira Sans Condensed'
+  }, {
+    name: 'Franklin Gothic',
+    alternates: ['Franklin Gothic Medium']
   }, {
     name: 'Frutiger',
     alternates: ['Frutiger Next']
@@ -14489,10 +14712,10 @@
   }, {
     name: 'Gotham'
   }, {
-    name: 'Gudea'
-  }, {
     name: 'Helvetica',
     alternates: ['Helvetica Neue']
+  }, {
+    name: 'Helvetica Condensed'
   }, {
     name: 'IBM Plex Sans'
   }, {
@@ -14502,13 +14725,7 @@
   }, {
     name: 'ITC Stone Sans'
   }, {
-    name: 'Josefin Sans'
-  }, {
-    name: 'Karla'
-  }, {
     name: 'Lato'
-  }, {
-    name: 'Liberation Sans'
   }, {
     name: 'Lucida Grande',
     alternates: ['Lucida Sans', 'Lucida Sans Unicode']
@@ -14522,6 +14739,8 @@
     name: 'Neue Haas Grotesk',
     alternates: ['Neue Haas Grotesk Text Pro']
   }, {
+    name: 'News Gothic MT'
+  }, {
     name: 'Nunito Sans',
     alternates: ['Nunito']
   }, {
@@ -14531,115 +14750,32 @@
   }, {
     name: 'Overpass'
   }, {
-    name: 'Poppins'
-  }, {
     name: 'Proxima Nova'
   }, {
     name: 'PT Sans'
   }, {
-    name: 'Raleway'
+    name: 'PT Sans Narrow'
   }, {
     name: 'Roboto',
     alternates: ['Noto Sans']
   }, {
+    name: 'Roboto Condensed'
+  }, {
     name: 'Rotis Sans Serif'
   }, {
-    name: 'Rubik'
-  }, {
-    name: 'San Francisco',
-    alternates: ['SF Pro']
-  }, {
     name: 'Scala Sans'
-  }, {
-    name: 'Segoe UI'
   }, {
     name: 'Source Sans Pro',
     alternates: ['Source Sans 3']
   }, {
-    name: 'Tahoma'
-  }, {
-    name: 'Trebuchet MS'
-  }, {
-    name: 'Tw Cen MT'
-  }, {
-    name: 'Ubuntu'
-  }, {
-    name: 'Univers'
-  }, {
-    name: 'Verdana'
-  }, {
-    name: 'Work Sans'
-  }
-  ];
-
-  var condensed = [{
-    name: 'Arial Narrow'
-  }, {
-    name: 'Barlow Condensed'
-  }, {
-    name: 'Bebas Neue'
-  }, {
-    name: 'DIN Condensed'
-  }, {
-    name: 'Franklin Gothic',
-    alternates: ['Franklin Gothic Medium']
-  }, {
-    name: 'Fira Sans Condensed'
-  }, {
-    name: 'Helvetica Condensed'
-  }, {
-    name: 'Impact'
-  }, {
-    name: 'News Gothic MT'
-  }, {
-    name: 'Oswald'
-  }, {
-    name: 'PT Sans Narrow'
-  }, {
-    name: 'Roboto Condensed'
-  }, {
     name: 'Trade Gothic',
     alternates: ['Trade Gothic Next']
   }, {
+    name: 'Univers'
+  }, {
     name: 'Univers Condensed'
-  }];
-
-  var mono = [{
-    name: 'Andale Mono'
   }, {
-    name: 'Cascadia Code',
-    alternates: ['Cascadia Mono']
-  }, {
-    name: 'Consolas'
-  }, {
-    name: 'Courier New'
-  }, {
-    name: 'DejaVu Sans Mono'
-  }, {
-    name: 'Fira Mono',
-    alternates: ['Fira Code']
-  }, {
-    name: 'IBM Plex Mono'
-  }, {
-    name: 'Inconsolata'
-  }, {
-    name: 'JetBrains Mono'
-  }, {
-    name: 'Liberation Mono'
-  }, {
-    name: 'Lucida Console'
-  }, {
-    name: 'Menlo'
-  }, {
-    name: 'Monaco'
-  }, {
-    name: 'Roboto Mono'
-  }, {
-    name: 'SF Mono'
-  }, {
-    name: 'Source Code Pro'
-  }, {
-    name: 'Ubuntu Mono'
+    name: 'Verdana'
   }];
 
   var serif = [{
@@ -14656,24 +14792,14 @@
     name: 'Bodoni',
     alternates: ['Bodoni MT', 'Bodoni 72']
   }, {
-    name: 'Book Antiqua'
-  }, {
-    name: 'Bookman Old Style'
-  }, {
     name: 'Cambria'
   }, {
     name: 'Century Schoolbook'
   }, {
     name: 'Clarendon'
   }, {
-    name: 'Cochin'
-  }, {
-    name: 'Constantia'
-  }, {
     name: 'Crimson Pro',
     alternates: ['Crimson Text']
-  }, {
-    name: 'DejaVu Serif'
   }, {
     name: 'Didot'
   }, {
@@ -14681,15 +14807,11 @@
   }, {
     name: 'Georgia'
   }, {
-    name: 'Goudy Old Style'
-  }, {
     name: 'Hoefler Text'
   }, {
     name: 'IBM Plex Serif'
   }, {
     name: 'IM Fell'
-  }, {
-    name: 'Liberation Serif'
   }, {
     name: 'Libre Baskerville'
   }, {
@@ -14704,15 +14826,9 @@
     name: 'Palatino',
     alternates: ['Palatino Linotype']
   }, {
-    name: 'Perpetua'
-  }, {
-    name: 'Playfair Display'
-  }, {
     name: 'PT Serif'
   }, {
     name: 'Roboto Slab'
-  }, {
-    name: 'Rockwell'
   }, {
     name: 'Sabon',
     alternates: ['Sabon Next']
@@ -14731,14 +14847,8 @@
     name: 'Sans serif',
     fonts: sans
   }, {
-    name: 'Condensed',
-    fonts: condensed
-  }, {
     name: 'Serif',
     fonts: serif
-  }, {
-    name: 'Monospace',
-    fonts: mono
   }];
 
   var DEFAULT_FONT_WEIGHT = 400;
@@ -14755,11 +14865,89 @@
   var defaultFontCandidates = ['Helvetica', 'Arial', 'Segoe UI', 'Liberation Sans',
     'DejaVu Sans', 'Roboto'];
 
+  var BLANK_FONT_FAMILY = 'mapshaper-blank';
+  var blankFontPromise = null;
+  var blankFontLoaded = false;
+  var cachedScriptSamples = {};
+
+  var cjkSamples = {
+    sc: '简体中文',
+    tc: '繁體中文',
+    zh: '中文',
+    ja: '日本語',
+    ko: '한국어'
+  };
+
+  // Names that say which language a font is for. The families on Windows and
+  // macOS without a region in their names are listed by name. A short token
+  // like "J" or "K" is safe here because only a font with these scripts is
+  // asked.
+  var cjkNameHints = [{
+    hint: 'sc',
+    names: /\b(SC|GB|CN|CHS|Simplified)\b|^(ST[A-Z]|SimSun|NSimSun|SimHei|SimKai|SimFang|KaiTi|FangSong|Microsoft YaHei|DengXian)/
+  }, {
+    hint: 'tc',
+    names: /\b(TC|HK|MO|HC|TW|CHT|Traditional)\b|^(PMingLiU|MingLiU|DFKai|BiauKai|LiSong|LiHei|Apple Li|Microsoft JhengHei)/
+  }, {
+    hint: 'ja',
+    names: /\b(JP|J|Japanese)\b/
+  }, {
+    hint: 'ko',
+    names: /\b(KR|K|Korean)\b/
+  }];
+
+  // Scripts that Latin fonts seldom draw
+  var scriptSamples = ['ไทย', 'ລາວ', 'ខ្មែរ', 'မြန်မာ', 'བོད་ཡིག', 'देवनागरी',
+    'বাংলা', 'ਗੁਰਮੁਖੀ', 'ગુજરાતી', 'ଓଡ଼ିଆ', 'தமிழ்', 'తెలుగు', 'ಕನ್ನಡ', 'മലയാളം',
+    'සිංහල', 'ግዕዝ', 'ᐃᓄᒃᑎᑐᑦ', 'ދިވެހި', 'ܣܘܪܝܝܐ'];
+
+  // Scripts that many Latin fonts draw as well
+  var commonScriptSamples = [{
+    sample: 'العربية',
+    names: /arabic|naskh|kufi|nastaliq|urdu|farsi|persian/i
+  }, {
+    sample: 'עברית',
+    names: /hebrew/i
+  }, {
+    sample: 'Ελληνικά',
+    names: /greek/i
+  }, {
+    sample: 'Кириллица',
+    names: /cyrillic/i
+  }, {
+    sample: 'ქართული',
+    names: /georgian/i
+  }, {
+    sample: 'Հայերեն',
+    names: /armenian/i
+  }, {
+    sample: 'ᏣᎳᎩ',
+    names: /cherokee/i
+  }];
+
   var cachedFonts = null;
   var cachedFontStyles = {};
   var cachedDefaultFont;
+  var cachedDetector = null;
+  var cachedAvailability = {};
   var fontWeights = [100, 200, 300, 400, 500, 600, 700, 800, 900];
   var fontStyles = ['normal', 'italic'];
+  // The widths the face menu offers. Expanded faces are rare enough to leave out.
+  var fontWidths = ['normal', 'condensed', 'semi-condensed', 'extra-condensed',
+    'ultra-condensed'];
+  var widthClasses = {
+    'ultra-condensed': 1,
+    'extra-condensed': 2,
+    condensed: 3,
+    'semi-condensed': 4,
+    normal: 5
+  };
+  var widthNames = {
+    'semi-condensed': 'Semi Condensed',
+    condensed: 'Condensed',
+    'extra-condensed': 'Extra Condensed',
+    'ultra-condensed': 'Ultra Condensed'
+  };
   var preferredWeights = [400, 700, 900, 500, 300, 600, 800, 200, 100];
   var weightNames = {
     100: 'Thin',
@@ -14860,19 +15048,228 @@
     return drawnFont || '';
   }
 
-  function appendFontOptions(select) {
-    getInstalledFonts().forEach(function(group) {
-      var optgroup = document.createElement('optgroup');
-      optgroup.label = group.name;
-      group.fonts.forEach(function(fontName) {
-        var option = document.createElement('option');
-        option.value = fontName;
-        option.textContent = fontName;
-        option.style.fontFamily = quoteFontName(fontName);
-        optgroup.appendChild(option);
-      });
-      select.appendChild(optgroup);
+  // The font menu's groups, in order: the fonts chosen most recently, the
+  // recommended fonts above, and then every other font the computer has listed.
+  // A recent font is in its own group as well; the rest are listed once.
+  //   recommended: getInstalledFonts()
+  //   others: family names from the computer's own font list, if it was read
+  //   recent: names of installed fonts, most recent first
+  function getFontMenuGroups(recommended, others, recent) {
+    var listed = {};
+    var groups = [];
+    var otherFonts;
+    recommended.forEach(function(group) {
+      group.fonts.forEach(function(name) { listed[name] = true; });
     });
+    otherFonts = (others || []).filter(function(name) { return !listed[name]; });
+    if (recent && recent.length > 0) {
+      groups.push({name: 'Recent', fonts: recent});
+    }
+    groups = groups.concat(recommended);
+    if (otherFonts.length > 0) {
+      groups.push({name: 'More fonts', fonts: otherFonts});
+    }
+    return groups;
+  }
+
+  // @list with @name moved to the front, as a most-recent-first list of at most
+  // @max names
+  function addRecentFont(list, name, max) {
+    return [name].concat((list || []).filter(function(item) {
+      return item != name;
+    })).slice(0, max);
+  }
+
+  // The recent-font list after @name is chosen for @target, where @trial is what
+  // the previous call returned, or null. Fonts chosen one after another for the
+  // same target are tries at a single choice, so only the last of them is kept:
+  // each is added to the list as it was before the first, which also puts back
+  // a font that was moved up only to be tried.
+  //   target: an array of parts that say what the font is for, compared with ===
+  //     (a part that is an array is compared item by item)
+  // Returns {list, trial}
+  function noteFontChoice(list, trial, target, name, max) {
+    var base = trial && sameFontTarget(trial.target, target) ? trial.base : list;
+    return {
+      list: addRecentFont(base, name, max),
+      trial: {target: target, base: base}
+    };
+  }
+
+  function sameFontTarget(a, b) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length != b.length) return false;
+    return a.every(function(part, i) {
+      var other = b[i];
+      if (Array.isArray(part) && Array.isArray(other)) {
+        return part.length == other.length && part.every(function(item, j) {
+          return item === other[j];
+        });
+      }
+      return part === other;
+    });
+  }
+
+  // The families in a list of faces from the browser's queryLocalFonts(), each
+  // once, in alphabetical order. Chromium already leaves out the fonts macOS
+  // keeps out of font menus (names beginning with a dot), and LastResort is a
+  // placeholder glyph for every character rather than a typeface.
+  function getSystemFontFamilies(faces) {
+    var seen = {};
+    var names = [];
+    (faces || []).forEach(function(face) {
+      var name = face && face.family;
+      if (!name || seen[name] || /^[.#]/.test(name) || /lastresort/i.test(name)) return;
+      seen[name] = true;
+      names.push(name);
+    });
+    return names.sort(sortNames);
+  }
+
+  // The families in @names that a stylesheet can name, found with the same check
+  // as the recommended fonts. That check measures Latin text, so a font with no
+  // Latin letters (Geeza Pro, Kailasa) is kept if it has a script sample
+  // instead, which needs loadFontScriptProbe() first. Zapf Dingbats has neither.
+  //
+  // In slices, so that a computer with thousands of fonts does not freeze the
+  // page while they are checked: the first check of a font loads it.
+  function filterUsableFontFamilies(names) {
+    var detector = getCanvasFontDetector();
+    var found = [];
+    var i = 0;
+    if (!detector) return Promise.resolve([]);
+    return new Promise(function(resolve) {
+      next();
+      function next() {
+        var start = Date.now();
+        while (i < names.length && Date.now() - start < 30) {
+          if (getFontScriptSample(names[i]) || detector(names[i])) found.push(names[i]);
+          i++;
+        }
+        if (i < names.length) {
+          setTimeout(next, 0);
+        } else {
+          resolve(found);
+        }
+      }
+    });
+  }
+
+  // The text shown after a font's name in the menu for a font made for another
+  // writing system, in that font: the script's or the language's own name, so
+  // that it says what the font is for and shows what it looks like. '' for a
+  // font with none, and for every font until loadFontScriptProbe() is done.
+  function getFontScriptSample(fontName) {
+    var ctx;
+    if (!blankFontLoaded) return '';
+    if (!(fontName in cachedScriptSamples)) {
+      ctx = getCanvasContext();
+      cachedScriptSamples[fontName] = ctx ?
+        chooseFontScriptSample(fontName, getScriptCoverageTest(ctx, fontName)) : '';
+    }
+    return cachedScriptSamples[fontName];
+  }
+
+  // Loads the font that getFontScriptSample() measures against (see
+  // gui-blank-font.mjs). Resolves false where it cannot be loaded, and the menu
+  // goes without samples.
+  function loadFontScriptProbe() {
+    if (!blankFontPromise) {
+      blankFontPromise = Promise.resolve().then(function() {
+        return new FontFace(BLANK_FONT_FAMILY, makeBlankFont()).load();
+      }).then(function(face) {
+        document.fonts.add(face);
+        blankFontLoaded = true;
+        return true;
+      }).catch(function() {
+        return false;
+      });
+    }
+    return blankFontPromise;
+  }
+
+  // Whether a font draws any of a text: measured in the font with the blank font
+  // behind it, whatever the font lacks takes no space.
+  function getScriptCoverageTest(ctx, fontName) {
+    var font = '72px ' + quoteFontName(fontName) + ', ' + BLANK_FONT_FAMILY;
+    return function(text) {
+      ctx.font = font;
+      return ctx.measureText(text).width > 0;
+    };
+  }
+
+  // Chinese, Japanese and Korean fonts draw Latin letters too, so the menu would
+  // show them as Latin fonts without a sample. Coverage alone cannot say which
+  // Chinese a font is for, because many Simplified Chinese fonts have the
+  // Traditional characters too: what differs is the shapes, which the name
+  // usually gives (PingFang SC, Songti TC). So the name decides, then:
+  // - Hangul and no Simplified characters is Korean, and kana and none is
+  //   Japanese (Korean and Japanese fonts have Traditional forms and often kana)
+  // - Simplified characters and no Traditional ones is 简体中文, the reverse is
+  //   繁體中文, and both is 中文
+  // A font with one of these gets no other sample: Songti SC draws Tibetan.
+  //
+  // The other scripts are tagged wherever the font has them, except that Arial
+  // and Times draw Arabic and Hebrew, most fonts Greek and Cyrillic, and Geneva
+  // Cherokee, so those are tagged only for a font with no Latin letters or one
+  // named for the script.
+  // At most two samples, for a font that draws everything.
+  //
+  //   covers(text): whether the font draws any of @text
+  function chooseFontScriptSample(fontName, covers) {
+    var cjk = chooseCjkSample(fontName, covers);
+    var hasLatin, samples;
+    if (cjk) return cjk;
+    hasLatin = covers('abcxyz');
+    samples = scriptSamples.filter(covers);
+    commonScriptSamples.forEach(function(o) {
+      if ((!hasLatin || o.names.test(fontName)) && covers(o.sample)) samples.push(o.sample);
+    });
+    return samples.slice(0, 2).join(' ');
+  }
+
+  function chooseCjkSample(fontName, covers) {
+    var han = covers('中文');
+    var kana = covers('あア');
+    var hangul = covers('한국어');
+    var hint, simplified, traditional;
+    if (!han && !kana && !hangul) return '';
+    hint = getCjkNameHint(fontName);
+    if (hint) return cjkSamples[hint];
+    simplified = coversEach('们这说简', covers);
+    if (hangul && !simplified) return cjkSamples.ko;
+    if (kana && !simplified) return cjkSamples.ja;
+    if (!han) return '';
+    traditional = coversEach('們這說簡', covers);
+    if (simplified && !traditional) return cjkSamples.sc;
+    if (traditional && !simplified) return cjkSamples.tc;
+    return cjkSamples.zh;
+  }
+
+  function coversEach(chars, covers) {
+    return chars.split('').every(function(c) { return covers(c); });
+  }
+
+  function getCjkNameHint(fontName) {
+    var hint = '';
+    cjkNameHints.some(function(o) {
+      if (o.names.test(fontName)) hint = o.hint;
+      return !!hint;
+    });
+    return hint;
+  }
+
+  // Whether @fontName is installed here, whether or not it is one of the fonts
+  // above
+  function fontIsAvailable(fontName) {
+    if (!(fontName in cachedAvailability)) {
+      if (!cachedDetector) cachedDetector = getCanvasFontDetector();
+      cachedAvailability[fontName] = !!cachedDetector && cachedDetector(fontName);
+    }
+    return cachedAvailability[fontName];
+  }
+
+  function quoteFontName(name) {
+    return '"' + String(name).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
   }
 
   // Whether @fontName is one of the fonts above and installed here.
@@ -14897,20 +15294,21 @@
     }));
   }
 
-  // The face of @fontName to show for a label set in (@style, @weight), which is
-  // how a font that is being changed keeps the face it was in: Bold Italic in
-  // one font is Bold Italic in the next, and the nearest thing to it in a font
-  // that has no such face.
-  function getNearestFontStyleVariant(fontName, style, weight) {
-    return getNearestVariant(getFontStyleVariants(fontName), style, weight);
+  // The face of @fontName to show for a label set in (@style, @weight,
+  // @stretch), which is how a font that is being changed keeps the face it was
+  // in: Bold Italic in one font is Bold Italic in the next, and the nearest thing
+  // to it in a font that has no such face.
+  function getNearestFontStyleVariant(fontName, style, weight, stretch) {
+    return getNearestVariant(getFontStyleVariants(fontName), style, weight, stretch);
   }
 
-  // Upright before oblique, then the nearest weight. Slant is the more visible
-  // of the two, and the one a user chose on purpose: a Light Italic asked for in
-  // a font with no italic is better answered by Light than by Bold Italic. A tie
-  // between two weights goes to the heavier, which is the direction a display
-  // face is usually missing weights in.
-  function getNearestVariant(variants, style, weight) {
+  // Width first, as CSS matches it, then upright before oblique, then the
+  // nearest weight. Slant is the more visible of the last two, and the one a
+  // user chose on purpose: a Light Italic asked for in a font with no italic is
+  // better answered by Light than by Bold Italic. A tie between two weights goes
+  // to the heavier, which is the direction a display face is usually missing
+  // weights in.
+  function getNearestVariant(variants, style, weight, stretch) {
     var wanted = isFinite(Number(weight)) && Number(weight) > 0 ?
       Number(weight) : DEFAULT_FONT_WEIGHT;
     var wantedStyle = style == 'italic' ? 'italic' : 'normal';
@@ -14918,6 +15316,7 @@
     var bestScore;
     (variants || []).forEach(function(variant) {
       var score = [
+        getWidthDistance(variant.stretch, stretch),
         variant.style == wantedStyle ? 0 : 1,
         Math.abs(Number(variant.weight) - wanted),
         Number(variant.weight) < wanted ? 1 : 0
@@ -14936,6 +15335,21 @@
   function variantIsRegular(variant) {
     return !!variant && variant.style == 'normal' &&
       Number(variant.weight) == DEFAULT_FONT_WEIGHT;
+  }
+
+  // Whether a variant is narrower than the font's normal width, and so is
+  // written with a font-stretch
+  function variantIsCondensed(variant) {
+    return !!variant && !!variant.stretch && variant.stretch != 'normal';
+  }
+
+  // How far faces of width @have are from a request for @want, in the order CSS
+  // tries them: for a condensed request the nearest narrower width, then the
+  // nearest wider one. A width this menu does not offer counts as normal.
+  function getWidthDistance(have, want) {
+    var h = widthClasses[have] || 5;
+    var w = widthClasses[want] || 5;
+    return h <= w ? w - h : 10 + h - w;
   }
 
   function compareScores(a, b) {
@@ -15017,45 +15431,134 @@
     return ctx.measureText('mmmmmmmmmmlliMW@#0123456789').width;
   }
 
-  function quoteFontName(name) {
-    return '"' + String(name).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-  }
-
+  // A browser does not squeeze a font it has no condensed face of, so a width
+  // that measures the same as another is the same faces. Width is matched before
+  // slant and weight, across the whole family, which is why one measurement per
+  // width is enough to tell. The widths are tried with condensed first, so that
+  // a family with one condensed width is offered under that name whichever of
+  // the four keywords it answers to.
   function detectFontStyleVariants(fontName) {
     var ctx = getCanvasContext();
-    var groups;
+    var widthSigs = [];
+    var variants = [];
     if (!ctx) return getDefaultFontStyleVariants();
-    groups = {};
+    fontWidths.forEach(function(stretch) {
+      var sig = measureFontVariant(ctx, fontName, DEFAULT_FONT_WEIGHT, 'normal', stretch);
+      if (widthSigs.indexOf(sig) > -1) return;
+      widthSigs.push(sig);
+      variants = variants.concat(detectWidthVariants(ctx, fontName, stretch));
+    });
+    return variants.length > 0 ? variants.sort(sortFontStyleVariants) :
+      getDefaultFontStyleVariants();
+  }
+
+  function detectWidthVariants(ctx, fontName, stretch) {
+    var variants = [];
     fontStyles.forEach(function(style) {
+      var groups = {};
+      var weightGroups;
       fontWeights.forEach(function(weight) {
-        var sig = measureFontVariant(ctx, fontName, weight, style);
-        var key = style + '|' + sig;
-        if (!groups[key]) {
-          groups[key] = {
-            style: style,
-            weights: []
-          };
-        }
-        groups[key].weights.push(weight);
+        var sig = measureFontVariant(ctx, fontName, weight, style, stretch);
+        if (!groups[sig]) groups[sig] = [];
+        groups[sig].push(weight);
+      });
+      weightGroups = Object.keys(groups).map(function(sig) { return groups[sig]; });
+      getFaceWeights(weightGroups).forEach(function(weight) {
+        variants.push(getFontStyleVariant(weight, style, stretch));
       });
     });
-    var variants = Object.keys(groups).map(function(key) {
-      var group = groups[key];
-      return getFontStyleVariant(getPreferredWeight(group.weights), group.style);
-    }).sort(sortFontStyleVariants);
-    return variants.length > 0 ? variants : getDefaultFontStyleVariants();
+    return variants;
+  }
+
+  // The weight of the face behind each of @groups, where a group is the weights
+  // a browser drew with one face. The face is named for its own weight, not for
+  // the weight asked for: Helvetica Neue's condensed faces are Bold and Black,
+  // and a request for 400 is drawn in the Bold, which is not "Condensed".
+  //
+  // Found by trying weights from each group until faces of those weights would
+  // have drawn every request with the face it was drawn with. Two rules of
+  // matching are tried, because browsers do not all follow the CSS one for an
+  // installed font: Chrome on a Mac draws a request with the nearest weight, a
+  // tie going to the heavier. Nine weights cannot be grouped more than 27 ways,
+  // so the search is short. If nothing fits, which a synthesized face could
+  // cause, each group is named by the weight it would most likely have been
+  // chosen for.
+  function getFaceWeights(groups) {
+    var candidates = groups.map(function(weights) {
+      return preferredWeights.filter(function(w) {
+        return weights.indexOf(w) > -1;
+      }).concat(weights.filter(function(w) {
+        return preferredWeights.indexOf(w) == -1;
+      }));
+    });
+    var found = null;
+    search([], 0);
+    return found || groups.map(getPreferredWeight);
+
+    function search(chosen, i) {
+      if (found) return;
+      if (i == groups.length) {
+        if (weightsFit(chosen, groups)) found = chosen.slice();
+        return;
+      }
+      candidates[i].forEach(function(w) {
+        search(chosen.concat(w), i + 1);
+      });
+    }
+  }
+
+  function weightsFit(faces, groups) {
+    return [matchFontWeight, matchNearestWeight].some(function(match) {
+      return groups.every(function(weights, i) {
+        return weights.every(function(w) {
+          return match(faces, w) == faces[i];
+        });
+      });
+    });
+  }
+
+  function matchNearestWeight(faces, wanted) {
+    var best = null;
+    faces.forEach(function(w) {
+      var d = Math.abs(w - wanted);
+      if (best === null || d < Math.abs(best - wanted) ||
+          d == Math.abs(best - wanted) && w > best) {
+        best = w;
+      }
+    });
+    return best;
+  }
+
+  // The weight among @faces that CSS font matching draws a request for @wanted
+  // with
+  function matchFontWeight(faces, wanted) {
+    var lighter = faces.filter(function(w) { return w < wanted; })
+      .sort(function(a, b) { return b - a; });
+    var heavier = faces.filter(function(w) { return w > wanted; })
+      .sort(function(a, b) { return a - b; });
+    var upTo500;
+    if (faces.indexOf(wanted) > -1) return wanted;
+    if (wanted >= 400 && wanted <= 500) {
+      upTo500 = heavier.filter(function(w) { return w <= 500; });
+      return upTo500.concat(lighter, heavier.filter(function(w) { return w > 500; }))[0];
+    }
+    return wanted < 400 ? lighter.concat(heavier)[0] : heavier.concat(lighter)[0];
   }
 
   function getDefaultFontStyleVariants() {
-    return [getFontStyleVariant(400, 'normal')];
+    return [getFontStyleVariant(400, 'normal', 'normal')];
   }
 
-  function getFontStyleVariant(weight, style) {
+  // A normal-width face's value is 'style|weight', and a narrower one's
+  // 'style|weight|stretch'
+  function getFontStyleVariant(weight, style, stretch) {
+    var condensed = stretch && stretch != 'normal';
     return {
-      label: getFontStyleLabel(weight, style),
-      value: style + '|' + weight,
+      label: getFontStyleLabel(weight, style, stretch),
+      value: style + '|' + weight + (condensed ? '|' + stretch : ''),
       style: style,
-      weight: String(weight)
+      weight: String(weight),
+      stretch: condensed ? stretch : 'normal'
     };
   }
 
@@ -15068,39 +15571,50 @@
     return weights[0];
   }
 
+  // Widest first, then upright before italic, then by weight
   function sortFontStyleVariants(a, b) {
+    var wa = widthClasses[a.stretch] || 5;
+    var wb = widthClasses[b.stretch] || 5;
+    if (wa != wb) return wb - wa;
     if (a.style != b.style) {
       return a.style == 'normal' ? -1 : 1;
     }
     return Number(a.weight) - Number(b.weight);
   }
 
-  function getFontStyleLabel(weight, style) {
+  // "Bold Italic Condensed": the width goes last, and stands alone for Regular, as
+  // Italic does
+  function getFontStyleLabel(weight, style, stretch) {
     var name = weightNames[weight] || String(weight);
+    var label = name;
     if (style == 'italic') {
-      return weight == 400 ? 'Italic' : name + ' Italic';
+      label = weight == 400 ? 'Italic' : name + ' Italic';
     }
-    return name;
+    if (widthNames[stretch]) {
+      label = (label == 'Regular' ? '' : label + ' ') + widthNames[stretch];
+    }
+    return label;
   }
 
-  function measureFontVariant(ctx, fontName, weight, style) {
+  function measureFontVariant(ctx, fontName, weight, style, stretch) {
     return measureFamilyVariant(ctx, quoteFontName(fontName) + ',sans-serif',
-      weight, style);
+      weight, style, stretch);
   }
 
   // @family is a CSS font-family list, so that a generic can be measured as
   // itself rather than as a family of that name.
-  function measureFamilyVariant(ctx, family, weight, style) {
+  function measureFamilyVariant(ctx, family, weight, style, stretch) {
+    var font = style + ' ' + weight + ' ' + (stretch || 'normal') + ' 72px ' + family;
     return [
-      measureFontSample(ctx, family, weight, style, 'Hamburgefonts 0123456789'),
-      measureFontSample(ctx, family, weight, style, 'mmmmmmmmmmlliMW@#'),
-      measureFontSample(ctx, family, weight, style, 'Quick brown fox')
+      measureFontSample(ctx, font, 'Hamburgefonts 0123456789'),
+      measureFontSample(ctx, font, 'mmmmmmmmmmlliMW@#'),
+      measureFontSample(ctx, font, 'Quick brown fox')
     ].join('|');
   }
 
-  function measureFontSample(ctx, family, weight, style, text) {
+  function measureFontSample(ctx, font, text) {
     var metrics;
-    ctx.font = style + ' ' + weight + ' 72px ' + family;
+    ctx.font = font;
     metrics = ctx.measureText(text);
     return [
       metrics.width,
@@ -16567,6 +17081,276 @@
     return val;
   }
 
+  // What the font menus list, shared by every one of them: the label panel's,
+  // the symbol panel's and the scale bar's.
+  //
+  // The recommended fonts are found by checking a list of names, which any
+  // browser can do. The rest of the computer's fonts can only be listed through
+  // queryLocalFonts(), which only Chromium has, and which asks the user's
+  // permission the first time. Once it is given, Chromium lists the fonts
+  // without asking again, so they are loaded as soon as a menu is first shown.
+  //
+  // See "Fonts beyond the recommended list" in docs/development/label-tool-design.md.
+
+  // The menu entry that asks for the computer's fonts, or says why they cannot
+  // be listed. Not a font name: no family begins with two underscores.
+  var SHOW_ALL_FONTS = '__all_fonts__';
+  var RECENT_FONTS_KEY = 'mapshaper.recent_fonts';
+  var MAX_RECENT_FONTS = 6;
+
+  // 'unsupported'  this browser cannot list fonts (Firefox, Safari, or Chromium
+  //                on a page that is not https)
+  // 'denied'       the user refused
+  // 'prompt'       it can, once the user asks
+  // 'loading'
+  // 'loaded'
+  var systemFontState = null;
+  var systemFonts = [];
+  var listeners = [];
+  // The fonts being tried on one target (see noteFontChoice())
+  var recentFontTrial = null;
+
+  // Fills a font menu. The menu belongs to whoever called this, who rebuilds it
+  // when onFontMenuChange() says the list is different.
+  function appendFontOptions(select) {
+    var option;
+    initSystemFonts();
+    if (systemFontState != 'loaded') {
+      option = document.createElement('option');
+      option.value = SHOW_ALL_FONTS;
+      option.className = 'font-menu-action';
+      option.textContent = getFontMenuActionLabel(systemFontState);
+      option.disabled = systemFontState == 'loading';
+      select.appendChild(option);
+    }
+    var recommended = getInstalledFonts();
+    var recommendedNames = {};
+    recommended.forEach(function(group) {
+      group.fonts.forEach(function(name) { recommendedNames[name] = true; });
+    });
+    getFontMenuGroups(recommended, systemFonts, getShownRecentFonts())
+      .forEach(function(group) {
+        var optgroup = document.createElement('optgroup');
+        optgroup.label = group.name;
+        group.fonts.forEach(function(fontName) {
+          var sample = recommendedNames[fontName] ? '' : getFontScriptSample(fontName);
+          optgroup.appendChild(makeFontOption(fontName, sample));
+        });
+        select.appendChild(optgroup);
+      });
+  }
+
+  // Where the fonts cannot be listed, the entry stays in the same place and
+  // says why when it is chosen, rather than leaving the user to wonder why the
+  // menu is shorter than in another browser.
+  function getFontMenuActionLabel(state) {
+    if (state == 'loading') return 'Loading fonts…';
+    if (state == 'prompt') return 'Show all fonts on this computer';
+    return 'More fonts';
+  }
+
+  // The fallback is for the name of a font with no Latin letters, which would
+  // otherwise be drawn in the browser's default serif.
+  //
+  // The sample is drawn by the stylesheet from data-sample rather than being
+  // text in the option, because the closed menu shows the chosen option's text,
+  // and draws it in the panel's font rather than the font named.
+  function makeFontOption(fontName, sample) {
+    var option = document.createElement('option');
+    option.value = fontName;
+    option.textContent = fontName;
+    option.style.fontFamily = quoteFontName(fontName) + ', sans-serif';
+    if (sample) option.setAttribute('data-sample', sample);
+    return option;
+  }
+
+  // The font chosen in a menu filled by appendFontOptions(), or '' for an entry
+  // that is not a font, after which the caller puts back what the menu showed.
+  //
+  // Called from the menu's change handler, because asking for the computer's
+  // fonts needs the click that chose the entry.
+  //   target: what the font is for, as noteFontChoice() takes it: a font tried
+  //     and then replaced on the same target is not kept as a recent font
+  function readFontMenuChoice(select, target) {
+    var value = select.value;
+    if (value == SHOW_ALL_FONTS) {
+      requestSystemFonts();
+      return '';
+    }
+    if (value) noteRecentFont(value, target);
+    return value;
+  }
+
+  // Keys that would change a closed menu's choice without opening it, as they do
+  // in Firefox on Windows, one entry per key press. In a font menu that means
+  // restyling the labels with every step and stopping on the entry that opens a
+  // popup. The panels' other menus do not answer to arrow keys either. Typing a
+  // letter jumps to the next name starting with it, which in a menu of groups
+  // is no way to find a font. Space still opens the menu, and keys pressed in
+  // an open customizable select go to its options. The event is not stopped,
+  // and keys with a modifier are left alone, so shortcuts are unaffected.
+  var MENU_STEP_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'Home', 'End', 'PageUp', 'PageDown'];
+
+  function ignoreMenuStepKeys(select) {
+    select.addEventListener('keydown', function(e) {
+      if (e.target == select && isMenuStepKey(e)) e.preventDefault();
+    });
+  }
+
+  function isMenuStepKey(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return false;
+    return MENU_STEP_KEYS.indexOf(e.key) > -1 || (e.key.length == 1 && e.key != ' ');
+  }
+
+  // Calls @fn whenever the menus' list of fonts changes; returns a function
+  // that stops it
+  function onFontMenuChange(fn) {
+    listeners.push(fn);
+    return function() {
+      listeners = listeners.filter(function(listener) { return listener != fn; });
+    };
+  }
+
+  function initSystemFonts() {
+    if (systemFontState) return;
+    if (typeof window == 'undefined' || typeof window.queryLocalFonts != 'function') {
+      systemFontState = 'unsupported';
+      return;
+    }
+    systemFontState = 'prompt';
+    getPermissionState().then(function(state) {
+      if (state == 'granted') {
+        loadSystemFonts().catch(function() {});
+      } else if (state == 'denied') {
+        setSystemFontState('denied');
+      }
+    });
+  }
+
+  function getPermissionState() {
+    try {
+      return navigator.permissions.query({name: 'local-fonts'}).then(function(status) {
+        return status.state;
+      }, function() {
+        return 'prompt';
+      });
+    } catch (e) {
+      return Promise.resolve('prompt');
+    }
+  }
+
+  function loadSystemFonts() {
+    setSystemFontState('loading');
+    return window.queryLocalFonts().then(function(faces) {
+      if (faces.length > 0) return faces;
+      // Chromium answers a refusal with an empty list rather than an error, and
+      // a prompt closed without an answer the same way
+      return getPermissionState().then(function(state) {
+        if (state == 'denied') throw makeError('NotAllowedError');
+        if (state != 'granted') throw makeError('AbortError');
+        return faces;
+      });
+    }).then(function(faces) {
+      return loadFontScriptProbe().then(function() {
+        return filterUsableFontFamilies(getSystemFontFamilies(faces));
+      });
+    }).then(function(names) {
+      systemFonts = names;
+      setSystemFontState('loaded');
+    }, function(e) {
+      setSystemFontState(e && e.name == 'NotAllowedError' ? 'denied' : 'prompt');
+      throw e;
+    });
+  }
+
+  // The first try is from the menu, and Chromium refuses it if it no longer
+  // counts the choice as a click (an activation lasts a few seconds from the
+  // click that opened the menu). A button click always counts, so that is the
+  // second try.
+  function requestSystemFonts() {
+    if (systemFontState == 'unsupported') return showUnsupported();
+    if (systemFontState == 'denied') {
+      return showLoadProblem(makeError('NotAllowedError'), 'More fonts');
+    }
+    if (systemFontState != 'prompt') return;
+    loadSystemFonts().catch(function(e) {
+      if (e && e.name == 'SecurityError') {
+        showPopupAlert('Mapshaper can add the other fonts on this computer to its ' +
+          'font menus. Your browser will ask for permission first.', 'Show all fonts')
+          .button('Continue', function() {
+            loadSystemFonts().catch(showLoadProblem);
+          });
+      } else {
+        showLoadProblem(e);
+      }
+    });
+  }
+
+  // A prompt the user closed is not a problem to report
+  function showLoadProblem(e, title) {
+    var msg;
+    if (e && e.name == 'AbortError') return;
+    msg = e && e.name == 'NotAllowedError' ?
+      'Your browser was not given permission to list the fonts on this computer. ' +
+        'You can allow it in this site\'s settings, then reload the page.' :
+      'Your browser could not list the fonts on this computer.';
+    showPopupAlert(msg, title || 'Show all fonts');
+  }
+
+  // Chromium only offers the font list to a secure page, and the browsers
+  // without it have no way to list fonts at all
+  function showUnsupported() {
+    var msg = 'This browser can\'t list the fonts on this computer, so the font ' +
+      'menus show the recommended fonts that are installed. Desktop Chrome and ' +
+      'Edge can list them all';
+    msg += window.isSecureContext ? '.' :
+      ', when the page is loaded over a secure (https) connection.';
+    showPopupAlert(msg, 'More fonts');
+  }
+
+  function setSystemFontState(state) {
+    systemFontState = state;
+    notifyListeners();
+  }
+
+  function notifyListeners() {
+    listeners.slice().forEach(function(fn) { fn(); });
+  }
+
+  // Recent fonts are saved in the browser, so they are at the top of the menu
+  // in the next session too. One that is not installed here is left out of the
+  // menu but kept in the list.
+  function getRecentFonts() {
+    var list = GUI.getSavedValue(RECENT_FONTS_KEY);
+    return Array.isArray(list) ? list.filter(function(name) {
+      return typeof name == 'string' && !!name;
+    }) : [];
+  }
+
+  function getShownRecentFonts() {
+    return getRecentFonts().filter(function(name) {
+      return systemFonts.indexOf(name) > -1 || fontIsAvailable(name);
+    });
+  }
+
+  // The menus are rebuilt after the change that chose the font is done with,
+  // rather than out from under it
+  function noteRecentFont(name, target) {
+    var list = getRecentFonts();
+    var o = noteFontChoice(list, recentFontTrial, target, name, MAX_RECENT_FONTS);
+    recentFontTrial = o.trial;
+    if (o.list.join('\n') == list.join('\n')) return;
+    GUI.setSavedValue(RECENT_FONTS_KEY, o.list);
+    setTimeout(notifyListeners, 0);
+  }
+
+  function makeError(name) {
+    var e = new Error(name);
+    e.name = name;
+    return e;
+  }
+
   // The font menu, and the face menu and size field under it: the label panel's
   // Text section and the symbol panel's marker text share them, so that a
   // marker's number is set in type the way a label is.
@@ -16585,12 +17369,23 @@
   //   onSize(px)         a size was typed
   //   onSizeStep(delta)  the size field's arrows or arrow keys
   //   onDone()           the size field is finished with
+  //   getFontTarget()    what a font chosen now is for (see readFontMenuChoice())
   function FontControls(parent, opts) {
+    var self = this;
     var fontRow = El('div').addClass('label-style-row').appendTo(parent);
     var fontSelect = El('select').attr('aria-label', 'Font').addClass('font-menu')
       .appendTo(fontRow).on('change', function() {
-        if (fontSelect.node().value) opts.onFont(fontSelect.node().value);
+        var fontName = readFontMenuChoice(fontSelect.node(), opts.getFontTarget());
+        if (fontName) {
+          opts.onFont(fontName);
+        } else if (shownFont) {
+          self.showFont(shownFont.shown, shownFont.disabled);
+        }
       });
+    // What showFont() was last asked for, to put back after the menu is rebuilt
+    // or an entry that is not a font is chosen
+    var shownFont = null;
+    ignoreMenuStepKeys(fontSelect.node());
     var styleSizeRow = El('div').addClass('label-style-row label-split-row').appendTo(parent);
     var faceCell = El('div').addClass('label-split-cell label-font-style-row').appendTo(styleSizeRow);
     var faceSelect = El('select').attr('aria-label', 'Font style').appendTo(faceCell)
@@ -16620,6 +17415,13 @@
       appendFontOptions(fontSelect.node());
     };
 
+    onFontMenuChange(function() {
+      if (!fontOptionsRendered) return;
+      fontOptionsRendered = false;
+      self.renderFontOptions();
+      if (shownFont) self.showFont(shownFont.shown, shownFont.disabled);
+    });
+
     // A font the menu does not list still has to show, or the label would look
     // as though it had no font: a file can name a font that is not installed
     // here, and a project moves between machines. It is added to the menu as
@@ -16629,6 +17431,7 @@
     // shown: {value, mixed}
     this.showFont = function(shown, disabled) {
       var fontVal = shown.value;
+      shownFont = {shown: shown, disabled: disabled};
       fontSelect.node().disabled = !!disabled;
       // A font menu is a list of fonts, so "they are in different fonts" cannot
       // be one of the fonts: it is an entry that appears only while it is true,
@@ -16651,16 +17454,16 @@
     // and is named as one. With no font chosen the menu is empty and dead --
     // there are no faces to list, and a face belongs to a font.
     //
-    // style, weight: what the features agree on, or '' if they disagree
-    this.showFace = function(fontName, style, weight, disabled) {
+    // style, weight, stretch: what the features agree on, or '' if they
+    // disagree
+    this.showFace = function(fontName, style, weight, stretch, disabled) {
       // Empty means the selection disagrees, here as everywhere in the panels;
       // an unset style reads as Regular, because that is what it renders as.
-      var mixed = !!fontName && !(style && weight);
-      // A font-style and font-weight the font has no face for still has to
-      // show as something, and the nearest face is what the browser is
-      // rendering it as anyway.
+      var mixed = !!fontName && !(style && weight && stretch);
+      // A face the font does not have still has to show as something, and the
+      // nearest face is what the browser is rendering it as anyway.
       var shown = mixed || !fontName ? null :
-        getNearestFontStyleVariant(fontName, style, weight);
+        getNearestFontStyleVariant(fontName, style, weight, stretch);
       faceSelect.empty();
       if (fontName) {
         getFontStyleVariants(fontName).forEach(function(variant) {
@@ -16694,12 +17497,14 @@
   // thing the new font is installed with. Both go in one command, so the change
   // is one undo step and the text is never briefly in a face the font does not
   // have.
-  //   style, weight: what the features are set in, with their defaults filled in
-  function getFontChangeValues(fontName, style, weight) {
+  //   style, weight, stretch: what the features are set in, with their defaults
+  //   filled in
+  function getFontChangeValues(fontName, style, weight, stretch) {
     var values = [['font-family', fontName]];
-    var variant = getNearestFontStyleVariant(fontName, style, weight);
-    if (variant && !(variant.style == style && variant.weight == weight)) {
-      values = values.concat(getFontStyleValues(variant));
+    var variant = getNearestFontStyleVariant(fontName, style, weight, stretch);
+    if (variant && !(variant.style == style && variant.weight == weight &&
+        variant.stretch == stretch)) {
+      values = values.concat(getFontStyleValues(variant, stretch != 'normal'));
     }
     return values;
   }
@@ -16707,21 +17512,29 @@
   // Regular is stored as no face at all, for the same reason full opacity is
   // stored as no opacity: normal 400 is what a font renders as when nothing
   // says otherwise, and a column of them on every feature a panel has touched
-  // is noise in the user's table.
-  function getFontStyleValues(variant) {
-    if (variantIsRegular(variant)) {
-      return [['font-style', ''], ['font-weight', '']];
+  // is noise in the user's table. Normal width is likewise no font-stretch, and
+  // is only written, as an unset, where @stretchSet says there is one to remove.
+  function getFontStyleValues(variant, stretchSet) {
+    var values = variantIsRegular(variant) ?
+      [['font-style', ''], ['font-weight', '']] :
+      [['font-style', variant.style], ['font-weight', variant.weight]];
+    if (variantIsCondensed(variant)) {
+      values.push(['font-stretch', variant.stretch]);
+    } else if (stretchSet) {
+      values.push(['font-stretch', '']);
     }
-    return [['font-style', variant.style], ['font-weight', variant.weight]];
+    return values;
   }
 
-  // A face menu's value is 'style|weight'
+  // A face menu's value is 'style|weight', or 'style|weight|stretch' for a face
+  // narrower than normal
   function parseFontStyleVariant(value) {
     var parts = String(value).split('|');
-    if (parts.length != 2) return null;
+    if (parts.length != 2 && parts.length != 3) return null;
     return {
       style: parts[0],
-      weight: parts[1]
+      weight: parts[1],
+      stretch: parts[2] || 'normal'
     };
   }
 
@@ -17613,13 +18426,13 @@
     return size >= MIN_MARKER_SIZE ? size : MARKER_SIZE;
   }
 
-  // The panel's text style: {text, font, style, weight, size, color, baseline},
-  // where text is '' for a symbol with no text, font is '' until the panel picks
+  // The panel's text style: {text, font, style, weight, stretch, size, color,
+  // baseline}, where text is '' for a symbol with no text, font is '' until the panel picks
   // the font new labels get, and baseline is the text's baseline below the
   // symbol's centre in px, or '' for where the font's capitals are centred.
   function getDefaultMarkerTextStyle() {
-    return {text: '', font: '', style: 'normal', weight: '700', size: 12,
-      color: '#ffffff', baseline: ''};
+    return {text: '', font: '', style: 'normal', weight: '700', stretch: 'normal',
+      size: 12, color: '#ffffff', baseline: ''};
   }
 
   // The record fields that put @text (a panel text style) on a symbol, apart
@@ -17635,6 +18448,7 @@
       o['font-style'] = text.style;
       o['font-weight'] = text.weight;
     }
+    if (text.stretch && text.stretch != 'normal') o['font-stretch'] = text.stretch;
     o.fill = text.color || '#000000';
     if (text.baseline !== '' && isFinite(text.baseline)) {
       o.dy = getBaselineEm(text.baseline, text.size);
@@ -17650,6 +18464,7 @@
       font: rec['font-family'] || '',
       style: rec['font-style'] || 'normal',
       weight: String(rec['font-weight'] || '400'),
+      stretch: rec['font-stretch'] || 'normal',
       size: size,
       color: rec.fill || '',
       baseline: parseBaseline(rec.dy, size)
@@ -17743,7 +18558,7 @@
   // takes off. fill= goes too: -symbols writes a circle's own, and the text's
   // would otherwise color a square's outline.
   var TEXT_FIELDS = ['label-pos', 'font-family', 'font-size', 'font-style',
-    'font-weight', 'fill', 'dx', 'dy', 'text-anchor'];
+    'font-weight', 'font-stretch', 'fill', 'dx', 'dy', 'text-anchor'];
 
   // The command that takes the text off markers, leaving their symbols, as one
   // undo step. label-text goes with -each because -style keeps an empty
@@ -18706,6 +19521,7 @@
   var fontSizeField = 'font-size';
   var fontStyleField = 'font-style';
   var fontWeightField = 'font-weight';
+  var fontStretchField = 'font-stretch';
   var fillField = 'fill';
   var opacityField = 'opacity';
   var letterSpacingField = 'letter-spacing';
@@ -18737,6 +19553,7 @@
   var defaultFontSize = 12;
   var defaultFontStyle = 'normal';
   var defaultFontWeight = '400';
+  var defaultFontStretch = 'normal';
   var defaultLabelColor = '#000000';
   // The width a halo is given when a colour adds it: past the edge of the
   // glyphs, so a stroke of twice this.
@@ -18754,6 +19571,7 @@
     fontSizeField,
     fontStyleField,
     fontWeightField,
+    fontStretchField,
     fillField,
     opacityField,
     letterSpacingField,
@@ -19069,7 +19887,10 @@
           applyStyleValues([[fontSizeField, value]]);
         },
         onSizeStep: nudgeFontSize,
-        onDone: releaseFocus
+        onDone: releaseFocus,
+        getFontTarget: function() {
+          return ['labels', hit && hit.getHitTarget(), getTargetIds()];
+        }
       });
 
       // Letter spacing beside the colour, above line height: the two spacing
@@ -19648,6 +20469,7 @@
       var fontSize = getShownValue(ids, fontSizeField, {useDefault: true, defaultValue: defaultFontSize});
       var fontStyleVal = getCommonValue(ids, fontStyleField, {useDefault: true, defaultValue: defaultFontStyle});
       var fontWeightVal = getCommonValue(ids, fontWeightField, {useDefault: true, defaultValue: defaultFontWeight});
+      var fontStretchVal = getCommonValue(ids, fontStretchField, {useDefault: true, defaultValue: defaultFontStretch});
       var fill = getShownValue(ids, fillField, {useDefault: true, defaultValue: defaultLabelColor});
       var opacity = getShownValue(ids, opacityField, {useDefault: true, defaultValue: 1});
       var letterSpacing = getShownValue(ids, letterSpacingField, {useDefault: true, defaultValue: 0});
@@ -19670,7 +20492,7 @@
       updateEditingStatus(manualIds.length, !!getLabelTextSession(gui));
       updateSavedStyleControls();
       fontControls.showFont(font, !showValues);
-      fontControls.showFace(font.value, fontStyleVal, fontWeightVal, !showValues);
+      fontControls.showFace(font.value, fontStyleVal, fontWeightVal, fontStretchVal, !showValues);
       fontControls.showSize(fontSize, !showValues);
       updateColorControls(fill);
       updateOpacityControl(opacityInput, opacity);
@@ -20438,7 +21260,8 @@
       var ids = getTargetIds();
       var style = getCommonValue(ids, fontStyleField, {useDefault: true, defaultValue: defaultFontStyle});
       var weight = getCommonValue(ids, fontWeightField, {useDefault: true, defaultValue: defaultFontWeight});
-      applyStyleValues(getFontChangeValues(fontName, style, weight));
+      var stretch = getCommonValue(ids, fontStretchField, {useDefault: true, defaultValue: defaultFontStretch});
+      applyStyleValues(getFontChangeValues(fontName, style, weight, stretch));
     }
 
     function nudgeFontSize(delta) {
@@ -20459,7 +21282,7 @@
     // does not exist yet is left alone here and given its font when it is made.
     function applyFontStyleVariant(variant) {
       var ids = getTargetIds();
-      var values = getFontStyleValues(variant);
+      var values = getFontStyleValues(variant, targetsHaveField(fontStretchField));
       if (ids.length > 0 && !getCommonValue(ids, fontField) && getDefaultFontName()) {
         values.unshift([fontField, getDefaultFontName()]);
       }
@@ -20488,19 +21311,19 @@
       // Only blanked if there is one to blank: -style writes an empty value as a
       // field with nothing in it, and a label that never had a text-anchor
       // should not acquire an empty column for one.
-      if (targetsHaveTextAnchor()) values.push([textAnchorField, '']);
+      if (targetsHaveField(textAnchorField)) values.push([textAnchorField, '']);
       applyStyleValues(values);
     }
 
-    function targetsHaveTextAnchor() {
+    function targetsHaveField(field) {
       var records = getActiveTable() && getActiveTable().getRecords();
       var ids = getTargetIds();
       if (ids.length === 0) {
-        return !!(editingNewLabels() && getNewLabelStyle(gui)[textAnchorField]);
+        return !!(editingNewLabels() && getNewLabelStyle(gui)[field]);
       }
       return ids.some(function(id) {
         var rec = records && records[id];
-        return !!(rec && rec[textAnchorField]);
+        return !!(rec && rec[field]);
       });
     }
 
@@ -20516,6 +21339,7 @@
       if (fontStyle) {
         style[fontStyleField] = fontStyle.style;
         style[fontWeightField] = fontStyle.weight;
+        if (fontStyle.stretch != 'normal') style[fontStretchField] = fontStyle.stretch;
       }
       addStyleValue(style, fontSizeField, fontControls.getSize());
       addStyleValue(style, fillField, colorInput.node().value.trim());
@@ -20620,8 +21444,15 @@
     }
 
     // Checked, since a saved style can come from a project made anywhere
+    //
+    // A face is saved with a font-stretch only when it is condensed, so a saved
+    // face of normal width takes a condensed label's off.
     function applySavedStyle(style) {
       var values = readSavedStyleValues(style, savedStyleFields);
+      if (fontStyleField in values && !(fontStretchField in values) &&
+          targetsHaveField(fontStretchField)) {
+        values[fontStretchField] = '';
+      }
       applyStyleValues(Object.keys(values).map(function(field) {
         return [field, values[field]];
       }));
@@ -20998,7 +21829,7 @@
     var metrics;
     if (!ctx) return null;
     ctx.font = [rec && rec['font-style'] || 'normal', rec && rec['font-weight'] || 'normal',
-      CAP_SAMPLE_SIZE + 'px', rec && rec['font-family'] || defaults['font-family']].join(' ');
+      rec && rec['font-stretch'] || 'normal', CAP_SAMPLE_SIZE + 'px', rec && rec['font-family'] || defaults['font-family']].join(' ');
     metrics = ctx.measureText('H');
     return metrics.actualBoundingBoxAscent > 0 ?
       metrics.actualBoundingBoxAscent / CAP_SAMPLE_SIZE : null;
@@ -36729,7 +37560,7 @@
   // The text style of a numbered marker, as the symbol panel writes it (see
   // getMarkerTextFields()). dy is in em, so it goes with the font size.
   var MARKER_TEXT_FIELDS = ['font-family', 'font-size', 'font-style', 'font-weight',
-    'fill', 'dy'];
+    'font-stretch', 'fill', 'dy'];
 
   // The style of @obj, or null for an object with none that can be pasted
   function copyObjectStyle(obj) {
@@ -42843,6 +43674,7 @@
     'font-size': 12,
     'font-style': 'normal',
     'font-weight': '400',
+    'font-stretch': 'normal',
     'letter-spacing': 0,
     fill: '#000000'
   };
@@ -45141,7 +45973,11 @@
           var size = Number(fontControls.getSize());
           if (size > 0) applyTextSize(Math.max(1, size + delta));
         },
-        onDone: releaseFocus
+        onDone: releaseFocus,
+        getFontTarget: function() {
+          return state.mode == 'new' ? ['new symbols'] :
+            ['symbols', state.target, state.markers];
+        }
       });
 
       textColor = makeColorRow(section, {
@@ -45425,7 +46261,7 @@
         return o;
       }
       o = {};
-      keys = ['text', 'font', 'style', 'weight', 'size', 'color', 'baseline'];
+      keys = ['text', 'font', 'style', 'weight', 'stretch', 'size', 'color', 'baseline'];
       keys.forEach(function(key) {
         var val = commonValue(state.markers, function(rec) { return getMarkerTextStyle(rec)[key]; });
         o[key] = val === null ? '' : val;
@@ -45451,7 +46287,8 @@
       // style, which the selection has no say in until then
       fontControls.showFont({value: t.font, mixed: !!t.fontMixed}, noMarkers);
       fontControls.showFace(t.font, t.styleMixed ? '' : t.style || 'normal',
-        t.weightMixed ? '' : t.weight || '400', noMarkers);
+        t.weightMixed ? '' : t.weight || '400',
+        t.stretchMixed ? '' : t.stretch || 'normal', noMarkers);
       fontControls.showSize({value: t.size, mixed: !!t.sizeMixed}, noMarkers);
       textColor.showColor(t.color || '');
       textColor.input.node().disabled = noMarkers;
@@ -45480,7 +46317,7 @@
       var em, size = Number(t.size);
       if (!(size > 0)) return null;
       em = parseFloat(internal.getCapCentredOffset({'font-family': t.font,
-        'font-style': t.style, 'font-weight': t.weight}));
+        'font-style': t.style, 'font-weight': t.weight, 'font-stretch': t.stretch}));
       return isFinite(em) ? Math.round(em * size * 10) / 10 : null;
     }
 
@@ -45788,16 +46625,17 @@
       var variant;
       if (state.mode == 'new') {
         t.font = fontName;
-        variant = getNearestFontStyleVariant(fontName, t.style, t.weight);
+        variant = getNearestFontStyleVariant(fontName, t.style, t.weight, t.stretch);
         if (variant) {
           t.style = variant.style;
           t.weight = variant.weight;
+          t.stretch = variant.stretch;
         }
         return update();
       }
       applyPerMarker(function(rec) {
         return getFontChangeValues(fontName, rec['font-style'] || 'normal',
-          String(rec['font-weight'] || '400'));
+          String(rec['font-weight'] || '400'), rec['font-stretch'] || 'normal');
       });
     }
 
@@ -45806,9 +46644,12 @@
       if (state.mode == 'new') {
         t.style = variant.style;
         t.weight = variant.weight;
+        t.stretch = variant.stretch;
         return update();
       }
-      applyPerMarker(function() { return getFontStyleValues(variant); });
+      applyPerMarker(function(rec) {
+        return getFontStyleValues(variant, !!rec['font-stretch']);
+      });
     }
 
     function applyTextSize(size) {
@@ -46557,10 +47398,11 @@
       var t = Object.assign({}, newStyle.text);
       var variant;
       t.font = t.font || getNewLabelFontName();
-      variant = getNearestFontStyleVariant(t.font, t.style, t.weight);
+      variant = getNearestFontStyleVariant(t.font, t.style, t.weight, t.stretch);
       if (variant) {
         t.style = variant.style;
         t.weight = variant.weight;
+        t.stretch = variant.stretch;
       }
       return t;
     }
@@ -52772,6 +53614,7 @@
   function ScalebarProperties(gui) {
     var popup, form, note;
     var stopPanelDrag = null;
+    var stopFontMenuUpdates = null;
     var labelInput, unitsSelect, styleSelect, labelCaseSelect, positionSelect,
       labelPositionSelect, labelPositionTitle, labelPositionField, fontSizeInput, barWidthInput, marginInput,
       fontSelect, fontStyleSelect, colorChit, colorInput, colorPicker;
@@ -52817,7 +53660,8 @@
       });
       popup.onClose(function() {
         if (stopPanelDrag) stopPanelDrag();
-        stopPanelDrag = null;
+        if (stopFontMenuUpdates) stopFontMenuUpdates();
+        stopPanelDrag = stopFontMenuUpdates = null;
         popup = form = null;
       });
       popup.container().addClass('scalebar-properties-popup');
@@ -52904,9 +53748,22 @@
       fontSelect = El('select').attr('aria-label', 'Font').addClass('scalebar-font-select font-menu')
         .appendTo(makeCell(row, 'Font'))
         .on('change', function() {
-          if (fontSelect.node().value) applyFont(fontSelect.node().value);
+          var fontName = readFontMenuChoice(fontSelect.node(), ['scale bar']);
+          if (fontName) {
+            applyFont(fontName);
+          } else {
+            updateFontControls(getScalebarRecord());
+          }
         });
+      ignoreMenuStepKeys(fontSelect.node());
       renderFontOptions();
+      stopFontMenuUpdates = onFontMenuChange(function() {
+        var d = getScalebarRecord();
+        if (!d) return;
+        fontSelect.empty();
+        renderFontOptions();
+        updateFontControls(d);
+      });
       fontStyleSelect = El('select').attr('aria-label', 'Font style')
         .addClass('scalebar-font-style-select')
         .appendTo(makeCell(row, 'Font style'))
@@ -53035,7 +53892,10 @@
         fontSelect.node().selectedIndex = -1;
       }
       fontStyleSelect.empty();
-      getFontStyleVariants(font).forEach(function(variant) {
+      // -scalebar has no font-stretch to set a condensed face with
+      getFontStyleVariants(font).filter(function(variant) {
+        return !variantIsCondensed(variant);
+      }).forEach(function(variant) {
         El('option').attr('value', variant.value).appendTo(fontStyleSelect).text(variant.label);
       });
       fontStyleSelect.node().disabled = !font;
