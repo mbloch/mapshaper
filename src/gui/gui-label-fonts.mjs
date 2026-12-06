@@ -405,7 +405,7 @@ export function getFontMenuGroups(recommended, others, recent) {
   }
   groups = groups.concat(recommended);
   if (otherFonts.length > 0) {
-    groups.push({name: 'Other fonts', fonts: otherFonts});
+    groups.push({name: 'More fonts', fonts: otherFonts});
   }
   return groups;
 }

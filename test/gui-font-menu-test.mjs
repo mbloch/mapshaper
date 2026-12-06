@@ -24,13 +24,13 @@ describe('gui font menu', function() {
       var groups = getFontMenuGroups(recommended, ['Arial', 'Futura', 'Georgia', 'Zapfino'],
         ['Zapfino', 'Georgia']);
       assert.deepEqual(groups.map(function(g) { return g.name; }),
-        ['Recent', 'Sans serif', 'Serif', 'Other fonts']);
+        ['Recent', 'Sans serif', 'Serif', 'More fonts']);
       assert.deepEqual(groups[0].fonts, ['Zapfino', 'Georgia']);
     });
 
     it('leaves the recommended fonts out of the other fonts', function() {
       var groups = getFontMenuGroups(recommended, ['Arial', 'Futura', 'Helvetica'], []);
-      assert.deepEqual(groups[groups.length - 1], {name: 'Other fonts', fonts: ['Futura']});
+      assert.deepEqual(groups[groups.length - 1], {name: 'More fonts', fonts: ['Futura']});
     });
 
     it('has no other fonts group when every listed font is recommended', function() {

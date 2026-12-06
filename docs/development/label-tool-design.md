@@ -3548,7 +3548,14 @@ bar) in this order:
 
 1. **Show all fonts on this computer**, while the other fonts have not been
    loaded. Choosing it calls `queryLocalFonts()` and puts the menu back as it
-   was.
+   was. Where the fonts cannot be listed, the entry reads **More fonts** and
+   says why in a popup: Firefox and Safari have no way to list fonts,
+   Chromium offers it only to a secure (https) page, and a user who refused
+   permission can allow it in the site's settings. Without the entry, the
+   menu would just be shorter than in Chrome, with nothing to say why. It
+   offers no field to type a font name, because the form a browser expects a
+   family name in is hard to know, and Safari only lets pages use the fonts
+   that came with the system.
 2. **Recent**: the last six fonts chosen in any font menu, saved in
    `localStorage`. Ones not installed here are left out. Fonts picked one after
    another for the same labels, symbols or scale bar are tries at one choice,
@@ -3560,7 +3567,7 @@ bar) in this order:
    serif group, where their names say what they are. Display faces, operating-system interface
    fonts, near-duplicates and monospace fonts are left to the full list, now
    that Chromium browsers can show it.
-4. **Other fonts**: every other family, A–Z.
+4. **More fonts**: every other family, A–Z.
 
 How the API behaves, and how the code handles it:
 

@@ -8,7 +8,9 @@ import { getScalebarCommand } from './gui-scalebar-command';
 import { appendSizeFieldStepper, parseSizeValue, getSizeFieldKeyAction } from './gui-size-field';
 import { getDefaultFontName, getFontStyleVariants,
   getNearestFontStyleVariant, variantIsRegular, variantIsCondensed } from './gui-label-fonts';
-import { appendFontOptions, readFontMenuChoice, onFontMenuChange } from './gui-font-menu';
+import {
+  appendFontOptions, readFontMenuChoice, onFontMenuChange, ignoreMenuStepKeys
+} from './gui-font-menu';
 
 var positionOptions = [
   ['top-left', 'Top left'],
@@ -191,6 +193,7 @@ export function ScalebarProperties(gui) {
           updateFontControls(getScalebarRecord());
         }
       });
+    ignoreMenuStepKeys(fontSelect.node());
     renderFontOptions();
     stopFontMenuUpdates = onFontMenuChange(function() {
       var d = getScalebarRecord();

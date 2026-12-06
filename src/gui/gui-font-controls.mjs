@@ -3,7 +3,9 @@ import { SizeField } from './gui-size-field';
 import {
   getFontStyleVariants, getNearestFontStyleVariant, variantIsRegular, variantIsCondensed
 } from './gui-label-fonts';
-import { appendFontOptions, readFontMenuChoice, onFontMenuChange } from './gui-font-menu';
+import {
+  appendFontOptions, readFontMenuChoice, onFontMenuChange, ignoreMenuStepKeys
+} from './gui-font-menu';
 
 // The font menu, and the face menu and size field under it: the label panel's
 // Text section and the symbol panel's marker text share them, so that a
@@ -39,6 +41,7 @@ export function FontControls(parent, opts) {
   // What showFont() was last asked for, to put back after the menu is rebuilt
   // or an entry that is not a font is chosen
   var shownFont = null;
+  ignoreMenuStepKeys(fontSelect.node());
   var styleSizeRow = El('div').addClass('label-style-row label-split-row').appendTo(parent);
   var faceCell = El('div').addClass('label-split-cell label-font-style-row').appendTo(styleSizeRow);
   var faceSelect = El('select').attr('aria-label', 'Font style').appendTo(faceCell)

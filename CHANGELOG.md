@@ -1,3 +1,7 @@
+v0.8.20
+* [web] In Chrome and Edge, the font menus have a "Show all fonts on this computer" item, which adds the computer's other fonts to the menus (the browser asks for permission the first time). In browsers that don't support querying system fonts, a "More fonts" item explains that the font list is not available.
+* [web] Additional usability improvements to the fonts menu.
+
 v0.8.19
 * [web] Added an icon menu for saving hillshade style and color palettes in the current project.
 * [web] Switched other style panels to the new saved-styles interface.

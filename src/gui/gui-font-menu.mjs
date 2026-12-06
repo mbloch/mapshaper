@@ -17,13 +17,15 @@ import {
 //
 // See "Fonts beyond the recommended list" in docs/development/label-tool-design.md.
 
-// The menu entry that asks for the computer's fonts. Not a font name: no
-// family begins with two underscores.
+// The menu entry that asks for the computer's fonts, or says why they cannot
+// be listed. Not a font name: no family begins with two underscores.
 var SHOW_ALL_FONTS = '__all_fonts__';
 var RECENT_FONTS_KEY = 'mapshaper.recent_fonts';
 var MAX_RECENT_FONTS = 6;
 
-// 'unavailable'  this browser cannot list fonts, or the user refused
+// 'unsupported'  this browser cannot list fonts (Firefox, Safari, or Chromium
+//                on a page that is not https)
+// 'denied'       the user refused
 // 'prompt'       it can, once the user asks
 // 'loading'
 // 'loaded'
@@ -38,12 +40,11 @@ var recentFontTrial = null;
 export function appendFontOptions(select) {
   var option;
   initSystemFonts();
-  if (systemFontState == 'prompt' || systemFontState == 'loading') {
+  if (systemFontState != 'loaded') {
     option = document.createElement('option');
     option.value = SHOW_ALL_FONTS;
     option.className = 'font-menu-action';
-    option.textContent = systemFontState == 'loading' ?
-      'Loading fonts…' : 'Show all fonts on this computer';
+    option.textContent = getFontMenuActionLabel(systemFontState);
     option.disabled = systemFontState == 'loading';
     select.appendChild(option);
   }
@@ -62,6 +63,15 @@ export function appendFontOptions(select) {
       });
       select.appendChild(optgroup);
     });
+}
+
+// Where the fonts cannot be listed, the entry stays in the same place and
+// says why when it is chosen, rather than leaving the user to wonder why the
+// menu is shorter than in another browser.
+function getFontMenuActionLabel(state) {
+  if (state == 'loading') return 'Loading fonts…';
+  if (state == 'prompt') return 'Show all fonts on this computer';
+  return 'More fonts';
 }
 
 // The fallback is for the name of a font with no Latin letters, which would
@@ -96,6 +106,28 @@ export function readFontMenuChoice(select, target) {
   return value;
 }
 
+// Keys that would change a closed menu's choice without opening it, as they do
+// in Firefox on Windows, one entry per key press. In a font menu that means
+// restyling the labels with every step and stopping on the entry that opens a
+// popup. The panels' other menus do not answer to arrow keys either. Typing a
+// letter jumps to the next name starting with it, which in a menu of groups
+// is no way to find a font. Space still opens the menu, and keys pressed in
+// an open customizable select go to its options. The event is not stopped,
+// and keys with a modifier are left alone, so shortcuts are unaffected.
+var MENU_STEP_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'Home', 'End', 'PageUp', 'PageDown'];
+
+export function ignoreMenuStepKeys(select) {
+  select.addEventListener('keydown', function(e) {
+    if (e.target == select && isMenuStepKey(e)) e.preventDefault();
+  });
+}
+
+function isMenuStepKey(e) {
+  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  return MENU_STEP_KEYS.indexOf(e.key) > -1 || (e.key.length == 1 && e.key != ' ');
+}
+
 // Calls @fn whenever the menus' list of fonts changes; returns a function
 // that stops it
 export function onFontMenuChange(fn) {
@@ -108,7 +140,7 @@ export function onFontMenuChange(fn) {
 function initSystemFonts() {
   if (systemFontState) return;
   if (typeof window == 'undefined' || typeof window.queryLocalFonts != 'function') {
-    systemFontState = 'unavailable';
+    systemFontState = 'unsupported';
     return;
   }
   systemFontState = 'prompt';
@@ -116,7 +148,7 @@ function initSystemFonts() {
     if (state == 'granted') {
       loadSystemFonts().catch(function() {});
     } else if (state == 'denied') {
-      setSystemFontState('unavailable');
+      setSystemFontState('denied');
     }
   });
 }
@@ -152,7 +184,7 @@ function loadSystemFonts() {
     systemFonts = names;
     setSystemFontState('loaded');
   }, function(e) {
-    setSystemFontState(e && e.name == 'NotAllowedError' ? 'unavailable' : 'prompt');
+    setSystemFontState(e && e.name == 'NotAllowedError' ? 'denied' : 'prompt');
     throw e;
   });
 }
@@ -162,6 +194,10 @@ function loadSystemFonts() {
 // click that opened the menu). A button click always counts, so that is the
 // second try.
 function requestSystemFonts() {
+  if (systemFontState == 'unsupported') return showUnsupported();
+  if (systemFontState == 'denied') {
+    return showLoadProblem(makeError('NotAllowedError'), 'More fonts');
+  }
   if (systemFontState != 'prompt') return;
   loadSystemFonts().catch(function(e) {
     if (e && e.name == 'SecurityError') {
@@ -177,14 +213,25 @@ function requestSystemFonts() {
 }
 
 // A prompt the user closed is not a problem to report
-function showLoadProblem(e) {
+function showLoadProblem(e, title) {
   var msg;
   if (e && e.name == 'AbortError') return;
   msg = e && e.name == 'NotAllowedError' ?
     'Your browser was not given permission to list the fonts on this computer. ' +
       'You can allow it in this site\'s settings, then reload the page.' :
     'Your browser could not list the fonts on this computer.';
-  showPopupAlert(msg, 'Show all fonts');
+  showPopupAlert(msg, title || 'Show all fonts');
+}
+
+// Chromium only offers the font list to a secure page, and the browsers
+// without it have no way to list fonts at all
+function showUnsupported() {
+  var msg = 'This browser can\'t list the fonts on this computer, so the font ' +
+    'menus show the recommended fonts that are installed. Desktop Chrome and ' +
+    'Edge can list them all';
+  msg += window.isSecureContext ? '.' :
+    ', when the page is loaded over a secure (https) connection.';
+  showPopupAlert(msg, 'More fonts');
 }
 
 function setSystemFontState(state) {
