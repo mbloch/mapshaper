@@ -3533,6 +3533,14 @@ body.pan.panning .map-layers:not(.drawing) {
 		white-space: nowrap;
 	}
 
+	/* A font's name in its own script, after its Latin name (see
+	   gui-font-menu.mjs) */
+	.label-style-panel select.font-menu option[data-sample]::after {
+		content: attr(data-sample);
+		margin-left: 0.35em;
+		color: #777;
+	}
+
 	.label-style-panel select.font-menu option::checkmark {
 		width: 12px;
 		font-family: system-ui, sans-serif;

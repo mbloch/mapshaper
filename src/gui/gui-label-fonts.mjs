@@ -1,3 +1,4 @@
+import { makeBlankFont } from './gui-blank-font';
 
 var sans = [{
   name: 'NYTFranklin'
@@ -202,6 +203,66 @@ var PREFERRED_FONT = 'NYTFranklin';
 var defaultFontCandidates = ['Helvetica', 'Arial', 'Segoe UI', 'Liberation Sans',
   'DejaVu Sans', 'Roboto'];
 
+var BLANK_FONT_FAMILY = 'mapshaper-blank';
+var blankFontPromise = null;
+var blankFontLoaded = false;
+var cachedScriptSamples = {};
+
+var cjkSamples = {
+  sc: '简体中文',
+  tc: '繁體中文',
+  zh: '中文',
+  ja: '日本語',
+  ko: '한국어'
+};
+
+// Names that say which language a font is for. The families on Windows and
+// macOS without a region in their names are listed by name. A short token
+// like "J" or "K" is safe here because only a font with these scripts is
+// asked.
+var cjkNameHints = [{
+  hint: 'sc',
+  names: /\b(SC|GB|CN|CHS|Simplified)\b|^(ST[A-Z]|SimSun|NSimSun|SimHei|SimKai|SimFang|KaiTi|FangSong|Microsoft YaHei|DengXian)/
+}, {
+  hint: 'tc',
+  names: /\b(TC|HK|MO|HC|TW|CHT|Traditional)\b|^(PMingLiU|MingLiU|DFKai|BiauKai|LiSong|LiHei|Apple Li|Microsoft JhengHei)/
+}, {
+  hint: 'ja',
+  names: /\b(JP|J|Japanese)\b/
+}, {
+  hint: 'ko',
+  names: /\b(KR|K|Korean)\b/
+}];
+
+// Scripts that Latin fonts seldom draw
+var scriptSamples = ['ไทย', 'ລາວ', 'ខ្មែរ', 'မြန်မာ', 'བོད་ཡིག', 'देवनागरी',
+  'বাংলা', 'ਗੁਰਮੁਖੀ', 'ગુજરાતી', 'ଓଡ଼ିଆ', 'தமிழ்', 'తెలుగు', 'ಕನ್ನಡ', 'മലയാളം',
+  'සිංහල', 'ግዕዝ', 'ᐃᓄᒃᑎᑐᑦ', 'ދިވެހި', 'ܣܘܪܝܝܐ'];
+
+// Scripts that many Latin fonts draw as well
+var commonScriptSamples = [{
+  sample: 'العربية',
+  names: /arabic|naskh|kufi|nastaliq|urdu|farsi|persian/i
+}, {
+  sample: 'עברית',
+  names: /hebrew/i
+}, {
+  sample: 'Ελληνικά',
+  names: /greek/i
+}, {
+  sample: 'Кириллица',
+  names: /cyrillic/i
+}, {
+  sample: 'ქართული',
+  names: /georgian/i
+}, {
+  sample: 'Հայերեն',
+  names: /armenian/i
+}, {
+  sample: 'ᏣᎳᎩ',
+  names: /cherokee/i
+}];
+
 var cachedFonts = null;
 var cachedFontStyles = {};
 var cachedDefaultFont;
@@ -403,9 +464,9 @@ export function getSystemFontFamilies(faces) {
 }
 
 // The families in @names that a stylesheet can name, found with the same check
-// as the recommended fonts. That check measures Latin text, so it also leaves
-// out fonts with no Latin letters (Geeza Pro, Zapf Dingbats), which the menu
-// has no place for yet.
+// as the recommended fonts. That check measures Latin text, so a font with no
+// Latin letters (Geeza Pro, Kailasa) is kept if it has a script sample
+// instead, which needs loadFontScriptProbe() first. Zapf Dingbats has neither.
 //
 // In slices, so that a computer with thousands of fonts does not freeze the
 // page while they are checked: the first check of a font loads it.
@@ -419,7 +480,7 @@ export function filterUsableFontFamilies(names) {
     function next() {
       var start = Date.now();
       while (i < names.length && Date.now() - start < 30) {
-        if (detector(names[i])) found.push(names[i]);
+        if (getFontScriptSample(names[i]) || detector(names[i])) found.push(names[i]);
         i++;
       }
       if (i < names.length) {
@@ -429,6 +490,110 @@ export function filterUsableFontFamilies(names) {
       }
     }
   });
+}
+
+// The text shown after a font's name in the menu for a font made for another
+// writing system, in that font: the script's or the language's own name, so
+// that it says what the font is for and shows what it looks like. '' for a
+// font with none, and for every font until loadFontScriptProbe() is done.
+export function getFontScriptSample(fontName) {
+  var ctx;
+  if (!blankFontLoaded) return '';
+  if (!(fontName in cachedScriptSamples)) {
+    ctx = getCanvasContext();
+    cachedScriptSamples[fontName] = ctx ?
+      chooseFontScriptSample(fontName, getScriptCoverageTest(ctx, fontName)) : '';
+  }
+  return cachedScriptSamples[fontName];
+}
+
+// Loads the font that getFontScriptSample() measures against (see
+// gui-blank-font.mjs). Resolves false where it cannot be loaded, and the menu
+// goes without samples.
+export function loadFontScriptProbe() {
+  if (!blankFontPromise) {
+    blankFontPromise = Promise.resolve().then(function() {
+      return new FontFace(BLANK_FONT_FAMILY, makeBlankFont()).load();
+    }).then(function(face) {
+      document.fonts.add(face);
+      blankFontLoaded = true;
+      return true;
+    }).catch(function() {
+      return false;
+    });
+  }
+  return blankFontPromise;
+}
+
+// Whether a font draws any of a text: measured in the font with the blank font
+// behind it, whatever the font lacks takes no space.
+function getScriptCoverageTest(ctx, fontName) {
+  var font = '72px ' + quoteFontName(fontName) + ', ' + BLANK_FONT_FAMILY;
+  return function(text) {
+    ctx.font = font;
+    return ctx.measureText(text).width > 0;
+  };
+}
+
+// Chinese, Japanese and Korean fonts draw Latin letters too, so the menu would
+// show them as Latin fonts without a sample. Coverage alone cannot say which
+// Chinese a font is for, because many Simplified Chinese fonts have the
+// Traditional characters too: what differs is the shapes, which the name
+// usually gives (PingFang SC, Songti TC). So the name decides, then:
+// - Hangul and no Simplified characters is Korean, and kana and none is
+//   Japanese (Korean and Japanese fonts have Traditional forms and often kana)
+// - Simplified characters and no Traditional ones is 简体中文, the reverse is
+//   繁體中文, and both is 中文
+// A font with one of these gets no other sample: Songti SC draws Tibetan.
+//
+// The other scripts are tagged wherever the font has them, except that Arial
+// and Times draw Arabic and Hebrew, most fonts Greek and Cyrillic, and Geneva
+// Cherokee, so those are tagged only for a font with no Latin letters or one
+// named for the script.
+// At most two samples, for a font that draws everything.
+//
+//   covers(text): whether the font draws any of @text
+export function chooseFontScriptSample(fontName, covers) {
+  var cjk = chooseCjkSample(fontName, covers);
+  var hasLatin, samples;
+  if (cjk) return cjk;
+  hasLatin = covers('abcxyz');
+  samples = scriptSamples.filter(covers);
+  commonScriptSamples.forEach(function(o) {
+    if ((!hasLatin || o.names.test(fontName)) && covers(o.sample)) samples.push(o.sample);
+  });
+  return samples.slice(0, 2).join(' ');
+}
+
+function chooseCjkSample(fontName, covers) {
+  var han = covers('中文');
+  var kana = covers('あア');
+  var hangul = covers('한국어');
+  var hint, simplified, traditional;
+  if (!han && !kana && !hangul) return '';
+  hint = getCjkNameHint(fontName);
+  if (hint) return cjkSamples[hint];
+  simplified = coversEach('们这说简', covers);
+  if (hangul && !simplified) return cjkSamples.ko;
+  if (kana && !simplified) return cjkSamples.ja;
+  if (!han) return '';
+  traditional = coversEach('們這說簡', covers);
+  if (simplified && !traditional) return cjkSamples.sc;
+  if (traditional && !simplified) return cjkSamples.tc;
+  return cjkSamples.zh;
+}
+
+function coversEach(chars, covers) {
+  return chars.split('').every(function(c) { return covers(c); });
+}
+
+function getCjkNameHint(fontName) {
+  var hint = '';
+  cjkNameHints.some(function(o) {
+    if (o.names.test(fontName)) hint = o.hint;
+    return !!hint;
+  });
+  return hint;
 }
 
 // Whether @fontName is installed here, whether or not it is one of the fonts

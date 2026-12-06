@@ -2,7 +2,8 @@ import { GUI } from './gui-lib';
 import { showPopupAlert } from './gui-alert';
 import {
   getInstalledFonts, getFontMenuGroups, noteFontChoice, getSystemFontFamilies,
-  filterUsableFontFamilies, fontIsAvailable, quoteFontName
+  filterUsableFontFamilies, fontIsAvailable, quoteFontName, getFontScriptSample,
+  loadFontScriptProbe
 } from './gui-label-fonts';
 
 // What the font menus list, shared by every one of them: the label panel's,
@@ -46,19 +47,36 @@ export function appendFontOptions(select) {
     option.disabled = systemFontState == 'loading';
     select.appendChild(option);
   }
-  getFontMenuGroups(getInstalledFonts(), systemFonts, getShownRecentFonts())
+  var recommended = getInstalledFonts();
+  var recommendedNames = {};
+  recommended.forEach(function(group) {
+    group.fonts.forEach(function(name) { recommendedNames[name] = true; });
+  });
+  getFontMenuGroups(recommended, systemFonts, getShownRecentFonts())
     .forEach(function(group) {
       var optgroup = document.createElement('optgroup');
       optgroup.label = group.name;
       group.fonts.forEach(function(fontName) {
-        var option = document.createElement('option');
-        option.value = fontName;
-        option.textContent = fontName;
-        option.style.fontFamily = quoteFontName(fontName);
-        optgroup.appendChild(option);
+        var sample = recommendedNames[fontName] ? '' : getFontScriptSample(fontName);
+        optgroup.appendChild(makeFontOption(fontName, sample));
       });
       select.appendChild(optgroup);
     });
+}
+
+// The fallback is for the name of a font with no Latin letters, which would
+// otherwise be drawn in the browser's default serif.
+//
+// The sample is drawn by the stylesheet from data-sample rather than being
+// text in the option, because the closed menu shows the chosen option's text,
+// and draws it in the panel's font rather than the font named.
+function makeFontOption(fontName, sample) {
+  var option = document.createElement('option');
+  option.value = fontName;
+  option.textContent = fontName;
+  option.style.fontFamily = quoteFontName(fontName) + ', sans-serif';
+  if (sample) option.setAttribute('data-sample', sample);
+  return option;
 }
 
 // The font chosen in a menu filled by appendFontOptions(), or '' for an entry
@@ -127,7 +145,9 @@ function loadSystemFonts() {
       return faces;
     });
   }).then(function(faces) {
-    return filterUsableFontFamilies(getSystemFontFamilies(faces));
+    return loadFontScriptProbe().then(function() {
+      return filterUsableFontFamilies(getSystemFontFamilies(faces));
+    });
   }).then(function(names) {
     systemFonts = names;
     setSystemFontState('loaded');

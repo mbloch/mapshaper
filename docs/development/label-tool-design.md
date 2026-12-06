@@ -3584,9 +3584,51 @@ How the API behaves, and how the code handles it:
   measures and exports from Node as well. Families like "Arial Black" and
   "Avenir Next Condensed" really are separate families and are listed as such.
 - **Each family is checked with the recommended fonts' detector.** It drops
-  names CSS cannot resolve. Because the detector measures Latin text, it also
-  drops fonts with no Latin letters (Geeza Pro, Kailasa, Zapf Dingbats). It
-  runs in 30 ms slices because the first check of a font loads it.
+  names CSS cannot resolve. Because the detector measures Latin text, a font
+  with no Latin letters (Geeza Pro, Kailasa) is kept only if it has a script
+  sample (below); Zapf Dingbats has neither. It runs in 30 ms slices because
+  the first check of a font loads it.
+
+**Fonts for other writing systems carry a sample.** A Chinese font draws
+Latin letters too, so without one PingFang SC looks like any sans serif. A
+font outside the recommended list is followed in the menu by its script's or
+language's own name, drawn in the font: "PingFang SC 简体中文", "Hiragino Sans
+日本語", "Kohinoor Devanagari देवनागरी". The sample says what the font is for
+and shows what it looks like.
+
+- **Coverage is measured against a blank font.** `gui-blank-font.mjs` builds
+  a 728-byte TrueType font whose cmap (format 13) maps every character to one
+  empty glyph with no width. Measured in `"Font", mapshaper-blank`, text is
+  as wide as the part the font draws, so zero means none of it. Comparing
+  with the generic families, as the detector does, fails exactly where it
+  matters: PingFang SC is the Mac's fallback for Chinese, so it measures the
+  same as plain `sans-serif`. Chrome's font sanitizer (OTS) rejects a `glyf`
+  table with no bytes, so it has four.
+- **Which Chinese comes from the name first.** Many Simplified Chinese fonts
+  have the Traditional characters too; what differs is the shapes, which the
+  name gives (SC, GB, TC, HK, MO, and families like Microsoft YaHei or LiSong
+  Pro). Without a hint, Hangul and no Simplified-only characters is 한국어,
+  kana and none is 日本語 (Japanese and Korean fonts have Traditional forms
+  and often kana), Simplified-only is 简体中文, Traditional-only is 繁體中文,
+  and both is 中文. A font with one of these gets no other sample: Songti SC
+  draws Tibetan.
+- **Scripts Latin fonts also draw are tagged sparingly.** Arial draws Arabic
+  and Hebrew, most fonts Greek and Cyrillic, and Geneva Cherokee, so those
+  (with Georgian and Armenian) are tagged only for a font with no Latin
+  letters or one named for the script ("Arial Hebrew"). Thai, the Indic
+  scripts, Tibetan and the rest are tagged wherever a font draws them, so
+  Tahoma shows ไทย. At most two samples.
+- **The recommended fonts carry none.** They are chosen as Latin label fonts.
+- **The sample is CSS generated content** (`option[data-sample]::after`), not
+  text in the option, because the closed menu shows the chosen option's text
+  in the panel's font, where "PingFang SC 简体中文" would show the sample in
+  the wrong font.
+- **A font with no Latin letters is named in `sans-serif`**, through a
+  fallback on every option; otherwise its name would be drawn in the
+  browser's default serif.
+
+On a Mac with 261 families, 167 got a sample, among them fonts with no Latin
+letters that the Latin check alone used to drop.
 
 **Condensed faces are in the face menu.** Some families keep their condensed
 faces in the family itself rather than in a family of their own: "Frutiger
@@ -3629,10 +3671,9 @@ all of them fonts without Latin letters.
 
 Not done yet:
 
-- **Fonts for other writing systems.** These would go in groups named for
-  the script, decided with a canvas glyph test per script and cached by family
-  name. The groups would not be exclusive: Arial and Tahoma draw Arabic and
-  Hebrew, so a group can only mean "fonts that can draw this".
+- **Groups by writing system.** The samples above would allow a group per
+  script, but the groups could not be exclusive (Arial draws Arabic), and the
+  names already sort families together.
 - **Serif and sans-serif labels for unlisted fonts**, which nothing reliable
   can tell apart.
 - **Firefox and Safari.** Typing a family name to add would work in any
