@@ -1,3 +1,6 @@
+v0.8.21
+* [web] Improved Windows support in the full font list: Windows' CJK extension fonts (e.g. SimSun-ExtB) are left out, and fonts for Yi, Mongolian and a few other scripts show a sample.
+
 v0.8.20
 * [web] In Chrome and Edge, the font menus have a "Show all fonts on this computer" item, which adds the computer's other fonts to the menus (the browser asks for permission the first time). In browsers that don't support querying system fonts, a "More fonts" item explains that the font list is not available.
 * [web] Additional usability improvements to the fonts menu.

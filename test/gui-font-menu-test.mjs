@@ -144,6 +144,8 @@ describe('gui font menu', function() {
     it('tags a script that Latin fonts seldom draw', function() {
       assert.equal(sample('Thonburi', LATIN + 'ไทย'), 'ไทย');
       assert.equal(sample('Kailasa', 'བོད་ཡིག'), 'བོད་ཡིག');
+      assert.equal(sample('Mongolian Baiti', LATIN + 'ᠮᠣᠩᠭᠣᠯ'), 'ᠮᠣᠩᠭᠣᠯ');
+      assert.equal(sample('Microsoft Yi Baiti', LATIN + 'ꆈꌠꉙ'), 'ꆈꌠꉙ');
     });
 
     it('tags Arabic and Hebrew only for a font with no Latin or named for them', function() {
@@ -184,6 +186,14 @@ describe('gui font menu', function() {
     it('leaves out hidden fonts and LastResort', function() {
       var faces = [{family: '.SF NS'}, {family: 'LastResort'}, {family: 'Menlo'}, {family: ''}];
       assert.deepEqual(getSystemFontFamilies(faces), ['Menlo']);
+    });
+
+    it('leaves out Windows\' vertical and CJK extension fonts', function() {
+      var faces = ['SimSun', 'SimSun-ExtB', 'SimSun-ExtG', 'MingLiU-ExtB',
+        'MingLiU_HKSCS-ExtB', '@SimSun', 'Segoe UI Variable Text'].map(function(family) {
+        return {family: family};
+      });
+      assert.deepEqual(getSystemFontFamilies(faces), ['Segoe UI Variable Text', 'SimSun']);
     });
   });
 });

@@ -237,7 +237,8 @@ var cjkNameHints = [{
 // Scripts that Latin fonts seldom draw
 var scriptSamples = ['ไทย', 'ລາວ', 'ខ្មែរ', 'မြန်မာ', 'བོད་ཡིག', 'देवनागरी',
   'বাংলা', 'ਗੁਰਮੁਖੀ', 'ગુજરાતી', 'ଓଡ଼ିଆ', 'தமிழ்', 'తెలుగు', 'ಕನ್ನಡ', 'മലയാളം',
-  'සිංහල', 'ግዕዝ', 'ᐃᓄᒃᑎᑐᑦ', 'ދިވެހި', 'ܣܘܪܝܝܐ'];
+  'සිංහල', 'ግዕዝ', 'ᐃᓄᒃᑎᑐᑦ', 'ދިވެހި', 'ܣܘܪܝܝܐ', 'ᠮᠣᠩᠭᠣᠯ', 'ꆈꌠꉙ', 'ꦗꦮ', 'ߒߞߏ',
+  'ⵜⵉⴼⵉⵏⴰⵖ'];
 
 // Scripts that many Latin fonts draw as well
 var commonScriptSamples = [{
@@ -448,19 +449,29 @@ function sameFontTarget(a, b) {
 }
 
 // The families in a list of faces from the browser's queryLocalFonts(), each
-// once, in alphabetical order. Chromium already leaves out the fonts macOS
-// keeps out of font menus (names beginning with a dot), and LastResort is a
-// placeholder glyph for every character rather than a typeface.
+// once, in alphabetical order, without the ones that are not typefaces to
+// choose:
+// - names beginning with a dot (fonts macOS keeps out of font menus) or "@"
+//   (vertical-writing versions of Windows fonts)
+// - LastResort, a placeholder glyph for every character
+// - Windows' CJK extension fonts (SimSun-ExtB, MingLiU_HKSCS-ExtB), which hold
+//   only rare characters beyond the common set, for Windows to draw when
+//   SimSun or MingLiU lacks one. Chosen directly, they would draw everyday
+//   Chinese in some other font.
 export function getSystemFontFamilies(faces) {
   var seen = {};
   var names = [];
   (faces || []).forEach(function(face) {
     var name = face && face.family;
-    if (!name || seen[name] || /^[.#]/.test(name) || /lastresort/i.test(name)) return;
+    if (!name || seen[name] || !isChoosableFamily(name)) return;
     seen[name] = true;
     names.push(name);
   });
   return names.sort(sortNames);
+}
+
+function isChoosableFamily(name) {
+  return !/^[.#@]/.test(name) && !/lastresort/i.test(name) && !/[-_]Ext[A-Z]$/.test(name);
 }
 
 // The families in @names that a stylesheet can name, found with the same check

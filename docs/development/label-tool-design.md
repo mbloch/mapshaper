@@ -3590,6 +3590,12 @@ How the API behaves, and how the code handles it:
   `mapshaper-font-lookup.mjs` indexes, so a label in a font from this list
   measures and exports from Node as well. Families like "Arial Black" and
   "Avenir Next Condensed" really are separate families and are listed as such.
+- **Some families are not typefaces to choose** and are left out by name:
+  Windows' CJK extension fonts (SimSun-ExtB, SimSun-ExtG, MingLiU_HKSCS-ExtB),
+  which hold only rare characters for Windows to draw when SimSun or MingLiU
+  lacks one, so that chosen directly they draw everyday Chinese in another
+  font; vertical-writing versions (names beginning with "@"); hidden macOS
+  fonts (a leading dot); and LastResort.
 - **Each family is checked with the recommended fonts' detector.** It drops
   names CSS cannot resolve. Because the detector measures Latin text, a font
   with no Latin letters (Geeza Pro, Kailasa) is kept only if it has a script
