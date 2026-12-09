@@ -50,7 +50,7 @@ export function prepareDatasetForSVG(dataset, opts) {
 
   // use invert_y: 0 setting for screen coordinates and geojson polygon generation
   // use 1px default margin so typical strokes don't get cut off on the sides
-  opts = Object.assign({invert_y: true, margin: "1"}, opts);
+  opts = Object.assign({invert_y: true, margin: opts.native_res ? "0" : "1"}, opts);
   opts.svg_image_files = [];
   opts.svg_file_base = getSvgFileBase(dataset, opts);
   frame = getFrameData(dataset, opts);
@@ -412,7 +412,8 @@ function getRasterSourceSize(raster, bbox) {
 
 function getFrameViewBounds(frame) {
   var page = getFramePageBounds(frame);
-  return new Bounds(frame.bbox).fillOut(page.width() / page.height());
+  var bounds = new Bounds(frame.bbox);
+  return frame.stretch ? bounds : bounds.fillOut(page.width() / page.height());
 }
 
 function getFramePageBounds(frame) {

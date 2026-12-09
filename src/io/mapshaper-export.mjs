@@ -173,6 +173,9 @@ async function exportDatasets(datasets, opts) {
     datasets = removeFurnitureLayers(datasets);
   }
   validateRasterExportFormat(datasets, format);
+  if (format != 'png' && format != 'jpg' && opts.native_res) {
+    stop('The native-res option only applies to PNG and JPEG output');
+  }
   if (format != 'geoparquet' && opts.level !== undefined) {
     error('The level= option only applies to GeoParquet output');
   }

@@ -4,6 +4,8 @@ import { getDatasetBounds } from '../dataset/mapshaper-dataset-utils';
 import { getFurnitureLayerData, getFurnitureLayerType, layerIsFurniture } from '../furniture/mapshaper-furniture-utils';
 import { error, stop, warn } from '../utils/mapshaper-logging';
 import { layerIsRectangle, getLayerBounds } from '../dataset/mapshaper-layer-utils';
+import { layerHasRaster } from '../dataset/mapshaper-layer-type-utils';
+import { getRasterBBox, getRasterWidth, getRasterHeight } from '../rasters/mapshaper-raster-utils';
 import { transformPoints } from '../dataset/mapshaper-dataset-utils';
 import { parseSizeParam } from '../geom/mapshaper-units';
 import utils from '../utils/mapshaper-utils';
@@ -21,6 +23,9 @@ import utils from '../utils/mapshaper-utils';
 export function getFrameData(dataset, exportOpts) {
   var frameLyr = findFrameLayerInDataset(dataset);
   var data;
+  if (exportOpts.native_res && (frameLyr || exportOpts.gui_frame?.data)) {
+    stop('The native-res option only applies to maps without a frame');
+  }
   if (exportOpts.gui_frame?.data) {
     data = Object.assign({}, exportOpts.gui_frame.data, {
       bbox: exportOpts.gui_frame.data.bbox.slice()
@@ -70,7 +75,7 @@ function resizeFrameForExport(frame, opts) {
 export function fitDatasetToFrame(dataset, frame) {
   var bounds = new Bounds(frame.bbox);
   var bounds2 = frame.bbox2 ? new Bounds(frame.bbox2) : new Bounds(0, 0, frame.width, frame.height);
-  bounds.fillOut(bounds2.width() / bounds2.height());
+  if (!frame.stretch) bounds.fillOut(bounds2.width() / bounds2.height());
   var fwd = bounds.getTransform(bounds2, frame.invert_y);
   transformPoints(dataset, function(x, y) {
     return fwd.transform(x, y);
@@ -105,6 +110,9 @@ export function getFrameLayerData(lyr, arcs, crs) {
 
 export function calcFrameData(dataset, opts) {
   var inputBounds, outputBounds;
+  if (opts.native_res) {
+    return calcNativeResFrameData(dataset, opts);
+  }
   if (opts.svg_bbox) {
     inputBounds = new Bounds(opts.svg_bbox);
     opts = Object.assign({margin: 0}, opts); // prevent default pixel margin around content
@@ -120,6 +128,46 @@ export function calcFrameData(dataset, opts) {
     height: Math.round(outputBounds.height()) || 1,
     type: 'frame'
   };
+}
+
+// The native-res option: one output pixel per cell of the finest raster grid.
+// Cells are often not square (e.g. after -resample rounds a dimension), so the
+// frame is stretched to scale x and y separately rather than padded to the
+// page's aspect ratio.
+function calcNativeResFrameData(dataset, opts) {
+  var cell = getNativeResCellSize(dataset, opts);
+  var bounds = opts.svg_bbox ? new Bounds(opts.svg_bbox) : getDatasetBounds(dataset);
+  var margins = parseMarginOption(opts.margin);
+  bounds.padBounds(margins[0] * cell[0], margins[1] * cell[1],
+    margins[2] * cell[0], margins[3] * cell[1]);
+  return {
+    bbox: bounds.toArray(),
+    width: Math.max(1, Math.round(bounds.width() / cell[0])),
+    height: Math.max(1, Math.round(bounds.height() / cell[1])),
+    stretch: true,
+    type: 'frame'
+  };
+}
+
+// Returns [cell width, cell height] in map units
+function getNativeResCellSize(dataset, opts) {
+  var widths = [], heights = [];
+  if (opts.width > 0 || opts.height > 0 || opts.max_height > 0 ||
+      +opts.pixels || opts.svg_scale > 0 || opts.fit_bbox) {
+    stop('The native-res option can not be combined with width=, height=, max-height=, pixels= or svg-scale=');
+  }
+  dataset.layers.filter(layerHasRaster).forEach(function(lyr) {
+    var bbox = getRasterBBox(lyr.raster);
+    var cols = getRasterWidth(lyr.raster);
+    var rows = getRasterHeight(lyr.raster);
+    if (!bbox || cols > 0 === false || rows > 0 === false) return;
+    widths.push(Math.abs(bbox[2] - bbox[0]) / cols);
+    heights.push(Math.abs(bbox[3] - bbox[1]) / rows);
+  });
+  if (widths.length === 0) {
+    stop('The native-res option requires a raster layer');
+  }
+  return [Math.min.apply(null, widths), Math.min.apply(null, heights)];
 }
 
 // Used by mapshaper-frame  TODO: refactor

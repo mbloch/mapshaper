@@ -547,6 +547,10 @@ export function getOptionParser() {
       describe: '[SVG] raster pixels per SVG pixel (default is 1)',
       type: 'number'
     })
+    .option('native-res', {
+      describe: '[PNG/JPEG] size output to match raster pixels (no frame)',
+      type: 'flag'
+    })
     .option('linked-images', {
       describe: '[SVG] link raster images as external files',
       type: 'flag'

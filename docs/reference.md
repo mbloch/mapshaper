@@ -258,6 +258,9 @@ mapshaper countries_wgs84.shp encoding=latin1 -info
 
 Save content of the target layer(s) to a file or files.
 
+
+
+
 **Options**
 
 `<file>|<directory>|-`  Name of output file or directory. Use `-` to export text-based formats to `/dev/stdout`.
@@ -358,7 +361,7 @@ HTML output of several frames of different widths is one file that shows one fra
 
 `pixel-ratio=` (HTML/PNG/JPEG) Resolution of the map image, in image pixels per CSS pixel. The default is `2`, for sharp images on high-density displays.
 
-PNG and JPEG output (`-o map.png`, `-o map.jpg`, or `format=png|jpg`) is an image of the whole styled map, labels and furniture included, at the map frame's size times `pixel-ratio=`. From the command line, labels are drawn with the fonts installed on your computer (or in the directories listed in the `MAPSHAPER_FONT_PATH` environment variable). Mapshaper warns when a label's font is not installed, when a character is drawn from another font or left out because no installed font has it, and when a label is set in a weight that a variable font can't be drawn at.
+`native-res` (PNG/JPEG) Size the image to match the pixels of the raster layers in the output, so that rasters are written without resampling: each image pixel covers one cell of the finest raster grid, and the default margin is `0` and the default `pixel-ratio=` is `1`. Use `pixel-ratio=` to enlarge the image by a fixed factor. This option requires a raster layer, can't be used with a map frame, and can't be combined with `width=`, `height=`, `max-height=`, `pixels=` or `svg-scale=`.
 
 `fit-extent=<layer id>` (SVG) Use a layer (typically a layer containing a single rectangle) to set the extent of the map. Paths that overflow this extent are retained in the SVG output.
 
