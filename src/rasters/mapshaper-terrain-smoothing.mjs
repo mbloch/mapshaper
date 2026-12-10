@@ -451,15 +451,75 @@ function getNonFlatCounts(nz, width, height) {
   return sat;
 }
 
+// At the foot or rim of a cliff, a pixel's normal straddles the cliff and the
+// terrain beside it, and so do its neighbors'. Extending such a plane past the
+// crease sets a pixel below or above the terrain beside it: specks in the
+// shading, which move along the crease with the smoothing settings.
+// Returns how sharply the grade (rise over run) changes at each pixel, from
+// 0 for a change of 1 or less between its two sides along x or y to 255 for
+// a change of 2, or null if no pixel reaches 1. Most pixels of a rough
+// cliff wall reach 1 too, so limitRise() must still let a wall smooth.
+function getCliffBreaks(z, valid, width, height, cellWidths, cellHeights) {
+  var breaks = null;
+  var x, y, i, sx, sy, gx, gy, t;
+  for (y = 0; y < height; y++) {
+    sx = 1 / cellWidths[y];
+    sy = 1 / cellHeights[y];
+    for (x = 0, i = y * width; x < width; x++, i++) {
+      if (valid && !valid[i]) continue;
+      // a missing neighbor is not evidence of a cliff
+      gx = x > 0 && x < width - 1 && (!valid || valid[i - 1] && valid[i + 1]) ?
+        Math.abs((z[i + 1] - z[i]) - (z[i] - z[i - 1])) * sx : 0;
+      gy = y > 0 && y < height - 1 && (!valid || valid[i - width] && valid[i + width]) ?
+        Math.abs((z[i + width] - z[i]) - (z[i] - z[i - width])) * sy : 0;
+      t = Math.max(gx, gy) - 1;
+      if (t <= 0) continue;
+      if (!breaks) breaks = new Uint8Array(z.length);
+      if (t > 1) t = 1;
+      breaks[i] = Math.round(255 * t * t * (3 - 2 * t));
+    }
+  }
+  return breaks;
+}
+
+// Strongest break at each pixel and its 8 neighbors
+function getNearbyBreaks(breaks, width, height) {
+  var rows = new Uint8Array(breaks.length);
+  var near = new Uint8Array(breaks.length);
+  var x, y, i, v;
+  for (y = 0; y < height; y++) {
+    for (x = 0, i = y * width; x < width; x++, i++) {
+      v = breaks[i];
+      if (x > 0 && breaks[i - 1] > v) v = breaks[i - 1];
+      if (x < width - 1 && breaks[i + 1] > v) v = breaks[i + 1];
+      rows[i] = v;
+    }
+  }
+  for (y = 0; y < height; y++) {
+    for (x = 0, i = y * width; x < width; x++, i++) {
+      v = rows[i];
+      if (y > 0 && rows[i - width] > v) v = rows[i - width];
+      if (y < height - 1 && rows[i + width] > v) v = rows[i + width];
+      near[i] = v;
+    }
+  }
+  return near;
+}
+
+// A neighbor's plane may move a pixel at a cliff break toward the neighbor's
+// height, but not farther from it than the @rise (this pixel minus the
+// neighbor) at the start of the round; @t is the break's strength (0-1).
+// Freezing the rise instead would leave cliff walls unsmoothed.
+function limitRise(planeRise, rise, t) {
+  var lim = planeRise * rise <= 0 ? 0 :
+    Math.abs(planeRise) < Math.abs(rise) ? planeRise : rise;
+  return planeRise + t * (lim - planeRise);
+}
+
 // Moves each elevation toward the heights predicted for it by the planes of
 // its neighbors (through each neighbor, perpendicular to its smoothed
 // normal), weighted by how similar the two normals are. The normals are
 // fixed for the round, so the weights and plane offsets are computed once.
-// Each iteration keeps a pixel between the lowest and highest of its own value
-// and those of the neighbors it is fitted to. A pixel at the foot or rim of a
-// cliff can take the cliff's normal, and extending a steep plane past the
-// crease would otherwise set it far below or above its neighbors: a speck in
-// the shading, which moves along the crease with the smoothing settings.
 function refitElevations(z, valid, width, height, cellWidths, cellHeights, normals, cosT, iterations) {
   var n = width * height;
   var nx = normals.nx, ny = normals.ny, nz = normals.nz;
@@ -469,7 +529,9 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
   var active = new Uint8Array(n);
   var cur = Float32Array.from(z);
   var next = new Float32Array(n);
-  var x, y, i, j, k, b, xx, yy, dot, wt, wsum, osum, ex, ey, s, it, tmp, lo, hi;
+  var breaks = getCliffBreaks(z, valid, width, height, cellWidths, cellHeights);
+  var near = breaks ? getNearbyBreaks(breaks, width, height) : null;
+  var x, y, i, j, k, b, xx, yy, dot, wt, wsum, osum, ex, ey, s, it, tmp, rise, brk, nearby, deficit;
   var cosArr = typeof cosT == 'number' ? null : cosT;
   var c = cosT;
   for (y = 0; y < height; y++) {
@@ -480,6 +542,9 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
       b = i * 8;
       wsum = 0;
       osum = 0;
+      // a cliff wall beside this pixel that fails the angle test still
+      // leaves it with few planes to fit
+      nearby = near ? near[i] : 0;
       for (k = 0; k < 8; k++) {
         xx = x + DX[k];
         yy = y + DY[k];
@@ -495,7 +560,23 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
         neighbors[b + k] = j;
         weights[b + k] = wt;
         wsum += wt;
-        osum -= wt * (nx[j] * ex + ny[j] * ey) / nz[j];
+        rise = -(nx[j] * ex + ny[j] * ey) / nz[j];
+        if (nearby) {
+          brk = breaks[i] > breaks[j] ? breaks[i] : breaks[j];
+          if (brk) rise = limitRise(rise, z[i] - z[j], brk / 255);
+        }
+        osum += wt * rise;
+      }
+      if (nearby && wsum > 0) {
+        // Below half the support of eight neighbors with identical normals,
+        // make up the difference with the pixel's height at the start of the
+        // round, in proportion to the break's strength
+        deficit = 4 * (1 - c) * (1 - c) - wsum;
+        if (deficit > 0) {
+          deficit *= nearby / 255;
+          osum += deficit * z[i];
+          wsum += deficit;
+        }
       }
       if (wsum > 0) {
         for (k = 0; k < 8; k++) weights[b + k] /= wsum;
@@ -512,16 +593,11 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
       }
       b = i * 8;
       s = offsets[i];
-      lo = hi = cur[i];
       for (k = 0; k < 8; k++) {
         j = neighbors[b + k];
-        if (j >= 0) {
-          s += weights[b + k] * cur[j];
-          if (cur[j] < lo) lo = cur[j];
-          else if (cur[j] > hi) hi = cur[j];
-        }
+        if (j >= 0) s += weights[b + k] * cur[j];
       }
-      next[i] = s < lo ? lo : s > hi ? hi : s;
+      next[i] = s;
     }
     tmp = cur;
     cur = next;

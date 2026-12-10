@@ -908,14 +908,21 @@ Each pass (called a round in the code):
    stay sharp while noise on each face is averaged away.
 3. Refit elevations to the smoothed normals (5 iterations), predicting each
    pixel from its 8 neighbors' tangent planes.
-   Each iteration keeps a pixel within the range of its own elevation and the
-   neighbors it is fitted to. A pixel at the foot or rim of a cliff can take
-   the cliff's normal, and the cliff's plane, extended past the crease, put it
-   meters below or above its neighbors: dark specks along mesa rims in
-   Canyonlands (5 m DEM), which moved with the smoothing level. The bound cut
-   one-pixel pits and peaks deeper than 2 m from 1439 to 154 at
-   `smoothing=3` (the source DEM has 66), leaving the mean change of
-   elevation the same (0.56 m). Most that remain are on fins one pixel wide.
+   A pixel at the foot or rim of a cliff can take the cliff's normal, and the
+   cliff's plane, extended past the crease, puts it meters below or above its
+   neighbors: dark specks along mesa rims in Canyonlands (5 m DEM), which
+   moved with the smoothing level. Where the grade changes by more than 1
+   between a pixel's two sides (fully at 2), a neighbor's plane may move the
+   pixel toward the neighbor but not farther from it than at the start of the
+   round, and a pixel with little support from its neighbors' planes is held
+   toward its starting height. Freezing the height differences across these
+   breaks instead also removes the specks, but most pixels of a rough cliff
+   wall count as breaks (79% of those steeper than 60° in Canyonlands), so
+   walls stay rough. At `smoothing=3` in Canyonlands, dark specks the
+   smoothing creates (more than 40 levels below the median of their
+   neighbors) fell from 983 to 35, and one-pixel pits and peaks deeper than
+   2 m from 1443 to 117, while elevations on slopes steeper than 45° moved
+   99% as far as without the limit. Smoothing takes about 2% longer.
 
 Settings:
 

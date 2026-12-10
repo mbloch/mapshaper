@@ -641,10 +641,33 @@ describe('mapshaper-hillshade.mjs', function () {
               min = Math.min(min, out[i + o]);
               max = Math.max(max, out[i + o]);
             });
-            assert(out[i] >= min - 1e-3 && out[i] <= max + 1e-3, 'pixel ' + x + ',' + y);
+            assert(out[i] >= min - 0.5 && out[i] <= max + 0.5, 'pixel ' + x + ',' + y);
           }
         }
       });
+    })
+
+    it('smooths noise on a cliff wall', function () {
+      var clean = function(x, y) {
+        var d = x - 12 - 0.37 * y;
+        return d <= 0 ? 0.5 * x : Math.min(0.5 * x + 28 * d, 0.5 * x + 224 + 0.2 * (d - 8));
+      };
+      var elev = makeElevation(w, h, function(x, y) {
+        return clean(x, y) + 6 * (((x * 7919 + y * 104729) % 13) / 12 - 0.5);
+      });
+      var cells = constantCells(h, 4);
+      var out = internal.featurePreservingSmooth(elev, null, w, h, cells, cells, 1, {rounds: 1, threshold: 20});
+      // the wall is planar along y, so its second differences along y are noise
+      var before = 0, after = 0;
+      for (var y = 2; y < h - 2; y++) {
+        for (var x = 2; x < w - 2; x++) {
+          var d = x - 12 - 0.37 * y, i = y * w + x;
+          if (d < 1.5 || d > 6.5) continue;
+          before += Math.abs(elev[i - w] - 2 * elev[i] + elev[i + w]);
+          after += Math.abs(out[i - w] - 2 * out[i] + out[i + w]);
+        }
+      }
+      assert(after < before / 2, 'roughness: ' + before + ' -> ' + after);
     })
 
     it('keeps nodata pixels unchanged', function () {
