@@ -455,6 +455,11 @@ function getNonFlatCounts(nz, width, height) {
 // its neighbors (through each neighbor, perpendicular to its smoothed
 // normal), weighted by how similar the two normals are. The normals are
 // fixed for the round, so the weights and plane offsets are computed once.
+// Each iteration keeps a pixel between the lowest and highest of its own value
+// and those of the neighbors it is fitted to. A pixel at the foot or rim of a
+// cliff can take the cliff's normal, and extending a steep plane past the
+// crease would otherwise set it far below or above its neighbors: a speck in
+// the shading, which moves along the crease with the smoothing settings.
 function refitElevations(z, valid, width, height, cellWidths, cellHeights, normals, cosT, iterations) {
   var n = width * height;
   var nx = normals.nx, ny = normals.ny, nz = normals.nz;
@@ -464,7 +469,7 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
   var active = new Uint8Array(n);
   var cur = Float32Array.from(z);
   var next = new Float32Array(n);
-  var x, y, i, j, k, b, xx, yy, dot, wt, wsum, osum, ex, ey, s, it, tmp;
+  var x, y, i, j, k, b, xx, yy, dot, wt, wsum, osum, ex, ey, s, it, tmp, lo, hi;
   var cosArr = typeof cosT == 'number' ? null : cosT;
   var c = cosT;
   for (y = 0; y < height; y++) {
@@ -507,11 +512,16 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
       }
       b = i * 8;
       s = offsets[i];
+      lo = hi = cur[i];
       for (k = 0; k < 8; k++) {
         j = neighbors[b + k];
-        if (j >= 0) s += weights[b + k] * cur[j];
+        if (j >= 0) {
+          s += weights[b + k] * cur[j];
+          if (cur[j] < lo) lo = cur[j];
+          else if (cur[j] > hi) hi = cur[j];
+        }
       }
-      next[i] = s;
+      next[i] = s < lo ? lo : s > hi ? hi : s;
     }
     tmp = cur;
     cur = next;

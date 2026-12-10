@@ -623,6 +623,30 @@ describe('mapshaper-hillshade.mjs', function () {
       assert(Math.abs(out[15 * w + 20] - 100) < 1.5, 'crest: ' + out[15 * w + 20]);
     })
 
+    it('makes no pits or spikes where a gentle slope meets a cliff', function () {
+      // a cliff of about 82 degrees along an oblique line, rising from a
+      // gentle slope (concave crease) to a mesa top (convex crease)
+      var elev = makeElevation(w, h, function(x, y) {
+        var d = x - 12 - 0.37 * y;
+        return d <= 0 ? 0.5 * x : Math.min(0.5 * x + 28 * d, 0.5 * x + 224 + 0.2 * (d - 8));
+      });
+      var cells = constantCells(h, 4);
+      [{rounds: 1}, {rounds: 3, radius: 6}].forEach(function(opts) {
+        var out = internal.featurePreservingSmooth(elev, null, w, h, cells, cells, 1,
+          Object.assign({threshold: 20}, opts));
+        for (var y = 1; y < h - 1; y++) {
+          for (var x = 1; x < w - 1; x++) {
+            var i = y * w + x, min = Infinity, max = -Infinity;
+            [-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1].forEach(function(o) {
+              min = Math.min(min, out[i + o]);
+              max = Math.max(max, out[i + o]);
+            });
+            assert(out[i] >= min - 1e-3 && out[i] <= max + 1e-3, 'pixel ' + x + ',' + y);
+          }
+        }
+      });
+    })
+
     it('keeps nodata pixels unchanged', function () {
       var elev = makeElevation(w, h, noisyRidge);
       var valid = new Uint8Array(w * h).fill(1);

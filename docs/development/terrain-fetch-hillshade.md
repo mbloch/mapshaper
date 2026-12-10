@@ -908,6 +908,14 @@ Each pass (called a round in the code):
    stay sharp while noise on each face is averaged away.
 3. Refit elevations to the smoothed normals (5 iterations), predicting each
    pixel from its 8 neighbors' tangent planes.
+   Each iteration keeps a pixel within the range of its own elevation and the
+   neighbors it is fitted to. A pixel at the foot or rim of a cliff can take
+   the cliff's normal, and the cliff's plane, extended past the crease, put it
+   meters below or above its neighbors: dark specks along mesa rims in
+   Canyonlands (5 m DEM), which moved with the smoothing level. The bound cut
+   one-pixel pits and peaks deeper than 2 m from 1439 to 154 at
+   `smoothing=3` (the source DEM has 66), leaving the mean change of
+   elevation the same (0.56 m). Most that remain are on fins one pixel wide.
 
 Settings:
 
