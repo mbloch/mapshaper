@@ -27,6 +27,8 @@ import {
   getTwoLevelReach,
   twoLevelSmooth
 } from './mapshaper-terrain-smoothing';
+import { combTerrain, getCombAlignment, getCombReach, getFilledElevations } from './mapshaper-terrain-combing';
+import { blurChannelGaussian, getGaussianBlurReach } from './mapshaper-box-blur';
 
 // The two stages of -hillshade that take nearly all of its time: smoothing
 // the terrain, and shading it. Their inputs are plain objects and typed
@@ -54,6 +56,7 @@ export var REACH_MARGIN = 2;
 
 export function runHillshadeStage(task) {
   if (task.stage == 'smooth') return smoothTerrain(task.grid, task.settings);
+  if (task.stage == 'comb') return {elev: combSmoothedTerrain(task.grid, task.settings)};
   if (task.stage == 'shade') return {tones: shadeTerrain(task.grid, task.settings)};
   if (task.stage == 'fields') return computeShadingFields(task.grid, task.settings);
   if (task.stage == 'texture') return {texture: computeTextureField(task.grid, task.settings)};
@@ -61,15 +64,17 @@ export function runHillshadeStage(task) {
   throw new Error('Unknown hillshade stage: ' + task.stage);
 }
 
-// @s.fps FPS options (featurePreservingSmooth() and getSlopeThresholds())
+// @s.fps FPS options (featurePreservingSmooth() and getSlopeThresholds()), and
+//   preBlur: radius in pixels of a blur before FPS, as in -blur (0 for none)
 // @s.refinement options of the full-resolution pass of two-level smoothing
 // @s.exaggeration
 // @s.minElevation optional; elevations were raised to it before smoothing
 // Returns {elev, thresholds}: thresholds are the per-pixel FPS thresholds of
 //   dynamic smoothing, or null
 export function smoothTerrain(grid, s) {
-  var elev = grid.elev, valid = grid.valid, w = grid.width, h = grid.height;
+  var valid = grid.valid, w = grid.width, h = grid.height;
   var thresholds = null, fps = s.fps, out;
+  var elev = fps.preBlur > 0 ? blurElevations(grid.elev, valid, w, h, fps.preBlur) : grid.elev;
   if (fps.spread > 0) {
     thresholds = getSpreadThresholds(elev, valid, w, h, grid.cellWidths, grid.cellHeights,
       s.exaggeration, {
@@ -93,11 +98,47 @@ export function smoothTerrain(grid, s) {
     twoLevelSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps, s.refinement) :
     featurePreservingSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps);
   if (grid.sea) {
-    restoreSeaElevations(out, elev, grid.sea);
+    restoreSeaElevations(out, grid.elev, grid.sea);
   } else if (s.minElevation != null) {
-    restoreLowElevations(out, elev, valid, s.minElevation);
+    restoreLowElevations(out, grid.elev, valid, s.minElevation);
   }
   return {elev: out, thresholds: thresholds};
+}
+
+// Invalid pixels keep their values
+function blurElevations(elev, valid, w, h, radius) {
+  var out = Float32Array.from(elev);
+  blurChannelGaussian(out, new Float32Array(out.length), valid ? Float32Array.from(valid) : null, w, h, radius / 2);
+  if (valid) {
+    for (var i = 0; i < out.length; i++) {
+      if (!valid[i]) out[i] = elev[i];
+    }
+  }
+  return out;
+}
+
+// The comb levels of smoothing (see mapshaper-terrain-combing.mjs)
+// @grid.filled for a tile, see getCombInput()
+// @s settings of smoothTerrain(), with comb: {scale}
+export function combSmoothedTerrain(grid, s) {
+  var out = combTerrain(grid, s.comb.scale);
+  if (grid.sea) {
+    restoreSeaElevations(out, grid.elev, grid.sea);
+  } else if (s.minElevation != null) {
+    restoreLowElevations(out, grid.elev, grid.valid, s.minElevation);
+  }
+  return out;
+}
+
+// The grid of combSmoothedTerrain(), with the elevations it starts from,
+// which have to be computed on the whole grid, to be copied into tiles
+export function getCombInput(grid) {
+  return Object.assign({}, grid, {filled: getFilledElevations(grid)});
+}
+
+// Reach of combSmoothedTerrain(), and the alignment of its tiles
+export function getCombTiling(s) {
+  return {reach: getCombReach(s.comb.scale) + REACH_MARGIN, align: getCombAlignment(s.comb.scale)};
 }
 
 // Smoothing spreads land into a flattened sea, which would shade it
@@ -115,7 +156,7 @@ export function getSmoothingReach(s) {
   } else if (fps.minThreshold > 0) {
     reach += getSlopeThresholdReach(fps.slopeRadius);
   }
-  return reach + REACH_MARGIN;
+  return reach + getGaussianBlurReach(fps.preBlur / 2) + REACH_MARGIN;
 }
 
 // @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief, @s.ambient

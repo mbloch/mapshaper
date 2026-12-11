@@ -1808,7 +1808,7 @@ describe('mapshaper-hillshade.mjs', function () {
         }
         // Pixels are about 111 m. Sharp-crested ridges 40 pixels apart and 300 m
         // high; spurs 12 pixels apart, whose faces differ by about 22 degrees
-        // (exaggerated), between the thresholds of levels 3 and 4; gullies and
+        // (exaggerated), between the thresholds of levels 2 and 3; gullies and
         // hummocks 5-6 pixels apart; and pixel-scale noise
         var ridges = [20, 40], spurs = [110, 12], small = [[65, 5], [160, 6]];
         function terrain(x, y) {
@@ -1837,7 +1837,7 @@ describe('mapshaper-hillshade.mjs', function () {
 
         before(async function () {
           levels = [];
-          for (var level = 0; level <= 4; level++) {
+          for (var level = 0; level <= 7; level++) {
             var catalog = await runOnDataset(makeElevationDataset(size, size, terrain),
               '-hillshade opaque smoothing=' + level);
             levels.push({
@@ -1852,17 +1852,24 @@ describe('mapshaper-hillshade.mjs', function () {
           return levels.map(function(o) { return +(o[key] / levels[0][key]).toFixed(2); });
         }
 
-        it('each level removes more of the small landforms', function () {
+        it('levels 1-3 each remove more of the small landforms, and levels 4-7 remove them too', function () {
           var shares = share('small');
-          for (var i = 1; i < shares.length; i++) {
+          for (var i = 1; i <= 3; i++) {
             assert(shares[i] < 0.8 * shares[i - 1], shares.join(', '));
+          }
+          for (i = 4; i <= 7; i++) {
+            assert(shares[i] < shares[3] + 0.02, shares.join(', '));
           }
         })
 
-        it('levels 1-3 keep mid-sized landforms, and level 4 removes much of them', function () {
+        it('levels 1-2 keep mid-sized landforms, and levels 3-7 remove much of them', function () {
           var shares = share('spurs');
-          assert(shares[1] > 0.9 && shares[2] > 0.9 && shares[3] > 0.9, shares.join(', '));
-          assert(shares[4] < 0.75, shares.join(', '));
+          assert(shares[1] > 0.9 && shares[2] > 0.9, shares.join(', '));
+          assert(shares[3] < 0.85, shares.join(', '));
+          for (var i = 4; i <= 7; i++) {
+            assert(shares[i] < 0.75, shares.join(', '));
+          }
+          assert(shares[7] < shares[4], shares.join(', '));
         })
 
         it('every level keeps sharp ridges', function () {
@@ -1891,7 +1898,7 @@ describe('mapshaper-hillshade.mjs', function () {
       })
 
       it('rejects other smoothing values', async function () {
-        for (var val of ['5', '-1', '1.5', 'low', 'high', 'auto', 'lowpass']) {
+        for (var val of ['8', '-1', '1.5', 'low', 'high', 'auto', 'lowpass', 'h1']) {
           await assert.rejects(runOnDataset(dem(), '-hillshade smoothing=' + val), /smoothing=/, val);
         }
         await assert.rejects(runOnDataset(dem(), '-hillshade lowpass-radius=2'), /lowpass-radius/);
@@ -1944,13 +1951,12 @@ describe('mapshaper-hillshade.mjs', function () {
       })
 
       it('levels set FPS passes, thresholds, radius and slope factor', async function () {
-        assert.deepEqual(presetSettings(await getSettings('-smooth-terrain 2')), [2, 15, 4, 1, 1, 1, 10]);
-        assert.deepEqual(presetSettings(await getSettings('-smooth-terrain level=3')), [3, 20, 6, 1, 1, 1.4, 10]);
-        assert.deepEqual(presetSettings(await getSettings('-smooth-terrain 4')), [3, 25, 8, 1, 1, 1.9, 10]);
+        assert.deepEqual(presetSettings(await getSettings('-smooth-terrain 2')), [2, 15, 5, 1, 1, 1, 10]);
+        assert.deepEqual(presetSettings(await getSettings('-smooth-terrain level=3')), [2, 20, 7, 1, 1, 1.3, 10]);
       })
 
-      it('rejects levels other than 1-4', async function () {
-        for (var val of ['0', 'off', '5', '1.5', 'high']) {
+      it('rejects levels other than 1-7', async function () {
+        for (var val of ['0', 'off', '8', '1.5', 'high', 'h1']) {
           await assert.rejects(runOnDataset(dem(), '-smooth-terrain ' + val), /smoothing level/, val);
         }
       })
@@ -1974,11 +1980,22 @@ describe('mapshaper-hillshade.mjs', function () {
       })
 
       it('FPS settings override the level', async function () {
-        var d = await getSettings('-smooth-terrain 3 fps-passes=2 fps-threshold=25');
+        var d = await getSettings('-smooth-terrain 3 fps-passes=3 fps-threshold=25');
         assert.strictEqual(d.level, 3);
-        assert.deepEqual(presetSettings(d), [2, 25, 6, 1, 1, 1.4, 10]);
-        assert.deepEqual(await getElevation('-smooth-terrain fps-passes=2 fps-threshold=15 fps-radius=4 fps-slope-factor=1'),
+        assert.deepEqual(presetSettings(d), [3, 25, 7, 1, 1, 1.3, 10]);
+        assert.deepEqual(await getElevation('-smooth-terrain fps-passes=2 fps-threshold=15 fps-radius=5 fps-slope-factor=1'),
           await getElevation('-smooth-terrain 2'));
+      })
+
+      it('fps-pre-blur= blurs the terrain before FPS, as -blur does', async function () {
+        assert.strictEqual((await getSettings('-smooth-terrain 3')).fps_pre_blur, 2.5);
+        assert.strictEqual((await getSettings('-smooth-terrain 2')).fps_pre_blur, null);
+        assert.strictEqual((await getSettings('-smooth-terrain 3 fps-pre-blur=0')).fps_pre_blur, 0);
+        assert.deepEqual(await getElevation('-proj merc -smooth-terrain 2 fps-pre-blur=3'),
+          await getElevation('-proj merc -blur 3px -smooth-terrain 2'));
+        for (var opt of ['fps-pre-blur=-1', 'fps-pre-blur=21']) {
+          await assert.rejects(runOnDataset(dem(), '-smooth-terrain ' + opt), /fps-pre-blur/, opt);
+        }
       })
 
       it('accepts FPS settings and rejects out-of-range values', async function () {
@@ -2018,7 +2035,7 @@ describe('mapshaper-hillshade.mjs', function () {
 
       it('a fixed threshold is recorded as fps-min-threshold= equal to fps-threshold=', async function () {
         var d = await getSettings('-smooth-terrain 2 fps-min-threshold=15');
-        assert.deepEqual(presetSettings(d), [2, 15, 4, 1, 15, null, null]);
+        assert.deepEqual(presetSettings(d), [2, 15, 5, 1, 15, null, null]);
         d = await getSettings('-smooth-terrain fps-threshold=0.5');
         assert.deepEqual([d.fps_threshold, d.fps_min_threshold], [0.5, 0.5]);
       })

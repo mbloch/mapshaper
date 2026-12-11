@@ -8,8 +8,8 @@
 // margins included, is smallest; the slowest tile sets the running time. Of
 // layouts with equal largest tiles, the one with fewer tiles wins.
 // @reach width of the margins, in pixels; Infinity gives a single tile
-// @align if true, tiles start on even rows and columns, for processing that
-//   works on 2x2 blocks
+// @align tiles start on rows and columns that are multiples of this, for
+//   processing that works on blocks of pixels; true for 2
 export function getTileLayout(width, height, maxTiles, reach, align) {
   var best = null, bestArea = Infinity;
   var nx, ny, tiles, area;
@@ -47,14 +47,19 @@ export function getGridTiles(width, height, nx, ny, reach, align) {
 
 function getMarginStart(start, reach, align) {
   var a = Math.max(0, start - reach);
-  return align ? a - a % 2 : a;
+  return a - a % getAlignStep(align);
+}
+
+function getAlignStep(align) {
+  return align === true ? 2 : align > 1 ? align : 1;
 }
 
 // Splits 0 to @len into up to @n ranges of equal size (except the last)
 function splitRange(len, n, align) {
+  var step = getAlignStep(align);
   var size = Math.ceil(len / n);
   var ranges = [];
-  if (align) size += size % 2;
+  if (size % step > 0) size += step - size % step;
   for (var a = 0; a < len; a += size) {
     ranges.push([a, Math.min(len, a + size)]);
   }

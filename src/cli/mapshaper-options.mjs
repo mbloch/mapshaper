@@ -2868,14 +2868,14 @@ export function getOptionParser() {
       type: 'number'
     })
     .option('smoothing', {
-      describe: 'terrain smoothing level, from 0 (off) to 4 (default is 0)'
+      describe: 'terrain smoothing level, from 0 (off) to 7 (default is 0)'
     })
     .option('high-relief', {
-      describe: 'darkening of places that see less of the sky, such as valleys and canyons, 0-1 (default is 0.5)',
+      describe: 'darkening of places with partial sky views, 0-1 (default is 0.5)',
       type: 'number'
     })
     .option('low-relief', {
-      describe: 'strength of shading on gentle slopes, such as low-relief detail beside mountains, 0-1 (default is 0.5)',
+      describe: 'strength of shading on low-relief areas, 0-1 (default is 0.5)',
       type: 'number'
     })
     .option('light-adjust', {
@@ -2883,7 +2883,7 @@ export function getOptionParser() {
       type: 'number'
     })
     .option('texture', {
-      describe: 'strength of texture shading (after Leland Brown), which darkens drainages, 0-1 (default is 0)',
+      describe: 'strength of texture shading (after Leland Brown), 0-1 (default is 0)',
       type: 'number'
     })
     .option('texture-highlights', {
@@ -2899,7 +2899,7 @@ export function getOptionParser() {
       type: 'number'
     })
     .option('shadows', {
-      describe: 'length of cast shadows, 0-5, as a multiple of the length of real shadows at the sun\'s altitude (1 is real at exaggeration=1; default is 0, no shadows)',
+      describe: 'length of cast shadows, 0-5, as a multiple of the length of realistic shadows (default is 0)',
       type: 'number'
     })
     .option('shadow-strength', {
@@ -2915,14 +2915,14 @@ export function getOptionParser() {
       type: 'number'
     })
     .option('sea', {
-      describe: 'shade|flatten|remove the sea: areas at or below sea level that connect to open water (default is shade); remove makes them transparent in opaque hillshades and in -blend output'
+      describe: 'shade|flatten|remove sea areas (default is shade)'
     })
     .option('min-elevation', {
       describe: 'raise lower elevations to this value, sea or not (see sea=)',
       type: 'number'
     })
     .option('base-color', {
-      describe: 'color of flat ground under the given light, for opaque shading (default is #d7d7d7 lit from 45 degrees); implies opaque'
+      describe: 'color of flat ground (default is #d7d7d7 when lit from 45 degrees); implies opaque shading'
     })
     .option('max-opacity', {
       describe: 'opacity of the darkest shadows, if not opaque; 0-1 (default is 0.59)',
@@ -2998,10 +2998,14 @@ export function getOptionParser() {
     .describe('generalize an elevation raster, keeping ridges and valleys sharp (like -hillshade smoothing=)')
     .option('level', {
       DEFAULT: true,
-      describe: 'smoothing level, from 1 to 4 (default is 1)'
+      describe: 'smoothing level, from 1 to 7 (default is 1)'
     })
     .option('min-elevation', {
       describe: 'leave terrain below this elevation unchanged (0 keeps the coastline in place)',
+      type: 'number'
+    })
+    .option('fps-pre-blur', {
+      // describe: 'blur radius in pixels (as in -blur) before FPS, overriding the level (0 is off)',
       type: 'number'
     })
     .option('fps-passes', {

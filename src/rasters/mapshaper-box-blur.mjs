@@ -23,6 +23,12 @@ export function blurChannelGaussian(channel, tmp, weights, width, height, sigma)
   return channel;
 }
 
+// How far, in pixels, values travel in blurChannelGaussian()
+export function getGaussianBlurReach(sigma) {
+  if (!(sigma > 0)) return 0;
+  return sigma <= MAX_KERNEL_SIGMA ? getDiscreteGaussianKernel(sigma).length - 1 : getBlurReach(sigma);
+}
+
 // Weights of a symmetric kernel, from the center outwards. Uses the discrete
 // Gaussian (e^-t * I_n(t), with t = sigma^2), whose variance is exactly sigma^2
 // at any sigma; a sampled Gaussian comes out too narrow below about sigma 0.8.

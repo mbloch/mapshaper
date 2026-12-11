@@ -1,5 +1,5 @@
 import { getAerialRange } from './mapshaper-hillshade';
-import { getShadingReach, getSmoothingReach, getTextureReach, runHillshadeStage } from './mapshaper-hillshade-stages';
+import { getCombInput, getCombTiling, getShadingReach, getSmoothingReach, getTextureReach, runHillshadeStage } from './mapshaper-hillshade-stages';
 import { copyTile, getTileLayout, pasteTileCore } from './mapshaper-raster-tiles';
 import { getProcessorCount, startWorkerPool } from '../utils/mapshaper-worker-pool';
 
@@ -22,8 +22,7 @@ var MAX_AUTO_WORKERS = 16;
 //   FPS thresholds, or null; workers is the number of workers used
 export async function runHillshadeStages(grid, smoothing, shading, opts) {
   var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
-  var smoothTiles = smoothing ?
-    getTileLayout(grid.width, grid.height, maxWorkers, getSmoothingReach(smoothing), true) : [];
+  var smoothTiles = getSmoothingTiles(grid, smoothing, maxWorkers);
   var textureTiles = getTextureTiles(grid, shading, maxWorkers);
   var shadeTiles = getTileLayout(grid.width, grid.height, maxWorkers,
     getShadingReach(Object.assign({}, shading, {texture: 0})), false);
@@ -34,8 +33,7 @@ export async function runHillshadeStages(grid, smoothing, shading, opts) {
   resume();
   try {
     if (smoothing) {
-      smoothed = await runStage(pool, 'smooth', grid, smoothing, smoothTiles, ['elev', 'thresholds']);
-      resume();
+      smoothed = await runSmoothingStages(pool, grid, smoothing, smoothTiles, resume);
       grid = Object.assign({}, grid, {elev: smoothed.elev});
       thresholds = smoothed.thresholds;
     }
@@ -74,18 +72,39 @@ export function getHillshadeWorkerCount(requested, pixels) {
 // Returns {elev, thresholds, workers}
 export async function runSmoothingStage(grid, smoothing, opts) {
   var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
-  var tiles = getTileLayout(grid.width, grid.height, maxWorkers, getSmoothingReach(smoothing), true);
-  var pool = maxWorkers > 0 ? await getWorkerPool(opts, tiles.length) : null;
+  var tiles = getSmoothingTiles(grid, smoothing, maxWorkers);
+  var pool = maxWorkers > 0 ? await getWorkerPool(opts, Math.max(1, tiles.length)) : null;
   var resume = opts.resume || function() {};
   var smoothed;
   resume();
   try {
-    smoothed = await runStage(pool, 'smooth', grid, smoothing, tiles, ['elev', 'thresholds']);
-    resume();
+    smoothed = await runSmoothingStages(pool, grid, smoothing, tiles, resume);
   } finally {
     releaseWorkerPool(opts, pool);
   }
   return {elev: smoothed.elev, thresholds: smoothed.thresholds, workers: pool ? pool.size : 0};
+}
+
+// FPS, or, for a comb level, combing, on tiles
+// Returns {elev, thresholds}
+async function runSmoothingStages(pool, grid, smoothing, tiles, resume) {
+  var smoothed = smoothing.comb ?
+    {elev: (await runStage(pool, 'comb', getCombInput(grid), smoothing, tiles, ['elev'])).elev, thresholds: null} :
+    await runStage(pool, 'smooth', grid, smoothing, tiles, ['elev', 'thresholds']);
+  resume();
+  return smoothed;
+}
+
+// Combing reaches much farther than FPS (hundreds of pixels at h4), but the
+// layout falls back to fewer tiles, or one, where margins cost too much
+function getSmoothingTiles(grid, smoothing, maxWorkers) {
+  var tiling;
+  if (!smoothing) return [];
+  if (smoothing.comb) {
+    tiling = getCombTiling(smoothing);
+    return getTileLayout(grid.width, grid.height, maxWorkers, tiling.reach, tiling.align);
+  }
+  return getTileLayout(grid.width, grid.height, maxWorkers, getSmoothingReach(smoothing), true);
 }
 
 // Computes the fields that shading combines (see computeShadingFields()), for
@@ -200,6 +219,7 @@ function getTileGrid(grid, tile) {
     valid: grid.valid ? copyTile(grid.valid, grid.width, tile) : null,
     sea: grid.sea ? copyTile(grid.sea, grid.width, tile) : null,
     texture: grid.texture ? copyTile(grid.texture, grid.width, tile) : null,
+    filled: grid.filled ? copyTile(grid.filled, grid.width, tile) : null,
     shadow: grid.shadow ? copyTile(grid.shadow, grid.width, tile) : null,
     width: tile.xb - tile.xa,
     height: tile.yb - tile.ya,

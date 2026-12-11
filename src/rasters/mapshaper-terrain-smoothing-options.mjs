@@ -4,17 +4,22 @@ import { stop } from '../utils/mapshaper-logging';
 // Smoothing levels of -smooth-terrain and -hillshade smoothing=, and the FPS
 // options of -smooth-terrain that override them.
 
-// Smoothing levels 1-4. Each uses dynamic smoothing: the FPS threshold rises
-// from DEFAULT_FPS_MIN_THRESHOLD in flat terrain to the preset's threshold on
-// steep slopes, by slopeFactor degrees per degree of mean slope. More passes
-// don't generalize much more: beyond three or four, FPS facets slopes instead
-// of removing small landforms.
+// Smoothing levels 1-3 use feature-preserving smoothing (FPS). Each uses
+// dynamic smoothing: the FPS threshold rises from DEFAULT_FPS_MIN_THRESHOLD in
+// flat terrain to the preset's threshold on steep slopes, by slopeFactor
+// degrees per degree of mean slope. More passes don't generalize much more:
+// beyond three or four, FPS facets slopes instead of removing small
+// landforms. preBlur is the radius in pixels (as in -blur) of a blur before
+// FPS, which removes small detail that FPS would otherwise turn into facets.
 var FPS_PRESETS = {
   1: {rounds: 1, threshold: 10, radius: 3, levels: 1, slopeFactor: 0.6},
-  2: {rounds: 2, threshold: 15, radius: 4, levels: 1, slopeFactor: 1},
-  3: {rounds: 3, threshold: 20, radius: 6, levels: 1, slopeFactor: 1.4},
-  4: {rounds: 3, threshold: 25, radius: 8, levels: 1, slopeFactor: 1.9}
+  2: {rounds: 2, threshold: 15, radius: 5, levels: 1, slopeFactor: 1},
+  3: {rounds: 2, threshold: 20, radius: 7, levels: 1, slopeFactor: 1.3, preBlur: 2.5}
 };
+// Levels 4-7 generalize more, by combing (see mapshaper-terrain-combing.mjs),
+// at these scales
+var COMB_SCALES = {4: 0.35, 5: 0.5, 6: 0.7, 7: 1};
+var MAX_LEVEL = 7;
 // default level of -smooth-terrain; -hillshade doesn't smooth unless
 // smoothing= is given
 export var DEFAULT_SMOOTHING = 1;
@@ -28,15 +33,19 @@ var DEFAULT_FPS_BLEND = [5, 15];
 // spread-based dynamic smoothing (fps-spread=)
 var DEFAULT_FPS_SPREAD_RADIUS = 3;
 
-// @str a level from 0 (off) to 4, or off; @min the lowest level allowed
+// @str a level from 0 (off) to MAX_LEVEL, or off; @min the lowest level allowed
 // Returns a number, or the default level if @str is null
 export function parseSmoothingLevel(str, optionName, min) {
   var s = str == null ? String(DEFAULT_SMOOTHING) : String(str).toLowerCase();
-  if (s == 'off' && min === 0) s = '0';
-  if (!/^[0-4]$/.test(s) || Number(s) < min) {
-    stop(optionName + ' should be a level from ' + (min === 0 ? '0 (off)' : min) + ' to 4');
+  var level = s == 'off' && min === 0 ? 0 : /^\d$/.test(s) ? Number(s) : -1;
+  if (!(level >= min && level <= MAX_LEVEL)) {
+    stop(optionName + ' should be a level from ' + (min === 0 ? '0 (off)' : min) + ' to ' + MAX_LEVEL);
   }
-  return Number(s);
+  return level;
+}
+
+function isCombLevel(level) {
+  return level in COMB_SCALES;
 }
 
 // Settings for smoothTerrain(), or null for no smoothing
@@ -47,10 +56,13 @@ export function parseSmoothingLevel(str, optionName, min) {
 // @opts FPS options of -smooth-terrain, or {}
 // @metersPerPixel median ground size of a pixel
 // @minElevation: min-elevation= in meters, or null
+// A comb level has comb: {scale}, and fps: null
 export function getSmoothingSettings(level, opts, metersPerPixel, minElevation) {
+  var comb = isCombLevel(level);
   if (level === 0) return null;
   return {
-    fps: getFpsOptions(level, opts),
+    fps: comb ? null : getFpsOptions(level, opts),
+    comb: comb ? {scale: COMB_SCALES[level]} : null,
     refinement: FPS_REFINEMENT,
     exaggeration: getAutoExaggeration(metersPerPixel),
     minElevation: minElevation
@@ -58,13 +70,17 @@ export function getSmoothingSettings(level, opts, metersPerPixel, minElevation) 
 }
 
 // The settings used, as recorded in the derivation of the output of
-// -smooth-terrain (see formatSmoothingSettings())
+// -smooth-terrain (see formatSmoothingSettings()); the comb levels have no
+// options besides the level
 export function getSmoothingParams(level, opts) {
-  var fps = getFpsOptions(level, opts);
-  var dynamic = fps.minThreshold > 0;
+  var fps, dynamic;
+  if (isCombLevel(level)) return {level: level};
+  fps = getFpsOptions(level, opts);
+  dynamic = fps.minThreshold > 0;
   return {
     level: level,
     fps_levels: fps.levels,
+    fps_pre_blur: opts.fps_pre_blur != null || FPS_PRESETS[level].preBlur > 0 ? fps.preBlur : null,
     fps_passes: fps.rounds,
     fps_radius: fps.radius,
     fps_threshold: fps.threshold,
@@ -90,7 +106,13 @@ export function formatSmoothingSettings(params) {
   }).join(' ');
 }
 
-export function validateFpsOptions(opts) {
+export function validateFpsOptions(opts, level) {
+  var fpsOpts = Object.keys(opts).filter(function(key) {
+    return /^fps_/.test(key) || key == 'maximum_change';
+  });
+  if (isCombLevel(level) && fpsOpts.length > 0) {
+    stop(fpsOpts[0].replace(/_/g, '-') + '= applies to smoothing levels 1-3');
+  }
   if (opts.fps_threshold != null && !(opts.fps_threshold > 0 && opts.fps_threshold < 90)) {
     stop('fps-threshold= should be an angle between 0 and 90 degrees');
   }
@@ -111,6 +133,9 @@ export function validateFpsOptions(opts) {
   }
   if (opts.fps_radius != null && !(opts.fps_radius >= 1 && opts.fps_radius <= 20)) {
     stop('fps-radius= should be from 1 to 20 pixels');
+  }
+  if (opts.fps_pre_blur != null && !(opts.fps_pre_blur >= 0 && opts.fps_pre_blur <= 20)) {
+    stop('fps-pre-blur= should be from 0 to 20 pixels');
   }
   if (opts.maximum_change != null && !(opts.maximum_change > 0)) {
     stop('maximum-change= should be a positive number');
@@ -156,6 +181,7 @@ function getFpsOptions(level, opts) {
     stop('fps-blend= applies to two-level smoothing (fps-levels=2)');
   }
   return {
+    preBlur: opts.fps_pre_blur >= 0 ? opts.fps_pre_blur : preset.preBlur || 0,
     rounds: opts.fps_passes || preset.rounds,
     radius: opts.fps_radius || preset.radius,
     threshold: threshold,

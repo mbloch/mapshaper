@@ -96,6 +96,9 @@ function createBrowserWorker(scriptName) {
         e.preventDefault();
         onError(new Error(e.message || 'Unable to run ' + scriptName));
       };
+      w.onmessageerror = function() {
+        onError(new Error('Unreadable message from ' + scriptName));
+      };
     },
     terminate: function() { w.terminate(); }
   };
@@ -111,6 +114,9 @@ function createNodeWorker(scriptName) {
     listen: function(onMessage, onError) {
       w.on('message', onMessage);
       w.on('error', onError);
+      w.on('messageerror', function() {
+        onError(new Error('Unreadable message from ' + scriptName));
+      });
       w.on('exit', function(code) {
         if (code !== 0) onError(new Error('Worker stopped with exit code ' + code));
       });

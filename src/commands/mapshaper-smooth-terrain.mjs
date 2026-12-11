@@ -33,7 +33,7 @@ cmd.smoothTerrain = async function(lyr, dataset, opts, resume) {
   validateTerrainGrid(lyr.raster, grid);
   band = getRasterGridBandIndex(grid, opts.band);
   level = parseSmoothingLevel(opts.level, 'The smoothing level', 1);
-  validateFpsOptions(opts);
+  validateFpsOptions(opts, level);
   if (opts.workers != null && !(opts.workers >= 0 && opts.workers <= 64)) {
     stop('workers= should be from 0 to 64');
   }
