@@ -258,6 +258,9 @@ mapshaper countries_wgs84.shp encoding=latin1 -info
 
 Save content of the target layer(s) to a file or files.
 
+
+
+
 **Options**
 
 `<file>|<directory>|-`  Name of output file or directory. Use `-` to export text-based formats to `/dev/stdout`.
@@ -358,7 +361,7 @@ HTML output of several frames of different widths is one file that shows one fra
 
 `pixel-ratio=` (HTML/PNG/JPEG) Resolution of the map image, in image pixels per CSS pixel. The default is `2`, for sharp images on high-density displays.
 
-PNG and JPEG output (`-o map.png`, `-o map.jpg`, or `format=png|jpg`) is an image of the whole styled map, labels and furniture included, at the map frame's size times `pixel-ratio=`. From the command line, labels are drawn with the fonts installed on your computer (or in the directories listed in the `MAPSHAPER_FONT_PATH` environment variable). Mapshaper warns when a label's font is not installed, when a character is drawn from another font or left out because no installed font has it, and when a label is set in a weight that a variable font can't be drawn at.
+`native-res` (PNG/JPEG) Size the image to match the pixels of the raster layers in the output, with no resampling. Use `pixel-ratio=` to enlarge the image by a fixed factor. This option requires a raster layer, can't be used with a map frame, and can't be combined with `width=`, `height=`, `max-height=`, `pixels=` or `svg-scale=`.
 
 `fit-extent=<layer id>` (SVG) Use a layer (typically a layer containing a single rectangle) to set the extent of the map. Paths that overflow this extent are retained in the SVG output.
 
@@ -2203,7 +2206,7 @@ Convert an elevation raster to shaded relief. By default, the shading is transpa
 
 `exaggeration=`  Vertical exaggeration (default depends on the map scale).
 
-`smoothing=`  Terrain smoothing level, from 0 (off) to 4 (default is 0). Smoothing removes small landforms and noise while keeping ridges and valleys sharp; higher levels remove larger landforms. Level 1 often looks a little cleaner than no smoothing, especially with high-resolution elevation data. To use the same smoothed terrain for other purposes, such as contours, use [`-smooth-terrain`](#-smooth-terrain) instead.
+`smoothing=`  Terrain smoothing level, from 0 (off) to 7 (default is 0). Smoothing removes small landforms and noise while retaining peaks, ridges and valleys; higher levels remove larger landforms. To use the same smoothed terrain for other purposes, such as contours, use [`-smooth-terrain`](#-smooth-terrain) instead.
 
 `high-relief=`  How much places with partial views of the sky, such as valleys, mountain slopes and canyons, are darkened, 0-1 (default is 0.5).
 
@@ -2274,7 +2277,7 @@ mapshaper dem.tif -hillshade -sharpen -o hillshade.png
 
 Generalize an elevation raster, as `-hillshade smoothing=` does before shading: slopes are smoothed, while ridges and valleys stay sharp. Use it to make contours or hypsometric tints from the same generalized terrain as a hillshade. The output is a float32 elevation raster. Smoothing works at the scale of the raster's pixels, so run it after [`-proj`](#-proj).
 
-`<level>` or `level=`  Smoothing level, from 1 to 4 (default is 1). Higher levels remove larger landforms; each level matches `-hillshade smoothing=`.
+`<level>` or `level=`  Smoothing level, from 1 to 7 (default is 1). Higher levels remove larger landforms; each level matches `-hillshade smoothing=`.
 
 `min-elevation=`  Leave terrain below this elevation unchanged, and out of the smoothing of the terrain around it. 0 keeps a coastline in place.
 

@@ -27,7 +27,12 @@
         return;
       }
       Promise.resolve(result).then(function(result) {
-        port.post({result: result}, getTransferList(result));
+        // a result that can't be posted would leave the task pending forever
+        try {
+          port.post({result: result}, getTransferList(result));
+        } catch (e) {
+          fail(e);
+        }
       }, fail);
     });
     port.post({ready: true});
@@ -42,11 +47,10 @@
       var result;
       try {
         result = handler(msg.request);
+        p.post({id: msg.id, result: result}, getTransferList(result));
       } catch (e) {
         p.post({id: msg.id, error: e && e.message || String(e)});
-        return;
       }
-      p.post({id: msg.id, result: result}, getTransferList(result));
     });
   }
 

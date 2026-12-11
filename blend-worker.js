@@ -383,7 +383,12 @@
         return;
       }
       Promise.resolve(result).then(function(result) {
-        port.post({result: result}, getTransferList(result));
+        // a result that can't be posted would leave the task pending forever
+        try {
+          port.post({result: result}, getTransferList(result));
+        } catch (e) {
+          fail(e);
+        }
       }, fail);
     });
     port.post({ready: true});

@@ -151,6 +151,8 @@
 <p>This guide shows hillshade creation and blending as separate steps first.</p>
 <p><img src="/docs/images/shaded-relief-hillshade-panel.jpg" alt="The hillshade panel, with Light, Colors, Terrain and Effects controls, beside a grayscale preview of a hillshade of a winding river canyon"></p>
 <p>Note: the hillshade panel makes opaque hillshades. To make a transparent hillshade, with translucent shadows and highlights, you&#39;ll have to use the <a href="/docs/reference.html#-hillshade"><code>-hillshade</code></a> console command without the <code>opaque</code> flag.</p>
+<h4 id="blend-with">Blend with</h4>
+<p>The <strong>Blend with</strong> menu is set to <strong>None</strong> by default, which makes a plain hillshade. Choose a layer containing imagery, a hypsometric tint or styled polygons to combine hillshade creation and blending in one step. See <a href="#create-a-hillshade-and-blend-it-at-the-same-time">create a hillshade and blend it at the same time</a>.</p>
 <h4 id="light">Light</h4>
 <ul>
 <li><strong>Azimuth</strong> is the direction of the main light source, in degrees clockwise from north. The default of 315° (northwest) lights the map from the upper left, which is the usual convention.</li>
@@ -163,10 +165,10 @@
 <p><img src="/docs/images/shaded-relief-colored-hillshade.jpg" alt="The same terrain in the Dolomites in three diagonal bands: a hillshade with blue shadows and pale yellow highlights in the upper left, a pale warm-gray hillshade in the middle, and a hillshade with violet shadows and peach highlights in the lower right"></p>
 <h4 id="terrain">Terrain</h4>
 <ul>
-<li><strong>Smoothing</strong> (Off, 1-4) removes noisy detail while keeping major landforms sharp. Mapshaper&#39;s smoothing function adapts to the terrain, smoothing more or less according to the average slope in the immediate area. Smoothing changes only the hillshade; to smooth elevations for other uses, like contours or tints, use the <a href="/docs/reference.html#-smooth-terrain"><code>-smooth-terrain</code></a> or <a href="/docs/reference.html#-blur"><code>-blur</code></a> console command. The figure below shows the difference between no smoothing and maximum smoothing.</li>
+<li><strong>Smoothing</strong> (Off, 1-7) removes noisy detail while retaining major landforms. Smoothing changes only the hillshade; to smooth elevations for other uses, like contours or tints, use the <a href="/docs/reference.html#-smooth-terrain"><code>-smooth-terrain</code></a> or <a href="/docs/reference.html#-blur"><code>-blur</code></a> console command. The figure below shows the difference between no smoothing and smoothing level 6.</li>
 <li><strong>Exaggeration</strong> adjusts the vertical scale of the terrain. The slider is centered on an automatic value based on the scale of the map (small-scale maps get more exaggeration).</li>
 </ul>
-<p><img src="/docs/images/shaded-relief-smoothing-compare.jpg" alt="Glaciated mountains in the Chugach range of Alaska, with no smoothing in the upper left and smoothing 4 in the lower right, divided by a diagonal line; the smoothed side has less fine detail, while the main ridges and valleys stay sharp"></p>
+<p><img src="/docs/images/shaded-relief-smoothing-compare.jpg" alt="Glaciated mountains in the Chugach range of Alaska."></p>
 <h4 id="effects">Effects</h4>
 <ul>
 <li><strong>High relief</strong> darkens valleys, canyons and other places with a restricted view of the sky, adding depth to the image.</li>

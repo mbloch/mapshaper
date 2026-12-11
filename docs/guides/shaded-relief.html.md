@@ -92,6 +92,10 @@ This guide shows hillshade creation and blending as separate steps first.
 Note: the hillshade panel makes opaque hillshades. To make a transparent hillshade, with translucent shadows and highlights, you'll have to use the [`-hillshade`](/docs/reference.html.md#-hillshade) console command without the `opaque` flag.
 
 
+#### Blend with
+
+The **Blend with** menu is set to **None** by default, which makes a plain hillshade. Choose a layer containing imagery, a hypsometric tint or styled polygons to combine hillshade creation and blending in one step. See [create a hillshade and blend it at the same time](#create-a-hillshade-and-blend-it-at-the-same-time).
+
 #### Light
 
 - **Azimuth** is the direction of the main light source, in degrees clockwise from north. The default of 315° (northwest) lights the map from the upper left, which is the usual convention.
@@ -108,10 +112,10 @@ The hillshade's tones run from a **Shadow** color through a **Base** color, whic
 
 #### Terrain
 
-- **Smoothing** (Off, 1-4) removes noisy detail while keeping major landforms sharp. Mapshaper's smoothing function adapts to the terrain, smoothing more or less according to the average slope in the immediate area. Smoothing changes only the hillshade; to smooth elevations for other uses, like contours or tints, use the [`-smooth-terrain`](/docs/reference.html.md#-smooth-terrain) or [`-blur`](/docs/reference.html.md#-blur) console command. The figure below shows the difference between no smoothing and maximum smoothing.
+- **Smoothing** (Off, 1-7) removes noisy detail while retaining major landforms. Smoothing changes only the hillshade; to smooth elevations for other uses, like contours or tints, use the [`-smooth-terrain`](/docs/reference.html.md#-smooth-terrain) or [`-blur`](/docs/reference.html.md#-blur) console command. The figure below shows the difference between no smoothing and smoothing level 6.
 - **Exaggeration** adjusts the vertical scale of the terrain. The slider is centered on an automatic value based on the scale of the map (small-scale maps get more exaggeration).
 
-![Glaciated mountains in the Chugach range of Alaska, with no smoothing in the upper left and smoothing 4 in the lower right, divided by a diagonal line; the smoothed side has less fine detail, while the main ridges and valleys stay sharp](/docs/images/shaded-relief-smoothing-compare.jpg)
+![Glaciated mountains in the Chugach range of Alaska.](/docs/images/shaded-relief-smoothing-compare.jpg)
 
 #### Effects
 

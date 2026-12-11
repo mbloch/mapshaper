@@ -29869,6 +29869,9 @@
   function getFrameData(dataset, exportOpts) {
     var frameLyr = findFrameLayerInDataset(dataset);
     var data;
+    if (exportOpts.native_res && (frameLyr || exportOpts.gui_frame?.data)) {
+      stop$1('The native-res option only applies to maps without a frame');
+    }
     if (exportOpts.gui_frame?.data) {
       data = Object.assign({}, exportOpts.gui_frame.data, {
         bbox: exportOpts.gui_frame.data.bbox.slice()
@@ -29918,7 +29921,7 @@
   function fitDatasetToFrame(dataset, frame) {
     var bounds = new Bounds(frame.bbox);
     var bounds2 = frame.bbox2 ? new Bounds(frame.bbox2) : new Bounds(0, 0, frame.width, frame.height);
-    bounds.fillOut(bounds2.width() / bounds2.height());
+    if (!frame.stretch) bounds.fillOut(bounds2.width() / bounds2.height());
     var fwd = bounds.getTransform(bounds2, frame.invert_y);
     transformPoints(dataset, function(x, y) {
       return fwd.transform(x, y);
@@ -29953,6 +29956,9 @@
 
   function calcFrameData(dataset, opts) {
     var inputBounds, outputBounds;
+    if (opts.native_res) {
+      return calcNativeResFrameData(dataset, opts);
+    }
     if (opts.svg_bbox) {
       inputBounds = new Bounds(opts.svg_bbox);
       opts = Object.assign({margin: 0}, opts); // prevent default pixel margin around content
@@ -29968,6 +29974,46 @@
       height: Math.round(outputBounds.height()) || 1,
       type: 'frame'
     };
+  }
+
+  // The native-res option: one output pixel per cell of the finest raster grid.
+  // Cells are often not square (e.g. after -resample rounds a dimension), so the
+  // frame is stretched to scale x and y separately rather than padded to the
+  // page's aspect ratio.
+  function calcNativeResFrameData(dataset, opts) {
+    var cell = getNativeResCellSize(dataset, opts);
+    var bounds = opts.svg_bbox ? new Bounds(opts.svg_bbox) : getDatasetBounds(dataset);
+    var margins = parseMarginOption(opts.margin);
+    bounds.padBounds(margins[0] * cell[0], margins[1] * cell[1],
+      margins[2] * cell[0], margins[3] * cell[1]);
+    return {
+      bbox: bounds.toArray(),
+      width: Math.max(1, Math.round(bounds.width() / cell[0])),
+      height: Math.max(1, Math.round(bounds.height() / cell[1])),
+      stretch: true,
+      type: 'frame'
+    };
+  }
+
+  // Returns [cell width, cell height] in map units
+  function getNativeResCellSize(dataset, opts) {
+    var widths = [], heights = [];
+    if (opts.width > 0 || opts.height > 0 || opts.max_height > 0 ||
+        +opts.pixels || opts.svg_scale > 0 || opts.fit_bbox) {
+      stop$1('The native-res option can not be combined with width=, height=, max-height=, pixels= or svg-scale=');
+    }
+    dataset.layers.filter(layerHasRaster).forEach(function(lyr) {
+      var bbox = getRasterBBox(lyr.raster);
+      var cols = getRasterWidth(lyr.raster);
+      var rows = getRasterHeight(lyr.raster);
+      if (!bbox || cols > 0 === false || rows > 0 === false) return;
+      widths.push(Math.abs(bbox[2] - bbox[0]) / cols);
+      heights.push(Math.abs(bbox[3] - bbox[1]) / rows);
+    });
+    if (widths.length === 0) {
+      stop$1('The native-res option requires a raster layer');
+    }
+    return [Math.min.apply(null, widths), Math.min.apply(null, heights)];
   }
 
   // Used by mapshaper-frame  TODO: refactor
@@ -38872,7 +38918,7 @@
 
     // use invert_y: 0 setting for screen coordinates and geojson polygon generation
     // use 1px default margin so typical strokes don't get cut off on the sides
-    opts = Object.assign({invert_y: true, margin: "1"}, opts);
+    opts = Object.assign({invert_y: true, margin: opts.native_res ? "0" : "1"}, opts);
     opts.svg_image_files = [];
     opts.svg_file_base = getSvgFileBase(dataset, opts);
     frame = getFrameData(dataset, opts);
@@ -39234,7 +39280,8 @@ ${svg}
 
   function getFrameViewBounds(frame) {
     var page = getFramePageBounds(frame);
-    return new Bounds(frame.bbox).fillOut(page.width() / page.height());
+    var bounds = new Bounds(frame.bbox);
+    return frame.stretch ? bounds : bounds.fillOut(page.width() / page.height());
   }
 
   function getFramePageBounds(frame) {
@@ -40925,7 +40972,7 @@ ${svg}
   // The pixel-ratio= option: image pixels per CSS pixel (default is 2, for
   // sharp images on high-density displays)
   function getPixelRatio(opts) {
-    var val = opts.pixel_ratio === undefined ? 2 : opts.pixel_ratio;
+    var val = opts.pixel_ratio === undefined ? (opts.native_res ? 1 : 2) : opts.pixel_ratio;
     if (val > 0 === false || val > 8) {
       stop$1('Expected pixel-ratio= to be a number greater than 0 and no more than 8');
     }
@@ -47280,18 +47327,9 @@ ${css.join('\n')}
 
   class Crs{bb=null;bb_pos=0;__init(t,s){return this.bb_pos=t,this.bb=s,this}static getRootAsCrs(t,s){return (s||new Crs).__init(t.readInt32(t.position())+t.position(),t)}static getSizePrefixedRootAsCrs(s,i){return s.setPosition(s.position()+SIZE_PREFIX_LENGTH),(i||new Crs).__init(s.readInt32(s.position())+s.position(),s)}org(t){let s=this.bb.__offset(this.bb_pos,4);return s?this.bb.__string(this.bb_pos+s,t):null}code(){let t=this.bb.__offset(this.bb_pos,6);return t?this.bb.readInt32(this.bb_pos+t):0}name(t){let s=this.bb.__offset(this.bb_pos,8);return s?this.bb.__string(this.bb_pos+s,t):null}description(t){let s=this.bb.__offset(this.bb_pos,10);return s?this.bb.__string(this.bb_pos+s,t):null}wkt(t){let s=this.bb.__offset(this.bb_pos,12);return s?this.bb.__string(this.bb_pos+s,t):null}codeString(t){let s=this.bb.__offset(this.bb_pos,14);return s?this.bb.__string(this.bb_pos+s,t):null}static startCrs(t){t.startObject(6);}static addOrg(t,s){t.addFieldOffset(0,s,0);}static addCode(t,s){t.addFieldInt32(1,s,0);}static addName(t,s){t.addFieldOffset(2,s,0);}static addDescription(t,s){t.addFieldOffset(3,s,0);}static addWkt(t,s){t.addFieldOffset(4,s,0);}static addCodeString(t,s){t.addFieldOffset(5,s,0);}static endCrs(t){return t.endObject()}static createCrs(t,s,i,e,r,b,d){return Crs.startCrs(t),Crs.addOrg(t,s),Crs.addCode(t,i),Crs.addName(t,e),Crs.addDescription(t,r),Crs.addWkt(t,b),Crs.addCodeString(t,d),Crs.endCrs(t)}}
 
-  class Header {
-    bb = null;
-    bb_pos = 0;
-    __init(t, s) { return this.bb_pos = t, this.bb = s, this } static getRootAsHeader(t, s) { return (s || new Header).__init(t.readInt32(t.position()) + t.position(), t) } static getSizePrefixedRootAsHeader(s, e) { return s.setPosition(s.position() + SIZE_PREFIX_LENGTH), (e || new Header).__init(s.readInt32(s.position()) + s.position(), s) } name(t) { let s = this.bb.__offset(this.bb_pos, 4); return s ? this.bb.__string(this.bb_pos + s, t) : null } envelope(t) { let s = this.bb.__offset(this.bb_pos, 6); return s ? this.bb.readFloat64(this.bb.__vector(this.bb_pos + s) + 8 * t) : 0 } envelopeLength() { let t = this.bb.__offset(this.bb_pos, 6); return t ? this.bb.__vector_len(this.bb_pos + t) : 0 } envelopeArray() { let t = this.bb.__offset(this.bb_pos, 6); return t ? new Float64Array(this.bb.bytes().buffer, this.bb.bytes().byteOffset + this.bb.__vector(this.bb_pos + t), this.bb.__vector_len(this.bb_pos + t)) : null } geometryType() { let t = this.bb.__offset(this.bb_pos, 8); return t ? this.bb.readUint8(this.bb_pos + t) : GeometryType.Unknown } hasZ() { let t = this.bb.__offset(this.bb_pos, 10); return !!t && !!this.bb.readInt8(this.bb_pos + t) } hasM() { let t = this.bb.__offset(this.bb_pos, 12); return !!t && !!this.bb.readInt8(this.bb_pos + t) } hasT() { let t = this.bb.__offset(this.bb_pos, 14); return !!t && !!this.bb.readInt8(this.bb_pos + t) } hasTm() { let t = this.bb.__offset(this.bb_pos, 16); return !!t && !!this.bb.readInt8(this.bb_pos + t) } columns(t, e) { let i = this.bb.__offset(this.bb_pos, 18); return i ? (e || new Column).__init(this.bb.__indirect(this.bb.__vector(this.bb_pos + i) + 4 * t), this.bb) : null } columnsLength() { let t = this.bb.__offset(this.bb_pos, 18); return t ? this.bb.__vector_len(this.bb_pos + t) : 0 } featuresCount() { let t = this.bb.__offset(this.bb_pos, 20); return t ? this.bb.readUint64(this.bb_pos + t) : BigInt("0") } indexNodeSize() { let t = this.bb.__offset(this.bb_pos, 22); return t ? this.bb.readUint16(this.bb_pos + t) : 16 } crs(t) { let s = this.bb.__offset(this.bb_pos, 24); return s ? (t || new Crs).__init(this.bb.__indirect(this.bb_pos + s), this.bb) : null } title(t) { let s = this.bb.__offset(this.bb_pos, 26); return s ? this.bb.__string(this.bb_pos + s, t) : null } description(t) { let s = this.bb.__offset(this.bb_pos, 28); return s ? this.bb.__string(this.bb_pos + s, t) : null } metadata(t) { let s = this.bb.__offset(this.bb_pos, 30); return s ? this.bb.__string(this.bb_pos + s, t) : null } static startHeader(t) { t.startObject(14); } static addName(t, s) { t.addFieldOffset(0, s, 0); } static addEnvelope(t, s) { t.addFieldOffset(1, s, 0); } static createEnvelopeVector(t, s) { t.startVector(8, s.length, 8); for (let e = s.length - 1; e >= 0; e--) t.addFloat64(s[e]); return t.endVector() } static startEnvelopeVector(t, s) { t.startVector(8, s, 8); } static addGeometryType(t, s) { t.addFieldInt8(2, s, GeometryType.Unknown); } static addHasZ(t, s) { t.addFieldInt8(3, +s, 0); } static addHasM(t, s) { t.addFieldInt8(4, +s, 0); } static addHasT(t, s) { t.addFieldInt8(5, +s, 0); } static addHasTm(t, s) { t.addFieldInt8(6, +s, 0); } static addColumns(t, s) { t.addFieldOffset(7, s, 0); } static createColumnsVector(t, s) { t.startVector(4, s.length, 4); for (let e = s.length - 1; e >= 0; e--) t.addOffset(s[e]); return t.endVector() } static startColumnsVector(t, s) { t.startVector(4, s, 4); } static addFeaturesCount(t, s) { t.addFieldInt64(8, s, BigInt("0")); } static addIndexNodeSize(t, s) { t.addFieldInt16(9, s, 16); } static addCrs(t, s) { t.addFieldOffset(10, s, 0); } static addTitle(t, s) { t.addFieldOffset(11, s, 0); } static addDescription(t, s) { t.addFieldOffset(12, s, 0); } static addMetadata(t, s) { t.addFieldOffset(13, s, 0); } static endHeader(t) { return t.endObject() } static finishHeaderBuffer(t, s) { t.finish(s); } static finishSizePrefixedHeaderBuffer(t, s) { t.finish(s, void 0, true); }
-  }
+  class Header{bb=null;bb_pos=0;__init(t,s){return this.bb_pos=t,this.bb=s,this}static getRootAsHeader(t,s){return (s||new Header).__init(t.readInt32(t.position())+t.position(),t)}static getSizePrefixedRootAsHeader(s,e){return s.setPosition(s.position()+SIZE_PREFIX_LENGTH),(e||new Header).__init(s.readInt32(s.position())+s.position(),s)}name(t){let s=this.bb.__offset(this.bb_pos,4);return s?this.bb.__string(this.bb_pos+s,t):null}envelope(t){let s=this.bb.__offset(this.bb_pos,6);return s?this.bb.readFloat64(this.bb.__vector(this.bb_pos+s)+8*t):0}envelopeLength(){let t=this.bb.__offset(this.bb_pos,6);return t?this.bb.__vector_len(this.bb_pos+t):0}envelopeArray(){let t=this.bb.__offset(this.bb_pos,6);return t?new Float64Array(this.bb.bytes().buffer,this.bb.bytes().byteOffset+this.bb.__vector(this.bb_pos+t),this.bb.__vector_len(this.bb_pos+t)):null}geometryType(){let t=this.bb.__offset(this.bb_pos,8);return t?this.bb.readUint8(this.bb_pos+t):GeometryType.Unknown}hasZ(){let t=this.bb.__offset(this.bb_pos,10);return !!t&&!!this.bb.readInt8(this.bb_pos+t)}hasM(){let t=this.bb.__offset(this.bb_pos,12);return !!t&&!!this.bb.readInt8(this.bb_pos+t)}hasT(){let t=this.bb.__offset(this.bb_pos,14);return !!t&&!!this.bb.readInt8(this.bb_pos+t)}hasTm(){let t=this.bb.__offset(this.bb_pos,16);return !!t&&!!this.bb.readInt8(this.bb_pos+t)}columns(t,e){let i=this.bb.__offset(this.bb_pos,18);return i?(e||new Column).__init(this.bb.__indirect(this.bb.__vector(this.bb_pos+i)+4*t),this.bb):null}columnsLength(){let t=this.bb.__offset(this.bb_pos,18);return t?this.bb.__vector_len(this.bb_pos+t):0}featuresCount(){let t=this.bb.__offset(this.bb_pos,20);return t?this.bb.readUint64(this.bb_pos+t):BigInt("0")}indexNodeSize(){let t=this.bb.__offset(this.bb_pos,22);return t?this.bb.readUint16(this.bb_pos+t):16}crs(t){let s=this.bb.__offset(this.bb_pos,24);return s?(t||new Crs).__init(this.bb.__indirect(this.bb_pos+s),this.bb):null}title(t){let s=this.bb.__offset(this.bb_pos,26);return s?this.bb.__string(this.bb_pos+s,t):null}description(t){let s=this.bb.__offset(this.bb_pos,28);return s?this.bb.__string(this.bb_pos+s,t):null}metadata(t){let s=this.bb.__offset(this.bb_pos,30);return s?this.bb.__string(this.bb_pos+s,t):null}static startHeader(t){t.startObject(14);}static addName(t,s){t.addFieldOffset(0,s,0);}static addEnvelope(t,s){t.addFieldOffset(1,s,0);}static createEnvelopeVector(t,s){t.startVector(8,s.length,8);for(let e=s.length-1;e>=0;e--)t.addFloat64(s[e]);return t.endVector()}static startEnvelopeVector(t,s){t.startVector(8,s,8);}static addGeometryType(t,s){t.addFieldInt8(2,s,GeometryType.Unknown);}static addHasZ(t,s){t.addFieldInt8(3,+s,0);}static addHasM(t,s){t.addFieldInt8(4,+s,0);}static addHasT(t,s){t.addFieldInt8(5,+s,0);}static addHasTm(t,s){t.addFieldInt8(6,+s,0);}static addColumns(t,s){t.addFieldOffset(7,s,0);}static createColumnsVector(t,s){t.startVector(4,s.length,4);for(let e=s.length-1;e>=0;e--)t.addOffset(s[e]);return t.endVector()}static startColumnsVector(t,s){t.startVector(4,s,4);}static addFeaturesCount(t,s){t.addFieldInt64(8,s,BigInt("0"));}static addIndexNodeSize(t,s){t.addFieldInt16(9,s,16);}static addCrs(t,s){t.addFieldOffset(10,s,0);}static addTitle(t,s){t.addFieldOffset(11,s,0);}static addDescription(t,s){t.addFieldOffset(12,s,0);}static addMetadata(t,s){t.addFieldOffset(13,s,0);}static endHeader(t){return t.endObject()}static finishHeaderBuffer(t,s){t.finish(s);}static finishSizePrefixedHeaderBuffer(t,s){t.finish(s,void 0,true);}}
 
-  function fromByteBuffer(t) { let r = Header.getRootAsHeader(t),
-      i = r.featuresCount(),
-      n = r.indexNodeSize(),
-      o = []; for (let e = 0; e < r.columnsLength(); e++) { let t = r.columns(e); if (!t) throw Error("Column unexpectedly missing"); if (!t.name()) throw Error("Column name unexpectedly missing");
-      o.push({ name: t.name(), type: t.type(), title: t.title(), description: t.description(), width: t.width(), precision: t.precision(), scale: t.scale(), nullable: t.nullable(), unique: t.unique(), primary_key: t.primaryKey() }); } let l = r.crs(),
-      s = l ? { org: l.org(), code: l.code(), name: l.name(), description: l.description(), wkt: l.wkt(), code_string: l.codeString() } : null; return { geometryType: r.geometryType(), columns: o, envelope: null, featuresCount: Number(i), indexNodeSize: n, crs: s, title: r.title(), description: r.description(), metadata: r.metadata() } }
+  function fromByteBuffer(t){let r=Header.getRootAsHeader(t),i=r.featuresCount(),n=r.indexNodeSize(),o=[];for(let e=0;e<r.columnsLength();e++){let t=r.columns(e);if(!t)throw Error("Column unexpectedly missing");if(!t.name())throw Error("Column name unexpectedly missing");o.push({name:t.name(),type:t.type(),title:t.title(),description:t.description(),width:t.width(),precision:t.precision(),scale:t.scale(),nullable:t.nullable(),unique:t.unique(),primary_key:t.primaryKey()});}let l=r.crs(),s=l?{org:l.org(),code:l.code(),name:l.name(),description:l.description(),wkt:l.wkt(),code_string:l.codeString()}:null;return {geometryType:r.geometryType(),columns:o,envelope:null,featuresCount:Number(i),indexNodeSize:n,crs:s,title:r.title(),description:r.description(),metadata:r.metadata()}}
 
   let e$1 = class e{static global=new e;_extraRequestThreshold=262144;extraRequestThreshold(){return this._extraRequestThreshold}setExtraRequestThreshold(e){if(e<0)throw Error("extraRequestThreshold cannot be negative");this._extraRequestThreshold=e;}};
 
@@ -51502,6 +51540,9 @@ ${css.join('\n')}
       datasets = removeFurnitureLayers(datasets);
     }
     validateRasterExportFormat(datasets, format);
+    if (format != 'png' && format != 'jpg' && opts.native_res) {
+      stop$1('The native-res option only applies to PNG and JPEG output');
+    }
     if (format != 'geoparquet' && opts.level !== undefined) {
       error('The level= option only applies to GeoParquet output');
     }
@@ -54579,6 +54620,10 @@ ${css.join('\n')}
         describe: '[SVG] raster pixels per SVG pixel (default is 1)',
         type: 'number'
       })
+      .option('native-res', {
+        describe: '[PNG/JPEG] size output to match raster pixels (no frame)',
+        type: 'flag'
+      })
       .option('linked-images', {
         describe: '[SVG] link raster images as external files',
         type: 'flag'
@@ -56896,14 +56941,14 @@ ${css.join('\n')}
         type: 'number'
       })
       .option('smoothing', {
-        describe: 'terrain smoothing level, from 0 (off) to 4 (default is 0)'
+        describe: 'terrain smoothing level, from 0 (off) to 7 (default is 0)'
       })
       .option('high-relief', {
-        describe: 'darkening of places that see less of the sky, such as valleys and canyons, 0-1 (default is 0.5)',
+        describe: 'darkening of places with partial sky views, 0-1 (default is 0.5)',
         type: 'number'
       })
       .option('low-relief', {
-        describe: 'strength of shading on gentle slopes, such as low-relief detail beside mountains, 0-1 (default is 0.5)',
+        describe: 'strength of shading on low-relief areas, 0-1 (default is 0.5)',
         type: 'number'
       })
       .option('light-adjust', {
@@ -56911,7 +56956,7 @@ ${css.join('\n')}
         type: 'number'
       })
       .option('texture', {
-        describe: 'strength of texture shading (after Leland Brown), which darkens drainages, 0-1 (default is 0)',
+        describe: 'strength of texture shading (after Leland Brown), 0-1 (default is 0)',
         type: 'number'
       })
       .option('texture-highlights', {
@@ -56927,7 +56972,7 @@ ${css.join('\n')}
         type: 'number'
       })
       .option('shadows', {
-        describe: 'length of cast shadows, 0-5, as a multiple of the length of real shadows at the sun\'s altitude (1 is real at exaggeration=1; default is 0, no shadows)',
+        describe: 'length of cast shadows, 0-5, as a multiple of the length of realistic shadows (default is 0)',
         type: 'number'
       })
       .option('shadow-strength', {
@@ -56943,14 +56988,14 @@ ${css.join('\n')}
         type: 'number'
       })
       .option('sea', {
-        describe: 'shade|flatten|remove the sea: areas at or below sea level that connect to open water (default is shade); remove makes them transparent in opaque hillshades and in -blend output'
+        describe: 'shade|flatten|remove sea areas (default is shade)'
       })
       .option('min-elevation', {
         describe: 'raise lower elevations to this value, sea or not (see sea=)',
         type: 'number'
       })
       .option('base-color', {
-        describe: 'color of flat ground under the given light, for opaque shading (default is #d7d7d7 lit from 45 degrees); implies opaque'
+        describe: 'color of flat ground (default is #d7d7d7 when lit from 45 degrees); implies opaque shading'
       })
       .option('max-opacity', {
         describe: 'opacity of the darkest shadows, if not opaque; 0-1 (default is 0.59)',
@@ -57026,10 +57071,14 @@ ${css.join('\n')}
       .describe('generalize an elevation raster, keeping ridges and valleys sharp (like -hillshade smoothing=)')
       .option('level', {
         DEFAULT: true,
-        describe: 'smoothing level, from 1 to 4 (default is 1)'
+        describe: 'smoothing level, from 1 to 7 (default is 1)'
       })
       .option('min-elevation', {
         describe: 'leave terrain below this elevation unchanged (0 keeps the coastline in place)',
+        type: 'number'
+      })
+      .option('fps-pre-blur', {
+        // describe: 'blur radius in pixels (as in -blur) before FPS, overriding the level (0 is off)',
         type: 'number'
       })
       .option('fps-passes', {
@@ -91955,6 +92004,12 @@ ${css.join('\n')}
     return channel;
   }
 
+  // How far, in pixels, values travel in blurChannelGaussian()
+  function getGaussianBlurReach(sigma) {
+    if (!(sigma > 0)) return 0;
+    return sigma <= MAX_KERNEL_SIGMA ? getDiscreteGaussianKernel(sigma).length - 1 : getBlurReach(sigma);
+  }
+
   // Weights of a symmetric kernel, from the center outwards. Uses the discrete
   // Gaussian (e^-t * I_n(t), with t = sigma^2), whose variance is exactly sigma^2
   // at any sigma; a sampled Gaussian comes out too narrow below about sigma 0.8.
@@ -92238,6 +92293,7 @@ ${css.join('\n')}
     blurFloatChannel: blurFloatChannel,
     getBlurReach: getBlurReach,
     getDiscreteGaussianKernel: getDiscreteGaussianKernel,
+    getGaussianBlurReach: getGaussianBlurReach,
     getGaussianBoxWidths: getGaussianBoxWidths
   });
 
@@ -94595,6 +94651,71 @@ ${css.join('\n')}
     return sat;
   }
 
+  // At the foot or rim of a cliff, a pixel's normal straddles the cliff and the
+  // terrain beside it, and so do its neighbors'. Extending such a plane past the
+  // crease sets a pixel below or above the terrain beside it: specks in the
+  // shading, which move along the crease with the smoothing settings.
+  // Returns how sharply the grade (rise over run) changes at each pixel, from
+  // 0 for a change of 1 or less between its two sides along x or y to 255 for
+  // a change of 2, or null if no pixel reaches 1. Most pixels of a rough
+  // cliff wall reach 1 too, so limitRise() must still let a wall smooth.
+  function getCliffBreaks(z, valid, width, height, cellWidths, cellHeights) {
+    var breaks = null;
+    var x, y, i, sx, sy, gx, gy, t;
+    for (y = 0; y < height; y++) {
+      sx = 1 / cellWidths[y];
+      sy = 1 / cellHeights[y];
+      for (x = 0, i = y * width; x < width; x++, i++) {
+        if (valid && !valid[i]) continue;
+        // a missing neighbor is not evidence of a cliff
+        gx = x > 0 && x < width - 1 && (!valid || valid[i - 1] && valid[i + 1]) ?
+          Math.abs((z[i + 1] - z[i]) - (z[i] - z[i - 1])) * sx : 0;
+        gy = y > 0 && y < height - 1 && (!valid || valid[i - width] && valid[i + width]) ?
+          Math.abs((z[i + width] - z[i]) - (z[i] - z[i - width])) * sy : 0;
+        t = Math.max(gx, gy) - 1;
+        if (t <= 0) continue;
+        if (!breaks) breaks = new Uint8Array(z.length);
+        if (t > 1) t = 1;
+        breaks[i] = Math.round(255 * t * t * (3 - 2 * t));
+      }
+    }
+    return breaks;
+  }
+
+  // Strongest break at each pixel and its 8 neighbors
+  function getNearbyBreaks(breaks, width, height) {
+    var rows = new Uint8Array(breaks.length);
+    var near = new Uint8Array(breaks.length);
+    var x, y, i, v;
+    for (y = 0; y < height; y++) {
+      for (x = 0, i = y * width; x < width; x++, i++) {
+        v = breaks[i];
+        if (x > 0 && breaks[i - 1] > v) v = breaks[i - 1];
+        if (x < width - 1 && breaks[i + 1] > v) v = breaks[i + 1];
+        rows[i] = v;
+      }
+    }
+    for (y = 0; y < height; y++) {
+      for (x = 0, i = y * width; x < width; x++, i++) {
+        v = rows[i];
+        if (y > 0 && rows[i - width] > v) v = rows[i - width];
+        if (y < height - 1 && rows[i + width] > v) v = rows[i + width];
+        near[i] = v;
+      }
+    }
+    return near;
+  }
+
+  // A neighbor's plane may move a pixel at a cliff break toward the neighbor's
+  // height, but not farther from it than the @rise (this pixel minus the
+  // neighbor) at the start of the round; @t is the break's strength (0-1).
+  // Freezing the rise instead would leave cliff walls unsmoothed.
+  function limitRise(planeRise, rise, t) {
+    var lim = planeRise * rise <= 0 ? 0 :
+      Math.abs(planeRise) < Math.abs(rise) ? planeRise : rise;
+    return planeRise + t * (lim - planeRise);
+  }
+
   // Moves each elevation toward the heights predicted for it by the planes of
   // its neighbors (through each neighbor, perpendicular to its smoothed
   // normal), weighted by how similar the two normals are. The normals are
@@ -94608,7 +94729,9 @@ ${css.join('\n')}
     var active = new Uint8Array(n);
     var cur = Float32Array.from(z);
     var next = new Float32Array(n);
-    var x, y, i, j, k, b, xx, yy, dot, wt, wsum, osum, ex, ey, s, it, tmp;
+    var breaks = getCliffBreaks(z, valid, width, height, cellWidths, cellHeights);
+    var near = breaks ? getNearbyBreaks(breaks, width, height) : null;
+    var x, y, i, j, k, b, xx, yy, dot, wt, wsum, osum, ex, ey, s, it, tmp, rise, brk, nearby, deficit;
     var cosArr = typeof cosT == 'number' ? null : cosT;
     var c = cosT;
     for (y = 0; y < height; y++) {
@@ -94619,6 +94742,9 @@ ${css.join('\n')}
         b = i * 8;
         wsum = 0;
         osum = 0;
+        // a cliff wall beside this pixel that fails the angle test still
+        // leaves it with few planes to fit
+        nearby = near ? near[i] : 0;
         for (k = 0; k < 8; k++) {
           xx = x + DX[k];
           yy = y + DY[k];
@@ -94634,7 +94760,23 @@ ${css.join('\n')}
           neighbors[b + k] = j;
           weights[b + k] = wt;
           wsum += wt;
-          osum -= wt * (nx[j] * ex + ny[j] * ey) / nz[j];
+          rise = -(nx[j] * ex + ny[j] * ey) / nz[j];
+          if (nearby) {
+            brk = breaks[i] > breaks[j] ? breaks[i] : breaks[j];
+            if (brk) rise = limitRise(rise, z[i] - z[j], brk / 255);
+          }
+          osum += wt * rise;
+        }
+        if (nearby && wsum > 0) {
+          // Below half the support of eight neighbors with identical normals,
+          // make up the difference with the pixel's height at the start of the
+          // round, in proportion to the break's strength
+          deficit = 4 * (1 - c) * (1 - c) - wsum;
+          if (deficit > 0) {
+            deficit *= nearby / 255;
+            osum += deficit * z[i];
+            wsum += deficit;
+          }
         }
         if (wsum > 0) {
           for (k = 0; k < 8; k++) weights[b + k] /= wsum;
@@ -94676,6 +94818,491 @@ ${css.join('\n')}
     twoLevelSmooth: twoLevelSmooth
   });
 
+  // "Combing": the generalization of the smoothing levels above the FPS levels,
+  // which keeps the ribs and gullies running down mountain slopes, as manual
+  // relief shading does, while removing the roughness between them.
+  //
+  // A smooth structure surface S keeps the large forms (FPS on a coarser grid,
+  // so it removes much more than the FPS levels). The detail it removes, z - S,
+  // is blurred to the width of a rib and then averaged along the fall lines of S
+  // with a straight oriented kernel. That keeps detail that varies across the
+  // fall lines (ribs, gullies) and averages away detail that varies along them
+  // (bumps, benches). The kernel is the same in both directions along its axis,
+  // so the result has no seams at crests and valley axes, where the fall lines
+  // reverse. The combed detail is added back to S, strengthened on steep slopes.
+  //
+  // Combing alone would remove cliffs and benches, which vary along the fall
+  // lines too, and misbehaves at peaks and saddles, where the fall lines have no
+  // clear direction. So it is blended with a direction-neutral blur of the
+  // detail, which is used where the fall lines have no clear direction, or where
+  // the detail varies more along them than across them (cliffs, benches,
+  // crests).
+  //
+  // Distances are in pixels, multiplied by a scale (1 for the strongest level),
+  // and were tuned on 5 m to 500 m DEMs at native resolution.
+
+  // structure surface
+  // The coarse grid's factor is rounded after scaling, but is at least 2 (FPS on
+  // the full grid is slow), and the FPS radius is scaled to make up for the
+  // rounding.
+  var COARSE_FACTOR = 4;
+  var COARSE_FPS = {rounds: 3, threshold: 60, radius: 6}; // in coarse pixels
+  var ENVELOPE_RADIUS = 6; // S stays within the local min and max of z
+  var MIX = 0.5; // S is mixed this much with a blur of z ...
+  var MIX_SIGMA = 8; // ... of this sigma
+  var STRUCTURE_SIGMA = 5;
+  // comb
+  var RIB_SIGMA = 6;
+  var COMB_LENGTH = 40; // half-length of the kernel
+  var AXIS_SIGMA = 8; // smoothing of the structure tensor of S
+  var POST_SIGMA = 1.5;
+  // The gain strengthens the combed detail at the scale of ribs; detail broader
+  // than BROAD_SIGMA (the residual hump of a summit or crest) is added unchanged.
+  var BROAD_SIGMA = 12;
+  var GAIN$1 = 2.2; // on steep slopes ...
+  var GENTLE_GAIN = 0.4; // ... times this on gentle ones
+  var GAIN_SLOPES = [6, 20]; // degrees
+  // The gain has to vary more gradually than summits and crests: a dip in the
+  // gain at a flat summit or crest of S, under its positive detail, shades as
+  // a pit or a doubled crest line.
+  var GAIN_SLOPE_SIGMA = 25;
+  // The neutral blur is a blur of z, with no gain: like any sharpening, the
+  // gain (and z - S, which sharpens S) overshoot steps, raising a lip along
+  // cliff rims.
+  var NEUTRAL_SIGMA = 4;
+  var COHERENCE_RANGE = [0.2, 0.5];
+  // the fraction of the detail's gradient energy that runs across the fall lines
+  var ACROSS_RANGE = [0.3, 0.6];
+  var ACROSS_SIGMA = 12;
+  var WEIGHT_SIGMA = 8;
+  // Below this mean squared gradient (m^2, for a rise of 1 mm per pixel), the
+  // fall lines have no direction
+  var FLAT_TRACE = 1e-6;
+
+  // @grid {elev, valid, sea, width, height, cellWidths, cellHeights}
+  // @scale multiplies every distance (0-1)
+  // Returns Float32Array of elevations; invalid pixels keep their values
+  // @grid.filled optional, from getFilledElevations() on the whole grid, for a
+  //   tile; the fill reaches any distance
+  function combTerrain(grid, scale) {
+    var w = grid.width, h = grid.height;
+    var p = getCombParams(scale);
+    var z = grid.filled ? Float32Array.from(grid.filled) : fillInvalidPixels(grid.elev, grid.valid, w, h);
+    var cells = getRowCellSizes$1(grid);
+    var S = getStructureSurface(z, w, h, cells, p);
+    var out = comb(z, S, w, h, cells, scale);
+    if (grid.valid) {
+      for (var i = 0; i < out.length; i++) {
+        if (!grid.valid[i]) out[i] = grid.elev[i];
+      }
+    }
+    return out;
+  }
+
+  // The elevations that combTerrain() works on, with invalid pixels filled in,
+  // or null if there are none
+  function getFilledElevations(grid) {
+    return grid.valid ? fillInvalidPixels(grid.elev, grid.valid, grid.width, grid.height) : null;
+  }
+
+  // How far, in pixels, the result of combTerrain() at a pixel depends on the
+  // elevations around it (for tiling)
+  function getCombReach(scale) {
+    var p = getCombParams(scale), s = scale;
+    // the B-spline reaches 2 coarse pixels, a coarse pixel spans one more, and
+    // a tile's last block can be partial
+    var structure = Math.max(p.factor * (getFpsReach(p.fps) + 4), p.envelope,
+      getBlurReach(MIX_SIGMA * s)) + getBlurReach(STRUCTURE_SIGMA * s);
+    var detail = structure + getBlurReach(RIB_SIGMA * s);
+    var axis = structure + 1 + getBlurReach(AXIS_SIGMA * s);
+    var weights = Math.max(detail + 1 + getBlurReach(ACROSS_SIGMA * s), axis) + getBlurReach(WEIGHT_SIGMA * s);
+    var combed = Math.max(detail + Math.ceil(COMB_LENGTH * s) + 1, axis, weights,
+      getBlurReach(NEUTRAL_SIGMA * s), structure) + getBlurReach(POST_SIGMA * s);
+    return Math.max(combed + getBlurReach(BROAD_SIGMA * s), weights,
+      structure + 1 + getBlurReach(GAIN_SLOPE_SIGMA * s));
+  }
+
+  // Tiles of combTerrain() must start on the coarse grid
+  function getCombAlignment(scale) {
+    return getCombParams(scale).factor;
+  }
+
+  function getCombParams(scale) {
+    var factor = Math.max(2, Math.round(COARSE_FACTOR * scale));
+    return {
+      scale: scale,
+      factor: factor,
+      fps: Object.assign({}, COARSE_FPS, {radius: Math.round(COARSE_FPS.radius * COARSE_FACTOR * scale / factor)}),
+      envelope: Math.max(1, Math.round(ENVELOPE_RADIUS * scale))
+    };
+  }
+
+  // S plus the strengthened, combed detail of z - S, blended with a
+  // direction-neutral blur
+  function comb(z, S, w, h, cells, scale) {
+    var n = z.length;
+    var detail = new Float32Array(n);
+    var out = new Float32Array(n);
+    var axis, combed, neutral, weights, broad, slope, i, gain;
+    for (i = 0; i < n; i++) detail[i] = z[i] - S[i];
+    blurFloatChannel(detail, null, w, h, RIB_SIGMA * scale);
+    axis = getGradientAxis(S, w, h, AXIS_SIGMA * scale);
+    combed = filterAlongAxis(detail, axis, w, h, COMB_LENGTH * scale);
+    weights = getCombWeights(detail, axis, w, h, scale);
+    neutral = blurFloatChannel(Float32Array.from(z), null, w, h, NEUTRAL_SIGMA * scale);
+    for (i = 0; i < n; i++) {
+      neutral[i] -= S[i];
+      combed[i] = neutral[i] + weights[i] * (combed[i] - neutral[i]);
+    }
+    blurFloatChannel(combed, null, w, h, POST_SIGMA * scale);
+    broad = blurFloatChannel(Float32Array.from(combed), null, w, h, BROAD_SIGMA * scale);
+    slope = getSlopeDegrees(blurFloatChannel(Float32Array.from(S), null, w, h, GAIN_SLOPE_SIGMA * scale), w, h, cells);
+    for (i = 0; i < n; i++) {
+      gain = GAIN$1 * (GENTLE_GAIN + (1 - GENTLE_GAIN) * smoothstep(slope[i], GAIN_SLOPES[0], GAIN_SLOPES[1]));
+      gain = 1 + weights[i] * (gain - 1);
+      out[i] = S[i] + broad[i] + gain * (combed[i] - broad[i]);
+    }
+    return out;
+  }
+
+  // Weights of combing (0-1): high where the fall lines have a clear direction
+  // and @detail varies mostly across them (ribs and gullies)
+  function getCombWeights(detail, axis, w, h, scale) {
+    var n = detail.length;
+    var across = new Float32Array(n), total = new Float32Array(n), weights = new Float32Array(n);
+    var x, y, i, gx, gy, a, share;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        i = y * w + x;
+        gx = (detail[y * w + Math.min(w - 1, x + 1)] - detail[y * w + Math.max(0, x - 1)]) * 0.5;
+        gy = (detail[Math.min(h - 1, y + 1) * w + x] - detail[Math.max(0, y - 1) * w + x]) * 0.5;
+        a = gy * axis.ux[i] - gx * axis.uy[i];
+        across[i] = a * a;
+        total[i] = gx * gx + gy * gy;
+      }
+    }
+    blurFloatChannel(across, null, w, h, ACROSS_SIGMA * scale);
+    blurFloatChannel(total, null, w, h, ACROSS_SIGMA * scale);
+    for (i = 0; i < n; i++) {
+      share = total[i] > 0 ? across[i] / total[i] : 0;
+      weights[i] = smoothstep(share, ACROSS_RANGE[0], ACROSS_RANGE[1]) *
+        smoothstep(axis.coherence[i], COHERENCE_RANGE[0], COHERENCE_RANGE[1]);
+    }
+    return blurFloatChannel(weights, null, w, h, WEIGHT_SIGMA * scale);
+  }
+
+  // @p from getCombParams()
+  function getStructureSurface(z, w, h, cells, p) {
+    var f = p.factor, scale = p.scale;
+    var coarse = downsample(z, w, h, cells, f);
+    var smoothed = featurePreservingSmooth(coarse.elev, null, coarse.width, coarse.height,
+      coarse.cells, coarse.cells, 1, p.fps);
+    var S = upsample(smoothed, coarse.width, coarse.height, w, h, f);
+    var range = minMaxFilter(z, w, h, p.envelope);
+    var lo = range.min, hi = range.max;
+    var blurred = blurFloatChannel(Float32Array.from(z), null, w, h, MIX_SIGMA * scale);
+    for (var i = 0; i < S.length; i++) {
+      S[i] = Math.min(hi[i], Math.max(lo[i], S[i]));
+      S[i] += MIX * (blurred[i] - S[i]);
+    }
+    return blurFloatChannel(S, null, w, h, STRUCTURE_SIGMA * scale);
+  }
+
+  // Averages @src along the axis of @axis at each pixel, with a straight
+  // Gaussian kernel of half-length @len (shortened where the axis is
+  // ambiguous)
+  function filterAlongAxis(src, axis, w, h, len) {
+    var out = new Float32Array(src.length);
+    var x, y, i, n, vx, vy, sum, wsum, k, wt, a, a2, step, reach;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        i = y * w + x;
+        reach = len * axis.coherence[i];
+        n = Math.ceil(reach);
+        if (!(n >= 1 && n <= Math.ceil(len))) {
+          out[i] = src[i];
+          continue;
+        }
+        vx = axis.ux[i];
+        vy = axis.uy[i];
+        sum = src[i];
+        wsum = 1;
+        // weights exp(-k^2 / s2), with s2 = reach^2 / 2, without exp() in the
+        // loop: wt(k) = wt(k - 1) * a^(2k - 1), a = exp(-1 / s2)
+        a = Math.exp(-2 / (reach * reach));
+        a2 = a * a;
+        wt = 1;
+        step = a;
+        for (k = 1; k <= n; k++) {
+          wt *= step;
+          step *= a2;
+          sum += wt * (bilinear(src, w, h, x + k * vx, y + k * vy) + bilinear(src, w, h, x - k * vx, y - k * vy));
+          wsum += 2 * wt;
+        }
+        out[i] = sum / wsum;
+      }
+    }
+    return out;
+  }
+
+  // The dominant gradient axis of @s, from its structure tensor blurred by
+  // @sigma: {ux, uy} unit vectors (with either sign) and coherence (0-1)
+  function getGradientAxis(s, w, h, sigma) {
+    var n = s.length;
+    var j11 = new Float32Array(n), j12 = new Float32Array(n), j22 = new Float32Array(n);
+    var ux = new Float32Array(n), uy = new Float32Array(n), coherence = new Float32Array(n);
+    var x, y, i, gx, gy, theta;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        i = y * w + x;
+        gx = (s[y * w + Math.min(w - 1, x + 1)] - s[y * w + Math.max(0, x - 1)]) * 0.5;
+        gy = (s[Math.min(h - 1, y + 1) * w + x] - s[Math.max(0, y - 1) * w + x]) * 0.5;
+        j11[i] = gx * gx;
+        j12[i] = gx * gy;
+        j22[i] = gy * gy;
+      }
+    }
+    blurFloatChannel(j11, null, w, h, sigma);
+    blurFloatChannel(j12, null, w, h, sigma);
+    blurFloatChannel(j22, null, w, h, sigma);
+    for (i = 0; i < n; i++) {
+      theta = 0.5 * Math.atan2(2 * j12[i], j11[i] - j22[i]);
+      ux[i] = Math.cos(theta);
+      uy[i] = Math.sin(theta);
+      coherence[i] = getCoherence(j11[i], j12[i], j22[i]);
+    }
+    return {ux: ux, uy: uy, coherence: coherence};
+  }
+
+  // Coherence (0-1) of a blurred structure tensor [j11 j12; j12 j22]
+  // The blurs leave rounding residues on flat ground (e.g. flat water), which
+  // can be negative, so the plain ratio can be far above 1 there, and the
+  // length of the kernel of filterAlongAxis() with it.
+  function getCoherence(j11, j12, j22) {
+    var a11 = j11 > 0 ? j11 : 0, a22 = j22 > 0 ? j22 : 0;
+    var tr = a11 + a22;
+    return tr > FLAT_TRACE ? Math.min(1, Math.hypot(a11 - a22, 2 * j12) / tr) : 0;
+  }
+
+  function bilinear(a, w, h, x, y) {
+    var x0, y0, fx, fy, i;
+    if (x < 0) x = 0; else if (x > w - 1.001) x = w - 1.001;
+    if (y < 0) y = 0; else if (y > h - 1.001) y = h - 1.001;
+    if (w < 2 || h < 2) return a[Math.round(y) * w + Math.round(x)];
+    x0 = x | 0;
+    y0 = y | 0;
+    fx = x - x0;
+    fy = y - y0;
+    i = y0 * w + x0;
+    return (a[i] * (1 - fx) + a[i + 1] * fx) * (1 - fy) + (a[i + w] * (1 - fx) + a[i + w + 1] * fx) * fy;
+  }
+
+  // Box average over blocks of @f x @f pixels
+  function downsample(z, w, h, cells, f) {
+    var cw = Math.ceil(w / f), ch = Math.ceil(h / f);
+    var elev = new Float32Array(cw * ch);
+    var coarseCells = new Float64Array(ch);
+    var x, y, dx, dy, sum, count, xx, yy, rows;
+    for (y = 0; y < ch; y++) {
+      sum = 0;
+      rows = 0;
+      for (dy = 0; dy < f && y * f + dy < h; dy++) {
+        sum += cells[y * f + dy];
+        rows++;
+      }
+      coarseCells[y] = sum / rows * f;
+      for (x = 0; x < cw; x++) {
+        sum = 0;
+        count = 0;
+        for (dy = 0; dy < f; dy++) {
+          yy = y * f + dy;
+          if (yy >= h) break;
+          for (dx = 0; dx < f; dx++) {
+            xx = x * f + dx;
+            if (xx >= w) break;
+            sum += z[yy * w + xx];
+            count++;
+          }
+        }
+        elev[y * cw + x] = sum / count;
+      }
+    }
+    return {elev: elev, width: cw, height: ch, cells: coarseCells};
+  }
+
+  // Cubic B-spline (smoothing, not interpolating) upsampling by @f
+  function upsample(c, cw, ch, w, h, f) {
+    var out = new Float32Array(w * h);
+    var wx = new Float64Array(4), wy = new Float64Array(4);
+    var x, y, u, v, x0, y0, i, j, s, row;
+    for (y = 0; y < h; y++) {
+      v = (y + 0.5) / f - 0.5;
+      y0 = Math.floor(v);
+      setSplineWeights(wy, v - y0);
+      for (x = 0; x < w; x++) {
+        u = (x + 0.5) / f - 0.5;
+        x0 = Math.floor(u);
+        setSplineWeights(wx, u - x0);
+        s = 0;
+        for (j = 0; j < 4; j++) {
+          row = Math.min(ch - 1, Math.max(0, y0 - 1 + j)) * cw;
+          for (i = 0; i < 4; i++) {
+            s += wy[j] * wx[i] * c[row + Math.min(cw - 1, Math.max(0, x0 - 1 + i))];
+          }
+        }
+        out[y * w + x] = s;
+      }
+    }
+    return out;
+  }
+
+  function setSplineWeights(arr, t) {
+    var t2 = t * t, t3 = t2 * t;
+    arr[0] = (1 - t) * (1 - t) * (1 - t) / 6;
+    arr[1] = (3 * t3 - 6 * t2 + 4) / 6;
+    arr[2] = (-3 * t3 + 3 * t2 + 3 * t + 1) / 6;
+    arr[3] = t3 / 6;
+  }
+
+  // The min and max of @a in a square window of radius @r around each pixel
+  // (van Herk/Gil-Werman, so the cost doesn't grow with @r)
+  // Returns {min, max}
+  function minMaxFilter(a, w, h, r) {
+    var n = a.length;
+    var minRows = new Float32Array(n), maxRows = new Float32Array(n);
+    var min = new Float32Array(n), max = new Float32Array(n);
+    var len = Math.max(w, h);
+    var buf = {
+      src: new Float32Array(len), pre: new Float32Array(len), suf: new Float32Array(len),
+      preMax: new Float32Array(len), sufMax: new Float32Array(len)
+    };
+    var x, y;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) buf.src[x] = a[y * w + x];
+      filterLine(buf, w, r, minRows, maxRows, y * w, 1);
+    }
+    for (x = 0; x < w; x++) {
+      for (y = 0; y < h; y++) buf.src[y] = minRows[y * w + x];
+      filterLine(buf, h, r, min, null, x, w);
+      for (y = 0; y < h; y++) buf.src[y] = maxRows[y * w + x];
+      filterLine(buf, h, r, null, max, x, w);
+    }
+    return {min: min, max: max};
+  }
+
+  // Windowed min and/or max of the first @len values of @buf.src, written to
+  // @minOut and @maxOut (either may be null) at @offset + i * @stride. Prefix
+  // and suffix extremes within blocks of 2r + 1 values give any window's
+  // extreme from two lookups.
+  function filterLine(buf, len, r, minOut, maxOut, offset, stride) {
+    var src = buf.src, pre = buf.pre, suf = buf.suf, preMax = buf.preMax, sufMax = buf.sufMax;
+    var size = 2 * r + 1;
+    var i, j, lo, hi, v;
+    for (i = 0; i < len; i++) {
+      v = src[i];
+      if (i % size === 0) {
+        pre[i] = preMax[i] = v;
+      } else {
+        pre[i] = v < pre[i - 1] ? v : pre[i - 1];
+        preMax[i] = v > preMax[i - 1] ? v : preMax[i - 1];
+      }
+    }
+    for (i = len - 1; i >= 0; i--) {
+      v = src[i];
+      if (i == len - 1 || (i + 1) % size === 0) {
+        suf[i] = sufMax[i] = v;
+      } else {
+        suf[i] = v < suf[i + 1] ? v : suf[i + 1];
+        sufMax[i] = v > sufMax[i + 1] ? v : sufMax[i + 1];
+      }
+    }
+    for (i = 0; i < len; i++) {
+      lo = i - r < 0 ? 0 : i - r;
+      hi = i + r > len - 1 ? len - 1 : i + r;
+      j = offset + i * stride;
+      if ((lo / size | 0) != (hi / size | 0)) {
+        if (minOut) minOut[j] = suf[lo] < pre[hi] ? suf[lo] : pre[hi];
+        if (maxOut) maxOut[j] = sufMax[lo] > preMax[hi] ? sufMax[lo] : preMax[hi];
+      } else if (lo % size === 0) {
+        // a window cut off by an end can lie within one block
+        if (minOut) minOut[j] = pre[hi];
+        if (maxOut) maxOut[j] = preMax[hi];
+      } else {
+        if (minOut) minOut[j] = suf[lo];
+        if (maxOut) maxOut[j] = sufMax[lo];
+      }
+    }
+  }
+
+  function getSlopeTangents(z, w, h, cells) {
+    var out = new Float32Array(z.length);
+    var x, y, gx, gy, c;
+    for (y = 0; y < h; y++) {
+      c = cells[y];
+      for (x = 0; x < w; x++) {
+        gx = (z[y * w + Math.min(w - 1, x + 1)] - z[y * w + Math.max(0, x - 1)]) * 0.5 / c;
+        gy = (z[Math.min(h - 1, y + 1) * w + x] - z[Math.max(0, y - 1) * w + x]) * 0.5 / c;
+        out[y * w + x] = Math.hypot(gx, gy);
+      }
+    }
+    return out;
+  }
+
+  function getSlopeDegrees(z, w, h, cells) {
+    var out = getSlopeTangents(z, w, h, cells);
+    for (var i = 0; i < out.length; i++) out[i] = Math.atan(out[i]) * 180 / Math.PI;
+    return out;
+  }
+
+  function getRowCellSizes$1(grid) {
+    var sizes = new Float64Array(grid.height);
+    for (var y = 0; y < sizes.length; y++) {
+      sizes[y] = Math.sqrt(grid.cellWidths[y] * grid.cellHeights[y]);
+    }
+    return sizes;
+  }
+
+  // A copy of @elev with each invalid pixel given the mean of the valid pixels
+  // near it, so that the blurs don't spread nodata values
+  function fillInvalidPixels(elev, valid, w, h) {
+    var z = Float32Array.from(elev);
+    var known, sum, weight, todo, sigma, i;
+    if (!valid) return z;
+    known = new Uint8Array(z.length);
+    todo = 0;
+    for (i = 0; i < z.length; i++) {
+      if (valid[i]) known[i] = 1;
+      else todo++;
+    }
+    // normalized convolution at growing scales, until every pixel has a value
+    for (sigma = 2; todo > 0 && sigma < Math.max(w, h) * 4; sigma *= 2) {
+      sum = new Float32Array(z.length);
+      weight = new Float32Array(z.length);
+      for (i = 0; i < z.length; i++) {
+        if (known[i]) {
+          sum[i] = z[i];
+          weight[i] = 1;
+        }
+      }
+      blurFloatChannel(sum, null, w, h, sigma);
+      blurFloatChannel(weight, null, w, h, sigma);
+      for (i = 0; i < z.length; i++) {
+        if (!known[i] && weight[i] > 1e-6) {
+          z[i] = sum[i] / weight[i];
+          known[i] = 2;
+          todo--;
+        }
+      }
+    }
+    return z;
+  }
+
+  function smoothstep(v, lo, hi) {
+    var t = hi > lo ? (v - lo) / (hi - lo) : v >= hi ? 1 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return t * t * (3 - 2 * t);
+  }
+
   // The two stages of -hillshade that take nearly all of its time: smoothing
   // the terrain, and shading it. Their inputs are plain objects and typed
   // arrays, so they can run in workers (see mapshaper-hillshade-worker.mjs), on
@@ -94702,6 +95329,7 @@ ${css.join('\n')}
 
   function runHillshadeStage(task) {
     if (task.stage == 'smooth') return smoothTerrain(task.grid, task.settings);
+    if (task.stage == 'comb') return {elev: combSmoothedTerrain(task.grid, task.settings)};
     if (task.stage == 'shade') return {tones: shadeTerrain(task.grid, task.settings)};
     if (task.stage == 'fields') return computeShadingFields(task.grid, task.settings);
     if (task.stage == 'texture') return {texture: computeTextureField(task.grid, task.settings)};
@@ -94709,15 +95337,17 @@ ${css.join('\n')}
     throw new Error('Unknown hillshade stage: ' + task.stage);
   }
 
-  // @s.fps FPS options (featurePreservingSmooth() and getSlopeThresholds())
+  // @s.fps FPS options (featurePreservingSmooth() and getSlopeThresholds()), and
+  //   preBlur: radius in pixels of a blur before FPS, as in -blur (0 for none)
   // @s.refinement options of the full-resolution pass of two-level smoothing
   // @s.exaggeration
   // @s.minElevation optional; elevations were raised to it before smoothing
   // Returns {elev, thresholds}: thresholds are the per-pixel FPS thresholds of
   //   dynamic smoothing, or null
   function smoothTerrain(grid, s) {
-    var elev = grid.elev, valid = grid.valid, w = grid.width, h = grid.height;
+    var valid = grid.valid, w = grid.width, h = grid.height;
     var thresholds = null, fps = s.fps, out;
+    var elev = fps.preBlur > 0 ? blurElevations(grid.elev, valid, w, h, fps.preBlur) : grid.elev;
     if (fps.spread > 0) {
       thresholds = getSpreadThresholds(elev, valid, w, h, grid.cellWidths, grid.cellHeights,
         s.exaggeration, {
@@ -94741,11 +95371,47 @@ ${css.join('\n')}
       twoLevelSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps, s.refinement) :
       featurePreservingSmooth(elev, valid, w, h, grid.cellWidths, grid.cellHeights, s.exaggeration, fps);
     if (grid.sea) {
-      restoreSeaElevations(out, elev, grid.sea);
+      restoreSeaElevations(out, grid.elev, grid.sea);
     } else if (s.minElevation != null) {
-      restoreLowElevations(out, elev, valid, s.minElevation);
+      restoreLowElevations(out, grid.elev, valid, s.minElevation);
     }
     return {elev: out, thresholds: thresholds};
+  }
+
+  // Invalid pixels keep their values
+  function blurElevations(elev, valid, w, h, radius) {
+    var out = Float32Array.from(elev);
+    blurChannelGaussian(out, new Float32Array(out.length), valid ? Float32Array.from(valid) : null, w, h, radius / 2);
+    if (valid) {
+      for (var i = 0; i < out.length; i++) {
+        if (!valid[i]) out[i] = elev[i];
+      }
+    }
+    return out;
+  }
+
+  // The comb levels of smoothing (see mapshaper-terrain-combing.mjs)
+  // @grid.filled for a tile, see getCombInput()
+  // @s settings of smoothTerrain(), with comb: {scale}
+  function combSmoothedTerrain(grid, s) {
+    var out = combTerrain(grid, s.comb.scale);
+    if (grid.sea) {
+      restoreSeaElevations(out, grid.elev, grid.sea);
+    } else if (s.minElevation != null) {
+      restoreLowElevations(out, grid.elev, grid.valid, s.minElevation);
+    }
+    return out;
+  }
+
+  // The grid of combSmoothedTerrain(), with the elevations it starts from,
+  // which have to be computed on the whole grid, to be copied into tiles
+  function getCombInput(grid) {
+    return Object.assign({}, grid, {filled: getFilledElevations(grid)});
+  }
+
+  // Reach of combSmoothedTerrain(), and the alignment of its tiles
+  function getCombTiling(s) {
+    return {reach: getCombReach(s.comb.scale) + REACH_MARGIN, align: getCombAlignment(s.comb.scale)};
   }
 
   // Smoothing spreads land into a flattened sea, which would shade it
@@ -94763,7 +95429,7 @@ ${css.join('\n')}
     } else if (fps.minThreshold > 0) {
       reach += getSlopeThresholdReach(fps.slopeRadius);
     }
-    return reach + REACH_MARGIN;
+    return reach + getGaussianBlurReach(fps.preBlur / 2) + REACH_MARGIN;
   }
 
   // @s.lights, @s.azimuth, @s.exaggeration, @s.lowRelief, @s.ambient
@@ -94934,11 +95600,14 @@ ${css.join('\n')}
   var HillshadeStages = /*#__PURE__*/Object.freeze({
     __proto__: null,
     REACH_MARGIN: REACH_MARGIN,
+    combSmoothedTerrain: combSmoothedTerrain,
     combineShadingFields: combineShadingFields,
     computeShadeField: computeShadeField,
     computeShadingFields: computeShadingFields,
     computeShadowField: computeShadowField,
     computeTextureField: computeTextureField,
+    getCombInput: getCombInput,
+    getCombTiling: getCombTiling,
     getShadingReach: getShadingReach,
     getSmoothingReach: getSmoothingReach,
     getTextureReach: getTextureReach,
@@ -94957,8 +95626,8 @@ ${css.join('\n')}
   // margins included, is smallest; the slowest tile sets the running time. Of
   // layouts with equal largest tiles, the one with fewer tiles wins.
   // @reach width of the margins, in pixels; Infinity gives a single tile
-  // @align if true, tiles start on even rows and columns, for processing that
-  //   works on 2x2 blocks
+  // @align tiles start on rows and columns that are multiples of this, for
+  //   processing that works on blocks of pixels; true for 2
   function getTileLayout(width, height, maxTiles, reach, align) {
     var best = null, bestArea = Infinity;
     var nx, ny, tiles, area;
@@ -94996,14 +95665,19 @@ ${css.join('\n')}
 
   function getMarginStart(start, reach, align) {
     var a = Math.max(0, start - reach);
-    return align ? a - a % 2 : a;
+    return a - a % getAlignStep(align);
+  }
+
+  function getAlignStep(align) {
+    return align === true ? 2 : align > 1 ? align : 1;
   }
 
   // Splits 0 to @len into up to @n ranges of equal size (except the last)
   function splitRange(len, n, align) {
+    var step = getAlignStep(align);
     var size = Math.ceil(len / n);
     var ranges = [];
-    if (align) size += size % 2;
+    if (size % step > 0) size += step - size % step;
     for (var a = 0; a < len; a += size) {
       ranges.push([a, Math.min(len, a + size)]);
     }
@@ -95066,11 +95740,10 @@ ${css.join('\n')}
       var result;
       try {
         result = handler(msg.request);
+        p.post({id: msg.id, result: result}, getTransferList(result));
       } catch (e) {
         p.post({id: msg.id, error: e && e.message || String(e)});
-        return;
       }
-      p.post({id: msg.id, result: result}, getTransferList(result));
     });
   }
 
@@ -95230,6 +95903,9 @@ ${css.join('\n')}
           e.preventDefault();
           onError(new Error(e.message || 'Unable to run ' + scriptName));
         };
+        w.onmessageerror = function() {
+          onError(new Error('Unreadable message from ' + scriptName));
+        };
       },
       terminate: function() { w.terminate(); }
     };
@@ -95245,6 +95921,9 @@ ${css.join('\n')}
       listen: function(onMessage, onError) {
         w.on('message', onMessage);
         w.on('error', onError);
+        w.on('messageerror', function() {
+          onError(new Error('Unreadable message from ' + scriptName));
+        });
         w.on('exit', function(code) {
           if (code !== 0) onError(new Error('Worker stopped with exit code ' + code));
         });
@@ -95290,8 +95969,7 @@ ${css.join('\n')}
   //   FPS thresholds, or null; workers is the number of workers used
   async function runHillshadeStages(grid, smoothing, shading, opts) {
     var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
-    var smoothTiles = smoothing ?
-      getTileLayout(grid.width, grid.height, maxWorkers, getSmoothingReach(smoothing), true) : [];
+    var smoothTiles = getSmoothingTiles(grid, smoothing, maxWorkers);
     var textureTiles = getTextureTiles(grid, shading, maxWorkers);
     var shadeTiles = getTileLayout(grid.width, grid.height, maxWorkers,
       getShadingReach(Object.assign({}, shading, {texture: 0})), false);
@@ -95302,8 +95980,7 @@ ${css.join('\n')}
     resume();
     try {
       if (smoothing) {
-        smoothed = await runStage(pool, 'smooth', grid, smoothing, smoothTiles, ['elev', 'thresholds']);
-        resume();
+        smoothed = await runSmoothingStages(pool, grid, smoothing, smoothTiles, resume);
         grid = Object.assign({}, grid, {elev: smoothed.elev});
         thresholds = smoothed.thresholds;
       }
@@ -95342,18 +96019,39 @@ ${css.join('\n')}
   // Returns {elev, thresholds, workers}
   async function runSmoothingStage(grid, smoothing, opts) {
     var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
-    var tiles = getTileLayout(grid.width, grid.height, maxWorkers, getSmoothingReach(smoothing), true);
-    var pool = maxWorkers > 0 ? await getWorkerPool(opts, tiles.length) : null;
+    var tiles = getSmoothingTiles(grid, smoothing, maxWorkers);
+    var pool = maxWorkers > 0 ? await getWorkerPool(opts, Math.max(1, tiles.length)) : null;
     var resume = opts.resume || function() {};
     var smoothed;
     resume();
     try {
-      smoothed = await runStage(pool, 'smooth', grid, smoothing, tiles, ['elev', 'thresholds']);
-      resume();
+      smoothed = await runSmoothingStages(pool, grid, smoothing, tiles, resume);
     } finally {
       releaseWorkerPool(opts, pool);
     }
     return {elev: smoothed.elev, thresholds: smoothed.thresholds, workers: pool ? pool.size : 0};
+  }
+
+  // FPS, or, for a comb level, combing, on tiles
+  // Returns {elev, thresholds}
+  async function runSmoothingStages(pool, grid, smoothing, tiles, resume) {
+    var smoothed = smoothing.comb ?
+      {elev: (await runStage(pool, 'comb', getCombInput(grid), smoothing, tiles, ['elev'])).elev, thresholds: null} :
+      await runStage(pool, 'smooth', grid, smoothing, tiles, ['elev', 'thresholds']);
+    resume();
+    return smoothed;
+  }
+
+  // Combing reaches much farther than FPS (hundreds of pixels at h4), but the
+  // layout falls back to fewer tiles, or one, where margins cost too much
+  function getSmoothingTiles(grid, smoothing, maxWorkers) {
+    var tiling;
+    if (!smoothing) return [];
+    if (smoothing.comb) {
+      tiling = getCombTiling(smoothing);
+      return getTileLayout(grid.width, grid.height, maxWorkers, tiling.reach, tiling.align);
+    }
+    return getTileLayout(grid.width, grid.height, maxWorkers, getSmoothingReach(smoothing), true);
   }
 
   // Computes the fields that shading combines (see computeShadingFields()), for
@@ -95468,6 +96166,7 @@ ${css.join('\n')}
       valid: grid.valid ? copyTile$1(grid.valid, grid.width, tile) : null,
       sea: grid.sea ? copyTile$1(grid.sea, grid.width, tile) : null,
       texture: grid.texture ? copyTile$1(grid.texture, grid.width, tile) : null,
+      filled: grid.filled ? copyTile$1(grid.filled, grid.width, tile) : null,
       shadow: grid.shadow ? copyTile$1(grid.shadow, grid.width, tile) : null,
       width: tile.xb - tile.xa,
       height: tile.yb - tile.ya,
@@ -95490,17 +96189,22 @@ ${css.join('\n')}
   // Smoothing levels of -smooth-terrain and -hillshade smoothing=, and the FPS
   // options of -smooth-terrain that override them.
 
-  // Smoothing levels 1-4. Each uses dynamic smoothing: the FPS threshold rises
-  // from DEFAULT_FPS_MIN_THRESHOLD in flat terrain to the preset's threshold on
-  // steep slopes, by slopeFactor degrees per degree of mean slope. More passes
-  // don't generalize much more: beyond three or four, FPS facets slopes instead
-  // of removing small landforms.
+  // Smoothing levels 1-3 use feature-preserving smoothing (FPS). Each uses
+  // dynamic smoothing: the FPS threshold rises from DEFAULT_FPS_MIN_THRESHOLD in
+  // flat terrain to the preset's threshold on steep slopes, by slopeFactor
+  // degrees per degree of mean slope. More passes don't generalize much more:
+  // beyond three or four, FPS facets slopes instead of removing small
+  // landforms. preBlur is the radius in pixels (as in -blur) of a blur before
+  // FPS, which removes small detail that FPS would otherwise turn into facets.
   var FPS_PRESETS = {
     1: {rounds: 1, threshold: 10, radius: 3, levels: 1, slopeFactor: 0.6},
-    2: {rounds: 2, threshold: 15, radius: 4, levels: 1, slopeFactor: 1},
-    3: {rounds: 3, threshold: 20, radius: 6, levels: 1, slopeFactor: 1.4},
-    4: {rounds: 3, threshold: 25, radius: 8, levels: 1, slopeFactor: 1.9}
+    2: {rounds: 2, threshold: 15, radius: 5, levels: 1, slopeFactor: 1},
+    3: {rounds: 2, threshold: 20, radius: 7, levels: 1, slopeFactor: 1.3, preBlur: 2.5}
   };
+  // Levels 4-7 generalize more, by combing (see mapshaper-terrain-combing.mjs),
+  // at these scales
+  var COMB_SCALES = {4: 0.35, 5: 0.5, 6: 0.7, 7: 1};
+  var MAX_LEVEL = 7;
   // default level of -smooth-terrain; -hillshade doesn't smooth unless
   // smoothing= is given
   var DEFAULT_SMOOTHING = 1;
@@ -95514,15 +96218,19 @@ ${css.join('\n')}
   // spread-based dynamic smoothing (fps-spread=)
   var DEFAULT_FPS_SPREAD_RADIUS = 3;
 
-  // @str a level from 0 (off) to 4, or off; @min the lowest level allowed
+  // @str a level from 0 (off) to MAX_LEVEL, or off; @min the lowest level allowed
   // Returns a number, or the default level if @str is null
   function parseSmoothingLevel(str, optionName, min) {
     var s = str == null ? String(DEFAULT_SMOOTHING) : String(str).toLowerCase();
-    if (s == 'off' && min === 0) s = '0';
-    if (!/^[0-4]$/.test(s) || Number(s) < min) {
-      stop$1(optionName + ' should be a level from ' + (min === 0 ? '0 (off)' : min) + ' to 4');
+    var level = s == 'off' && min === 0 ? 0 : /^\d$/.test(s) ? Number(s) : -1;
+    if (!(level >= min && level <= MAX_LEVEL)) {
+      stop$1(optionName + ' should be a level from ' + (min === 0 ? '0 (off)' : min) + ' to ' + MAX_LEVEL);
     }
-    return Number(s);
+    return level;
+  }
+
+  function isCombLevel(level) {
+    return level in COMB_SCALES;
   }
 
   // Settings for smoothTerrain(), or null for no smoothing
@@ -95533,10 +96241,13 @@ ${css.join('\n')}
   // @opts FPS options of -smooth-terrain, or {}
   // @metersPerPixel median ground size of a pixel
   // @minElevation: min-elevation= in meters, or null
+  // A comb level has comb: {scale}, and fps: null
   function getSmoothingSettings(level, opts, metersPerPixel, minElevation) {
+    var comb = isCombLevel(level);
     if (level === 0) return null;
     return {
-      fps: getFpsOptions(level, opts),
+      fps: comb ? null : getFpsOptions(level, opts),
+      comb: comb ? {scale: COMB_SCALES[level]} : null,
       refinement: FPS_REFINEMENT,
       exaggeration: getAutoExaggeration(metersPerPixel),
       minElevation: minElevation
@@ -95544,13 +96255,17 @@ ${css.join('\n')}
   }
 
   // The settings used, as recorded in the derivation of the output of
-  // -smooth-terrain (see formatSmoothingSettings())
+  // -smooth-terrain (see formatSmoothingSettings()); the comb levels have no
+  // options besides the level
   function getSmoothingParams(level, opts) {
-    var fps = getFpsOptions(level, opts);
-    var dynamic = fps.minThreshold > 0;
+    var fps, dynamic;
+    if (isCombLevel(level)) return {level: level};
+    fps = getFpsOptions(level, opts);
+    dynamic = fps.minThreshold > 0;
     return {
       level: level,
       fps_levels: fps.levels,
+      fps_pre_blur: opts.fps_pre_blur != null || FPS_PRESETS[level].preBlur > 0 ? fps.preBlur : null,
       fps_passes: fps.rounds,
       fps_radius: fps.radius,
       fps_threshold: fps.threshold,
@@ -95576,7 +96291,13 @@ ${css.join('\n')}
     }).join(' ');
   }
 
-  function validateFpsOptions(opts) {
+  function validateFpsOptions(opts, level) {
+    var fpsOpts = Object.keys(opts).filter(function(key) {
+      return /^fps_/.test(key) || key == 'maximum_change';
+    });
+    if (isCombLevel(level) && fpsOpts.length > 0) {
+      stop$1(fpsOpts[0].replace(/_/g, '-') + '= applies to smoothing levels 1-3');
+    }
     if (opts.fps_threshold != null && !(opts.fps_threshold > 0 && opts.fps_threshold < 90)) {
       stop$1('fps-threshold= should be an angle between 0 and 90 degrees');
     }
@@ -95597,6 +96318,9 @@ ${css.join('\n')}
     }
     if (opts.fps_radius != null && !(opts.fps_radius >= 1 && opts.fps_radius <= 20)) {
       stop$1('fps-radius= should be from 1 to 20 pixels');
+    }
+    if (opts.fps_pre_blur != null && !(opts.fps_pre_blur >= 0 && opts.fps_pre_blur <= 20)) {
+      stop$1('fps-pre-blur= should be from 0 to 20 pixels');
     }
     if (opts.maximum_change != null && !(opts.maximum_change > 0)) {
       stop$1('maximum-change= should be a positive number');
@@ -95642,6 +96366,7 @@ ${css.join('\n')}
       stop$1('fps-blend= applies to two-level smoothing (fps-levels=2)');
     }
     return {
+      preBlur: opts.fps_pre_blur >= 0 ? opts.fps_pre_blur : preset.preBlur || 0,
       rounds: opts.fps_passes || preset.rounds,
       radius: opts.fps_radius || preset.radius,
       threshold: threshold,
@@ -111037,7 +111762,7 @@ ${css.join('\n')}
     validateTerrainGrid(lyr.raster, grid);
     band = getRasterGridBandIndex(grid, opts.band);
     level = parseSmoothingLevel(opts.level, 'The smoothing level', 1);
-    validateFpsOptions(opts);
+    validateFpsOptions(opts, level);
     if (opts.workers != null && !(opts.workers >= 0 && opts.workers <= 64)) {
       stop$1('workers= should be from 0 to 64');
     }
@@ -119152,7 +119877,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.21";
+  var version = "0.8.22";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
