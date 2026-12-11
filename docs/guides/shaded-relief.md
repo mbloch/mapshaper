@@ -108,7 +108,7 @@ The hillshade's tones run from a **Shadow** color through a **Base** color, whic
 
 #### Terrain
 
-- **Smoothing** (Off, 1-7) removes noisy detail while retaining major landforms. Smoothing changes only the hillshade; to smooth elevations for other uses, like contours or tints, use the [`-smooth-terrain`](/docs/reference.html#-smooth-terrain) or [`-blur`](/docs/reference.html#-blur) console command. The figure below shows the difference between no smoothing and smoothing level 3.
+- **Smoothing** (Off, 1-7) removes noisy detail while retaining major landforms. Smoothing changes only the hillshade; to smooth elevations for other uses, like contours or tints, use the [`-smooth-terrain`](/docs/reference.html#-smooth-terrain) or [`-blur`](/docs/reference.html#-blur) console command. The figure below shows the difference between no smoothing and smoothing level 6.
 - **Exaggeration** adjusts the vertical scale of the terrain. The slider is centered on an automatic value based on the scale of the map (small-scale maps get more exaggeration).
 
 ![Glaciated mountains in the Chugach range of Alaska.](/docs/images/shaded-relief-smoothing-compare.jpg)

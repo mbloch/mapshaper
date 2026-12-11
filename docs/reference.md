@@ -361,7 +361,7 @@ HTML output of several frames of different widths is one file that shows one fra
 
 `pixel-ratio=` (HTML/PNG/JPEG) Resolution of the map image, in image pixels per CSS pixel. The default is `2`, for sharp images on high-density displays.
 
-`native-res` (PNG/JPEG) Size the image to match the pixels of the raster layers in the output, so that rasters are written without resampling: each image pixel covers one cell of the finest raster grid, and the default margin is `0` and the default `pixel-ratio=` is `1`. Use `pixel-ratio=` to enlarge the image by a fixed factor. This option requires a raster layer, can't be used with a map frame, and can't be combined with `width=`, `height=`, `max-height=`, `pixels=` or `svg-scale=`.
+`native-res` (PNG/JPEG) Size the image to match the pixels of the raster layers in the output, with no resampling. Use `pixel-ratio=` to enlarge the image by a fixed factor. This option requires a raster layer, can't be used with a map frame, and can't be combined with `width=`, `height=`, `max-height=`, `pixels=` or `svg-scale=`.
 
 `fit-extent=<layer id>` (SVG) Use a layer (typically a layer containing a single rectangle) to set the extent of the map. Paths that overflow this extent are retained in the SVG output.
 
