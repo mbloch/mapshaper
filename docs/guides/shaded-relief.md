@@ -92,6 +92,10 @@ This guide shows hillshade creation and blending as separate steps first.
 Note: the hillshade panel makes opaque hillshades. To make a transparent hillshade, with translucent shadows and highlights, you'll have to use the [`-hillshade`](/docs/reference.html#-hillshade) console command without the `opaque` flag.
 
 
+#### Blend with
+
+The **Blend with** menu is set to **None** by default, which makes a plain hillshade. Choose a layer containing imagery, a hypsometric tint or styled polygons to combine hillshade creation and blending in one step. See [create a hillshade and blend it at the same time](#create-a-hillshade-and-blend-it-at-the-same-time).
+
 #### Light
 
 - **Azimuth** is the direction of the main light source, in degrees clockwise from north. The default of 315° (northwest) lights the map from the upper left, which is the usual convention.

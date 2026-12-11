@@ -1,3 +1,7 @@
+v0.8.22
+* Extended maximum smoothing from 4 to 7. Levels 4–7 use a new method that smooths along the slope direction, removing small detail while keeping the ridges and gullies of mountainous terrain.
+* Fixed speckle artifacts along cliff edges in some smoothed hillshades.
+
 v0.8.21
 * [web] Improved Windows support in the full font list: Windows' CJK extension fonts (e.g. SimSun-ExtB) are left out, and fonts for Yi, Mongolian and a few other scripts show a sample.
 
