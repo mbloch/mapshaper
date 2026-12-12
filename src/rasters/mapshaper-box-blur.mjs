@@ -113,7 +113,7 @@ export function blurChannel(channel, tmp, weights, width, height, boxes) {
 // Separable convolution, in place. Like the box passes, it repeats edge pixels
 // past the edges and, with weights, gives each pixel the weighted mean of its
 // valid neighbors.
-function kernelBlur(channel, tmp, weights, width, height, kernel) {
+export function kernelBlur(channel, tmp, weights, width, height, kernel) {
   if (weights) {
     kernelBlurHorizontalWeighted(channel, tmp, weights, width, height, kernel);
     kernelBlurVerticalWeighted(tmp, channel, weights, width, height, kernel);

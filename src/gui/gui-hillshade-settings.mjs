@@ -41,6 +41,15 @@ export var HILLSHADE_SMOOTHING_LEVELS = [
   {value: 7, label: '7'}
 ];
 
+export var HILLSHADE_RIDGE_LEVELS = [6, 7].map(function(level) {
+  return {value: level + '-ridge', label: level + 'R', base: level};
+});
+
+export var HILLSHADE_LANDFORM_LEVELS = [
+  {value: '7-wide', label: '7W', base: 7},
+  {value: '7-select', label: '7S', base: 7}
+];
+
 export var HILLSHADE_SEA_OPTIONS = [
   {value: 'shade', label: 'Shade'},
   {value: 'flatten', label: 'Flatten'},
@@ -112,7 +121,7 @@ export function getDefaultHillshadeSettings() {
 // The settings of a saved style (see gui-saved-settings.mjs), which can come
 // from a session made anywhere and go into commands: each is kept only if it
 // is a value the panel could have given it, otherwise it is the default
-export function readSavedHillshadeSettings(obj) {
+export function readSavedHillshadeSettings(obj, smoothingTesting) {
   var settings = getDefaultHillshadeSettings();
   var typed = obj && obj.typed_colors;
   if (!obj || typeof obj != 'object') return settings;
@@ -128,6 +137,12 @@ export function readSavedHillshadeSettings(obj) {
       settings[pair[0]] = obj[pair[0]];
     }
   });
+  // Outside the trial, use its numbered counterpart so a saved style never
+  // selects smoothing that the panel can't show.
+  var trial = HILLSHADE_RIDGE_LEVELS.concat(HILLSHADE_LANDFORM_LEVELS).find(function(o) {
+    return o.value === obj.smoothing;
+  });
+  if (trial) settings.smoothing = smoothingTesting ? trial.value : trial.base;
   HILLSHADE_COLOR_ROWS.forEach(function(o) {
     var hex = readHexColor(obj[o.name]);
     if (hex || o.derived && obj[o.name] === null) settings[o.name] = hex;

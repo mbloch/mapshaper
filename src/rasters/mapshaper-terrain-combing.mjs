@@ -1,5 +1,6 @@
-import { blurFloatChannel, getBlurReach } from './mapshaper-box-blur';
+import { blurFloatChannel, getBlurReach, kernelBlur } from './mapshaper-box-blur';
 import { featurePreservingSmooth, getFpsReach } from './mapshaper-terrain-smoothing';
+import { getLandformReach, restoreSelectedLandforms } from './mapshaper-terrain-landforms';
 
 // "Combing": the generalization of the smoothing levels above the FPS levels,
 // which keeps the ribs and gullies running down mountain slopes, as manual
@@ -62,18 +63,25 @@ var WEIGHT_SIGMA = 8;
 // fall lines have no direction
 var FLAT_TRACE = 1e-6;
 
+// Narrow-crest trial (distances at level 7). The narrow kernel has the same
+// along-crest variance as the wide one, so it doesn't restore along-crest noise.
+var RIDGE_GUIDE = 2.5, RIDGE_FLANK = 8;
+var RIDGE_WIDE = 4.3, RIDGE_NARROW = 2, RIDGE_MIX = 0.75;
+
 // @grid {elev, valid, sea, width, height, cellWidths, cellHeights}
-// @scale multiplies every distance (0-1)
+// @scale multiplies every distance (up to 1 for numbered levels; 2 for the wide control)
 // Returns Float32Array of elevations; invalid pixels keep their values
 // @grid.filled optional, from getFilledElevations() on the whole grid, for a
 //   tile; the fill reaches any distance
-export function combTerrain(grid, scale) {
+export function combTerrain(grid, scale, narrowRidges, selectFeatures) {
   var w = grid.width, h = grid.height;
   var p = getCombParams(scale);
   var z = grid.filled ? Float32Array.from(grid.filled) : fillInvalidPixels(grid.elev, grid.valid, w, h);
   var cells = getRowCellSizes(grid);
   var S = getStructureSurface(z, w, h, cells, p);
   var out = comb(z, S, w, h, cells, scale);
+  if (narrowRidges) refineRidges(z, out, grid, scale);
+  if (selectFeatures) restoreSelectedLandforms(z, out, w, h);
   if (grid.valid) {
     for (var i = 0; i < out.length; i++) {
       if (!grid.valid[i]) out[i] = grid.elev[i];
@@ -90,7 +98,7 @@ export function getFilledElevations(grid) {
 
 // How far, in pixels, the result of combTerrain() at a pixel depends on the
 // elevations around it (for tiling)
-export function getCombReach(scale) {
+export function getCombReach(scale, narrowRidges, selectFeatures) {
   var p = getCombParams(scale), s = scale;
   // the B-spline reaches 2 coarse pixels, a coarse pixel spans one more, and
   // a tile's last block can be partial
@@ -101,8 +109,13 @@ export function getCombReach(scale) {
   var weights = Math.max(detail + 1 + getBlurReach(ACROSS_SIGMA * s), axis) + getBlurReach(WEIGHT_SIGMA * s);
   var combed = Math.max(detail + Math.ceil(COMB_LENGTH * s) + 1, axis, weights,
     getBlurReach(NEUTRAL_SIGMA * s), structure) + getBlurReach(POST_SIGMA * s);
-  return Math.max(combed + getBlurReach(BROAD_SIGMA * s), weights,
+  var reach = Math.max(combed + getBlurReach(BROAD_SIGMA * s), weights,
     structure + 1 + getBlurReach(GAIN_SLOPE_SIGMA * s));
+  // Guide blur, gradient, flank probe (including interpolation) or second
+  // derivative, then the blur of the weights. The raw input kernels are shorter.
+  if (narrowRidges) reach += 2 * ridgeBlurRadius(RIDGE_GUIDE * s) + 2 + Math.ceil(RIDGE_FLANK * s);
+  // The wide grid is already aligned to 8, including the 4-pixel selection grid.
+  return selectFeatures ? getLandformReach(reach) : reach;
 }
 
 // Tiles of combTerrain() must start on the coarse grid
@@ -146,6 +159,95 @@ function comb(z, S, w, h, cells, scale) {
     out[i] = S[i] + broad[i] + gain * (combed[i] - broad[i]);
   }
   return out;
+}
+
+// Use the original DEM to narrow the blur across a crest, without inventing
+// a higher peak by extrapolating its two faces. Find the cross-ridge axis
+// on the generalized surface, so discarded bumps don't guide the filter.
+function refineRidges(raw, out, grid, scale) {
+  var w = grid.width, h = grid.height, n = out.length;
+  var guide = out.slice(), tmp = new Float32Array(n);
+  var gx = new Float32Array(n), gy = new Float32Array(n);
+  var ux = new Float32Array(n), uy = new Float32Array(n);
+  var probe = RIDGE_FLANK * scale, active = false;
+  var x, y, i, a, b, d, trace, gap, k, j, theta, u, v, left, right, weaker, run;
+  var guideKernel = ridgeKernel(RIDGE_GUIDE * scale);
+  kernelBlur(guide, tmp, null, w, h, guideKernel);
+  for (y = 0, i = 0; y < h; y++) {
+    for (x = 0; x < w; x++, i++) {
+      gx[i] = sobel(guide, w, h, x, y, false);
+      gy[i] = sobel(guide, w, h, x, y, true);
+    }
+  }
+  var weight = guide; // no longer need its elevations
+  for (y = 0, i = 0; y < h; y++) {
+    for (x = 0; x < w; x++, i++) {
+      a = sobel(gx, w, h, x, y, false);
+      b = sobel(gx, w, h, x, y, true);
+      d = sobel(gy, w, h, x, y, true);
+      // Eigenvalues of the elevation Hessian; u,v point across the crest
+      // (direction of greatest convexity), regardless of the fall line.
+      theta = 0.5 * Math.atan2(2 * b, a - d) + Math.PI / 2;
+      u = ux[i] = Math.cos(theta);
+      v = uy[i] = Math.sin(theta);
+      trace = a + d;
+      gap = Math.hypot(a - d, 2 * b);
+      k = (trace - gap) / 2;
+      j = (trace + gap) / 2;
+      weight[i] = 0;
+      if (k >= 0 || Math.abs(j) >= -k * 0.85) continue; // valleys, domes, junctions
+      left = u * bilinear(gx, w, h, x - probe*u, y - probe*v) + v * bilinear(gy, w, h, x - probe*u, y - probe*v);
+      right = -u * bilinear(gx, w, h, x + probe*u, y + probe*v) - v * bilinear(gy, w, h, x + probe*u, y + probe*v);
+      weaker = Math.min(left, right);
+      run = Math.hypot(u * grid.cellWidths[y], v * grid.cellHeights[y]);
+      if (!(weaker > 0.07 * run)) continue; // require two descending faces, unlike a cliff rim
+      weight[i] = smoothstep(weaker / run, 0.07, 0.27) * smoothstep(weaker / Math.max(left, right), 0.08, 0.33) *
+        smoothstep(1 - Math.abs(j / k), 0.15, 0.70);
+      if (weight[i] > 0) active = true;
+    }
+  }
+  if (!active) return;
+  kernelBlur(weight, tmp, null, w, h, guideKernel);
+  var narrow = gx, wide = gy;
+  narrow.set(raw);
+  wide.set(raw);
+  kernelBlur(narrow, tmp, null, w, h, ridgeKernel(RIDGE_NARROW * scale));
+  kernelBlur(wide, tmp, null, w, h, ridgeKernel(RIDGE_WIDE * scale));
+  // Sample the remaining along-crest blur at two-pixel intervals (scaled).
+  var alongSigma = Math.sqrt(RIDGE_WIDE * RIDGE_WIDE - RIDGE_NARROW * RIDGE_NARROW);
+  var taps = [1], norm = 1;
+  for (var t = 1; t <= 5; t++) {
+    taps[t] = Math.exp(-0.5 * (2 * t / alongSigma) ** 2);
+    norm += 2 * taps[t];
+  }
+  for (y = 0, i = 0; y < h; y++) {
+    for (x = 0; x < w; x++, i++) {
+      if (!weight[i]) continue;
+      var dx = -uy[i] * 2 * scale, dy = ux[i] * 2 * scale, sum = narrow[i];
+      for (t = 1; t < taps.length; t++) {
+        sum += taps[t] * (bilinear(narrow, w, h, x+t*dx, y+t*dy) + bilinear(narrow, w, h, x-t*dx, y-t*dy));
+      }
+      out[i] += RIDGE_MIX * weight[i] * (sum / norm - wide[i]);
+    }
+  }
+}
+
+function ridgeBlurRadius(sigma) { return Math.round(4 * sigma); }
+
+function ridgeKernel(sigma) {
+  var taps = [1], norm = 1;
+  for (var i = 1; i <= ridgeBlurRadius(sigma); i++) {
+    taps[i] = Math.exp(-0.5 * (i / sigma) ** 2);
+    norm += 2 * taps[i];
+  }
+  return taps.map(function(v) { return v / norm; });
+}
+
+function sobel(z, w, h, x, y, vertical) {
+  var l = Math.max(0, x-1), r = Math.min(w-1, x+1);
+  var t = Math.max(0, y-1)*w, b = Math.min(h-1, y+1)*w, m = y*w;
+  return vertical ? ((z[b+l] - z[t+l]) + 2*(z[b+x] - z[t+x]) + (z[b+r] - z[t+r])) * 0.125 :
+    ((z[t+r] - z[t+l]) + 2*(z[m+r] - z[m+l]) + (z[b+r] - z[b+l])) * 0.125;
 }
 
 // Weights of combing (0-1): high where the fall lines have a clear direction

@@ -19,6 +19,13 @@ var FPS_PRESETS = {
 // Levels 4-7 generalize more, by combing (see mapshaper-terrain-combing.mjs),
 // at these scales
 var COMB_SCALES = {4: 0.35, 5: 0.5, 6: 0.7, 7: 1};
+// URL-gated panel trials still need portable names for command replay.
+var TRIAL_COMB_PRESETS = {
+  '6-ridge': {scale: COMB_SCALES[6], narrowRidges: true},
+  '7-ridge': {scale: COMB_SCALES[7], narrowRidges: true},
+  '7-wide': {scale: 2, narrowRidges: true},
+  '7-select': {scale: 2, narrowRidges: true, selectFeatures: true}
+};
 var MAX_LEVEL = 7;
 // default level of -smooth-terrain; -hillshade doesn't smooth unless
 // smoothing= is given
@@ -34,9 +41,10 @@ var DEFAULT_FPS_BLEND = [5, 15];
 var DEFAULT_FPS_SPREAD_RADIUS = 3;
 
 // @str a level from 0 (off) to MAX_LEVEL, or off; @min the lowest level allowed
-// Returns a number, or the default level if @str is null
+// Returns a number or a trial name, or the default level if @str is null
 export function parseSmoothingLevel(str, optionName, min) {
   var s = str == null ? String(DEFAULT_SMOOTHING) : String(str).toLowerCase();
+  if (Object.hasOwn(TRIAL_COMB_PRESETS, s)) return s;
   var level = s == 'off' && min === 0 ? 0 : /^\d$/.test(s) ? Number(s) : -1;
   if (!(level >= min && level <= MAX_LEVEL)) {
     stop(optionName + ' should be a level from ' + (min === 0 ? '0 (off)' : min) + ' to ' + MAX_LEVEL);
@@ -45,7 +53,7 @@ export function parseSmoothingLevel(str, optionName, min) {
 }
 
 function isCombLevel(level) {
-  return level in COMB_SCALES;
+  return Object.hasOwn(COMB_SCALES, level) || Object.hasOwn(TRIAL_COMB_PRESETS, level);
 }
 
 // Settings for smoothTerrain(), or null for no smoothing
@@ -56,13 +64,14 @@ function isCombLevel(level) {
 // @opts FPS options of -smooth-terrain, or {}
 // @metersPerPixel median ground size of a pixel
 // @minElevation: min-elevation= in meters, or null
-// A comb level has comb: {scale}, and fps: null
+// A comb level has comb: {scale, ...trial options}, and fps: null
 export function getSmoothingSettings(level, opts, metersPerPixel, minElevation) {
-  var comb = isCombLevel(level);
+  var comb = Object.hasOwn(TRIAL_COMB_PRESETS, level) ? Object.assign({}, TRIAL_COMB_PRESETS[level]) :
+    Object.hasOwn(COMB_SCALES, level) ? {scale: COMB_SCALES[level]} : null;
   if (level === 0) return null;
   return {
     fps: comb ? null : getFpsOptions(level, opts),
-    comb: comb ? {scale: COMB_SCALES[level]} : null,
+    comb: comb,
     refinement: FPS_REFINEMENT,
     exaggeration: getAutoExaggeration(metersPerPixel),
     minElevation: minElevation

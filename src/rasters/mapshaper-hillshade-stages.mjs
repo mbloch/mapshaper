@@ -121,7 +121,7 @@ function blurElevations(elev, valid, w, h, radius) {
 // @grid.filled for a tile, see getCombInput()
 // @s settings of smoothTerrain(), with comb: {scale}
 export function combSmoothedTerrain(grid, s) {
-  var out = combTerrain(grid, s.comb.scale);
+  var out = combTerrain(grid, s.comb.scale, s.comb.narrowRidges, s.comb.selectFeatures);
   if (grid.sea) {
     restoreSeaElevations(out, grid.elev, grid.sea);
   } else if (s.minElevation != null) {
@@ -138,7 +138,8 @@ export function getCombInput(grid) {
 
 // Reach of combSmoothedTerrain(), and the alignment of its tiles
 export function getCombTiling(s) {
-  return {reach: getCombReach(s.comb.scale) + REACH_MARGIN, align: getCombAlignment(s.comb.scale)};
+  var c = s.comb;
+  return {reach: getCombReach(c.scale, c.narrowRidges, c.selectFeatures) + REACH_MARGIN, align: getCombAlignment(c.scale)};
 }
 
 // Smoothing spreads land into a flattened sea, which would shade it
