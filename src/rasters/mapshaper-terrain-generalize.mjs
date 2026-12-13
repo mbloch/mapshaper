@@ -38,11 +38,19 @@ function keepInvalidPixels(out, grid) {
 // slopes planar (facets); detail: the share of the detail it removed (z -
 // base), combed at @opts.scale, that is added back, which restores the ribs
 // and gullies of the slopes
+// The base keeps the input's values at invalid pixels (e.g. nodata), so they
+// take the filled elevations, with no detail.
 function textureTerrain(grid, opts) {
   var st = getCombBasis(grid);
   var base = Float32Array.from(opts.base);
-  var combed = combAroundStructure(st.z, base, grid.width, grid.height, st.cells, opts.scale);
-  for (var i = 0; i < base.length; i++) base[i] += opts.detail * (combed[i] - base[i]);
+  var combed, i;
+  if (grid.valid) {
+    for (i = 0; i < base.length; i++) {
+      if (!grid.valid[i]) base[i] = st.z[i];
+    }
+  }
+  combed = combAroundStructure(st.z, base, grid.width, grid.height, st.cells, opts.scale);
+  for (i = 0; i < base.length; i++) base[i] += opts.detail * (combed[i] - base[i]);
   return base;
 }
 

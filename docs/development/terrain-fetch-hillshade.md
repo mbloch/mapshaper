@@ -467,21 +467,26 @@ same pattern as other mapshaper commands.
   `Exaggeration: 4.25 (automatic)`; `-info` shows the pixel size). Smoothing
   always uses the automatic value, so `exaggeration=` changes the shading but
   not how much detail smoothing keeps (see Generalization).
-- `smoothing=` terrain smoothing level, from 0 to 4 (default 0), described
-  under Generalization. 0 (or `off`) is no smoothing; levels 1-4 are
-  feature-preserving smoothing (FPS) presets, all using dynamic smoothing:
+- `smoothing=` terrain smoothing level, from 0 to 7 (default 0), described
+  under Generalization (presets in
+  `src/rasters/mapshaper-terrain-smoothing-options.mjs`). 0 (or `off`) is no
+  smoothing. Levels 1 and 2 are feature-preserving smoothing (FPS) presets;
+  level 3 adds combed detail back to an FPS preset; levels 4-7 sieve and comb
+  steep terrain and comb gentle terrain. The FPS presets all use dynamic
+  smoothing:
 
-  | level | `fps-passes=` | `fps-threshold=` | `fps-radius=` | `fps-slope-factor=` |
-  |---|---|---|---|---|
-  | 1 | 1 | 10 | 3 | 0.6 |
-  | 2 | 2 | 15 | 4 | 1 |
-  | 3 | 3 | 20 | 6 | 1.4 |
-  | 4 | 3 | 25 | 8 | 1.9 |
+  | level | `fps-passes=` | `fps-threshold=` | `fps-radius=` | `fps-slope-factor=` | `fps-pre-blur=` |
+  |---|---|---|---|---|---|
+  | 1 | 1 | 10 | 3 | 0.6 | 0 |
+  | 2 | 2 | 15 | 5 | 1 | 0 |
+  | 3 (its FPS stage) | 2 | 20 | 7 | 1.3 | 2.5 |
 
-  All levels use `fps-min-threshold=1`, `fps-slope-radius=10` and
-  `fps-levels=1`. They were chosen by comparing test renderings of several
-  example datasets. Earlier names (`low`, `medium`, `high`, `auto`) and the
-  experimental `lowpass` method (with `lowpass-radius=`) were removed.
+  All use `fps-min-threshold=1`, `fps-slope-radius=10` and `fps-levels=1`.
+  They were chosen by comparing test renderings of several example datasets.
+  Earlier names (`low`, `medium`, `high`, `auto`) and the experimental
+  `lowpass` method (with `lowpass-radius=`) were removed. Until v0.8.22 the
+  levels ran from 1 to 4, all FPS; v0.8.22 added combing as levels 4-7, and
+  v0.8.23 replaced level 3 and levels 4-7 with the current methods.
   The default was level 1 until v0.8.8. It became 0 when `-smooth-terrain`
   was added: level 1 usually looks a little better, but that was the only
   argument for it, and with smoothing on by default, `-hillshade` would have
@@ -897,8 +902,17 @@ version, which searched 24 pixels.
 
 ### Generalization
 
-Smoothing (`smoothing=` and `-smooth-terrain`) is feature-preserving smoothing (FPS; Sun et al. 2007, as adapted
-for DEMs by Lindsay et al. 2019), in `src/rasters/mapshaper-terrain-smoothing.mjs`.
+Smoothing (`smoothing=` and `-smooth-terrain`) has three methods, which
+together make a progression from light to heavy generalization:
+
+- Levels 1 and 2: feature-preserving smoothing (FPS), below.
+- Level 3: FPS with texture, an FPS result with some of the removed detail
+  combed and added back (see Levels 3-7, below).
+- Levels 4-7: a volume sieve and combing on steep terrain, blended with
+  plain combing on gentle terrain (see Combing and Levels 3-7, below).
+
+FPS (Sun et al. 2007, as adapted
+for DEMs by Lindsay et al. 2019) is in `src/rasters/mapshaper-terrain-smoothing.mjs`.
 Each pass (called a round in the code):
 
 1. Compute surface normals of the exaggerated surface.
@@ -937,10 +951,16 @@ Settings:
   to within this many meters of their original values, protecting summits and
   narrow gorges from being shaved down.
 
-The current presets are the levels of `smoothing=1` to `4` (see Options);
-`fps-passes=`, `fps-threshold=`, `fps-radius=` and the dynamic smoothing
-options override their values. They replaced the presets below, which the
-notes in this section and under Dynamic smoothing refer to. Those used a fixed
+The current FPS presets are those of levels 1-3 (see Options);
+`fps-passes=`, `fps-threshold=`, `fps-radius=`, `fps-pre-blur=` and the
+dynamic smoothing options override their values. Level 3's pre-blur (a blur
+of radius 2.5 pixels, as in `-blur`, before FPS) removes small detail that
+FPS would otherwise turn into facets, while FPS restores much of the
+sharpness of crests. More passes don't generalize much more: beyond three or
+four, FPS facets slopes instead of removing small landforms, which is why
+heavier generalization needed other methods. The FPS presets replaced the
+presets below, which the notes in this section and under Dynamic smoothing
+refer to. Those used a fixed
 threshold (`high`: two-level smoothing, with the values of the coarse level):
 
 | Preset | Levels | Passes | Threshold | Radius |
@@ -1045,7 +1065,7 @@ Slope is in degrees on the exaggerated surface, measured at each pixel and
 averaged with a Gaussian blur of `fps-slope-radius=` pixels (default 10).
 Averaging slope magnitudes, rather than taking the slope of blurred
 elevations, keeps a mountain's opposing slopes from canceling out. Each
-smoothing level sets its own slope factor (0.6 to 1.9); these notes used 3. With `fps-min-threshold=1`, thresholds in that area
+FPS level sets its own slope factor (0.6 to 1.3); these notes used 3. With `fps-min-threshold=1`, thresholds in that area
 range from about 2° (10th percentile) through 3.4° (median) to 11° (90th
 percentile); `-verbose` prints these percentiles.
 
@@ -1082,9 +1102,140 @@ valley cross-sections toward `low` smoothing looked coherent, but amounted to
 feature placed into a smoother surface looks pasted on, while two surfaces
 that are each smoothed consistently blend well under a gradual mask.
 
-Untested so far: other landscapes (the slope factor and minimum were tuned on
-one flat region), and whether dynamic smoothing should become part of the
-presets.
+The slope factor and minimum were tuned on one flat region; the FPS presets
+all use dynamic smoothing.
+
+#### Combing
+
+FPS keeps crests sharp, but it leaves slopes as planar facets, and more passes
+facet them further instead of removing larger landforms. Manual relief
+shading generalizes mountains differently: it keeps the ribs and gullies that
+run down slopes, and removes the roughness between them. Combing
+(`src/rasters/mapshaper-terrain-combing.mjs`, levels 4-7 in v0.8.22 and part
+of levels 3-7 since) does that:
+
+1. A structure surface S keeps the large forms: the terrain is averaged down
+   by a factor (4 times the scale, rounded, at least 2), smoothed there by a
+   strong FPS (3 passes, 60° threshold), and upsampled with a cubic B-spline.
+2. The detail it removes, z - S, is blurred to the width of a rib and
+   averaged along the fall lines of S with a straight kernel, symmetric along
+   its axis so it leaves no seams at crests and valley axes, where the fall
+   lines reverse. That keeps detail that varies across the fall lines and
+   averages away detail that varies along them (bumps, benches).
+3. Where the fall lines have no clear direction (peaks, saddles, flats) or
+   the detail varies more along them than across them (cliffs, benches,
+   crests), a direction-neutral blur of z is used instead, with gradual
+   weights.
+4. The combed detail is added back to S, strengthened on steep slopes.
+
+Distances are in pixels times a scale (0.25 to 1), tuned on 5-500 m DEMs.
+The structure surface isn't blurred, mixed with a blur of z, or clamped to
+the local range of z, as it was in v0.8.22. The blur and mix rounded crests,
+which shaded as bright lines along ridges; without them, the clamp left
+divots on smooth slopes (olympics.tif) and raised lips along the rims of
+mesas (canyonlands2.tif).
+
+#### Levels 3-7
+
+Combing scales well to heavy generalization, but alone it kept too many small
+landforms in mountains, and it changed the style abruptly between FPS at
+level 3 and combing at level 4: FPS faceted, combing soft. The current levels
+(`src/rasters/mapshaper-terrain-generalize.mjs`, presets in
+`mapshaper-terrain-smoothing-options.mjs`) bridge the two:
+
+- Level 3 (texture) is FPS level 3's result (the base), with half of the
+  detail it removed (z - base), combed around the base at scale 0.25, added
+  back. The base keeps the crests sharp, and the combed detail restores the
+  ribs and gullies of its facets. Adding all of the detail back (detail 1)
+  was compared, and rejected. Combing works on elevations with invalid
+  pixels filled in (from the whole grid, for tiles), but FPS leaves invalid
+  pixels at their input values (e.g. -32768), so the base takes the filled
+  elevations there; otherwise the detail would be huge at nodata pixels,
+  and the blurs would carry it meters into the terrain next to them.
+- Levels 4-7 (sieve) remove small landforms from steep terrain with a volume
+  sieve, then comb what is left; gentle terrain is combed instead.
+
+The sieve works on the detail z - S, rounded to centimeters. A volume opening
+lowers each peak whose volume above its level is below a threshold to the
+highest level at which its connected region (8-neighbors) has that volume,
+with a union-find pass over the pixels in order of elevation (after Meijster
+and Wilkinson); a closing, the opening of the negated detail, fills pits the
+same way. It removes small forms however tall they are, and leaves larger
+ones with their edges intact. The volume is in pixels times pixels times a
+pixel's width in elevation, times the cube of the scale, so it scales with
+the comb's distances and the pixel size.
+
+The landforms that the sieve keeps keep their fine texture and ragged
+edges (the contours of the rough detail), which shade as welts. So the
+sieved terrain is combed around S at the level's scale, which removes both,
+while the sieve has removed the small landforms combing alone would keep.
+Sieving and combing everywhere looked better in mountains but removed too
+much low relief in lowlands, where plain combing at a larger scale (`blend`)
+kept more of the landforms that stand out from their surroundings. So the
+two are blended by steepness: a smoothstep of the mean slope of the
+exaggerated S, averaged with a blur of 40 pixels, from 8° (all combing) to
+20° (all sieve). Averaging slope magnitudes tells mountains from lowlands
+without vanishing on crests and valley floors.
+
+| level | method | scale | volume | blend |
+|---|---|---|---|---|
+| 3 | texture (FPS level 3, detail 0.5) | 0.25 | | |
+| 4 | sieve | 0.25 | 2400 | 0.35 |
+| 5 | sieve | 0.35 | 1400 | 0.5 |
+| 6 | sieve | 0.5 | 3000 | 0.7 |
+| 7 | sieve | 0.7 | 1700 | 1 |
+
+Each volume was set so that the slopes of the result depart from the input's
+as much (RMS, on zermatt.tif) as those of plain combing at `blend`. The
+`blend` scales are those of v0.8.22's levels 4-7, so each level generalizes
+about as much as before, with the sieve deciding what is removed in
+mountains.
+
+A landform of any size can change the sieve's result, so it has no reach for
+tiling. Instead it runs on fixed 768-pixel blocks of the whole grid, each sieved
+with a margin of 180 pixels times the scale, keeping the result inside the
+block. So the result doesn't depend on the tiling, and the block, not the
+tile, sets what the sieve sees. A landform that reaches past the margin can
+be cut short and removed; at this margin, the result differs from sieving
+the whole grid by more than 1 cm at under 0.2% of pixels (at most about 1 m)
+on 5-30 m DEMs. The volume uses the cell size of each block's middle row.
+Blocks and tiles with no steep terrain within the comb's reach skip the
+sieve and the steep combing, and tiles with only steep terrain skip the
+plain combing, so the sieve costs time only where there is steep terrain.
+
+Other generalizations were tried for levels 4-7, behind the GUI's
+`smoothing-testing` flag, and rejected; of them, the sieve was the closest
+to usable:
+
+- Drainage hierarchy: valley and ridge lines draining at least an area,
+  found on a half-resolution grid, with a smooth membrane pinned to them. It
+  came closest to the faces and creases of Eduard (a relief shading program
+  that imitates Swiss manual shading), but left notches at confluences and
+  slightly raised valley floors, needed the whole grid (9-10 s on
+  zermatt.tif, in one thread), and its line density would vary with
+  resolution and terrain.
+- Crease: a shock filter that sharpened the gradients of S, then rebuilt the
+  terrain from them. It looked painterly, with brush-stroke streaks, and took
+  16 s on zermatt.tif.
+- The sieve alone (welts, above), and the sieve and combing everywhere (too
+  little lowland relief, above).
+
+Smoothing alone (`-smooth-terrain`, with workers on an 18-core Mac) takes:
+
+| | level 3 | level 4 | level 7 |
+|---|---|---|---|
+| zermatt.tif (2440x1897, 21 m) | 1.31 s | 1.36 s | 1.80 s |
+| v0.8.22 | 1.10 s | 0.66 s | 0.86 s |
+| canyonlands2.tif (3240x2267, 5 m) | 1.98 s | 2.00 s | 2.92 s |
+| v0.8.22 | 1.63 s | 0.83 s | 1.12 s |
+
+On a 16-megapixel grid, level 7 took 5.7 s and a peak of 4.1 GB, against
+3.5 s and 3.6 GB in v0.8.22.
+
+Open: the steepness thresholds are angles on the exaggerated surface, so on
+coarse grids, where slopes are gentler, they shift the blend toward combing.
+On africa.tif (487 m pixels) all of the terrain counts as gentle, and levels
+4-7 are plain combing at their `blend` scale.
 
 ### Lighting experiments
 
@@ -1429,15 +1580,29 @@ Smoothing and shading take nearly all of the time, and every step of both
 depends only on pixels within a fixed distance (its reach). So the grid is
 split into overlapping tiles, which workers process separately: each tile's
 core gets the same values as processing the whole grid, bit for bit, as long
-as the margin around it covers the reach. There are up to three stages, each
+as the margin around it covers the reach. The one exception is rare: blurs
+keep running sums (in float64) that start at the tile's edge, which are exact
+for elevations but not for values spanning a wide range, like the squared
+gradients of combing. Those can round differently, by about one float32 step;
+at level 3 on a 2346 x 2333 grid, one pixel differed. The tests of combing's
+tiling allow 1e-4 m. There are up to three stages, each
 a round trip to the workers, because the reach of the whole pipeline in one
 stage (hundreds of pixels with `texture=` on a large grid) would mean much
 more duplicated work. Margins, including 2 spare pixels:
 
-1. Smoothing (`smoothTerrain()`; skipped at `smoothing=0`): 40 pixels at level 1, 51, 67
-   and 73 at levels 2-4 (29 of each for the dynamic thresholds), and more with
-   `fps-levels=2`. Two-level smoothing works on 2x2 blocks, so its tiles start
-   on even rows and columns.
+1. Smoothing (skipped at `smoothing=0`): at levels 1 and 2, one stage
+   (`smoothTerrain()`) of 40 and 53 pixels (29 of each for the dynamic
+   thresholds), and more with `fps-levels=2`. Two-level smoothing works on
+   2x2 blocks, so its tiles start on even rows and columns. Levels 3-7 run
+   in stages of their own (`getCombStages()`), each a round trip, and pass
+   intermediate grids between them:
+   - level 3: FPS level 3 (63 pixels), then the combing of the detail around
+     it (24 pixels);
+   - levels 4-7: the structure surface and steepness (183 to 241 pixels),
+     the sieve (45 to 126 pixels; tile cores are whole 768-pixel blocks, see
+     Levels 3-7), then the combing and blend (105 to 272 pixels).
+     Tiles of stages that make a structure surface start on multiples of
+     the coarse grid's factor, so the coarse grid matches the whole grid's.
 2. Texture (`computeTextureField()`; only with `texture=`): the reach of the
    largest texture scale, which grows with the grid (the blur of the gain's
    average gradient reaches less far). It has its own tiles,
@@ -1477,7 +1642,7 @@ instead of 5.9 s with the default settings of the time (which smoothed), 0.7 s i
 `smoothing=high`, and 1.0 s instead of 7.8 s with `texture=0.5`. In the GUI,
 the main thread also stays responsive while workers run.
 
-Workers load `www/hillshade-worker.js`, a separate bundle of about 50 KB
+Workers load `www/hillshade-worker.js`, a separate bundle of about 140 KB
 built from the pure raster modules; loading `mapshaper.js` in each worker
 would add about 29 MB of memory per worker. In Node the script is found next
 to `mapshaper.js`; in the browser, relative to the page. The browser can't
@@ -1704,15 +1869,18 @@ byte for byte, as `-hillshade smoothing=N`. Smoothing used to happen only inside
 `-hillshade` option that would also replace the elevation layer.
 
 The output raster's derivation records the settings (`terrain_smoothing`, in
-the form `verbose` prints them). Smoothing measures slopes with the automatic vertical
+the form `verbose` prints them; levels 4-7, which take no options, record
+only the level). Smoothing measures slopes with the automatic vertical
 exaggeration (see Generalization) and divides it back out, so the output is in
 the input's elevation units. Values below `min-elevation=` and invalid pixels
 are copied unchanged. Other bands are copied as they are.
 
 ### Options
 
-- `level=` (or the first argument) 1-4, default 1: the presets listed under
+- `level=` (or the first argument) 1-7, default 1: the presets listed under
   `-hillshade`. 0 is an error, since the command has nothing else to do.
+  The FPS options below apply to levels 1-3 (at level 3, to the FPS that its
+  texture starts from); at levels 4-7 they are an error.
 - `min-elevation=` as in `-hillshade`, in the raster's elevation units.
 - `fps-passes=` (1-20) overrides the level's number of FPS passes.
 - `fps-levels=` 1 (single-level FPS, the default) or 2 (two-level smoothing;
@@ -1720,8 +1888,10 @@ are copied unchanged. Other bands are copied as they are.
   `fps-radius=` apply to the downsampled level; the full-resolution pass that
   follows always uses 1 pass, 20° and radius 4.
 - `fps-threshold=` (above 0 and below 90), `fps-radius=`, `maximum-change=`
-  (experimental) FPS settings, described under Generalization. They refine any
-  level.
+  (experimental) FPS settings, described under Generalization. They refine
+  the level's preset.
+- `fps-pre-blur=` (0-20 pixels) overrides the radius of the blur before FPS
+  (2.5 at level 3, 0 otherwise).
 - `fps-min-threshold=` (default 1), `fps-slope-factor=` (default from the
   level; 1 otherwise), `fps-slope-radius=` and, for two-level smoothing,
   `fps-blend=` control dynamic smoothing; see Dynamic smoothing under
@@ -1744,12 +1914,18 @@ Smoothing runs in tiles on the worker pool, like the smoothing stage of
 - `src/fetch/mapshaper-webp-decoder.mjs` — lossless WebP decoding for Node.
 - `src/commands/mapshaper-fetch.mjs` — the command: extent, reprojection,
   dataset creation.
-- `src/rasters/mapshaper-hillshade.mjs` — shading, lighting refinements and
-  low-pass generalization (pure).
+- `src/rasters/mapshaper-hillshade.mjs` — shading and lighting refinements
+  (pure).
 - `src/rasters/mapshaper-terrain-smoothing.mjs` — feature-preserving
   smoothing (pure).
-- `src/rasters/mapshaper-box-blur.mjs` — the blur used by both (pure, no
-  imports).
+- `src/rasters/mapshaper-terrain-combing.mjs` — combing and its structure
+  surface (pure).
+- `src/rasters/mapshaper-terrain-generalize.mjs` — the texture of level 3
+  and the sieve of levels 4-7 (pure).
+- `src/rasters/mapshaper-terrain-smoothing-options.mjs` — the smoothing
+  levels, the FPS options and the settings they record.
+- `src/rasters/mapshaper-box-blur.mjs` — the blurs used by all of these
+  (pure, no imports).
 - `src/rasters/mapshaper-hillshade-stages.mjs` — the smoothing and shading
   stages and their reach (pure; what workers run).
 - `src/rasters/mapshaper-raster-tiles.mjs` — tile layouts, copying tiles out
@@ -1776,6 +1952,12 @@ Mocha tests never touch the network:
 - Hillshade on synthetic surfaces: flat ground is transparent in the shadow
   style; a slope facing the light is lit and one facing away is shaded;
   nodata becomes transparent; generalization reduces noise but keeps a ridge.
+- Smoothing levels 3-7 on synthetic terrain
+  (`test/terrain-generalize-test.mjs`, `test/terrain-combing-test.mjs`):
+  finite output and unchanged nodata; the sieve equals plain combing on
+  gentle terrain, removes a bump from a steep slope but keeps a large hill,
+  and leaves no lip around a mesa; tiled and staged results match the whole
+  grid's.
 - `-fetch` with a stubbed `globalThis.fetch` that serves generated Terrarium
   PNG tiles, checking the extent, coordinate system, decoded elevations and
   the tile cap.

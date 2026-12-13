@@ -49,6 +49,24 @@ describe('mapshaper-terrain-generalize.mjs', function () {
     });
   });
 
+  it('the values of nodata pixels do not affect the result', function () {
+    function run(nodata, opts) {
+      var grid = makeGrid(160, 120, function(x, y) {
+        if (x > 60 && x < 90 && y > 40 && y < 70) return null;
+        return 800 + 300 * Math.sin(x / 17) * Math.cos(y / 13) + 20 * noise(x, y);
+      });
+      for (var i = 0; i < grid.elev.length; i++) {
+        if (!grid.valid[i]) grid.elev[i] = nodata;
+      }
+      var base = combTerrain(grid, 0.7);
+      var out = generalizeTerrain(grid, Object.assign({base: base}, opts));
+      return Array.from(out).filter(function(z, i) { return grid.valid[i]; });
+    }
+    SIEVES.concat({method: 'texture', scale: 0.25, detail: 0.5}).forEach(function(opts) {
+      assert.deepEqual(run(-32768, opts), run(0, opts), opts.method);
+    });
+  });
+
   it('texture adds the combed detail to the base, in proportion to detail=', function () {
     var grid = makeGrid(120, 100, function(x, y) {
       return 800 + 300 * Math.sin(x / 17) * Math.cos(y / 13) + 20 * noise(x, y);
