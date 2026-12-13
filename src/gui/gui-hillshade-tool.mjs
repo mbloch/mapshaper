@@ -20,7 +20,7 @@ import {
 import { GUI } from './gui-lib';
 import {
   HILLSHADE_SEA_OPTIONS, HILLSHADE_COLOR_ROWS, HILLSHADE_LIGHTINGS, HILLSHADE_SLIDERS, HILLSHADE_SMOOTHING_LEVELS,
-  HILLSHADE_RIDGE_LEVELS, HILLSHADE_LANDFORM_LEVELS, HILLSHADE_TEST_SLIDERS,
+  HILLSHADE_TEST_SLIDERS,
   formatHillshadeSliderValue, getBlendedHillshadeSettings, getDefaultHillshadeSettings, getHillshadeBlendCommand,
   getHillshadeColorChange, getHillshadeCommand, getHillshadeOptions, getHillshadeSliderPosition,
   getHillshadeSliderValue, getShownHillshadeColors, getUnusedLayerName, readSavedHillshadeSettings
@@ -79,7 +79,6 @@ export function HillshadeTool(gui) {
   var sliderControls = {}; // slider name -> {row, input, readout}
   var colorControls = {}; // color setting -> {row, input, chit, picker}
   var buttonGroups = {}; // setting -> {value -> button}
-  var smoothingTesting = hasTestingFlag('smoothing-testing');
   var settingPicker = false; // the picker echoes the colors it is given to onPreview
   var settings = getDefaultHillshadeSettings();
   var targetLayer = null;
@@ -155,10 +154,6 @@ export function HillshadeTool(gui) {
 
     section = makePanelSection(panel, 'Terrain');
     addButtonRow(section, 'Smoothing', 'smoothing', HILLSHADE_SMOOTHING_LEVELS);
-    if (smoothingTesting) {
-      addButtonRow(section, 'Narrow crests', 'smoothing', HILLSHADE_RIDGE_LEVELS);
-      addButtonRow(section, 'Landforms', 'smoothing', HILLSHADE_LANDFORM_LEVELS);
-    }
     addSliderRows(section, 'terrain');
     // shown only if the raster has sea or nodata (which Remove removes from
     // -blend output too), so it doesn't suggest that an inland scene has sea
@@ -224,7 +219,7 @@ export function HillshadeTool(gui) {
     var group;
     El('span').addClass('raster-tone-slider-label').appendTo(row).text(label);
     group = El('div').addClass('label-btn-group').appendTo(row);
-    if (!buttonGroups[key]) buttonGroups[key] = {};
+    buttonGroups[key] = {};
     choices.forEach(function(choice) {
       var btn = buttonGroups[key][choice.value] = makePanelButton(group, choice.label, function() {
         if (settings[key] !== choice.value) setSetting(key, choice.value, true, btn);
@@ -291,7 +286,7 @@ export function HillshadeTool(gui) {
   }
 
   function applyStyleSettings(style) {
-    settings = readSavedHillshadeSettings(style.hillshade, smoothingTesting);
+    settings = readSavedHillshadeSettings(style.hillshade);
     blendControls.setSettings(readSavedBlendSettings(style.blend));
     hidePickers();
     changeSettings({}, true);

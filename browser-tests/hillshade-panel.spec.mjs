@@ -19,8 +19,6 @@ test('the hillshade panel previews a hillshade on a DEM and applies -hillshade, 
   await openLayerMenu(page, LAYER);
   await page.locator('.contextmenu-item').filter({hasText: /^hillshade$/}).click();
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole('button', {name: /^(?:[67]R|7[WS])$/})).toHaveCount(0);
-  await expect(panel.getByText('Landforms', {exact: true})).toHaveCount(0);
   expect(await getMode(page)).toBe('hillshade');
   shaded = await waitForNewColors(page, plain);
 
@@ -45,52 +43,6 @@ test('the hillshade panel previews a hillshade on a DEM and applies -hillshade, 
   await undo(page);
   expect(await canUndo(page)).toBe(false);
   await expect.poll(function() { return getLayerNames(page); }).toEqual([LAYER]);
-  expect(errors).toEqual([]);
-});
-
-test('narrow crests and landform presets can be compared, applied and undone', async function({page}) {
-  var panel = page.locator('.raster-hillshade-panel:visible');
-  var errors = collectPageErrors(page);
-  var colors = async () => (await readMapColors(page)).join();
-  var previews = new Set();
-  await loadFixture(page, '&smoothing-testing');
-  await openLayersPanel(page);
-  await page.evaluate(() => window.mapshaper.undoTest.clearUndoHistory());
-  var plain = await readMapColors(page);
-  for (var [a, b, name] of [['7', '7R', '7-ridge'], ['7W', '7S', '7-select']]) {
-    await openHillshadePanel(page);
-    var initial = await waitForNewColors(page, plain);
-    await expect(panel.getByRole('button', {name: '6R', exact: true})).toBeVisible();
-    await expect(panel.getByText('Landforms', {exact: true})).toBeVisible();
-    var control = panel.getByRole('button', {name: a, exact: true});
-    var candidate = panel.getByRole('button', {name: b, exact: true});
-    await control.click();
-    var standard = await waitForNewColors(page, initial);
-    await candidate.click();
-    var trial = await waitForNewColors(page, standard);
-    previews.add(standard.join()).add(trial.join());
-    await control.click();
-    await expect.poll(colors).toBe(standard.join());
-    await expect(control).toHaveClass(/\bselected\b/);
-    await expect(candidate).not.toHaveClass(/\bselected\b/);
-    await candidate.click();
-    await expect.poll(colors).toBe(trial.join());
-    await expect(candidate).toHaveClass(/\bselected\b/);
-    await expect(control).not.toHaveClass(/\bselected\b/);
-    expect(await canUndo(page)).toBe(false);
-    expect(await getHillshadeCommands(page)).toEqual([]);
-
-    await panel.getByRole('button', {name: 'Apply'}).click();
-    await expect.poll(() => getHillshadeCommands(page)).toEqual(['-hillshade opaque smoothing=' + name + ' +']);
-    await expect.poll(() => getLayerNames(page)).toHaveLength(2);
-    await expect.poll(colors).toBe(trial.join());
-    await undo(page);
-    await expect.poll(() => getLayerNames(page)).toEqual([LAYER]);
-    await expect.poll(colors).toBe(plain.join());
-    expect(await getHillshadeCommands(page)).toEqual([]);
-    expect(await canUndo(page)).toBe(false);
-  }
-  expect(previews.size).toBe(4);
   expect(errors).toEqual([]);
 });
 
@@ -186,8 +138,8 @@ async function undo(page) {
   await page.waitForTimeout(300);
 }
 
-async function loadFixture(page, flags = '') {
-  await page.goto('/?undo=on&undo-test=on' + flags + '&files=' + encodeURIComponent(FIXTURE));
+async function loadFixture(page) {
+  await page.goto('/?undo=on&undo-test=on&files=' + encodeURIComponent(FIXTURE));
   await page.waitForFunction(function() {
     return window.mapshaper && window.mapshaper.undoTest &&
       window.mapshaper.undoTest.getState().model.datasetCount > 0;

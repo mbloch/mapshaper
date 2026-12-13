@@ -213,20 +213,6 @@ describe('gui-hillshade-settings.mjs', function () {
       'azimuth=200 altitude=80 lighting=soft smoothing=2 sea=flatten shadows=2$'));
   })
 
-  it('restores portable trial smoothing styles with the flag, or their numbered levels without it', async function () {
-    for (var [name, level] of [['6-ridge', 6], ['7-ridge', 7], ['7-wide', 7], ['7-select', 7]]) {
-      var saved = {smoothing: name};
-      var trial = readSavedHillshadeSettings(saved, true);
-      assert.strictEqual(trial.smoothing, saved.smoothing);
-      assert.strictEqual(command(trial, true), '-hillshade opaque smoothing=' + saved.smoothing + ' +');
-      assert.strictEqual((await getDerivation(command(trial))).smoothing, name);
-      assert.strictEqual(readSavedHillshadeSettings(saved).smoothing, level);
-      assert.strictEqual(readSavedHillshadeSettings({smoothing: level}, true).smoothing, level);
-    }
-    assert.strictEqual(readSavedHillshadeSettings({smoothing: '5-ridge'}, true).smoothing, 0);
-    assert.strictEqual(readSavedHillshadeSettings({smoothing: '7-select +'}, true).smoothing, 0);
-  })
-
   describe('blending as the hillshade is made', function () {
     function blend(changes, targetId) {
       return {

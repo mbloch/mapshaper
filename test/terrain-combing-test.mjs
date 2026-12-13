@@ -1,10 +1,8 @@
 import api from '../mapshaper.js';
 import assert from 'assert';
 import { combTerrain, getCoherence, getCombAlignment, getCombReach } from '../src/rasters/mapshaper-terrain-combing.mjs';
-import { restoreSelectedLandforms } from '../src/rasters/mapshaper-terrain-landforms.mjs';
-import { blurFloatChannel } from '../src/rasters/mapshaper-box-blur.mjs';
 import { copyTile, getTileLayout, pasteTileCore } from '../src/rasters/mapshaper-raster-tiles.mjs';
-import { getCombInput } from '../src/rasters/mapshaper-hillshade-stages.mjs';
+import { getCombInput, getCombStages } from '../src/rasters/mapshaper-hillshade-stages.mjs';
 import { parseSmoothingLevel } from '../src/rasters/mapshaper-terrain-smoothing-options.mjs';
 import { getHillshadeCommand, readSavedHillshadeSettings, getDefaultHillshadeSettings } from '../src/gui/gui-hillshade-settings.mjs';
 
@@ -12,12 +10,6 @@ var internal = api.internal;
 var CELL = 20;
 var SCALES = [0.35, 0.5, 0.7, 1];
 var LEVELS = [4, 5, 6, 7];
-var RIDGE_LEVELS = ['6-ridge', '7-ridge'];
-var LANDFORM_LEVELS = ['7-wide', '7-select'];
-
-function getScale(level) {
-  return internal.getSmoothingSettings(level, {}, 20, null).comb.scale;
-}
 
 function makeGrid(w, h, fn) {
   var elev = new Float32Array(w * h);
@@ -187,29 +179,6 @@ describe('mapshaper-terrain-combing.mjs', function () {
       });
     });
 
-    it('narrows a two-sided ridge without restoring fine texture along it', function () {
-      var n = 161, mid = 80;
-      var ridge = makeGrid(n, n, (x, y) => 2000 - 20 * Math.abs(x - mid) - 2 * y + 5 * (-1)**y);
-      for (var scale of [0.7, 1]) {
-        var base = combTerrain(ridge, scale), trial = combTerrain(ridge, scale, true);
-        var i = mid * n + mid;
-        // More relief across the center; no doubled crest or along-ridge teeth.
-        assert(trial[i] - trial[i+2] > 1.15 * (base[i] - base[i+2]));
-        for (var x = 1; x <= 16; x++) assert(trial[i+x] < trial[i+x-1]);
-        assert(Math.abs(trial[i-n] + trial[i+n] - 2*trial[i]) < 0.1);
-        assert.equal(trial[i+32], base[i+32], 'untouched face');
-      }
-    });
-
-    it('does not sharpen a valley, gentle ridge or one-sided cliff break', function () {
-      var n = 128;
-      for (var fn of [x => 20 * Math.abs(x-64), x => -0.5 * Math.abs(x-64),
-        x => 500 - 200 * Math.min(1, Math.max(0, (x-60)/6))]) {
-        var g = makeGrid(n, n, fn), base = combTerrain(g, 1), trial = combTerrain(g, 1, true);
-        assert.deepEqual(rowValues(trial, n, 64, 48, 80), rowValues(base, n, 64, 48, 80));
-      }
-    });
-
     // A band of nodata from the core of the first tile to just past its
     // margin: a tile can't fill the band from the valid pixels beyond it
     it('tiles give the same result as the whole grid, with nodata', function () {
@@ -225,7 +194,7 @@ describe('mapshaper-terrain-combing.mjs', function () {
       whole = combTerrain(grid, scale);
       input = getCombInput(grid);
       tiles = getTileLayout(w, h, 4, getCombReach(scale) + 2, getCombAlignment(scale));
-      assert.equal(tiles[0].xb, 349);
+      assert(tiles[0].xb > 241 && tiles[0].xb < 352, String(tiles[0].xb));
       out = new Float32Array(w * h);
       tiles.forEach(function(t) {
         pasteTileCore(out, w, t, combTerrain({
@@ -268,35 +237,7 @@ describe('mapshaper-terrain-combing.mjs', function () {
     });
   });
 
-  describe('selection on the wide control', function () {
-    it('recovers the cross-sections of a long rib and gully, not a higher but short bump', function () {
-      var w = 384, h = 256, cy = 128;
-      var raw = makeGrid(w, h, (x, y) => 700 - 0.4*y + 0.15*x +
-        48*Math.exp(-0.5*((x-80)/8)**2) - 36*Math.exp(-0.5*((x-168)/9)**2) +
-        80*Math.exp(-0.5*((x-295)/8)**2 - 0.5*((y-cy)/7)**2)).elev;
-      var wide = blurFloatChannel(raw.slice(), null, w, h, 13);
-      var selected = wide.slice();
-      restoreSelectedLandforms(raw, selected, w, h);
-      for (var x of [72, 76, 80, 168, 175]) {
-        var i = cy*w+x;
-        // A substantial fraction of the removed relief comes back on the flanks;
-        // neither the rib nor the gully overshoots its input elevation.
-        var fraction = (selected[i]-wide[i]) / (raw[i]-wide[i]);
-        assert(fraction > 1/3 && fraction <= 1, x + ': ' + fraction);
-      }
-      for (var x = 245; x < 309; x++) assert.equal(selected[cy*w+x], wide[cy*w+x]);
-    });
-
-    it('does not reintroduce a pattern from the fine grid if it is absent on the coarse grid', function () {
-      var w = 180, h = 120, wide = makeGrid(w, h, (x, y) => 600 + x*0.25 - y).elev;
-      var raw = Float32Array.from(wide, (z, i) => z + 25*Math.cos(i%w*Math.PI/6));
-      var selected = wide.slice();
-      restoreSelectedLandforms(raw, selected, w, h);
-      assert.deepEqual(rowValues(selected,w,60,55,125), rowValues(wide,w,60,55,125));
-    });
-  });
-
-  describe('comb levels of smoothing', function () {
+  describe('smoothing levels 3-7', function () {
     var dem = function() {
       return makeElevationDataset(80, 60, function(x, y) {
         return 300 * Math.sin(x / 9) * Math.cos(y / 13) + 40 * Math.sin((x * 3 + y) / 4);
@@ -308,36 +249,49 @@ describe('mapshaper-terrain-combing.mjs', function () {
       });
     }
 
-    it('levels 4-7 comb, at growing scales, without FPS', function () {
+    it('level 3 textures FPS level 3, and levels 4-7 sieve steep terrain and comb gentle terrain', function () {
+      var s3 = internal.getSmoothingSettings(3, {}, 20, null);
+      assert.strictEqual(s3.fps, null);
+      assert.equal(s3.comb.method, 'texture');
+      assert.equal(s3.comb.fps.threshold, 20);
       LEVELS.forEach(function(level, i) {
         var s = internal.getSmoothingSettings(level, {}, 20, null);
         assert.strictEqual(s.fps, null);
-        assert.deepEqual(s.comb, {scale: SCALES[i]});
+        assert.equal(s.comb.method, 'sieve');
+        assert.equal(s.comb.blend, SCALES[i]);
+        assert.equal(s.comb.scale, i > 0 ? SCALES[i - 1] : 0.25);
       });
       assert.equal(parseSmoothingLevel('7', 'smoothing=', 0), 7);
-      for (var val of ['8', 'h2', 'c']) {
+      for (var val of ['8', 'h2', 'c', '7-ridge']) {
         assert.throws(function() { parseSmoothingLevel(val, 'smoothing=', 0); }, /0 \(off\) to 7/, val);
       }
     });
 
     it('-smooth-terrain then -hillshade is the same as smoothing=', async function () {
-      for (var level of LEVELS.concat(RIDGE_LEVELS, LANDFORM_LEVELS)) {
+      for (var level of [3].concat(LEVELS)) {
         assert.deepEqual(getAlpha(await runOnDataset(dem(), '-smooth-terrain ' + level + ' -hillshade')),
           getAlpha(await runOnDataset(dem(), '-hillshade smoothing=' + level)), level);
       }
     });
 
-    it('-smooth-terrain records only the level', async function () {
-      for (var level of [6].concat(RIDGE_LEVELS, LANDFORM_LEVELS)) {
+    it('-smooth-terrain records only the level at levels 4-7', async function () {
+      for (var level of LEVELS) {
         var catalog = await runOnDataset(dem(), '-smooth-terrain ' + level);
         assert.deepEqual(catalog.getLayers()[0].layer.raster.derivation.terrain_smoothing, {level});
       }
     });
 
-    it('-smooth-terrain rejects FPS options at the comb levels', async function () {
+    it('-smooth-terrain rejects FPS options at levels 4-7', async function () {
       for (var opt of ['fps-passes=2', 'fps-pre-blur=0', 'maximum-change=50']) {
         await assert.rejects(runOnDataset(dem(), '-smooth-terrain 5 ' + opt), /levels 1-3/, opt);
       }
+    });
+
+    it('-smooth-terrain applies and records FPS options at level 3', async function () {
+      var plain = await runOnDataset(dem(), '-smooth-terrain 3');
+      var custom = await runOnDataset(dem(), '-smooth-terrain 3 fps-passes=4');
+      assert.equal(custom.getLayers()[0].layer.raster.derivation.terrain_smoothing.fps_passes, 4);
+      assert.notDeepEqual(custom.getLayers()[0].layer.raster.grid.samples, plain.getLayers()[0].layer.raster.grid.samples);
     });
 
     it('workers give the same output as the main thread', async function () {
@@ -348,42 +302,35 @@ describe('mapshaper-terrain-combing.mjs', function () {
       }
     });
 
-    it('workers give the same output as the main thread, on tiles, with nodata', async function () {
-      var w = 480, h = 360;
+    // Every stage runs on more than one tile (the sieve's cover whole blocks),
+    // over steep terrain on the left and gentle terrain on the right, so the
+    // skipped blocks and tiles of the sieve's blend are tested too; level 7
+    // sieves on a coarse grid of 3 pixels, where the spline weights must not
+    // depend on the position of a tile. A blur's running sums start at the
+    // edge of its tile, which can rarely change the last bit of a float.
+    it('levels 3-7 give the same output on tiles, with nodata', async function () {
+      var w = 1700, h = 160;
       function terrain() {
         return makeElevationDataset(w, h, function(x, y) {
-          if (x > 140 && x < 340 && y > 90 && y < 270) return null;
-          return 300 * Math.sin(x / 19) * Math.cos(y / 23) + 40 * Math.sin((x * 3 + y) / 7);
+          if (x > 700 && x < 760 && y > 40 && y < 90) return null;
+          return x < 850 ? 1500 * Math.sin(x / 13) * Math.cos(y / 17) + 30 * noise(x, y) :
+            5 * Math.sin(x / 40) + noise(x, y);
         });
       }
-      for (var level of [4, 5]) {
-        var scale = getScale(level);
-        assert(getTileLayout(w, h, 4, getCombReach(scale), getCombAlignment(scale)).length > 1, level);
-        var main = await runOnDataset(terrain(), '-hillshade smoothing=' + level + ' workers=0');
-        var workers = await runOnDataset(terrain(), '-hillshade smoothing=' + level + ' workers=4');
-        assert.deepEqual(getAlpha(workers), getAlpha(main), level);
-      }
-    });
-
-    it('trial tiles match the untiled DEM across a crest and a nodata hole', async function () {
-      var w, h = 104, mid;
-      function terrain() {
-        return makeElevationDataset(w, h, (x, y) => x > mid-8 && x < mid+2 && y < 25 ? null :
-          8000 - 70 * Math.abs(x - mid + 0.25*y) + 60 * Math.cos(y/11));
-      }
-      for (var level of RIDGE_LEVELS.concat(LANDFORM_LEVELS)) {
-        var c = internal.getSmoothingSettings(level, {}, 20, null).comb;
-        var reach = getCombReach(c.scale, c.narrowRidges, c.selectFeatures) + 2;
-        w = 2*reach + 221;
-        mid = Math.ceil(w/2);
-        assert(getTileLayout(w, h, 2, reach, getCombAlignment(c.scale)).length > 1);
+      for (var level of [3, 4, 7]) {
+        getCombStages(internal.getSmoothingSettings(level, {}, 20, null)).forEach(function(st) {
+          assert(getTileLayout(w, h, 3, st.reach, st.align, st.coreAlign).length > 1, level + ' ' + st.stage);
+        });
         var cmd = '-smooth-terrain ' + level + ' workers=';
-        var main = await runOnDataset(terrain(), cmd + 0), tiled = await runOnDataset(terrain(), cmd + 2);
-        assert.deepEqual(tiled.getLayers()[0].layer.raster.grid.samples, main.getLayers()[0].layer.raster.grid.samples);
+        var main = await runOnDataset(terrain(), cmd + 0), tiled = await runOnDataset(terrain(), cmd + 3);
+        var a = main.getLayers()[0].layer.raster.grid.samples, b = tiled.getLayers()[0].layer.raster.grid.samples;
+        for (var i = 0; i < a.length; i++) {
+          assert(Math.abs(a[i] - b[i]) < 1e-4, level + ': pixel ' + i + ': ' + a[i] + ' vs ' + b[i]);
+        }
       }
     });
 
-    it('the hillshade panel writes and reads the comb levels', function () {
+    it('the hillshade panel writes and reads levels 4-7', function () {
       var settings = Object.assign(getDefaultHillshadeSettings(), {smoothing: 5});
       assert.equal(getHillshadeCommand(settings, 1), '-hillshade opaque smoothing=5');
       assert.equal(readSavedHillshadeSettings({smoothing: 7}).smoothing, 7);

@@ -1862,10 +1862,11 @@ describe('mapshaper-hillshade.mjs', function () {
           }
         })
 
-        it('levels 1-2 keep mid-sized landforms, and levels 3-7 remove much of them', function () {
+        // level 3 combs back some of the spurs that FPS removes from slopes
+        it('levels 1-2 keep mid-sized landforms, level 3 removes some, and levels 4-7 remove much of them', function () {
           var shares = share('spurs');
           assert(shares[1] > 0.9 && shares[2] > 0.9, shares.join(', '));
-          assert(shares[3] < 0.85, shares.join(', '));
+          assert(shares[3] < 0.9, shares.join(', '));
           for (var i = 4; i <= 7; i++) {
             assert(shares[i] < 0.75, shares.join(', '));
           }

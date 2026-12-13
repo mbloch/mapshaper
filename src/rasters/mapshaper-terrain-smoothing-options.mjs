@@ -16,15 +16,20 @@ var FPS_PRESETS = {
   2: {rounds: 2, threshold: 15, radius: 5, levels: 1, slopeFactor: 1},
   3: {rounds: 2, threshold: 20, radius: 7, levels: 1, slopeFactor: 1.3, preBlur: 2.5}
 };
-// Levels 4-7 generalize more, by combing (see mapshaper-terrain-combing.mjs),
-// at these scales
-var COMB_SCALES = {4: 0.35, 5: 0.5, 6: 0.7, 7: 1};
-// URL-gated panel trials still need portable names for command replay.
-var TRIAL_COMB_PRESETS = {
-  '6-ridge': {scale: COMB_SCALES[6], narrowRidges: true},
-  '7-ridge': {scale: COMB_SCALES[7], narrowRidges: true},
-  '7-wide': {scale: 2, narrowRidges: true},
-  '7-select': {scale: 2, narrowRidges: true, selectFeatures: true}
+// Levels 3-7 generalize more (see mapshaper-terrain-generalize.mjs). Level 3
+// is FPS level 3's result, with half of the detail it removed combed (see
+// mapshaper-terrain-combing.mjs) and added back, which restores the ribs and
+// gullies of its planar slopes. Levels 4-7 sieve steep terrain: they remove
+// the peaks and pits of its detail below a volume, then comb at @scale; and
+// they comb gentle terrain at @blend, a larger scale. Each volume makes slopes
+// depart from the input's as much as combing at @blend does (RMS, on
+// zermatt.tif).
+var COMB_PRESETS = {
+  3: {method: 'texture', scale: 0.25, fpsLevel: 3, detail: 0.5},
+  4: {method: 'sieve', scale: 0.25, volume: 2400, blend: 0.35},
+  5: {method: 'sieve', scale: 0.35, volume: 1400, blend: 0.5},
+  6: {method: 'sieve', scale: 0.5, volume: 3000, blend: 0.7},
+  7: {method: 'sieve', scale: 0.7, volume: 1700, blend: 1}
 };
 var MAX_LEVEL = 7;
 // default level of -smooth-terrain; -hillshade doesn't smooth unless
@@ -41,10 +46,9 @@ var DEFAULT_FPS_BLEND = [5, 15];
 var DEFAULT_FPS_SPREAD_RADIUS = 3;
 
 // @str a level from 0 (off) to MAX_LEVEL, or off; @min the lowest level allowed
-// Returns a number or a trial name, or the default level if @str is null
+// Returns a number, or the default level if @str is null
 export function parseSmoothingLevel(str, optionName, min) {
   var s = str == null ? String(DEFAULT_SMOOTHING) : String(str).toLowerCase();
-  if (Object.hasOwn(TRIAL_COMB_PRESETS, s)) return s;
   var level = s == 'off' && min === 0 ? 0 : /^\d$/.test(s) ? Number(s) : -1;
   if (!(level >= min && level <= MAX_LEVEL)) {
     stop(optionName + ' should be a level from ' + (min === 0 ? '0 (off)' : min) + ' to ' + MAX_LEVEL);
@@ -52,8 +56,9 @@ export function parseSmoothingLevel(str, optionName, min) {
   return level;
 }
 
-function isCombLevel(level) {
-  return Object.hasOwn(COMB_SCALES, level) || Object.hasOwn(TRIAL_COMB_PRESETS, level);
+// Level 3's FPS options apply to the FPS level it starts from
+function hasFpsOptions(level) {
+  return Object.hasOwn(FPS_PRESETS, level);
 }
 
 // Settings for smoothTerrain(), or null for no smoothing
@@ -64,11 +69,12 @@ function isCombLevel(level) {
 // @opts FPS options of -smooth-terrain, or {}
 // @metersPerPixel median ground size of a pixel
 // @minElevation: min-elevation= in meters, or null
-// A comb level has comb: {scale, ...trial options}, and fps: null
+// Levels 3-7 have comb: {method, scale, ...options of the method}, and fps:
+// null; comb.fps is the FPS that level 3 starts from
 export function getSmoothingSettings(level, opts, metersPerPixel, minElevation) {
-  var comb = Object.hasOwn(TRIAL_COMB_PRESETS, level) ? Object.assign({}, TRIAL_COMB_PRESETS[level]) :
-    Object.hasOwn(COMB_SCALES, level) ? {scale: COMB_SCALES[level]} : null;
+  var comb = Object.hasOwn(COMB_PRESETS, level) ? Object.assign({}, COMB_PRESETS[level]) : null;
   if (level === 0) return null;
+  if (comb && comb.fpsLevel) comb.fps = getFpsOptions(comb.fpsLevel, opts);
   return {
     fps: comb ? null : getFpsOptions(level, opts),
     comb: comb,
@@ -79,11 +85,11 @@ export function getSmoothingSettings(level, opts, metersPerPixel, minElevation) 
 }
 
 // The settings used, as recorded in the derivation of the output of
-// -smooth-terrain (see formatSmoothingSettings()); the comb levels have no
-// options besides the level
+// -smooth-terrain (see formatSmoothingSettings()); levels 4-7 have no options
+// besides the level
 export function getSmoothingParams(level, opts) {
   var fps, dynamic;
-  if (isCombLevel(level)) return {level: level};
+  if (!hasFpsOptions(level)) return {level: level};
   fps = getFpsOptions(level, opts);
   dynamic = fps.minThreshold > 0;
   return {
@@ -119,7 +125,7 @@ export function validateFpsOptions(opts, level) {
   var fpsOpts = Object.keys(opts).filter(function(key) {
     return /^fps_/.test(key) || key == 'maximum_change';
   });
-  if (isCombLevel(level) && fpsOpts.length > 0) {
+  if (!hasFpsOptions(level) && fpsOpts.length > 0) {
     stop(fpsOpts[0].replace(/_/g, '-') + '= applies to smoothing levels 1-3');
   }
   if (opts.fps_threshold != null && !(opts.fps_threshold > 0 && opts.fps_threshold < 90)) {

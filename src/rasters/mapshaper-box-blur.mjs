@@ -113,7 +113,7 @@ export function blurChannel(channel, tmp, weights, width, height, boxes) {
 // Separable convolution, in place. Like the box passes, it repeats edge pixels
 // past the edges and, with weights, gives each pixel the weighted mean of its
 // valid neighbors.
-export function kernelBlur(channel, tmp, weights, width, height, kernel) {
+function kernelBlur(channel, tmp, weights, width, height, kernel) {
   if (weights) {
     kernelBlurHorizontalWeighted(channel, tmp, weights, width, height, kernel);
     kernelBlurVerticalWeighted(tmp, channel, weights, width, height, kernel);
@@ -243,15 +243,23 @@ function boxBlurHorizontal(src, dest, width, height, radius) {
   }
 }
 
+// Row by row, with a running sum for each column, which reads memory in order
 function boxBlurVertical(src, dest, width, height, radius) {
   var size = radius * 2 + 1;
-  var x, y, sum;
-  for (x = 0; x < width; x++) {
-    sum = src[x] * (radius + 1);
-    for (y = 1; y <= radius; y++) sum += src[Math.min(height - 1, y) * width + x];
-    for (y = 0; y < height; y++) {
-      dest[y * width + x] = sum / size;
-      sum += src[Math.min(height - 1, y + radius + 1) * width + x] - src[Math.max(0, y - radius) * width + x];
+  var sums = new Float64Array(width);
+  var x, y, row, add, sub;
+  for (x = 0; x < width; x++) sums[x] = src[x] * (radius + 1);
+  for (y = 1; y <= radius; y++) {
+    row = Math.min(height - 1, y) * width;
+    for (x = 0; x < width; x++) sums[x] += src[row + x];
+  }
+  for (y = 0; y < height; y++) {
+    row = y * width;
+    add = Math.min(height - 1, y + radius + 1) * width;
+    sub = Math.max(0, y - radius) * width;
+    for (x = 0; x < width; x++) {
+      dest[row + x] = sums[x] / size;
+      sums[x] += src[add + x] - src[sub + x];
     }
   }
 }
@@ -284,22 +292,31 @@ function boxBlurHorizontalWeighted(src, dest, weights, width, height, radius) {
 }
 
 function boxBlurVerticalWeighted(src, dest, weights, width, height, radius) {
-  var x, y, id, addId, subId, sum, weightSum;
+  var sums = new Float64Array(width), weightSums = new Float64Array(width);
+  var x, y, id, row, add, sub, addId, subId;
   for (x = 0; x < width; x++) {
-    sum = src[x] * weights[x] * (radius + 1);
-    weightSum = weights[x] * (radius + 1);
-    for (y = 1; y <= radius; y++) {
-      id = Math.min(height - 1, y) * width + x;
-      sum += src[id] * weights[id];
-      weightSum += weights[id];
+    sums[x] = src[x] * weights[x] * (radius + 1);
+    weightSums[x] = weights[x] * (radius + 1);
+  }
+  for (y = 1; y <= radius; y++) {
+    row = Math.min(height - 1, y) * width;
+    for (x = 0; x < width; x++) {
+      id = row + x;
+      sums[x] += src[id] * weights[id];
+      weightSums[x] += weights[id];
     }
-    for (y = 0; y < height; y++) {
-      id = y * width + x;
-      dest[id] = weightSum > 0 ? sum / weightSum : src[id];
-      addId = Math.min(height - 1, y + radius + 1) * width + x;
-      subId = Math.max(0, y - radius) * width + x;
-      sum += src[addId] * weights[addId] - src[subId] * weights[subId];
-      weightSum += weights[addId] - weights[subId];
+  }
+  for (y = 0; y < height; y++) {
+    row = y * width;
+    add = Math.min(height - 1, y + radius + 1) * width;
+    sub = Math.max(0, y - radius) * width;
+    for (x = 0; x < width; x++) {
+      id = row + x;
+      dest[id] = weightSums[x] > 0 ? sums[x] / weightSums[x] : src[id];
+      addId = add + x;
+      subId = sub + x;
+      sums[x] += src[addId] * weights[addId] - src[subId] * weights[subId];
+      weightSums[x] += weights[addId] - weights[subId];
     }
   }
 }

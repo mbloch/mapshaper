@@ -27,7 +27,9 @@ import {
   getTwoLevelReach,
   twoLevelSmooth
 } from './mapshaper-terrain-smoothing';
-import { combTerrain, getCombAlignment, getCombReach, getFilledElevations } from './mapshaper-terrain-combing';
+import { getFilledElevations } from './mapshaper-terrain-combing';
+import { combSieved, generalizeTerrain, getSieveStructure, getSieveTiling, getTextureTerrainReach,
+  sieveAroundStructure } from './mapshaper-terrain-generalize';
 import { blurChannelGaussian, getGaussianBlurReach } from './mapshaper-box-blur';
 
 // The two stages of -hillshade that take nearly all of its time: smoothing
@@ -57,6 +59,10 @@ export var REACH_MARGIN = 2;
 export function runHillshadeStage(task) {
   if (task.stage == 'smooth') return smoothTerrain(task.grid, task.settings);
   if (task.stage == 'comb') return {elev: combSmoothedTerrain(task.grid, task.settings)};
+  if (task.stage == 'structure') return getStructureStage(task.grid, task.settings);
+  if (task.stage == 'sieve') {
+    return {elev: sieveAroundStructure(task.grid, task.grid.structure, task.grid.steepness, getCombOptions(task.settings))};
+  }
   if (task.stage == 'shade') return {tones: shadeTerrain(task.grid, task.settings)};
   if (task.stage == 'fields') return computeShadingFields(task.grid, task.settings);
   if (task.stage == 'texture') return {texture: computeTextureField(task.grid, task.settings)};
@@ -117,11 +123,18 @@ function blurElevations(elev, valid, w, h, radius) {
   return out;
 }
 
-// The comb levels of smoothing (see mapshaper-terrain-combing.mjs)
+// The last stage of smoothing levels 3-7 (see getCombStages())
 // @grid.filled for a tile, see getCombInput()
-// @s settings of smoothTerrain(), with comb: {scale}
+// @grid.base (level 3), or @grid.structure, @grid.steepness and @grid.sieved
+//   (levels 4-7): the results of the earlier stages
+// @s settings of smoothTerrain(), with comb: {method, scale, ...}
 export function combSmoothedTerrain(grid, s) {
-  var out = combTerrain(grid, s.comb.scale, s.comb.narrowRidges, s.comb.selectFeatures);
+  var opts = getCombOptions(s), out;
+  if (s.comb.method == 'sieve') {
+    out = combSieved(grid, grid.structure, grid.steepness, grid.sieved, opts);
+  } else {
+    out = generalizeTerrain(grid, Object.assign(opts, {base: grid.base}));
+  }
   if (grid.sea) {
     restoreSeaElevations(out, grid.elev, grid.sea);
   } else if (s.minElevation != null) {
@@ -136,10 +149,42 @@ export function getCombInput(grid) {
   return Object.assign({}, grid, {filled: getFilledElevations(grid)});
 }
 
-// Reach of combSmoothedTerrain(), and the alignment of its tiles
-export function getCombTiling(s) {
-  var c = s.comb;
-  return {reach: getCombReach(c.scale, c.narrowRidges, c.selectFeatures) + REACH_MARGIN, align: getCombAlignment(c.scale)};
+// The stages of levels 3-7, in order, which run on tiles of different
+// reaches: [{stage, settings, reach, align, coreAlign (see getTileLayout()),
+// fields: the fields of the grid that the stage's results become, for the
+// stages after it, by the key of the result}]. The last stage is 'comb'
+// (combSmoothedTerrain()).
+export function getCombStages(s) {
+  var c = s.comb, base, t;
+  if (c.method == 'texture') {
+    base = getBaseSettings(s);
+    return [
+      {stage: 'smooth', settings: base, reach: getSmoothingReach(base), align: true,
+        fields: {elev: 'base', thresholds: 'thresholds'}},
+      {stage: 'comb', settings: s, reach: getTextureTerrainReach(c) + REACH_MARGIN, align: 1}
+    ];
+  }
+  t = getSieveTiling(c);
+  return [
+    {stage: 'structure', settings: s, reach: t.structure + REACH_MARGIN, align: t.structureAlign,
+      fields: {elev: 'structure', steepness: 'steepness'}},
+    {stage: 'sieve', settings: s, reach: t.sieve, align: 1, coreAlign: t.block, fields: {elev: 'sieved'}},
+    {stage: 'comb', settings: s, reach: t.comb + REACH_MARGIN, align: t.combAlign}
+  ];
+}
+
+// the FPS level that level 3 starts from
+function getBaseSettings(s) {
+  return Object.assign({}, s, {fps: s.comb.fps});
+}
+
+function getCombOptions(s) {
+  return Object.assign({exaggeration: s.exaggeration}, s.comb);
+}
+
+function getStructureStage(grid, s) {
+  var st = getSieveStructure(grid, getCombOptions(s));
+  return {elev: st.S, steepness: st.steepness};
 }
 
 // Smoothing spreads land into a flattened sea, which would shade it

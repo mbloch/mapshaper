@@ -10,7 +10,10 @@
 // @reach width of the margins, in pixels; Infinity gives a single tile
 // @align tiles start on rows and columns that are multiples of this, for
 //   processing that works on blocks of pixels; true for 2
-export function getTileLayout(width, height, maxTiles, reach, align) {
+// @coreAlign optional: cores start on multiples of this instead (margins
+//   still start on multiples of @align), for processing that works on blocks
+//   with their own margins
+export function getTileLayout(width, height, maxTiles, reach, align, coreAlign) {
   var best = null, bestArea = Infinity;
   var nx, ny, tiles, area;
   if (!(reach < Infinity) || !(maxTiles > 1)) {
@@ -18,7 +21,7 @@ export function getTileLayout(width, height, maxTiles, reach, align) {
   }
   for (nx = 1; nx <= Math.min(maxTiles, width); nx++) {
     for (ny = 1; nx * ny <= maxTiles && ny <= height; ny++) {
-      tiles = getGridTiles(width, height, nx, ny, reach, align);
+      tiles = getGridTiles(width, height, nx, ny, reach, align, coreAlign);
       area = getLargestTileArea(tiles);
       if (area < bestArea || area == bestArea && tiles.length < best.length) {
         best = tiles;
@@ -29,9 +32,9 @@ export function getTileLayout(width, height, maxTiles, reach, align) {
   return best;
 }
 
-export function getGridTiles(width, height, nx, ny, reach, align) {
-  var cols = splitRange(width, nx, align);
-  var rows = splitRange(height, ny, align);
+export function getGridTiles(width, height, nx, ny, reach, align, coreAlign) {
+  var cols = splitRange(width, nx, coreAlign || align);
+  var rows = splitRange(height, ny, coreAlign || align);
   var tiles = [];
   rows.forEach(function(r) {
     cols.forEach(function(c) {

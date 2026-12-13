@@ -139,6 +139,18 @@ describe('mapshaper-raster-tiles.mjs', function () {
       });
     });
 
+    it('with coreAlign, cores start on its multiples, and margins are the reach', function () {
+      var tiles = internal.getTileLayout(2000, 900, 6, 45, 1, 512);
+      checkCoverage(tiles, 2000, 900);
+      assert(tiles.length > 1);
+      tiles.forEach(function(t) {
+        assert.equal(t.x0 % 512, 0);
+        assert.equal(t.y0 % 512, 0);
+        assert.equal(t.xa, Math.max(0, t.x0 - 45));
+        assert.equal(t.ya, Math.max(0, t.y0 - 45));
+      });
+    });
+
     it('minimizes the largest tile, so prefers tiles to strips', function () {
       function largest(tiles) {
         return Math.max.apply(null, tiles.map(function(t) { return (t.xb - t.xa) * (t.yb - t.ya); }));

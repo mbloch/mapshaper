@@ -1,3 +1,6 @@
+v0.8.23
+* Improved terrain smoothing levels 3–7 (-hillshade `smoothing=` and -smooth-terrain). Level 3 keeps more of the ribs and gullies on mountain slopes. Levels 4–7 remove small landforms from mountainous terrain while keeping ridges, cliffs and the rims of mesas crisp.
+
 v0.8.22
 * Extended maximum smoothing from 4 to 7. Levels 4–7 use a new method that smooths along the slope direction, removing small detail while keeping the ridges and gullies of mountainous terrain.
 * Fixed speckle artifacts along cliff edges in some smoothed hillshades.
