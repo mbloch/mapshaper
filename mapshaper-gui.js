@@ -33764,6 +33764,13 @@
       var version = st.version;
       var shading = getShading(st);
       var grid = await getSmoothedGrid(st, shading.smoothing);
+      // The field keys read panel settings. If another preset was chosen
+      // during smoothing, don't cache fields of the old grid under new keys.
+      if (st != state) return;
+      if (version != st.version) {
+        schedulePreview(false);
+        return;
+      }
       var current = await getFields(st, grid, shading, getFieldKeys(shading));
       if (st != state) return;
       if (version != st.version) {
@@ -33784,9 +33791,12 @@
       if (!grid) {
         grid = variant.smoothed[level] = internal.runSmoothingStage(terrain.grid,
           internal.getSmoothingSettings(level, {}, terrain.cells.median, terrain.minElevation),
-          {workerPool: st.workers}
+          {workerPool: st.workers, thresholds: false}
         ).then(function(result) {
           return (variant.smoothed[level] = Object.assign({}, terrain.grid, {elev: result.elev}));
+        }, function(err) {
+          delete variant.smoothed[level]; // selecting the preset again can retry
+          throw err;
         });
       }
       return grid;
@@ -34252,8 +34262,12 @@
   }
 
   function getPanelSliders() {
-    var val = GUI.getUrlVars()['hillshade-testing'];
-    return val === true || val == '1' ? HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS) : HILLSHADE_SLIDERS;
+    return hasTestingFlag('hillshade-testing') ? HILLSHADE_SLIDERS.concat(HILLSHADE_TEST_SLIDERS) : HILLSHADE_SLIDERS;
+  }
+
+  function hasTestingFlag(key) {
+    var val = GUI.getUrlVars()[key];
+    return val === true || val === '1';
   }
 
   // The pixels of @rect {xa, ya, xb, yb} of a full grid, from @reduced {data,
