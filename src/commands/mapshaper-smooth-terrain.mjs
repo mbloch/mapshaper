@@ -15,7 +15,7 @@ import {
 } from '../rasters/mapshaper-terrain-smoothing-options';
 import { getElevationScale, getHillshadeCellSizes, rasterMayBeTerrain, readElevationBand } from './mapshaper-hillshade';
 import { runningInBrowser } from '../mapshaper-env';
-import { stop, verbose } from '../utils/mapshaper-logging';
+import { stop, useVerbose, verbose } from '../utils/mapshaper-logging';
 
 // Feature-preserving smoothing of an elevation raster, as -hillshade smoothing=
 // does before shading, so that contours and tints can use the same
@@ -54,7 +54,8 @@ cmd.smoothTerrain = async function(lyr, dataset, opts, resume) {
     height: grid.height,
     cellWidths: cells.widths,
     cellHeights: cells.heights
-  }, getSmoothingSettings(level, opts, cells.median, minElevation), {workers: opts.workers, resume: resume});
+  }, getSmoothingSettings(level, opts, cells.median, minElevation),
+  {workers: opts.workers, resume: resume, thresholds: !!useVerbose()});
   if (result.workers > 0) {
     verbose('Workers:', result.workers);
   }

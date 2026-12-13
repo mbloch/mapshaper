@@ -644,7 +644,7 @@ export function HillshadeTool(gui) {
     if (!grid) {
       grid = variant.smoothed[level] = internal.runSmoothingStage(terrain.grid,
         internal.getSmoothingSettings(level, {}, terrain.cells.median, terrain.minElevation),
-        {workerPool: st.workers}
+        {workerPool: st.workers, thresholds: false}
       ).then(function(result) {
         return (variant.smoothed[level] = Object.assign({}, terrain.grid, {elev: result.elev}));
       }, function(err) {

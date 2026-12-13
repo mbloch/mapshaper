@@ -1598,10 +1598,16 @@ more duplicated work. Margins, including 2 spare pixels:
    intermediate grids between them:
    - level 3: FPS level 3 (63 pixels), then the combing of the detail around
      it (24 pixels);
-   - levels 4-7: the structure surface and steepness (183 to 241 pixels),
-     the sieve (45 to 126 pixels; tile cores are whole 768-pixel blocks, see
-     Levels 3-7), then the combing and blend (105 to 272 pixels).
-     Tiles of stages that make a structure surface start on multiples of
+   - levels 4-7: the structure surface (64 to 122 pixels), steepness
+     (121 pixels), the sieve (45 to 126 pixels; tile cores are whole
+     768-pixel blocks, see Levels 3-7), then the combing and blend (105
+     to 272 pixels). Computing steepness separately avoids repeating FPS
+     in the margins of the slope blur. An entirely gentle grid skips the
+     sieve stage. Within each final tile, each comb runs on the bounding
+     box of the core pixels that use it, plus its own margin. At level 7
+     the steep comb needs only 79 pixels of margin because it already has
+     the structure surface. Only the gentle comb's coarse FPS needs the
+     full 272. Windows that make a structure surface start on multiples of
      the coarse grid's factor, so the coarse grid matches the whole grid's.
 2. Texture (`computeTextureField()`; only with `texture=`): the reach of the
    largest texture scale, which grows with the grid (the blur of the gain's

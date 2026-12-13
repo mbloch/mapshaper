@@ -67,9 +67,10 @@ function besselI(n, x) {
 // Gaussian-like blur of a single Float32 channel, in place.
 // @weights optional per-pixel weights (0 for invalid pixels), or null
 // @sigma standard deviation in pixels
-export function blurFloatChannel(channel, weights, width, height, sigma) {
+// @tmp optional reusable Float32Array the size of the channel
+export function blurFloatChannel(channel, weights, width, height, sigma, tmp) {
   if (!(sigma > 0)) return channel;
-  var tmp = new Float32Array(width * height);
+  if (!tmp) tmp = new Float32Array(width * height);
   blurChannel(channel, tmp, weights, width, height, getGaussianBoxWidths(sigma, BOX_BLUR_PASSES));
   return channel;
 }

@@ -27,8 +27,8 @@ import {
   getTwoLevelReach,
   twoLevelSmooth
 } from './mapshaper-terrain-smoothing';
-import { getFilledElevations } from './mapshaper-terrain-combing';
-import { combSieved, generalizeTerrain, getSieveStructure, getSieveTiling, getTextureTerrainReach,
+import { getCombStructure, getFilledElevations, getRowCellSizes } from './mapshaper-terrain-combing';
+import { combSieved, generalizeTerrain, getSteepness, getSieveTiling, getTextureTerrainReach,
   sieveAroundStructure } from './mapshaper-terrain-generalize';
 import { blurChannelGaussian, getGaussianBlurReach } from './mapshaper-box-blur';
 
@@ -59,7 +59,11 @@ export var REACH_MARGIN = 2;
 export function runHillshadeStage(task) {
   if (task.stage == 'smooth') return smoothTerrain(task.grid, task.settings);
   if (task.stage == 'comb') return {elev: combSmoothedTerrain(task.grid, task.settings)};
-  if (task.stage == 'structure') return getStructureStage(task.grid, task.settings);
+  if (task.stage == 'structure') return {elev: getCombStructure(task.grid, task.settings.comb.scale).S};
+  if (task.stage == 'steepness') {
+    var grid = task.grid;
+    return {steepness: getSteepness(grid.structure, grid.width, grid.height, getRowCellSizes(grid), task.settings.exaggeration)};
+  }
   if (task.stage == 'sieve') {
     return {elev: sieveAroundStructure(task.grid, task.grid.structure, task.grid.steepness, getCombOptions(task.settings))};
   }
@@ -108,7 +112,7 @@ export function smoothTerrain(grid, s) {
   } else if (s.minElevation != null) {
     restoreLowElevations(out, grid.elev, valid, s.minElevation);
   }
-  return {elev: out, thresholds: thresholds};
+  return {elev: out, thresholds: s.keepThresholds === false ? null : thresholds};
 }
 
 // Invalid pixels keep their values
@@ -126,12 +130,13 @@ function blurElevations(elev, valid, w, h, radius) {
 // The last stage of smoothing levels 3-7 (see getCombStages())
 // @grid.filled for a tile, see getCombInput()
 // @grid.base (level 3), or @grid.structure, @grid.steepness and @grid.sieved
-//   (levels 4-7): the results of the earlier stages
+//   (levels 4-7): the results of the earlier stages. The latter three
+//   are omitted when the entire grid is gentle.
 // @s settings of smoothTerrain(), with comb: {method, scale, ...}
 export function combSmoothedTerrain(grid, s) {
   var opts = getCombOptions(s), out;
   if (s.comb.method == 'sieve') {
-    out = combSieved(grid, grid.structure, grid.steepness, grid.sieved, opts);
+    out = combSieved(grid, grid.structure, grid.steepness, grid.sieved, opts, REACH_MARGIN);
   } else {
     out = generalizeTerrain(grid, Object.assign(opts, {base: grid.base}));
   }
@@ -165,9 +170,13 @@ export function getCombStages(s) {
     ];
   }
   t = getSieveTiling(c);
+  // Computing steepness on the assembled structure avoids repeating the
+  // coarse FPS in the wide margins needed for the slope blur.
   return [
     {stage: 'structure', settings: s, reach: t.structure + REACH_MARGIN, align: t.structureAlign,
-      fields: {elev: 'structure', steepness: 'steepness'}},
+      fields: {elev: 'structure'}},
+    {stage: 'steepness', settings: s, reach: t.steepness + REACH_MARGIN, align: 1,
+      fields: {steepness: 'steepness'}},
     {stage: 'sieve', settings: s, reach: t.sieve, align: 1, coreAlign: t.block, fields: {elev: 'sieved'}},
     {stage: 'comb', settings: s, reach: t.comb + REACH_MARGIN, align: t.combAlign}
   ];
@@ -180,11 +189,6 @@ function getBaseSettings(s) {
 
 function getCombOptions(s) {
   return Object.assign({exaggeration: s.exaggeration}, s.comb);
-}
-
-function getStructureStage(grid, s) {
-  var st = getSieveStructure(grid, getCombOptions(s));
-  return {elev: st.S, steepness: st.steepness};
 }
 
 // Smoothing spreads land into a flattened sea, which would shade it
@@ -352,14 +356,6 @@ export function getShadingReach(s) {
     reach = Math.max(reach, getTextureFieldReach(s));
   }
   return reach + THIN_HIGHLIGHT_REACH + REACH_MARGIN;
-}
-
-function getRowCellSizes(grid) {
-  var sizes = new Float64Array(grid.height);
-  for (var y = 0; y < sizes.length; y++) {
-    sizes[y] = Math.sqrt(grid.cellWidths[y] * grid.cellHeights[y]);
-  }
-  return sizes;
 }
 
 function getAboveMinimumMask(elev, valid, min) {

@@ -40,7 +40,7 @@ import { formatColor, parseColor } from '../color/color-utils';
 import { getAmbientDarkening, getHillshadeBasePosition, getHillshadeColorRamp, getHillshadeRampColorAt, getHillshadeRampColors } from '../rasters/mapshaper-raster-color';
 import { oklabToRgb, rgbToOklab } from '../color/oklab';
 import { runningInBrowser } from '../mapshaper-env';
-import { message, stop, verbose, warnOnce } from '../utils/mapshaper-logging';
+import { message, stop, useVerbose, verbose, warnOnce } from '../utils/mapshaper-logging';
 var METERS_PER_DEGREE = 6371008.8 * Math.PI / 180;
 var DEFAULT_AMBIENT = 0.5;
 var DEFAULT_TEXTURE_DETAIL = 0.6;
@@ -68,7 +68,7 @@ cmd.hillshade = async function(lyr, dataset, opts, resume) {
   }
   result = await runHillshadeStages(terrain.grid,
     getSmoothingSettings(shading.smoothing, {}, cells.median, terrain.minElevation),
-    shading.settings, {workers: opts.workers, resume: resume});
+    shading.settings, {workers: opts.workers, resume: resume, thresholds: !!useVerbose()});
   if (result.workers > 0) {
     verbose('Workers:', result.workers);
   }

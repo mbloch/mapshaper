@@ -302,6 +302,38 @@ describe('mapshaper-terrain-combing.mjs', function () {
       }
     });
 
+    it('level 3 can discard the thresholds without changing the fit or the input mask', async function () {
+      var grid = makeGrid(97, 64, function(x, y) {
+        return 300 + 20 * Math.sin(x / 9) * Math.cos(y / 13) + 4 * noise(x, y);
+      });
+      var s = internal.getSmoothingSettings(3, {}, CELL, null);
+      var plain = await internal.runSmoothingStage(grid, s, {workers: 0});
+      var mask = grid.valid = new Uint8Array(grid.elev.length).fill(1);
+      var out = await internal.runSmoothingStage(grid, s, {workers: 2, thresholds: false});
+      assert.equal(plain.thresholds.length, grid.elev.length);
+      assert.strictEqual(out.thresholds, null);
+      assert.deepStrictEqual(out.elev, plain.elev);
+      assert.strictEqual(grid.valid, mask);
+      assert(!mask.includes(0));
+    });
+
+    it('the all-gentle shortcut preserves sea and nodata across tile boundaries', async function () {
+      var grid = makeGrid(777, 54, function(x, y) {
+        if (x == 388) return NaN;
+        return x < 390 ? 0 : 3 + Math.sin(x / 9) * Math.cos(y / 13);
+      });
+      var s = internal.getSmoothingSettings(7, {}, CELL, null);
+      grid.valid = Uint8Array.from(grid.elev, z => isFinite(z) ? 1 : 0);
+      grid.sea = Uint8Array.from(grid.elev, z => z === 0 ? 1 : 0);
+      var expected = combTerrain(grid, s.comb.blend);
+      var out = await internal.runSmoothingStage(grid, s, {workers: 2});
+      for (var i = 0; i < expected.length; i++) {
+        if (!grid.valid[i]) assert(Number.isNaN(out.elev[i]));
+        else if (grid.sea[i]) assert.strictEqual(out.elev[i], 0);
+        else assert(Math.abs(out.elev[i] - expected[i]) < 1e-4, 'pixel ' + i);
+      }
+    });
+
     // Every stage runs on more than one tile (the sieve's cover whole blocks),
     // over steep terrain on the left and gentle terrain on the right, so the
     // skipped blocks and tiles of the sieve's blend are tested too; level 7

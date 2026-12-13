@@ -86,13 +86,13 @@ export function combTerrain(grid, scale) {
 // combTerrain() at @scale (for mapshaper-terrain-generalize.mjs)
 export function getCombStructure(grid, scale) {
   var st = getCombBasis(grid);
-  st.S = getStructureSurface(st.z, grid.width, grid.height, st.cells, getCombParams(scale));
+  st.S = getStructureSurface(st.z, grid.width, grid.height, st.cells, scale);
   return st;
 }
 
-// The filled elevations and row cell sizes of combTerrain()
+// The filled elevations (read-only) and row cell sizes of combTerrain()
 export function getCombBasis(grid) {
-  var z = grid.filled ? Float32Array.from(grid.filled) : fillInvalidPixels(grid.elev, grid.valid, grid.width, grid.height);
+  var z = grid.filled || getFilledElevations(grid) || grid.elev;
   return {z: z, cells: getRowCellSizes(grid)};
 }
 
@@ -162,34 +162,45 @@ function getCombParams(scale) {
 function comb(z, S, w, h, cells, scale) {
   var n = z.length;
   var detail = new Float32Array(n);
-  var out = new Float32Array(n);
-  var axis, combed, neutral, weights, broad, slope, i, gain;
+  var tmp = new Float32Array(n);
+  var axis, combed, weights, smooth, slope, i, gain;
+  // The blurs share one scratch grid. Once the weights are computed the
+  // detail buffer can hold the neutral blur, then the broad component.
+  var neutral = detail, broad = detail;
   for (i = 0; i < n; i++) detail[i] = z[i] - S[i];
-  blurFloatChannel(detail, null, w, h, RIB_SIGMA * scale);
-  axis = getGradientAxis(S, w, h, AXIS_SIGMA * scale);
+  blurFloatChannel(detail, null, w, h, RIB_SIGMA * scale, tmp);
+  axis = getGradientAxis(S, w, h, AXIS_SIGMA * scale, tmp);
   combed = filterAlongAxis(detail, axis, w, h, COMB_LENGTH * scale, getCombSpacing(scale));
-  weights = getCombWeights(detail, axis, w, h, scale);
-  neutral = blurFloatChannel(Float32Array.from(z), null, w, h, NEUTRAL_SIGMA * scale);
+  weights = getCombWeights(detail, axis, w, h, scale, tmp);
+  neutral.set(z);
+  blurFloatChannel(neutral, null, w, h, NEUTRAL_SIGMA * scale, tmp);
   for (i = 0; i < n; i++) {
     neutral[i] -= S[i];
     combed[i] = neutral[i] + weights[i] * (combed[i] - neutral[i]);
   }
-  blurFloatChannel(combed, null, w, h, POST_SIGMA * scale);
-  broad = blurFloatChannel(Float32Array.from(combed), null, w, h, BROAD_SIGMA * scale);
-  slope = getSlopeDegrees(blurFloatChannel(Float32Array.from(S), null, w, h, GAIN_SLOPE_SIGMA * scale), w, h, cells);
+  blurFloatChannel(combed, null, w, h, POST_SIGMA * scale, tmp);
+  broad.set(combed);
+  blurFloatChannel(broad, null, w, h, BROAD_SIGMA * scale, tmp);
+  // The coherence buffer is no longer needed. Keep S itself unchanged.
+  smooth = axis.coherence;
+  smooth.set(S);
+  blurFloatChannel(smooth, null, w, h, GAIN_SLOPE_SIGMA * scale, tmp);
+  slope = getSlopeDegrees(smooth, w, h, cells, tmp);
   for (i = 0; i < n; i++) {
     gain = GAIN * (GENTLE_GAIN + (1 - GENTLE_GAIN) * smoothstep(slope[i], GAIN_SLOPES[0], GAIN_SLOPES[1]));
     gain = 1 + weights[i] * (gain - 1);
-    out[i] = S[i] + broad[i] + gain * (combed[i] - broad[i]);
+    combed[i] = S[i] + broad[i] + gain * (combed[i] - broad[i]);
   }
-  return out;
+  return combed;
 }
 
 // Weights of combing (0-1): high where the fall lines have a clear direction
 // and @detail varies mostly across them (ribs and gullies)
-function getCombWeights(detail, axis, w, h, scale) {
+// Consumes @axis: the gradient energies replace the axis components at
+// each pixel after their last use, then the weights replace @across.
+function getCombWeights(detail, axis, w, h, scale, tmp) {
   var n = detail.length;
-  var across = new Float32Array(n), total = new Float32Array(n), weights = new Float32Array(n);
+  var across = axis.ux, total = axis.uy, weights = across;
   var x, y, i, gx, gy, a, share;
   for (y = 0; y < h; y++) {
     for (x = 0; x < w; x++) {
@@ -201,18 +212,19 @@ function getCombWeights(detail, axis, w, h, scale) {
       total[i] = gx * gx + gy * gy;
     }
   }
-  blurFloatChannel(across, null, w, h, ACROSS_SIGMA * scale);
-  blurFloatChannel(total, null, w, h, ACROSS_SIGMA * scale);
+  blurFloatChannel(across, null, w, h, ACROSS_SIGMA * scale, tmp);
+  blurFloatChannel(total, null, w, h, ACROSS_SIGMA * scale, tmp);
   for (i = 0; i < n; i++) {
     share = total[i] > 0 ? across[i] / total[i] : 0;
     weights[i] = smoothstep(share, ACROSS_RANGE[0], ACROSS_RANGE[1]) *
       smoothstep(axis.coherence[i], COHERENCE_RANGE[0], COHERENCE_RANGE[1]);
   }
-  return blurFloatChannel(weights, null, w, h, WEIGHT_SIGMA * scale);
+  return blurFloatChannel(weights, null, w, h, WEIGHT_SIGMA * scale, tmp);
 }
 
-// @p from getCombParams()
-function getStructureSurface(z, w, h, cells, p) {
+// Coarse FPS on filled elevations, upsampled to the input grid.
+export function getStructureSurface(z, w, h, cells, scale) {
+  var p = getCombParams(scale);
   var f = p.factor;
   var coarse = downsample(z, w, h, cells, f);
   var smoothed = featurePreservingSmooth(coarse.elev, null, coarse.width, coarse.height,
@@ -261,10 +273,11 @@ function filterAlongAxis(src, axis, w, h, len, spacing) {
 
 // The dominant gradient axis of @s, from its structure tensor blurred by
 // @sigma: {ux, uy} unit vectors (with either sign) and coherence (0-1)
-function getGradientAxis(s, w, h, sigma) {
+function getGradientAxis(s, w, h, sigma, tmp) {
   var n = s.length;
   var j11 = new Float32Array(n), j12 = new Float32Array(n), j22 = new Float32Array(n);
-  var ux = new Float32Array(n), uy = new Float32Array(n), coherence = new Float32Array(n);
+  // Replace the tensor with the axis and coherence, one pixel at a time.
+  var ux = j11, uy = j12, coherence = j22;
   var x, y, i, gx, gy, theta;
   for (y = 0; y < h; y++) {
     for (x = 0; x < w; x++) {
@@ -276,14 +289,14 @@ function getGradientAxis(s, w, h, sigma) {
       j22[i] = gy * gy;
     }
   }
-  blurFloatChannel(j11, null, w, h, sigma);
-  blurFloatChannel(j12, null, w, h, sigma);
-  blurFloatChannel(j22, null, w, h, sigma);
+  blurFloatChannel(j11, null, w, h, sigma, tmp);
+  blurFloatChannel(j12, null, w, h, sigma, tmp);
+  blurFloatChannel(j22, null, w, h, sigma, tmp);
   for (i = 0; i < n; i++) {
     theta = 0.5 * Math.atan2(2 * j12[i], j11[i] - j22[i]);
+    coherence[i] = getCoherence(j11[i], j12[i], j22[i]);
     ux[i] = Math.cos(theta);
     uy[i] = Math.sin(theta);
-    coherence[i] = getCoherence(j11[i], j12[i], j22[i]);
   }
   return {ux: ux, uy: uy, coherence: coherence};
 }
@@ -391,8 +404,7 @@ function getSplineWeights(t) {
     (-3 * t3 + 3 * t2 + 3 * t + 1) / 6, t3 / 6);
 }
 
-export function getSlopeTangents(z, w, h, cells) {
-  var out = new Float32Array(z.length);
+export function getSlopeTangents(z, w, h, cells, out = new Float32Array(z.length)) {
   var x, y, gx, gy, c;
   for (y = 0; y < h; y++) {
     c = cells[y];
@@ -405,13 +417,13 @@ export function getSlopeTangents(z, w, h, cells) {
   return out;
 }
 
-function getSlopeDegrees(z, w, h, cells) {
-  var out = getSlopeTangents(z, w, h, cells);
+function getSlopeDegrees(z, w, h, cells, out) {
+  getSlopeTangents(z, w, h, cells, out);
   for (var i = 0; i < out.length; i++) out[i] = Math.atan(out[i]) * 180 / Math.PI;
   return out;
 }
 
-function getRowCellSizes(grid) {
+export function getRowCellSizes(grid) {
   var sizes = new Float64Array(grid.height);
   for (var y = 0; y < sizes.length; y++) {
     sizes[y] = Math.sqrt(grid.cellWidths[y] * grid.cellHeights[y]);

@@ -1,6 +1,8 @@
 import { blurFloatChannel, getBlurReach } from './mapshaper-box-blur';
+import { copyTile, pasteTileCore } from './mapshaper-raster-tiles';
 import { getCombAlignment, getCombAroundReach, getCombBasis, getCombReach, getCombStructure,
-  getStructureReach, combAroundStructure, combTerrain, getSlopeTangents } from './mapshaper-terrain-combing';
+  getStructureReach, getStructureSurface, combAroundStructure, getRowCellSizes, getSlopeTangents,
+  getFilledElevations } from './mapshaper-terrain-combing';
 
 // The generalizations of smoothing levels 3-7 (see
 // mapshaper-terrain-smoothing-options.mjs), which build on combing (see
@@ -42,16 +44,17 @@ function keepInvalidPixels(out, grid) {
 // take the filled elevations, with no detail.
 function textureTerrain(grid, opts) {
   var st = getCombBasis(grid);
-  var base = Float32Array.from(opts.base);
+  var base = opts.base;
   var combed, i;
   if (grid.valid) {
+    base = Float32Array.from(base);
     for (i = 0; i < base.length; i++) {
       if (!grid.valid[i]) base[i] = st.z[i];
     }
   }
   combed = combAroundStructure(st.z, base, grid.width, grid.height, st.cells, opts.scale);
-  for (i = 0; i < base.length; i++) base[i] += opts.detail * (combed[i] - base[i]);
-  return base;
+  for (i = 0; i < base.length; i++) combed[i] = base[i] + opts.detail * (combed[i] - base[i]);
+  return combed;
 }
 
 // Reach of texture, given the base (for tiling)
@@ -81,8 +84,8 @@ var SIEVE_BLEND = {slopes: [8, 20], slopeSigma: 40};
 // 1 m), on 5-30 m DEMs.
 var SIEVE_BLOCK = 768, SIEVE_MARGIN = 180;
 
-// The sieve in three stages, which can run on tiles: the structure surface
-// and the steepness of the blend (getSieveStructure()), the sieved terrain
+// The sieve in four stages, which can run on tiles: the structure surface,
+// the steepness of the blend (getSieveStructure() computes both), the sieved terrain
 // (sieveAroundStructure()), and the combed, and blended, result
 // (combSieved()). A tile's grid needs .filled (see getCombInput() in
 // mapshaper-hillshade-stages.mjs), .origin and .core. The sieve and the
@@ -99,13 +102,14 @@ function sieveTerrain(grid, opts) {
 }
 
 // Reaches of the stages of the sieve, and the alignment of their tiles:
-// {structure, structureAlign, sieve, block: tile cores must start on
+// {structure, structureAlign, steepness, sieve, block: tile cores must start on
 // multiples of this, comb, combAlign}
 export function getSieveTiling(opts) {
   var comb = getCombAroundReach(opts.scale);
   return {
-    structure: getStructureReach(opts.scale) + getBlurReach(SIEVE_BLEND.slopeSigma) + 1,
+    structure: getStructureReach(opts.scale),
     structureAlign: getCombAlignment(opts.scale),
+    steepness: getBlurReach(SIEVE_BLEND.slopeSigma) + 1,
     // a block is skipped if no steep terrain is within comb's reach
     sieve: Math.max(getSieveMargin(opts.scale), comb),
     block: SIEVE_BLOCK,
@@ -127,12 +131,11 @@ export function getSieveStructure(grid, opts) {
 export function sieveAroundStructure(grid, S, steepness, opts) {
   var w = grid.width, h = grid.height, s = opts.scale;
   var st = getCombBasis(grid);
-  var z = st.z, q = new Int32Array(w * h), out = Float32Array.from(S);
+  var out = Float32Array.from(S), work;
   var origin = grid.origin || {x: 0, y: 0};
   var core = grid.core || {x0: 0, y0: 0, x1: w, y1: h};
   var B = SIEVE_BLOCK, M = getSieveMargin(s), R = getCombAroundReach(s);
   var bx, by, x0, y0, x1, y1, cell, volume, win, x, y, i;
-  for (i = 0; i < q.length; i++) q[i] = Math.round((z[i] - S[i]) / SIEVE_QUANTUM);
   for (by = Math.floor((origin.y + core.y0) / B) * B - origin.y; by < core.y1; by += B) {
     for (bx = Math.floor((origin.x + core.x0) / B) * B - origin.x; bx < core.x1; bx += B) {
       x0 = Math.max(0, bx);
@@ -143,8 +146,9 @@ export function sieveAroundStructure(grid, S, steepness, opts) {
         Math.min(w, x1 + R), Math.min(h, y1 + R), 0)) continue;
       cell = st.cells[(y0 + y1 - 1) >> 1];
       volume = opts.volume * s * s * s * cell / SIEVE_QUANTUM;
-      win = sieveWindow(q, w, h, Math.max(0, x0 - M), Math.max(0, y0 - M),
-        Math.min(w, x1 + M), Math.min(h, y1 + M), volume);
+      if (!work) work = getSieveWorkspace(Math.min(w, B + 2 * M), Math.min(h, B + 2 * M));
+      win = sieveWindow(st.z, S, w, Math.max(0, x0 - M), Math.max(0, y0 - M),
+        Math.min(w, x1 + M), Math.min(h, y1 + M), volume, work);
       for (y = y0; y < y1; y++) {
         for (x = x0; x < x1; x++) {
           i = y * w + x;
@@ -157,48 +161,119 @@ export function sieveAroundStructure(grid, S, steepness, opts) {
 }
 
 // @S, @steepness, @sieved from getSieveStructure() and sieveAroundStructure()
-export function combSieved(grid, S, steepness, sieved, opts) {
+// Only the core of a tile is used. Each comb needs its own margin around
+// the pixels that use it. No steepness grid means entirely gentle terrain.
+export function combSieved(grid, S, steepness, sieved, opts, margin = 0) {
   var w = grid.width, h = grid.height;
   var core = grid.core || {x0: 0, y0: 0, x1: w, y1: h};
-  var cells = getCombBasis(grid).cells;
-  var steep = anyAbove(steepness, w, core.x0, core.y0, core.x1, core.y1, 0) ?
-    combAroundStructure(sieved, S, w, h, cells, opts.scale) : null;
-  var gentle = !allAtLeast(steepness, w, core.x0, core.y0, core.x1, core.y1, 1) ?
-    combTerrain(grid, opts.blend) : null;
-  var t;
-  if (steep && gentle) {
-    for (var i = 0; i < steep.length; i++) {
-      t = steepness[i];
-      if (t >= 1) gentle[i] = steep[i];
-      else if (t > 0) gentle[i] += t * (steep[i] - gentle[i]);
+  var a = steepness && getCombBounds(steepness, w, core, true);
+  var b = steepness ? getCombBounds(steepness, w, core, false) : core;
+  var cells = getRowCellSizes(grid);
+  var steep, gentle, out, x, y, i, j, t;
+  if (a) {
+    a = padWindow(a, w, h, getCombAroundReach(opts.scale) + margin, 1);
+    steep = combAroundStructure(crop(sieved, w, a), crop(S, w, a), a.xb - a.xa, a.yb - a.ya,
+      cells.subarray(a.ya, a.yb), opts.scale);
+  }
+  if (b) {
+    b = padWindow(b, w, h, getCombAroundReach(opts.blend) + margin, 1);
+    gentle = combGentleWindow(grid, b, cells, opts.blend);
+  }
+  if (!gentle && steep.length == w * h) return keepInvalidPixels(steep, grid);
+  // Start with the gentle result, then replace or blend in steep pixels.
+  out = gentle && gentle.length == w * h ? gentle : new Float32Array(w * h);
+  if (gentle && gentle !== out) pasteTileCore(out, w, b, gentle);
+  if (steep) {
+    for (y = a.y0; y < a.y1; y++) {
+      j = (y - a.ya) * (a.xb - a.xa) + a.x0 - a.xa;
+      for (x = a.x0, i = y * w + x; x < a.x1; x++, i++, j++) {
+        t = steepness[i];
+        if (t >= 1) out[i] = steep[j];
+        else if (t > 0) out[i] += t * (steep[j] - out[i]);
+      }
     }
   }
-  return keepInvalidPixels(gentle || steep, grid);
+  return keepInvalidPixels(out, grid);
+}
+
+// Only the coarse FPS needs the outer, aligned margin. Comb the detail
+// on the smaller window, just as we do for the sieved surface.
+function combGentleWindow(grid, b, cells, scale) {
+  var w = grid.width;
+  var outer = padWindow({x0: b.xa, x1: b.xb, y0: b.ya, y1: b.yb},
+    w, grid.height, getStructureReach(scale), getCombAlignment(scale));
+  var z = grid.filled || getFilledElevations(grid) || grid.elev;
+  var S = getStructureSurface(crop(z, w, outer), outer.xb - outer.xa, outer.yb - outer.ya,
+    cells.subarray(outer.ya, outer.yb), scale);
+  var inner = {xa: b.xa - outer.xa, xb: b.xb - outer.xa, ya: b.ya - outer.ya, yb: b.yb - outer.ya};
+  return combAroundStructure(crop(z, w, b), crop(S, outer.xb - outer.xa, inner),
+    b.xb - b.xa, b.yb - b.ya, cells.subarray(b.ya, b.yb), scale);
+}
+
+function crop(src, width, tile) {
+  return (tile.xb - tile.xa) * (tile.yb - tile.ya) == src.length ? src : copyTile(src, width, tile);
+}
+
+// Bounding box of the core pixels that use this comb.
+function getCombBounds(weights, w, core, steep) {
+  var x0 = core.x1, x1 = core.x0, y0 = core.y1, y1 = core.y0;
+  for (var y = core.y0; y < core.y1; y++) {
+    for (var x = core.x0, i = y * w + x; x < core.x1; x++, i++) {
+      if (steep ? weights[i] > 0 : !(weights[i] >= 1)) {
+        if (x < x0) x0 = x;
+        if (x >= x1) x1 = x + 1;
+        if (y < y0) y0 = y;
+        y1 = y + 1;
+      }
+    }
+  }
+  return x0 < x1 ? {x0, x1, y0, y1} : null;
+}
+
+// The enclosing tile already starts on the plain comb's coarse grid.
+function padWindow(bounds, w, h, reach, align) {
+  var {x0, x1, y0, y1} = bounds;
+  return {
+    x0, x1, y0, y1,
+    xa: Math.max(0, Math.floor((x0 - reach) / align) * align), xb: Math.min(w, x1 + reach),
+    ya: Math.max(0, Math.floor((y0 - reach) / align) * align), yb: Math.min(h, y1 + reach)
+  };
 }
 
 function getSieveMargin(scale) {
   return Math.ceil(SIEVE_MARGIN * scale);
 }
 
-// Volume opening and closing of the window xa-xb, ya-yb of @q
+// Shared by both passes of every window of one tile. Even at level 7 a
+// window is at most 1022 x 1022, so integer pixel counts fit in Uint32.
+function getSieveWorkspace(w, h) {
+  var n = (w + 2) * (h + 2);
+  return {
+    q: new Int32Array(n), order: new Int32Array(w * h),
+    parent: new Int32Array(n), full: new Uint8Array(n),
+    area: new Uint32Array(n), sum: new Float64Array(n)
+  };
+}
+
+// Volume opening and closing of the quantized detail in xa-xb, ya-yb
 // Returns {q, w, xa, ya}: the window, with the border of volumeOpening(), of
 // width w, starting at xa, ya
-function sieveWindow(q, w, h, xa, ya, xb, yb, volume) {
-  var ww = xb - xa + 2, hh = yb - ya + 2, win = new Int32Array(ww * hh), y, i;
+function sieveWindow(z, S, w, xa, ya, xb, yb, volume, work) {
+  var ww = xb - xa + 2, hh = yb - ya + 2, win = work.q, y, i, j, end;
   for (y = ya; y < yb; y++) {
-    i = y * w + xa;
-    win.set(q.subarray(i, i + xb - xa), (y - ya + 1) * ww + 1);
+    j = (y - ya + 1) * ww + 1;
+    end = y * w + xb;
+    for (i = y * w + xa; i < end; i++) win[j++] = Math.round((z[i] - S[i]) / SIEVE_QUANTUM);
   }
-  win = volumeOpening(win, ww, hh, volume);
-  for (i = 0; i < win.length; i++) win[i] = -win[i];
-  win = volumeOpening(win, ww, hh, volume);
-  for (i = 0; i < win.length; i++) win[i] = -win[i];
+  // Each opening negates its result: the second is a closing.
+  volumeOpening(win, ww, hh, volume, work);
+  volumeOpening(win, ww, hh, volume, work);
   return {q: win, w: ww, xa: xa - 1, ya: ya - 1};
 }
 
 // The weight of the sieved terrain in the blend: 0 where the slope of @S is
 // gentle, 1 where it is steep
-function getSteepness(S, w, h, cells, exaggeration) {
+export function getSteepness(S, w, h, cells, exaggeration) {
   var zf = exaggeration > 0 ? exaggeration : 1, p = SIEVE_BLEND;
   var t = blurFloatChannel(getSlopeTangents(S, w, h, cells), null, w, h, p.slopeSigma);
   for (var i = 0; i < t.length; i++) {
@@ -217,29 +292,20 @@ function anyAbove(a, w, xa, ya, xb, yb, v) {
   return false;
 }
 
-function allAtLeast(a, w, xa, ya, xb, yb, v) {
-  for (var y = ya; y < yb; y++) {
-    for (var i = y * w + xa, end = y * w + xb; i < end; i++) {
-      if (!(a[i] >= v)) return false;
-    }
-  }
-  return true;
-}
-
 var DX8 = [1, 1, 0, -1, -1, -1, 0, 1];
 var DY8 = [0, 1, 1, 1, 0, -1, -1, -1];
 
 // Lowers each peak of @q whose volume above its level is below @volume to the
 // highest level at which its connected region (8-neighbors) has at least that
 // volume (union-find, after Meijster and Wilkinson)
-// @q has a border of a pixel, which is never visited (so neighbors need no
-//   bounds checks), and is 0 in the result
-function volumeOpening(q, w, h, volume) {
+// @q has an unused one-pixel border (so neighbors need no bounds checks).
+// Replaces its interior with the negative of the opened surface.
+function volumeOpening(q, w, h, volume, work) {
   var n = w * h;
-  var order = sortInterior(q, w, h);
-  var parent = new Int32Array(n).fill(-1);
-  var area = new Float64Array(n), sum = new Float64Array(n);
-  var full = new Uint8Array(n), out = new Int32Array(n);
+  var order = sortInterior(q, w, h, work.order);
+  var parent = work.parent.fill(-1, 0, n);
+  var area = work.area, sum = work.sum;
+  var full = work.full.fill(0, 0, n);
   var offsets = Int32Array.from(DX8, function(dx, d) { return DY8[d] * w + dx; });
   var k, pix, d, nb, r, level;
   for (k = order.length - 1; k >= 0; k--) {
@@ -263,11 +329,11 @@ function volumeOpening(q, w, h, volume) {
       }
     }
   }
+  // In reverse visitation order parents have already been reconstructed.
   for (k = 0; k < order.length; k++) {
     pix = order[k];
-    out[pix] = parent[pix] == pix ? q[pix] : out[parent[pix]];
+    q[pix] = parent[pix] == pix ? -q[pix] : q[parent[pix]];
   }
-  return out;
 }
 
 function findRoot(parent, i) {
@@ -283,7 +349,7 @@ function findRoot(parent, i) {
 
 // Indices of @q, without its border of a pixel, in ascending order of value
 // (and of index, among equal values)
-function sortInterior(q, w, h) {
+function sortInterior(q, w, h, indices) {
   var min = Infinity, max = -Infinity, x, y, i, k;
   for (y = 1; y < h - 1; y++) {
     for (x = 1, i = y * w + 1; x < w - 1; x++, i++) {
@@ -292,7 +358,7 @@ function sortInterior(q, w, h) {
     }
   }
   var counts = new Int32Array(max - min + 2);
-  var order = new Int32Array((w - 2) * (h - 2));
+  var order = indices.subarray(0, (w - 2) * (h - 2));
   for (y = 1; y < h - 1; y++) {
     for (x = 1, i = y * w + 1; x < w - 1; x++, i++) counts[q[i] - min + 1]++;
   }

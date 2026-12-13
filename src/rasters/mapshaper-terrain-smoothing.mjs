@@ -74,12 +74,15 @@ export function featurePreservingSmooth(elev, valid, width, height, cellWidths, 
   var iterations = o.iterations > 0 ? o.iterations : DEFAULT_ITERATIONS;
   var zf = exaggeration > 0 ? exaggeration : 1;
   var z = new Float32Array(elev.length);
+  // The eight weights per pixel are the largest FPS buffer. Refill it
+  // each round; only the neighbors in that round's mask are read.
+  var weights = rounds > 0 ? new Float32Array(z.length * 8) : null;
   var i, r, normals;
   for (i = 0; i < z.length; i++) z[i] = elev[i] * zf;
   for (r = 0; r < rounds; r++) {
     normals = computeNormals(z, valid, width, height, cellWidths, cellHeights);
     normals = smoothNormals(normals, valid, width, height, radius, cosT);
-    z = refitElevations(z, valid, width, height, cellWidths, cellHeights, normals, cosT, iterations);
+    z = refitElevations(z, valid, width, height, cellWidths, cellHeights, normals, cosT, iterations, weights);
     if (o.maxChange > 0) limitChange(z, elev, o.maxChange * zf, zf);
   }
   for (i = 0; i < z.length; i++) {
@@ -143,7 +146,7 @@ export function getSpreadThresholds(elev, valid, width, height, cellWidths, cell
 function getMeanSlope(elev, valid, width, height, cellWidths, cellHeights, exaggeration, sigma) {
   var n = width * height;
   var slope = new Float32Array(n);
-  var weights = new Float32Array(n);
+  var weights = valid ? new Float32Array(n) : null;
   var toDegrees = 180 / Math.PI;
   var x, y, i, dx, dy, xm, xp, ym, yp, row;
   for (y = 0; y < height; y++) {
@@ -160,7 +163,7 @@ function getMeanSlope(elev, valid, width, height, cellWidths, cellHeights, exagg
       dy = (sample(elev, valid, yp * width + x, elev[i]) - sample(elev, valid, ym * width + x, elev[i])) /
         ((yp - ym || 1) * cellHeights[y]);
       slope[i] = Math.atan(exaggeration * Math.sqrt(dx * dx + dy * dy)) * toDegrees;
-      weights[i] = 1;
+      if (weights) weights[i] = 1;
     }
   }
   if (sigma > 0) blurFloatChannel(slope, weights, width, height, sigma);
@@ -520,18 +523,18 @@ function limitRise(planeRise, rise, t) {
 // its neighbors (through each neighbor, perpendicular to its smoothed
 // normal), weighted by how similar the two normals are. The normals are
 // fixed for the round, so the weights and plane offsets are computed once.
-function refitElevations(z, valid, width, height, cellWidths, cellHeights, normals, cosT, iterations) {
+// @z is private to FPS and can be overwritten once the planes are fitted.
+function refitElevations(z, valid, width, height, cellWidths, cellHeights, normals, cosT, iterations, weights) {
   var n = width * height;
   var nx = normals.nx, ny = normals.ny, nz = normals.nz;
-  var neighbors = new Int32Array(n * 8).fill(-1);
-  var weights = new Float32Array(n * 8);
+  var steps = DX.map(function(dx, k) { return DY[k] * width + dx; });
+  var neighbors = new Uint8Array(n);
   var offsets = new Float32Array(n);
-  var active = new Uint8Array(n);
-  var cur = Float32Array.from(z);
+  var cur = z;
   var next = new Float32Array(n);
   var breaks = getCliffBreaks(z, valid, width, height, cellWidths, cellHeights);
   var near = breaks ? getNearbyBreaks(breaks, width, height) : null;
-  var x, y, i, j, k, b, xx, yy, dot, wt, wsum, osum, ex, ey, s, it, tmp, rise, brk, nearby, deficit;
+  var x, y, i, j, k, b, mask, xx, yy, dot, wt, wsum, osum, ex, ey, s, it, tmp, rise, brk, nearby, deficit;
   var cosArr = typeof cosT == 'number' ? null : cosT;
   var c = cosT;
   for (y = 0; y < height; y++) {
@@ -540,6 +543,7 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
       if (valid && !valid[i]) continue;
       if (cosArr) c = cosArr[i];
       b = i * 8;
+      mask = 0;
       wsum = 0;
       osum = 0;
       // a cliff wall beside this pixel that fails the angle test still
@@ -557,7 +561,7 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
         // offset from the neighbor to this pixel (x east, y south)
         ex = -DX[k] * cellWidths[y];
         ey = -DY[k] * cellHeights[y];
-        neighbors[b + k] = j;
+        mask |= 1 << k;
         weights[b + k] = wt;
         wsum += wt;
         rise = -(nx[j] * ex + ny[j] * ey) / nz[j];
@@ -579,23 +583,25 @@ function refitElevations(z, valid, width, height, cellWidths, cellHeights, norma
         }
       }
       if (wsum > 0) {
-        for (k = 0; k < 8; k++) weights[b + k] /= wsum;
+        for (k = 0; k < 8; k++) {
+          if (mask & (1 << k)) weights[b + k] /= wsum;
+        }
         offsets[i] = osum / wsum;
-        active[i] = 1;
+        neighbors[i] = mask;
       }
     }
   }
   for (it = 0; it < iterations; it++) {
     for (i = 0; i < n; i++) {
-      if (!active[i]) {
+      mask = neighbors[i];
+      if (!mask) {
         next[i] = cur[i];
         continue;
       }
       b = i * 8;
       s = offsets[i];
       for (k = 0; k < 8; k++) {
-        j = neighbors[b + k];
-        if (j >= 0) s += weights[b + k] * cur[j];
+        if (mask & (1 << k)) s += weights[b + k] * cur[i + steps[k]];
       }
       next[i] = s;
     }

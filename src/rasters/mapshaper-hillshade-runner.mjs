@@ -16,13 +16,14 @@ var MAX_AUTO_WORKERS = 16;
 // @smoothing settings for smoothTerrain(), or null for no smoothing
 // @shading settings for shadeTerrain(); aerialRange is filled in here
 // @opts.workers number of workers (0 for this thread), or null for automatic
+// @opts.thresholds false to discard FPS thresholds after smoothing
 // @opts.resume optional function called after each wait for workers
 //   (job.resumeCommand())
 // Returns {tones, thresholds, workers}: thresholds are dynamic smoothing's
 //   FPS thresholds, or null; workers is the number of workers used
 export async function runHillshadeStages(grid, smoothing, shading, opts) {
   var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
-  var smoothStages = getSmoothingStages(grid, smoothing, maxWorkers);
+  var smoothStages = getSmoothingStages(grid, smoothing, maxWorkers, opts.thresholds);
   var textureTiles = getTextureTiles(grid, shading, maxWorkers);
   var shadeTiles = getTileLayout(grid.width, grid.height, maxWorkers,
     getShadingReach(Object.assign({}, shading, {texture: 0})), false);
@@ -68,11 +69,12 @@ export function getHillshadeWorkerCount(requested, pixels) {
 }
 
 // Runs only the smoothing stage (for -smooth-terrain)
+// @opts.thresholds false to discard FPS thresholds after smoothing
 // @opts.workerPool optional, from createHillshadeWorkerPool()
 // Returns {elev, thresholds, workers}
 export async function runSmoothingStage(grid, smoothing, opts) {
   var maxWorkers = getHillshadeWorkerCount(opts.workers, grid.width * grid.height);
-  var stages = getSmoothingStages(grid, smoothing, maxWorkers);
+  var stages = getSmoothingStages(grid, smoothing, maxWorkers, opts.thresholds);
   var pool = maxWorkers > 0 ? await getWorkerPool(opts, Math.max(1, getMostTiles(stages))) : null;
   var resume = opts.resume || function() {};
   var smoothed;
@@ -90,6 +92,9 @@ export async function runSmoothingStage(grid, smoothing, opts) {
 // Returns {elev, thresholds}
 async function runSmoothingStages(pool, grid, stages, resume) {
   var input, out, smoothed;
+  // A nodata tag often produces a mask even when every elevation is valid.
+  // Avoid weighted blurs and a second, filled DEM in that case.
+  if (grid.valid && !grid.valid.includes(0)) grid = Object.assign({}, grid, {valid: null});
   if (!stages[0].settings.comb) {
     smoothed = await runStage(pool, 'smooth', grid, stages[0].settings, stages[0].tiles, ['elev', 'thresholds']);
     resume();
@@ -97,24 +102,55 @@ async function runSmoothingStages(pool, grid, stages, resume) {
   }
   input = getCombInput(grid);
   for (var st of stages) {
-    out = await runStage(pool, st.stage, input, st.settings, st.tiles, Object.keys(st.fields || {elev: null}));
+    // Only skip the sieve for an entirely gentle grid. A gentle block
+    // beside a steep one may still be needed by its neighbor's comb.
+    if (st.stage == 'sieve' && !hasSteepTerrain(input.steepness)) {
+      input.structure = input.steepness = null;
+      out = null;
+      continue;
+    }
+    out = await runStage(pool, st.stage, getStageInput(st.stage, grid, input),
+      st.settings, st.tiles, Object.keys(st.fields || {elev: null}));
     resume();
-    input = Object.assign({}, input);
     for (var key in st.fields) input[st.fields[key]] = out[key];
   }
   return {elev: out.elev, thresholds: input.thresholds || null};
 }
 
+function hasSteepTerrain(weights) {
+  for (var i = 0; i < weights.length; i++) {
+    if (weights[i] > 0) return true;
+  }
+  return false;
+}
+
+// Only tile the fields needed in this stage. Structure and sieve operate
+// on filled elevations; the original elevations and masks return at blend.
+function getStageInput(stage, grid, input) {
+  if (stage == 'smooth') return grid;
+  if (stage == 'comb') return input;
+  return {
+    width: grid.width, height: grid.height,
+    cellWidths: grid.cellWidths, cellHeights: grid.cellHeights,
+    elev: stage == 'steepness' ? null : input.filled || grid.elev,
+    structure: input.structure,
+    steepness: input.steepness
+  };
+}
+
 // The stages of smoothing (see getCombStages()), with their tiles: combing
 // reaches much farther than FPS (hundreds of pixels at level 7), but the layout
 // falls back to fewer tiles, or one, where margins cost too much
-function getSmoothingStages(grid, smoothing, maxWorkers) {
+function getSmoothingStages(grid, smoothing, maxWorkers, thresholds) {
   var stages;
   if (!smoothing) return [];
   stages = smoothing.comb ? getCombStages(smoothing) :
     [{stage: 'smooth', settings: smoothing, reach: getSmoothingReach(smoothing), align: true}];
   return stages.map(function(st) {
     var tiles = getTileLayout(grid.width, grid.height, maxWorkers, st.reach, st.align, st.coreAlign);
+    if (st.stage == 'smooth' && thresholds === false) {
+      st.settings = Object.assign({}, st.settings, {keepThresholds: false});
+    }
     return Object.assign({tiles: tiles}, st);
   });
 }
@@ -209,29 +245,29 @@ function getTextureTiles(grid, shading, maxWorkers) {
 // @keys the arrays of the stage's result, which are assembled from the cores
 //   of the tiles (a null array in the result stays null)
 async function runStage(pool, stage, grid, settings, tiles, keys) {
-  var parts, out;
+  var out = {};
   if (!pool) {
     return runHillshadeStage({stage: stage, grid: grid, settings: settings});
   }
-  parts = await Promise.all(tiles.map(function(tile, i) {
-    return pool.run(i, {stage: stage, grid: getTileGrid(grid, tile), settings: settings});
-  }));
-  out = {};
-  keys.forEach(function(key) {
-    var dest = parts[0][key] ? new parts[0][key].constructor(grid.width * grid.height) : null;
-    if (dest) {
-      tiles.forEach(function(tile, i) {
-        pasteTileCore(dest, grid.width, tile, parts[i][key]);
-      });
+  // Paste each core as it arrives so we don't retain all the margins.
+  await Promise.all(tiles.map(async function(tile, i) {
+    var part = await pool.run(i, {stage: stage, grid: getTileGrid(grid, tile), settings: settings});
+    for (var key of keys) {
+      var src = part[key];
+      if (!src || tiles.length == 1) {
+        out[key] = src;
+      } else {
+        if (!out[key]) out[key] = new src.constructor(grid.width * grid.height);
+        pasteTileCore(out[key], grid.width, tile, src);
+      }
     }
-    out[key] = dest;
-  });
+  }));
   return out;
 }
 
 function getTileGrid(grid, tile) {
   return {
-    elev: copyTile(grid.elev, grid.width, tile),
+    elev: grid.elev ? copyTile(grid.elev, grid.width, tile) : null,
     valid: grid.valid ? copyTile(grid.valid, grid.width, tile) : null,
     sea: grid.sea ? copyTile(grid.sea, grid.width, tile) : null,
     texture: grid.texture ? copyTile(grid.texture, grid.width, tile) : null,

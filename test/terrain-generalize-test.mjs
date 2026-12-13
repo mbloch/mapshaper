@@ -1,6 +1,6 @@
 import assert from 'assert';
-import { generalizeTerrain } from '../src/rasters/mapshaper-terrain-generalize.mjs';
-import { combTerrain } from '../src/rasters/mapshaper-terrain-combing.mjs';
+import { combSieved, generalizeTerrain } from '../src/rasters/mapshaper-terrain-generalize.mjs';
+import { combAroundStructure, combTerrain, getCombStructure } from '../src/rasters/mapshaper-terrain-combing.mjs';
 
 var CELL = 20;
 // levels 4 and 7
@@ -87,6 +87,33 @@ describe('mapshaper-terrain-generalize.mjs', function () {
     });
     var out = generalizeTerrain(grid, {method: 'sieve', scale: 0.5, volume: 3000, blend: 0.7});
     assert.deepEqual(Array.from(out), Array.from(combTerrain(grid, 0.7)));
+  });
+
+  it('cropped combs match blending two full surfaces, including off-grid transitions', function () {
+    var w = 391, h = 303, opts = SIEVES[0];
+    var grid = makeGrid(w, h, function(x, y) {
+      return 300 + 70 * Math.sin(x / 9) * Math.cos(y / 7) + 3 * noise(x, y);
+    });
+    for (var y = 0; y < h; y++) grid.cellWidths[y] += y / 20;
+    var st = getCombStructure(grid, opts.scale);
+    var original = grid.elev.slice();
+    var gentle = combTerrain(grid, opts.blend);
+    var steep = combAroundStructure(original, st.S, w, h, st.cells, opts.scale);
+    // Crop first one comb, then the other, on both axes. Include holes
+    // where just one surface is used inside the blended region.
+    var weights = Float32Array.from(original, function(z, i) {
+      var x = i % w, y = Math.floor(i / w);
+      return x < 171 || y < 157 ? 1 : x > 221 || y > 187 ? 0 : (i % 5) / 4;
+    });
+    for (var pass = 0; pass < 2; pass++) {
+      var out = combSieved(grid, st.S, weights, grid.elev, opts, 2);
+      for (var i = 0; i < out.length; i++) {
+        var expected = gentle[i] + weights[i] * (steep[i] - gentle[i]);
+        assert(Math.abs(out[i] - expected) < 1e-4, 'pixel ' + i);
+        weights[i] = 1 - weights[i];
+      }
+    }
+    assert.deepStrictEqual(grid.elev, original);
   });
 
   it('the sieve raises no lip around a mesa', function () {
