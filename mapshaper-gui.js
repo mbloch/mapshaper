@@ -16870,6 +16870,43 @@
     });
   }
 
+  // Calls @onEnd when a change to range input @input is finished: on its change
+  // event, or when a drag of it ends. A drag that ends at the value it started
+  // from fires no change event, although its input events showed other values.
+  // @onEnd is called once for a drag, whichever of the two events comes first,
+  // and not for a press that didn't move the slider.
+  function onRangeInputEnd(input, onEnd) {
+    var node = input.node(), dragging = false, moved = false, endedAt = null;
+    node.addEventListener('pointerdown', function() {
+      if (dragging) return;
+      dragging = true;
+      moved = false;
+      endedAt = null;
+      document.addEventListener('pointerup', endDrag, true);
+      document.addEventListener('pointercancel', endDrag, true);
+    });
+    node.addEventListener('input', function() {
+      if (dragging) moved = true;
+      endedAt = null;
+    });
+    node.addEventListener('change', function(e) {
+      if (dragging) return;
+      if (endedAt === node.value) {
+        endedAt = null;
+        return;
+      }
+      onEnd(e);
+    });
+    function endDrag(e) {
+      document.removeEventListener('pointerup', endDrag, true);
+      document.removeEventListener('pointercancel', endDrag, true);
+      dragging = false;
+      if (!moved) return;
+      endedAt = node.value;
+      onEnd(e);
+    }
+  }
+
   // A number field with a stepper attached to its right edge: type a size, click
   // the stepper's arrows, or use the arrow keys while the field has focus. Each covers a
   // different way a size is really chosen -- typed when it is known, stepped when
@@ -30838,11 +30875,11 @@
           settings[slider.name] = sliderPosToToneValue(slider, +input.node().value);
           showSliderValue(slider);
           schedulePreview(false);
-        })
-        .on('change', function() {
-          schedulePreview(true);
-          releaseFocus();
         });
+      onRangeInputEnd(input, function() {
+        schedulePreview(true);
+        releaseFocus();
+      });
       // A double-click puts the slider back at its default, which is hard to
       // find by dragging on the log sliders
       input.on('dblclick', function() {
@@ -31679,11 +31716,11 @@
           settings[slider.name] = roundBlendValue(+input.node().value);
           showSliderValue(slider);
           o.onChange(false);
-        })
-        .on('change', function() {
-          o.onChange(true);
-          o.releaseFocus();
         });
+      onRangeInputEnd(input, function() {
+        o.onChange(true);
+        o.releaseFocus();
+      });
       // A double-click puts the slider back at its default
       input.on('dblclick', function() {
         settings[slider.name] = slider.value;
@@ -33346,13 +33383,13 @@
         .attr('step', slider.power ? slider.max / 500 : slider.step).attr('aria-label', slider.label).appendTo(row)
         .on('input', function() {
           setSetting(slider.name, getHillshadeSliderValue(slider, +input.node().value), false);
-        })
-        .on('change', function() {
-          busyButton = null;
-          updateControls();
-          schedulePreview(true);
-          releaseFocus();
         });
+      onRangeInputEnd(input, function() {
+        busyButton = null;
+        updateControls();
+        schedulePreview(true);
+        releaseFocus();
+      });
       // A double-click puts the slider back at its default
       input.on('dblclick', function() {
         setSetting(slider.name, slider.value, true);
