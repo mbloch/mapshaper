@@ -1,7 +1,7 @@
 import { El } from './gui-el';
 import { internal } from './gui-core';
 import { releasePanelFocus } from './gui-panel-focus';
-import { makeColorField, makePanelActionButton, makePanelButton, makePanelSection } from './gui-panel-controls';
+import { makeColorField, makePanelActionButton, makePanelButton, makePanelSection, onRangeInputEnd } from './gui-panel-controls';
 import { ColorPicker, layerColorPresetRows, toSixDigitHex } from './gui-color-picker';
 import { runGuiEditCommand } from './gui-edit-command';
 import { getShrinkFactor } from './gui-raster-shrink';
@@ -199,13 +199,13 @@ export function HillshadeTool(gui) {
       .attr('step', slider.power ? slider.max / 500 : slider.step).attr('aria-label', slider.label).appendTo(row)
       .on('input', function() {
         setSetting(slider.name, getHillshadeSliderValue(slider, +input.node().value), false);
-      })
-      .on('change', function() {
-        busyButton = null;
-        updateControls();
-        schedulePreview(true);
-        releaseFocus();
       });
+    onRangeInputEnd(input, function() {
+      busyButton = null;
+      updateControls();
+      schedulePreview(true);
+      releaseFocus();
+    });
     // A double-click puts the slider back at its default
     input.on('dblclick', function() {
       setSetting(slider.name, slider.value, true);

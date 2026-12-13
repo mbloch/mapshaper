@@ -384,3 +384,40 @@ export function selectOnFocus(input) {
     focusing = false;
   });
 }
+
+// Calls @onEnd when a change to range input @input is finished: on its change
+// event, or when a drag of it ends. A drag that ends at the value it started
+// from fires no change event, although its input events showed other values.
+// @onEnd is called once for a drag, whichever of the two events comes first,
+// and not for a press that didn't move the slider.
+export function onRangeInputEnd(input, onEnd) {
+  var node = input.node(), dragging = false, moved = false, endedAt = null;
+  node.addEventListener('pointerdown', function() {
+    if (dragging) return;
+    dragging = true;
+    moved = false;
+    endedAt = null;
+    document.addEventListener('pointerup', endDrag, true);
+    document.addEventListener('pointercancel', endDrag, true);
+  });
+  node.addEventListener('input', function() {
+    if (dragging) moved = true;
+    endedAt = null;
+  });
+  node.addEventListener('change', function(e) {
+    if (dragging) return;
+    if (endedAt === node.value) {
+      endedAt = null;
+      return;
+    }
+    onEnd(e);
+  });
+  function endDrag(e) {
+    document.removeEventListener('pointerup', endDrag, true);
+    document.removeEventListener('pointercancel', endDrag, true);
+    dragging = false;
+    if (!moved) return;
+    endedAt = node.value;
+    onEnd(e);
+  }
+}

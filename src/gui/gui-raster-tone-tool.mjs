@@ -1,7 +1,7 @@
 import { El } from './gui-el';
 import { internal } from './gui-core';
 import { releasePanelFocus } from './gui-panel-focus';
-import { makePanelActionButton } from './gui-panel-controls';
+import { makePanelActionButton, onRangeInputEnd } from './gui-panel-controls';
 import { runGuiEditCommand } from './gui-edit-command';
 import { clearRasterTonePreview, setRasterTonePreview } from './gui-raster-tone-preview';
 import {
@@ -73,11 +73,11 @@ export function RasterToneTool(gui) {
         settings[slider.name] = sliderPosToToneValue(slider, +input.node().value);
         showSliderValue(slider);
         schedulePreview(false);
-      })
-      .on('change', function() {
-        schedulePreview(true);
-        releaseFocus();
       });
+    onRangeInputEnd(input, function() {
+      schedulePreview(true);
+      releaseFocus();
+    });
     // A double-click puts the slider back at its default, which is hard to
     // find by dragging on the log sliders
     input.on('dblclick', function() {

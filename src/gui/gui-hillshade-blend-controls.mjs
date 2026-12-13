@@ -1,5 +1,5 @@
 import { El } from './gui-el';
-import { makeColorField, makePanelButton, makePanelSection } from './gui-panel-controls';
+import { makeColorField, makePanelButton, makePanelSection, onRangeInputEnd } from './gui-panel-controls';
 import { ColorPicker, layerColorPresetRows, toSixDigitHex } from './gui-color-picker';
 import { formatLayerNameForDisplay } from './gui-layer-utils';
 import {
@@ -106,11 +106,11 @@ export function HillshadeBlendControls(o) {
         settings[slider.name] = roundBlendValue(+input.node().value);
         showSliderValue(slider);
         o.onChange(false);
-      })
-      .on('change', function() {
-        o.onChange(true);
-        o.releaseFocus();
       });
+    onRangeInputEnd(input, function() {
+      o.onChange(true);
+      o.releaseFocus();
+    });
     // A double-click puts the slider back at its default
     input.on('dblclick', function() {
       settings[slider.name] = slider.value;
