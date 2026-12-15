@@ -108,7 +108,7 @@ The hillshade's tones run from a **Shadow** color through a **Base** color, whic
 
 **Making a colored hillshade.** You can use a hillshade with custom shadow, base and highlight colors as a simple background layer for a map. Picking a cool shadow color and a warm highlight color gives the shading a hand-painted look, especially when smoothing is added.
 
-![The same terrain in the Dolomites in three diagonal bands: a hillshade with blue shadows and pale yellow highlights in the upper left, a pale warm-gray hillshade in the middle, and a hillshade with violet shadows and peach highlights in the lower right](/docs/images/shaded-relief-colored-hillshade.jpg)
+![The same terrain in the Dolomites in three diagonal bands: a hillshade with teal shadows and pale yellow highlights in the upper left, a pale tan hillshade in the middle, and a hillshade with purple shadows and pale yellow highlights in the lower right](/docs/images/shaded-relief-colored-hillshade.jpg)
 
 #### Terrain
 
@@ -150,7 +150,7 @@ Built-in imagery sources:
 
 #### Remove shadows from aerial imagery
 
-Aerial photos often include shadows cast by the terrain. These tend to clash with the hillshade, which is almost always lit from a different direction. The experimental [`-deshadow`](/docs/reference.html#-deshadow) command uses a DEM to find shadowed areas and dark slopes, and relights them to a consistent brightness. With the imagery layer selected, run it with the name of a DEM layer.
+Some imagery sources — particularly aerial photo composites like `naip` and `usgs` — contain shadows cast by the terrain. These clash with a hillshade, since the natural sun angle rarely matches the illumination direction used for hillshading. The experimental [`-deshadow`](/docs/reference.html#-deshadow) command uses a DEM to find shadowed areas and dark slopes, and relights them to a consistent brightness. With the imagery layer selected, run it with the name of a DEM layer.
 
 ```bash
 -deshadow dem=mapterhorn
@@ -160,7 +160,7 @@ It also brightens small dark spots that are too fine for the DEM to account for,
 
 ![Aerial imagery of a river canyon, with the original image in the upper left and the image after -deshadow in the lower right, divided by a diagonal line](/docs/images/shaded-relief-deshadow-compare.jpg)
 
-Composites of images taken at different times of day (like the built-in `naip` and `usgs` sources) combine regions with different sun angles. Mapshaper tries to detect these regions and correct each for its own sun angle, but detection isn't fully reliable. Results are also less reliable on images without distinct shadows.
+Composites of images taken at different times of day (like `naip` and `usgs`) combine regions with different sun angles. Mapshaper tries to detect these regions and correct each for its own sun angle, but detection isn't fully reliable. Results are also less reliable on images without distinct shadows.
 
 #### Adjust the colors of the imagery
 
