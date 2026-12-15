@@ -264,22 +264,13 @@ hemisphere on the left. The right disk overlaps the left one.</li>
 </ul>
 <h2 id="coordinate-system-quirks-and-limitations">Coordinate system quirks and limitations</h2>
 <ul>
-<li><p>GeoJSON and TopoJSON files are assumed to use WGS84 when their bounding boxes fall within the normal range for decimal degree coordinates.</p>
-</li>
-<li><p>Mapshaper does not support coordinate transformations that require grid-shift files (for example, NAD27 → WGS84). If a transformation silently fails, this is the likely cause.</p>
-</li>
-<li><p>Projections that can only represent part of the globe — including orthographic (<code>ortho</code>), near-side perspective (<code>nsper</code>, <code>geos</code>), gnomonic (<code>gnom</code>), stereographic (<code>stere</code>), and Lambert Azimuthal Equal-Area (<code>laea</code>) — automatically clip input data to the projection&#39;s valid extent before projecting. This prevents distorted or invalid geometry from coordinates outside the visible area.</p>
-</li>
-<li><p>Interrupted and polyhedral projections (<code>igh</code>, <code>imoll</code>, <code>igh_o</code>, <code>imoll_o</code>, <code>narukawa2022</code>, <code>markley</code>, <code>calm</code>, <code>airocean</code>, <code>airocean2</code>, <code>butterfly</code>, <code>butterfly2</code>, <code>cahill_keyes</code>) can be used as destinations for vector and raster layers, but cannot be used as source CRSs. The two-hemisphere projections (<code>hemispheres</code>, <code>hemispheres2</code>) can be reprojected back to other CRSs, but cannot be read from <code>.prj</code> files.</p>
-</li>
-<li><p><code>-proj</code> adds vertices along long segments where the projection curves them, so that a segment along a parallel follows the parallel. Use <code>no-densify</code> to project only the existing vertices:</p>
-<pre><code class="hljs language-bash">mapshaper data.shp -proj +proj=lcc +lat_1=33 +lat_2=45 +lon_0=-96 no-densify -o
-</code></pre>
-</li>
-<li><p>When <code>-proj</code> targets a layer, all topologically related layers (those sharing the same geometry) are also reprojected. To reproject all layers, use <code>target=*</code>.</p>
-</li>
-<li><p>The <code>init=</code> option is available for files whose source CRS is unknown and cannot be inferred from a <code>.prj</code> file. Shapefiles normally carry a <code>.prj</code> sidecar; GeoJSON and TopoJSON are assumed to be WGS84 when their coordinates fall within the standard lat/long range.</p>
-</li>
+<li>GeoJSON and TopoJSON files are assumed to use WGS84 when their bounding boxes fall within the normal range for decimal degree coordinates.</li>
+<li>When <code>-proj</code> targets a layer, it reprojects any other layers grouped with it (such as layers derived from the same input file). To reproject all layers, use <code>target=*</code>.</li>
+<li>Mapshaper does not support coordinate transformations that require grid-shift files (for example, NAD27 → WGS84).</li>
+<li>Projections that can only represent part of the globe — including orthographic (<code>ortho</code>), near-side perspective (<code>nsper</code>, <code>geos</code>), gnomonic (<code>gnom</code>), stereographic (<code>stere</code>), and Lambert Azimuthal Equal-Area (<code>laea</code>) — automatically clip input data to the projection&#39;s valid extent before projecting. This prevents distorted or invalid geometry from coordinates outside the visible area.</li>
+<li>Interrupted and polyhedral projections (<code>igh</code>, <code>imoll</code>, <code>igh_o</code>, <code>imoll_o</code>, <code>narukawa2022</code>, <code>markley</code>, <code>calm</code>, <code>airocean</code>, <code>airocean2</code>, <code>butterfly</code>, <code>butterfly2</code>, <code>cahill_keyes</code>) can be used as destinations for vector and raster layers, but cannot be used as source CRSs. The two-hemisphere projections (<code>hemispheres</code>, <code>hemispheres2</code>) can be reprojected back to other CRSs, but cannot be read from <code>.prj</code> files.</li>
+<li>By default,<code>-proj</code> adds intermediate vertices as needed to approximate curves introduced by the target projection. Use <code>no-densify</code> to project only the existing vertices.</li>
+<li>Use <code>init=</code> to assign a source CRS to files that lack projection metadata (such as a shapefile without a <code>.prj</code> sidecar or a projected GeoJSON file). It sets the CRS without transforming coordinates, and can be used on its own (<code>-proj init=EPSG:3857</code>) or together with a destination CRS (<code>-proj init=EPSG:3857 wgs84</code>).</li>
 </ul>
 
       <div class="edit-link">

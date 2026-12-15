@@ -162,7 +162,7 @@
 <h4 id="colors">Colors</h4>
 <p>The hillshade&#39;s tones run from a <strong>Shadow</strong> color through a <strong>Base</strong> color, which is the color of flat ground, to a <strong>Highlight</strong> color. By default, the shadow and highlight colors are <em>auto</em>: a darker shade and a lighter tint of the base color. To combine the hillshade with imagery or a tinted raster, use the <strong>blend</strong> panel (see <a href="#step-two-blend-the-hillshade-with-the-image">blend the hillshade with the image</a>).</p>
 <p><strong>Making a colored hillshade.</strong> You can use a hillshade with custom shadow, base and highlight colors as a simple background layer for a map. Picking a cool shadow color and a warm highlight color gives the shading a hand-painted look, especially when smoothing is added.</p>
-<p><img src="/docs/images/shaded-relief-colored-hillshade.jpg" alt="The same terrain in the Dolomites in three diagonal bands: a hillshade with blue shadows and pale yellow highlights in the upper left, a pale warm-gray hillshade in the middle, and a hillshade with violet shadows and peach highlights in the lower right"></p>
+<p><img src="/docs/images/shaded-relief-colored-hillshade.jpg" alt="The same terrain in the Dolomites in three diagonal bands: a hillshade with teal shadows and pale yellow highlights in the upper left, a pale tan hillshade in the middle, and a hillshade with purple shadows and pale yellow highlights in the lower right"></p>
 <h4 id="terrain">Terrain</h4>
 <ul>
 <li><strong>Smoothing</strong> (Off, 1-7) removes noisy detail while retaining major landforms. Smoothing changes only the hillshade; to smooth elevations for other uses, like contours or tints, use the <a href="/docs/reference.html#-smooth-terrain"><code>-smooth-terrain</code></a> or <a href="/docs/reference.html#-blur"><code>-blur</code></a> console command. The figure below shows smoothing levels 5, 6 and 7, compared with no smoothing, on a scene from Olympic National Park.</li>
@@ -231,12 +231,12 @@
 </tr>
 </tbody></table>
 <h4 id="remove-shadows-from-aerial-imagery">Remove shadows from aerial imagery</h4>
-<p>Aerial photos often include shadows cast by the terrain. These tend to clash with the hillshade, which is almost always lit from a different direction. The experimental <a href="/docs/reference.html#-deshadow"><code>-deshadow</code></a> command uses a DEM to find shadowed areas and dark slopes, and relights them to a consistent brightness. With the imagery layer selected, run it with the name of a DEM layer.</p>
+<p>Some imagery sources — particularly aerial photo composites like <code>naip</code> and <code>usgs</code> — contain shadows cast by the terrain. These clash with a hillshade, since the natural sun angle rarely matches the illumination direction used for hillshading. The experimental <a href="/docs/reference.html#-deshadow"><code>-deshadow</code></a> command uses a DEM to find shadowed areas and dark slopes, and relights them to a consistent brightness. With the imagery layer selected, run it with the name of a DEM layer.</p>
 <pre><code class="hljs language-bash">-deshadow dem=mapterhorn
 </code></pre>
 <p>It also brightens small dark spots that are too fine for the DEM to account for, such as the shadows of ledges on bare rock. Add <code>no-despeckle</code> to brighten only the shadows that the DEM predicts.</p>
 <p><img src="/docs/images/shaded-relief-deshadow-compare.jpg" alt="Aerial imagery of a river canyon, with the original image in the upper left and the image after -deshadow in the lower right, divided by a diagonal line"></p>
-<p>Composites of images taken at different times of day (like the built-in <code>naip</code> and <code>usgs</code> sources) combine regions with different sun angles. Mapshaper tries to detect these regions and correct each for its own sun angle, but detection isn&#39;t fully reliable. Results are also less reliable on images without distinct shadows.</p>
+<p>Composites of images taken at different times of day (like <code>naip</code> and <code>usgs</code>) combine regions with different sun angles. Mapshaper tries to detect these regions and correct each for its own sun angle, but detection isn&#39;t fully reliable. Results are also less reliable on images without distinct shadows.</p>
 <h4 id="adjust-the-colors-of-the-imagery">Adjust the colors of the imagery</h4>
 <p>Most imagery benefits from color adjustment before blending. Select the imagery layer and choose <strong>adjust colors</strong> from its options menu to open the <strong>Color &amp; tone</strong> panel.</p>
 <h3 id="step-two-blend-the-hillshade-with-the-image">Step two: blend the hillshade with the image</h3>

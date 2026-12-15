@@ -20,7 +20,7 @@ description: Documentation for mapshaper, the command-line tool and web app for 
     <p class="card-title">Getting started</p>
     <p class="card-desc">Introductions to the CLI and the web app.</p>
   </a>
-  <a class="section-card" href="/docs/guides/simplification.html">
+  <a class="section-card" href="/docs/guides/shaded-relief.html">
     <p class="card-title">Guides</p>
     <p class="card-desc">In-depth coverage of key topics.</p>
   </a>

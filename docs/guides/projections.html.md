@@ -264,14 +264,9 @@ Several websites provide PROJ strings and EPSG codes for coordinate systems worl
 ## Coordinate system quirks and limitations
 
 - GeoJSON and TopoJSON files are assumed to use WGS84 when their bounding boxes fall within the normal range for decimal degree coordinates.
-- Mapshaper does not support coordinate transformations that require grid-shift files (for example, NAD27 → WGS84). If a transformation silently fails, this is the likely cause.
+- When `-proj` targets a layer, it reprojects any other layers grouped with it (such as layers derived from the same input file). To reproject all layers, use `target=*`.
+- Mapshaper does not support coordinate transformations that require grid-shift files (for example, NAD27 → WGS84).
 - Projections that can only represent part of the globe — including orthographic (`ortho`), near-side perspective (`nsper`, `geos`), gnomonic (`gnom`), stereographic (`stere`), and Lambert Azimuthal Equal-Area (`laea`) — automatically clip input data to the projection's valid extent before projecting. This prevents distorted or invalid geometry from coordinates outside the visible area.
 - Interrupted and polyhedral projections (`igh`, `imoll`, `igh_o`, `imoll_o`, `narukawa2022`, `markley`, `calm`, `airocean`, `airocean2`, `butterfly`, `butterfly2`, `cahill_keyes`) can be used as destinations for vector and raster layers, but cannot be used as source CRSs. The two-hemisphere projections (`hemispheres`, `hemispheres2`) can be reprojected back to other CRSs, but cannot be read from `.prj` files.
-- `-proj` adds vertices along long segments where the projection curves them, so that a segment along a parallel follows the parallel. Use `no-densify` to project only the existing vertices:
-
-  ```bash
-  mapshaper data.shp -proj +proj=lcc +lat_1=33 +lat_2=45 +lon_0=-96 no-densify -o
-  ```
-
-- When `-proj` targets a layer, all topologically related layers (those sharing the same geometry) are also reprojected. To reproject all layers, use `target=*`.
-- The `init=` option is available for files whose source CRS is unknown and cannot be inferred from a `.prj` file. Shapefiles normally carry a `.prj` sidecar; GeoJSON and TopoJSON are assumed to be WGS84 when their coordinates fall within the standard lat/long range.
+- By default,`-proj` adds intermediate vertices as needed to approximate curves introduced by the target projection. Use `no-densify` to project only the existing vertices.
+- Use `init=` to assign a source CRS to files that lack projection metadata (such as a shapefile without a `.prj` sidecar or a projected GeoJSON file). It sets the CRS without transforming coordinates, and can be used on its own (`-proj init=EPSG:3857`) or together with a destination CRS (`-proj init=EPSG:3857 wgs84`).
