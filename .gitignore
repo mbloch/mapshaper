@@ -8,6 +8,7 @@ npm-debug.log
 /www/geopackage.js
 /www/geoparquet.js
 /www/geotiff.js
+/www/vector-styles.js
 /www/hillshade-worker.js
 /www/deshadow-worker.js
 /www/blend-worker.js

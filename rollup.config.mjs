@@ -149,6 +149,23 @@ export default [{
     nodePolyfills()
   ]
 }, {
+  treeshake: true,
+  input: 'src/mapshaper-gui-vector-styles.mjs',
+  onwarn: onMainWarn,
+  output: {
+    file: 'www/vector-styles.js',
+    format: 'iife',
+    name: 'mapshaperVectorStyles'
+  },
+  plugins: [
+    nodeResolve({
+      browser: true,
+      preferBuiltins: false
+    }),
+    commonjs(),
+    json()
+  ]
+}, {
   // tree-shaken, so that the raster modules' unused imports stay out of a
   // script that every worker loads
   treeshake: true,

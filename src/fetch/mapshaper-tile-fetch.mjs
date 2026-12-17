@@ -10,7 +10,7 @@ import { decodeWebP, isWebP } from './mapshaper-webp-decoder';
 
 export var ELEVATION_NODATA = -32768;
 
-var CONCURRENCY = 6;
+export var CONCURRENCY = 6;
 var RETRIES = 3;
 var RETRY_DELAY = 1000; // ms, doubled after each retry
 var TIMEOUT = 60000; // ms per request
@@ -156,8 +156,26 @@ function fillTile(value, tileSize, dest, destWidth, x0, y0) {
 // null if the tile does not exist (or @signal aborted), or {url, error} if it
 // could not be fetched
 async function fetchTile(url, source, signal) {
-  var resp, buf, decoded, err, request;
-  var retries = source.retries >= 0 ? source.retries : RETRIES;
+  return fetchWithRetries(url, null, source.retries, signal, async function(resp) {
+    var buf = await resp.arrayBuffer();
+    var decoded = source.encoding == 'bsq' ?
+      decodeBsqTile(buf, source.tile_size, ELEVATION_NODATA) :
+      await decodeTileImage(buf);
+    decoded.header = source.sources_header && resp.headers && resp.headers.get ?
+      resp.headers.get(source.sources_header) : null;
+    return decoded;
+  });
+}
+
+// Fetches @url, retrying after errors, and returns what @read(response)
+// returns. An error thrown by @read is retried, like a network error.
+// @init optional options for fetch()
+// @retries number of retries (default 3)
+// Returns null if the resource does not exist (or @signal aborted), or
+// {url, error} if it could not be fetched
+export async function fetchWithRetries(url, init, retries, signal, read) {
+  var resp, err, request;
+  if (!(retries >= 0)) retries = RETRIES;
   if (typeof fetch != 'function') {
     stop('Fetching data requires a JavaScript runtime with fetch() (Node 18 or later)');
   }
@@ -166,17 +184,11 @@ async function fetchTile(url, source, signal) {
     if (signal && signal.aborted) return null;
     request = getRequestSignal(signal, TIMEOUT);
     try {
-      resp = await fetch(url, request.signal ? {signal: request.signal} : undefined);
+      resp = await fetch(url, Object.assign({}, init, request.signal ? {signal: request.signal} : null));
       // S3 answers 403 for missing keys; the Planetary Computer answers 204 for empty tiles
       if (resp.status == 404 || resp.status == 403 || resp.status == 204) return null;
       if (!resp.ok) throw new Error('HTTP status ' + resp.status);
-      buf = await resp.arrayBuffer();
-      decoded = source.encoding == 'bsq' ?
-        decodeBsqTile(buf, source.tile_size, ELEVATION_NODATA) :
-        await decodeTileImage(buf);
-      decoded.header = source.sources_header && resp.headers && resp.headers.get ?
-        resp.headers.get(source.sources_header) : null;
-      return decoded;
+      return await read(resp);
     } catch(e) {
       if (signal && signal.aborted) return null;
       err = request.timedOut() ? new Error('no response after ' + TIMEOUT / 1000 + ' seconds') : e;
@@ -221,7 +233,7 @@ async function decodeImageInBrowser(buf, type) {
   return {rgba: data, width: w, height: h};
 }
 
-async function runWithConcurrency(items, limit, fn) {
+export async function runWithConcurrency(items, limit, fn) {
   var next = 0;
   var workers = [];
   for (var i = 0; i < Math.min(limit, items.length); i++) {

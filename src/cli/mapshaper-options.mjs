@@ -2806,10 +2806,16 @@ export function getOptionParser() {
     .option('no-replace', noReplaceOpt);
 
   parser.command('fetch')
-    .describe('download elevation or imagery tiles for the area of a map frame')
+    .describe('download elevation, imagery or basemap tiles for the area of a map frame')
     .option('source', {
       DEFAULT: true,
-      describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox) or URL template of a tile service; "sources" lists the sources'
+      describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps), URL template of a tile service, or URL or path of a PMTiles archive of vector tiles; "sources" lists the sources'
+    })
+    .option('style', {
+      describe: '(vector) style of the Protomaps basemap: light (default), dark, white, black, grayscale, or none for unstyled layers'
+    })
+    .option('lang', {
+      describe: '(vector) language of labels, as a code like en (default), fr or ja'
     })
     .option('year', {
       describe: 'year of imagery (blackmarble: 2012, 2016; eox: 2016, 2018-2025; naip: 2010-; sentinel2: 2016-; landsat: 1982-; default is the latest, or last year)',
@@ -2838,11 +2844,11 @@ export function getOptionParser() {
       type: 'bbox'
     })
     .option('max-tiles', {
-      describe: 'maximum number of tiles to download (default is 500)',
+      describe: 'maximum number of tiles to download (default is 500, or 200 for vector tiles)',
       type: 'integer'
     })
     .option('name', {
-      describe: 'name of the new layer (default is the source name, or for a URL, elevation or imagery)'
+      describe: 'name of the new layer (default is the source name, or for a URL, elevation or imagery); vector tiles make a layer for each style layer'
     })
     .option('target', targetOpt);
 

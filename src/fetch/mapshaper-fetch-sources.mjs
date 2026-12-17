@@ -18,6 +18,9 @@ var PC_ELEVATION_TILES = 'assets=data&algorithm=terrarium&resampling=bilinear&re
 var LANDSAT_TILES = 'assets=red&assets=green&assets=blue&nodata=0&format=png&color_formula=' +
   encodeURIComponent('gamma RGB 2.7, saturation 1.5, sigmoidal RGB 15 0.55');
 
+// Styles of the Protomaps basemap (flavors in @protomaps/basemaps)
+export var PROTOMAPS_STYLES = ['light', 'dark', 'white', 'black', 'grayscale'];
+
 var PRESETS = {
   tilezen: {
     coverage: 'World',
@@ -237,6 +240,20 @@ var PRESETS = {
     info: 'https://cloudless.eox.at/documentation/license',
     default_year: 2025,
     years: getEoxYears([2016, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025])
+  },
+  protomaps: {
+    description: 'Protomaps basemap: styled OpenStreetMap layers (Source Cooperative)',
+    title: 'Protomaps basemap (Source Cooperative)',
+    coverage: 'World',
+    resolution: 'OpenStreetMap, as of March 2026',
+    terms: 'attribution required (ODbL)',
+    adapter: 'pmtiles',
+    // Protomaps' daily builds don't allow cross-domain requests, and ask
+    // not to be used directly by apps; this copy does and doesn't
+    url: 'https://data.source.coop/protomaps/openstreetmap/v4.pmtiles',
+    attribution: '© OpenStreetMap contributors',
+    license: 'Open Database License (ODbL)',
+    info: 'https://www.openstreetmap.org/copyright'
   }
 };
 
@@ -315,18 +332,22 @@ export function getFetchPresetNames() {
 export function getFetchSourceList() {
   var names = getFetchPresetNames();
   var lines = [];
-  [['ELEVATION', false], ['IMAGERY', true]].forEach(function(group, i) {
+  [['ELEVATION', 'elevation'], ['IMAGERY', 'imagery'], ['VECTOR', 'vector']].forEach(function(group, i) {
     if (i > 0) lines.push('');
     lines.push(group[0]);
     names.forEach(function(name) {
       var preset = PRESETS[name];
-      if ((preset.encoding == 'rgb') != group[1]) return;
+      if (getPresetKind(preset) != group[1]) return;
       lines.push([name, preset.description || preset.title]);
       lines.push(['', getPresetDetails(preset).join('; ')]);
     });
   });
-  lines.push('', 'Use -fetch <name>, or a URL template with {z}, {x} and {y}');
+  lines.push('', 'Use -fetch <name>, a URL template with {z}, {x} and {y}, or the URL or path of a .pmtiles file');
   return lines;
+}
+
+function getPresetKind(preset) {
+  return preset.adapter == 'pmtiles' ? 'vector' : preset.encoding == 'rgb' ? 'imagery' : 'elevation';
 }
 
 export function formatFetchSourceList(lines) {
@@ -350,6 +371,9 @@ function getPresetDetails(preset) {
   }
   if (preset.min_zoom > 0) {
     details.push('zoom ' + preset.min_zoom + ' and up');
+  }
+  if (preset.adapter == 'pmtiles') {
+    details.push('style= ' + PROTOMAPS_STYLES.concat('none').join(', ') + ' (default: light)');
   }
   details.push(preset.terms);
   return details;
@@ -377,7 +401,9 @@ export function resolveFetchSource(opts) {
     stop('Missing a source. Use a preset name (' + getFetchPresetNames().join(', ') +
       ') or a tile URL containing {z}, {x} and {y} (or {bbox-epsg-3857}). Run -fetch sources for a list');
   }
-  if (looksLikeUrl(name)) {
+  if (isPMTilesPath(name)) {
+    source = {id: 'custom', adapter: 'pmtiles', url: String(name)};
+  } else if (looksLikeUrl(name)) {
     source = Object.assign({id: 'custom'}, CUSTOM_DEFAULTS, {url: name});
   } else {
     id = String(name).toLowerCase();
@@ -387,6 +413,12 @@ export function resolveFetchSource(opts) {
         '. Run -fetch sources for details');
     }
     source = Object.assign({id: id}, preset.adapter == 'planetary-computer' ? PLANETARY_COMPUTER_DEFAULTS : null, preset);
+  }
+  if (source.adapter == 'pmtiles') {
+    return resolveVectorSource(source, opts);
+  }
+  if (opts.style || opts.lang) {
+    stop((opts.style ? 'style=' : 'lang=') + ' is only available for vector tiles');
   }
   if (source.adapter == 'planetary-computer') {
     source = applyPlanetaryComputerYear(source, opts.year);
@@ -408,6 +440,15 @@ export function resolveFetchSource(opts) {
       (!/\{z\}/.test(source.url) || !/\{x\}/.test(source.url) || !/\{y\}/.test(source.url))) {
     stop('A tile URL must contain {z}, {x} and {y}, or {bbox-epsg-3857}');
   }
+  return source;
+}
+
+// Layers of vector tiles are named after their contents, so there is no
+// layer_name
+function resolveVectorSource(source, opts) {
+  ['year', 'encoding', 'scheme', 'raster_res', 'name'].forEach(function(name) {
+    if (opts[name]) stop(name.replace('_', '-') + '= is not available for vector tiles');
+  });
   return source;
 }
 
@@ -447,4 +488,10 @@ export function usesBBoxToken(url) {
 
 function looksLikeUrl(str) {
   return /^https?:\/\//i.test(String(str));
+}
+
+// A PMTiles archive: a URL or a local file (query strings are allowed, e.g.
+// for signed URLs)
+export function isPMTilesPath(str) {
+  return /\.pmtiles(\?.*)?$/i.test(String(str));
 }

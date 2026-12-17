@@ -2172,9 +2172,15 @@ Common options: `name=` `target=` `+`
 
 ### -fetch
 
-Download elevation or imagery tiles and import them as a new raster layer. The area and coordinate system come from the map frame, or else from the target layer, or else from `bbox=` (in lat-long, when there is no target layer). Run `-fetch sources` to list the data sources.
+Download elevation or imagery tiles and import them as a new raster layer, or download a vector basemap and import it as styled vector layers. The area and coordinate system come from the map frame, or else from the target layer, or else from `bbox=` (in lat-long, when there is no target layer). Run `-fetch sources` to list the data sources.
 
-`<source>` or `source=`  Name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox), or the URL template of a tile service.
+`<source>` or `source=`  Name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps), the URL template of a tile service, or the URL or (on the command line) path of a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of vector tiles.
+
+The `protomaps` source is an OpenStreetMap basemap from [Protomaps](https://protomaps.com/). Its tiles are joined into whole features, projected into the map's coordinate system and clipped to the frame, then styled with a Protomaps style: each style layer becomes a mapshaper layer, with style attributes (`fill`, `stroke`, `label-text`, etc.). Labels that would overlap other labels are left out. Labels along lines (such as street names) and icons are not imported. Vector tiles from other PMTiles archives are imported as unstyled layers, one for each layer in the tiles.
+
+`style=`  (vector) Style of a Protomaps basemap: light (the default), dark, white, black, grayscale, or none for unstyled layers.
+
+`lang=`  (vector) Language of labels, as a language code (default is en).
 
 `year=`  Year of imagery, for sources with more than one (default is the latest).
 
@@ -2190,7 +2196,7 @@ Download elevation or imagery tiles and import them as a new raster layer. The a
 
 `bbox=`  Area to fetch (xmin,ymin,xmax,ymax), instead of the frame.
 
-`max-tiles=`  Maximum number of tiles to download (default is 500).
+`max-tiles=`  Maximum number of tiles to download (default is 500, or 200 for vector tiles).
 
 Common options: `name=` `target=`
 

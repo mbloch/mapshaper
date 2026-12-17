@@ -35,6 +35,7 @@ import {
   resolveFetchSource
 } from '../fetch/mapshaper-fetch-sources';
 import { fetchTileMosaic } from '../fetch/mapshaper-tile-fetch';
+import { fetchVectorTileDataset } from '../fetch/mapshaper-vector-tile-fetch';
 import { preparePlanetaryComputerSource, reportAcquisitions } from '../fetch/mapshaper-planetary-computer';
 import {
   chooseTileZoom,
@@ -70,21 +71,28 @@ cmd.fetch = async function(catalog, targets, opts, signal) {
     return null;
   }
   var source = resolveFetchSource(opts);
-  var extent = getFetchExtent(catalog, targets, opts);
-  var dataset = await fetchTileDataset(source, extent, opts, signal);
+  var vector = source.adapter == 'pmtiles';
+  var extent = getFetchExtent(catalog, targets, opts, vector);
+  var dataset = vector ?
+    await fetchVectorDataset(source, extent, opts, signal) :
+    await fetchTileDataset(source, extent, opts, signal);
   return {dataset: dataset, extent: extent};
 };
 
 // The area, coordinate system and resolution to fetch: from the target's
 // frame, else from the target layers, else from bbox=.
-// Returns {bbox, crsInfo, width, height, metersPerPixel, frame, targetDataset}
-export function getFetchExtent(catalog, targets, opts) {
+// @vector true if fetching vector data (no raster is made)
+// Returns {bbox, crsInfo, width, height, metersPerPixel, frame, targetDataset,
+//   frameBBox, unitsPerPixel, frameMetersPerPixel}. The bbox is expanded by
+//   the bleed; frameBBox is not. Map units and meters per pixel of the frame
+//   are unitsPerPixel and frameMetersPerPixel.
+export function getFetchExtent(catalog, targets, opts, vector) {
   var target = targets && targets[0] || null;
   var targetDataset = target ? target.dataset : null;
   var frame = targetDataset ? resolveFrameForDataset(catalog, targetDataset) : getDefaultFrame(catalog);
   var res = opts.raster_res > 0 ? opts.raster_res : DEFAULT_RASTER_RES;
   var bleed = opts.bleed >= 0 ? opts.bleed : DEFAULT_BLEED;
-  var crsInfo, bbox, widthPx, frameData, unitsPerPx, expanded, width, height;
+  var crsInfo, bbox, widthPx, frameData, unitsPerPx, expanded, width, height, frameMetersPerPixel;
   if (frame && !opts.bbox) {
     crsInfo = getFrameCrsInfo(catalog, frame) || getDatasetCrsInfo(frame.dataset);
     frameData = getFrameLayerData(frame.layer, frame.dataset.arcs, crsInfo.crs);
@@ -116,18 +124,22 @@ export function getFetchExtent(catalog, targets, opts) {
   ];
   width = Math.max(1, Math.round((expanded[2] - expanded[0]) / unitsPerPx * res));
   height = Math.max(1, Math.round((expanded[3] - expanded[1]) / unitsPerPx * res));
-  if (width * height > MAX_OUTPUT_PIXELS) {
+  if (!vector && width * height > MAX_OUTPUT_PIXELS) {
     stop('The requested raster is too large (' + width + 'x' + height + ' pixels). Use a smaller raster-res= value');
   }
+  frameMetersPerPixel = getGroundMetersPerPixel(bbox, widthPx, crsInfo.crs);
   return {
     bbox: expanded,
     crsInfo: crsInfo,
     width: width,
     height: height,
-    metersPerPixel: getGroundMetersPerPixel(bbox, widthPx, crsInfo.crs) / res,
+    metersPerPixel: frameMetersPerPixel / res,
     rasterRes: res,
     frame: frame && !opts.bbox ? frame : null,
-    targetDataset: targetDataset
+    targetDataset: targetDataset,
+    frameBBox: bbox.concat(),
+    unitsPerPixel: unitsPerPx,
+    frameMetersPerPixel: frameMetersPerPixel
   };
 }
 
@@ -176,6 +188,17 @@ export function getExtentLonLatBounds(bbox, crs) {
     lonRange[1],
     Math.min(WEB_MERCATOR_MAX_LAT, Math.max.apply(null, lats))
   ];
+}
+
+async function fetchVectorDataset(source, extent, opts, signal) {
+  var lonLatBbox = getExtentLonLatBounds(extent.bbox, extent.crsInfo.crs);
+  var dataset;
+  if (!(lonLatBbox[3] > lonLatBbox[1])) {
+    stop('The area to fetch is outside the latitude range of the tiles');
+  }
+  dataset = await fetchVectorTileDataset(source, extent, lonLatBbox, opts, signal);
+  checkTileLicensing(source, []);
+  return dataset;
 }
 
 async function fetchTileDataset(source, extent, opts, signal) {
