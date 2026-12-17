@@ -20,6 +20,9 @@ var LANDSAT_TILES = 'assets=red&assets=green&assets=blue&nodata=0&format=png&col
 
 // Styles of the Protomaps basemap (flavors in @protomaps/basemaps)
 export var PROTOMAPS_STYLES = ['light', 'dark', 'white', 'black', 'grayscale'];
+// The sprite of each style is here, named after the style
+export var PROTOMAPS_SPRITE_URL = 'https://protomaps.github.io/basemaps-assets/sprites/v4/';
+var OPENFREEMAP_STYLES = ['liberty', 'bright', 'positron', 'dark', 'fiord'];
 
 var PRESETS = {
   tilezen: {
@@ -248,12 +251,26 @@ var PRESETS = {
     resolution: 'OpenStreetMap, as of March 2026',
     terms: 'attribution required (ODbL)',
     adapter: 'pmtiles',
-    // Protomaps' daily builds don't allow cross-domain requests, and ask
-    // not to be used directly by apps; this copy does and doesn't
+    // Protomaps' own mirror of an older build. Unlike the daily builds, it
+    // allows cross-domain requests, but its README also discourages
+    // hotlinking.
     url: 'https://data.source.coop/protomaps/openstreetmap/v4.pmtiles',
     attribution: '© OpenStreetMap contributors',
     license: 'Open Database License (ODbL)',
     info: 'https://www.openstreetmap.org/copyright'
+  },
+  openfreemap: {
+    description: 'OpenFreeMap: styled OpenStreetMap layers (OpenMapTiles schema)',
+    title: 'OpenFreeMap',
+    coverage: 'World',
+    resolution: 'OpenStreetMap, updated weekly',
+    terms: 'attribution required (ODbL)',
+    adapter: 'style',
+    styles: OPENFREEMAP_STYLES,
+    style_url: 'https://tiles.openfreemap.org/styles/{style}',
+    attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+    license: 'Open Database License (ODbL)',
+    info: 'https://openfreemap.org/'
   }
 };
 
@@ -342,12 +359,18 @@ export function getFetchSourceList() {
       lines.push(['', getPresetDetails(preset).join('; ')]);
     });
   });
-  lines.push('', 'Use -fetch <name>, a URL template with {z}, {x} and {y}, or the URL or path of a .pmtiles file');
+  lines.push('', 'Use -fetch <name>, a URL template with {z}, {x} and {y}, the URL or path of a .pmtiles file,',
+    'or the URL of a MapLibre style');
   return lines;
 }
 
 function getPresetKind(preset) {
-  return preset.adapter == 'pmtiles' ? 'vector' : preset.encoding == 'rgb' ? 'imagery' : 'elevation';
+  return isVectorSource(preset) ? 'vector' : preset.encoding == 'rgb' ? 'imagery' : 'elevation';
+}
+
+// Vector tiles: a PMTiles archive, or the source of a MapLibre style
+export function isVectorSource(source) {
+  return source.adapter == 'pmtiles' || source.adapter == 'style';
 }
 
 export function formatFetchSourceList(lines) {
@@ -374,6 +397,8 @@ function getPresetDetails(preset) {
   }
   if (preset.adapter == 'pmtiles') {
     details.push('style= ' + PROTOMAPS_STYLES.concat('none').join(', ') + ' (default: light)');
+  } else if (preset.styles) {
+    details.push('style= ' + preset.styles.concat('none').join(', ') + ' (default: ' + preset.styles[0] + ')');
   }
   details.push(preset.terms);
   return details;
@@ -399,10 +424,13 @@ export function resolveFetchSource(opts) {
   var preset, source, id;
   if (!name) {
     stop('Missing a source. Use a preset name (' + getFetchPresetNames().join(', ') +
-      ') or a tile URL containing {z}, {x} and {y} (or {bbox-epsg-3857}). Run -fetch sources for a list');
+      '), a tile URL containing {z}, {x} and {y} (or {bbox-epsg-3857}), or the URL of a MapLibre style.' +
+      ' Run -fetch sources for a list');
   }
   if (isPMTilesPath(name)) {
     source = {id: 'custom', adapter: 'pmtiles', url: String(name)};
+  } else if (isStylePath(name)) {
+    source = {id: 'custom', adapter: 'style', url: String(name)};
   } else if (looksLikeUrl(name)) {
     source = Object.assign({id: 'custom'}, CUSTOM_DEFAULTS, {url: name});
   } else {
@@ -414,7 +442,7 @@ export function resolveFetchSource(opts) {
     }
     source = Object.assign({id: id}, preset.adapter == 'planetary-computer' ? PLANETARY_COMPUTER_DEFAULTS : null, preset);
   }
-  if (source.adapter == 'pmtiles') {
+  if (isVectorSource(source)) {
     return resolveVectorSource(source, opts);
   }
   if (opts.style || opts.lang) {
@@ -449,6 +477,26 @@ function resolveVectorSource(source, opts) {
   ['year', 'encoding', 'scheme', 'raster_res', 'name'].forEach(function(name) {
     if (opts[name]) stop(name.replace('_', '-') + '= is not available for vector tiles');
   });
+  return source.adapter == 'style' ? resolveStyleSource(source, opts) : source;
+}
+
+// A style preset lists its styles; style=none gives the unstyled layers of
+// a style's tiles
+function resolveStyleSource(source, opts) {
+  var name = opts.style ? String(opts.style).toLowerCase() : null;
+  if (opts.lang) {
+    stop('lang= is only available for the Protomaps basemap');
+  }
+  if (source.styles) {
+    name = name || source.styles[0];
+    if (name != 'none' && !source.styles.includes(name)) {
+      stop('Unknown style:', opts.style + '.', 'Available styles:', source.styles.concat('none').join(', '));
+    }
+    source = Object.assign({}, source, {url: source.style_url.replace('{style}', name == 'none' ? source.styles[0] : name)});
+  } else if (name && name != 'none') {
+    stop('style= is not available for a style URL (except style=none)');
+  }
+  source.unstyled = name == 'none';
   return source;
 }
 
@@ -488,6 +536,13 @@ export function usesBBoxToken(url) {
 
 function looksLikeUrl(str) {
   return /^https?:\/\//i.test(String(str));
+}
+
+// A MapLibre style: a URL that isn't a tile URL template, or a local .json file
+export function isStylePath(str) {
+  str = String(str);
+  if (looksLikeUrl(str)) return !/\{(z|x|y|bbox-epsg-3857)\}/.test(str);
+  return /\.json$/i.test(str);
 }
 
 // A PMTiles archive: a URL or a local file (query strings are allowed, e.g.

@@ -2809,13 +2809,13 @@ export function getOptionParser() {
     .describe('download elevation, imagery or basemap tiles for the area of a map frame')
     .option('source', {
       DEFAULT: true,
-      describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps), URL template of a tile service, or URL or path of a PMTiles archive of vector tiles; "sources" lists the sources'
+      describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap), URL template of a tile service, URL or path of a PMTiles archive of vector tiles, or URL of a MapLibre style; "sources" lists the sources'
     })
     .option('style', {
-      describe: '(vector) style of the Protomaps basemap: light (default), dark, white, black, grayscale, or none for unstyled layers'
+      describe: '(vector) style of a basemap. protomaps: light (default), dark, white, black, grayscale; openfreemap: liberty (default), bright, positron, dark, fiord; none: unstyled layers'
     })
     .option('lang', {
-      describe: '(vector) language of labels, as a code like en (default), fr or ja'
+      describe: '(protomaps) language of labels, as a code like en (default), fr or ja'
     })
     .option('allow-collisions', {
       describe: '(vector) keep labels that overlap other labels',

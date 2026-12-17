@@ -160,7 +160,7 @@ async function fetchTile(url, source, signal) {
     var buf = await resp.arrayBuffer();
     var decoded = source.encoding == 'bsq' ?
       decodeBsqTile(buf, source.tile_size, ELEVATION_NODATA) :
-      await decodeTileImage(buf);
+      await decodeImage(buf);
     decoded.header = source.sources_header && resp.headers && resp.headers.get ?
       resp.headers.get(source.sources_header) : null;
     return decoded;
@@ -199,7 +199,8 @@ export async function fetchWithRetries(url, init, retries, signal, read) {
   return {url: url, error: err && err.message || String(err)};
 }
 
-async function decodeTileImage(buf) {
+// Decodes a PNG, JPEG or WebP image -> {rgba, width, height}
+export async function decodeImage(buf) {
   var head = new Uint8Array(buf, 0, Math.min(buf.byteLength, 16));
   var webp = isWebP(head);
   var jpeg = head[0] == 0xFF && head[1] == 0xD8;

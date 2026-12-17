@@ -2174,13 +2174,15 @@ Common options: `name=` `target=` `+`
 
 Download elevation or imagery tiles and import them as a new raster layer, or download a vector basemap and import it as styled vector layers. The area and coordinate system come from the map frame, or else from the target layer, or else from `bbox=` (in lat-long, when there is no target layer). Run `-fetch sources` to list the data sources.
 
-`<source>` or `source=`  Name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps), the URL template of a tile service, or the URL or (on the command line) path of a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of vector tiles.
+`<source>` or `source=`  Name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap), the URL template of a tile service, the URL or (on the command line) path of a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of vector tiles, or the URL or (on the command line) path of a [MapLibre style](https://maplibre.org/maplibre-style-spec/).
 
-The `protomaps` source is an OpenStreetMap basemap from [Protomaps](https://protomaps.com/). Its tiles are joined into whole features, projected into the map's coordinate system and clipped to the frame, then styled with a Protomaps style: each style layer becomes a mapshaper layer, with style attributes (`fill`, `stroke`, `label-text`, etc.). Labels along lines, such as street and river names, become path labels. Labels that would overlap other labels are left out (see `allow-collisions`), as are labels that would extend past the frame. Icons and road shields are not imported. Vector tiles from other PMTiles archives are imported as unstyled layers, one for each layer in the tiles.
+The vector sources are OpenStreetMap basemaps. `protomaps` is from [Protomaps](https://protomaps.com/), styled with a Protomaps style. `openfreemap` is from [OpenFreeMap](https://openfreemap.org/), styled with one of its styles; its data is updated weekly. A MapLibre style draws the vector tiles of its source, which can be a TileJSON URL, a list of tile URLs, or a `pmtiles://` archive; layers that draw other sources, such as raster hillshading, are left out.
 
-`style=`  (vector) Style of a Protomaps basemap: light (the default), dark, white, black, grayscale, or none for unstyled layers.
+The tiles are joined into whole features, projected into the map's coordinate system and clipped to the frame, then styled: each style layer becomes a mapshaper layer, with style attributes (`fill`, `stroke`, `label-text`, etc.). Labels along lines, such as street and river names, become path labels. Icons, such as points of interest, road shields and one-way arrows, come from the style's sprite and become image symbols (`svg-symbol`), drawn with their labels; icons that take their color from the style (SDF icons) are left out. Labels that would overlap other labels are left out (see `allow-collisions`), as are labels that would extend past the frame. Vector tiles from other PMTiles archives are imported as unstyled layers, one for each layer in the tiles.
 
-`lang=`  (vector) Language of labels, as a language code (default is en).
+`style=`  (vector) Style of a basemap. protomaps: light (the default), dark, white, black, grayscale. openfreemap: liberty (the default), bright, positron, dark, fiord. Use none for unstyled layers (also with a style URL).
+
+`lang=`  (protomaps) Language of labels, as a language code (default is en).
 
 `allow-collisions`  (vector) Keep labels that overlap other labels, instead of leaving them out. Labels that would extend past the frame are still left out.
 

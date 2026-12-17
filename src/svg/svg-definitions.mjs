@@ -10,6 +10,7 @@ import require from '../mapshaper-require';
 
 // convert object properties to definitions for images and hatch fills
 export function convertPropertiesToDefinitions(obj, defs) {
+  var repeatedImages = findRepeatedEmbeddedImages(obj);
   procNode(obj);
 
   function procNode(obj) {
@@ -31,11 +32,50 @@ export function convertPropertiesToDefinitions(obj, defs) {
     if (obj.tag == 'image') {
       if (/\.svg/.test(obj.properties.href || '')) {
         convertSvgImage(obj, defs);
+      } else if (repeatedImages.has(obj.properties.href)) {
+        convertEmbeddedImage(obj, defs);
       }
     } else if (obj.children) {
       obj.children.forEach(procNode);
     }
   }
+}
+
+// hrefs of data URI images that appear more than once, such as icons
+function findRepeatedEmbeddedImages(obj) {
+  var counts = new Map();
+  var repeated = new Set();
+  (function walk(o) {
+    var href = o.tag == 'image' && o.properties ? o.properties.href : null;
+    if (href && href.indexOf('data:') === 0) {
+      counts.set(href, (counts.get(href) || 0) + 1);
+      if (counts.get(href) > 1) repeated.add(href);
+    }
+    if (o.children) o.children.forEach(walk);
+  })(obj);
+  return repeated;
+}
+
+// An image that is drawn many times is defined once, and each copy is a <use>
+// of the definition
+function convertEmbeddedImage(obj, defs) {
+  var p = obj.properties;
+  var key = [p.href, p.x, p.y, p.width, p.height].join(' ');
+  var item = utils.find(defs, function(item) {return item.imageKey === key;});
+  var props;
+  if (!item) {
+    item = {imageKey: key, id: 'image-' + sha1(key).substr(0, 12)};
+    item.svg = '<image id="' + item.id + '" x="' + (p.x || 0) + '" y="' + (p.y || 0) + '" width="' + p.width +
+      '" height="' + p.height + '" href="' + p.href + '"/>\n';
+    defs.push(item);
+  }
+  props = Object.assign({}, p, {href: '#' + item.id});
+  delete props.x;
+  delete props.y;
+  delete props.width;
+  delete props.height;
+  obj.tag = 'use';
+  obj.properties = props;
 }
 
 // Moves a label's baseline into <defs>, where it is referenced but never

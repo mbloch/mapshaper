@@ -1,10 +1,12 @@
-import { openPMTiles } from './mapshaper-pmtiles';
 import { decodeMVT } from './mapshaper-mvt';
+import { chooseVectorSource, getSourceStyleLayers, loadStyleDocument, openArchiveSource,
+  openStyleSource } from './mapshaper-style-sources';
 import { stitchVectorTiles } from './mapshaper-vector-tile-stitch';
-import { applyMapLibreStyle } from './mapshaper-maplibre-style';
+import { applyMapLibreStyle, styleLayerIsVisible } from './mapshaper-maplibre-style';
 import { loadVectorStyleLibs } from './mapshaper-vector-style-libs';
+import { loadSprite } from './mapshaper-sprites';
 import { CONCURRENCY, runWithConcurrency } from './mapshaper-tile-fetch';
-import { PROTOMAPS_STYLES } from './mapshaper-fetch-sources';
+import { PROTOMAPS_SPRITE_URL, PROTOMAPS_STYLES } from './mapshaper-fetch-sources';
 import { countTiles, getTileRange, wrapTileX, WEB_MERCATOR_RADIUS } from './mapshaper-tile-math';
 import { crsHaveSameTransform, parseCrsString, setDatasetCrsInfo } from '../crs/mapshaper-projections';
 import { projectDataset } from '../commands/mapshaper-proj';
@@ -15,8 +17,9 @@ import { endProgress, message, progress, stop, warn } from '../utils/mapshaper-l
 import { stopIfInterrupted } from '../utils/mapshaper-interrupt';
 import { getProgressMeter } from '../utils/mapshaper-progress-meter';
 
-// Fetches vector tiles from a PMTiles archive, joins them into whole features
-// and (for a Protomaps basemap) converts them into styled layers.
+// Fetches vector tiles from a PMTiles archive or the source of a MapLibre
+// style, joins them into whole features and converts them into styled layers
+// (with the style, or for a Protomaps basemap, a Protomaps style).
 
 var DEFAULT_LANG = 'en';
 // A map frame needs a dozen or so tiles; the tiles of a city at high zooms
@@ -27,32 +30,48 @@ var TILE_SIZE = 512;
 var WORLD_SIZE = 2 * Math.PI * WEB_MERCATOR_RADIUS;
 var FETCH_MARKS_TIME = 5000;
 
+// @source a PMTiles archive, or a MapLibre style (see resolveFetchSource())
 // @extent see getFetchExtent()
 // @lonLatBbox lon-lat bounds of the extent
 // Returns a dataset in the extent's coordinate system
 export async function fetchVectorTileDataset(source, extent, lonLatBbox, opts, signal) {
-  var archive = await openPMTiles(source.url, signal);
+  var centerLat = (lonLatBbox[1] + lonLatBbox[3]) / 2;
+  var zoom = getDisplayZoom(extent.frameMetersPerPixel, centerLat);
+  var style = null, sourceId, tiles, styleName, stylePromise;
+  if (source.adapter == 'style') {
+    style = await loadStyleDocument(source.url, signal);
+    sourceId = chooseVectorSource(style, zoom);
+    tiles = await openStyleSource(style.sources[sourceId], source.url, signal);
+  } else {
+    tiles = await openArchiveSource(source.url, signal);
+  }
   try {
-    return await fetchFromArchive(archive, source, extent, lonLatBbox, opts, signal);
+    if (style) {
+      stylePromise = source.unstyled ? null :
+        loadStyleLayers(style, getSourceStyleLayers(style, sourceId, zoom), source.url, zoom, signal);
+    } else {
+      styleName = getStyleName(source, opts, tiles.metadata);
+      stylePromise = styleName == 'none' ? null : loadProtomapsStyle(styleName, opts.lang, zoom, signal);
+    }
+    return await fetchStyledTiles(tiles, stylePromise, source, extent, lonLatBbox, zoom, opts, signal);
   } finally {
-    archive.close();
+    tiles.close();
   }
 }
 
-async function fetchFromArchive(archive, source, extent, lonLatBbox, opts, signal) {
-  var header = archive.header;
-  var centerLat = (lonLatBbox[1] + lonLatBbox[3]) / 2;
-  var zoom = getDisplayZoom(extent.frameMetersPerPixel, centerLat);
+// @tiles see openStyleSource()
+// @stylePromise resolves to {layers, spec, sprite}, or null for unstyled layers
+async function fetchStyledTiles(tiles, stylePromise, source, extent, lonLatBbox, zoom, opts, signal) {
   var maxTiles = opts.max_tiles > 0 ? opts.max_tiles : DEFAULT_MAX_TILES;
-  var styleName = getStyleName(source, opts, archive.metadata);
-  var libsPromise = styleName == 'none' ? null : loadVectorStyleLibs();
-  var z, range, tileCount, tiles, dataset, libs;
-  if (header.tileType != 'mvt') {
-    stop('This archive contains ' + header.tileType + ' tiles. Only vector tiles (MVT) are supported');
+  var z, range, tileCount, tileList, dataset, style;
+  // the style loads while tiles are fetched; an error is reported when it is awaited
+  if (stylePromise) stylePromise.catch(function() {});
+  if (tiles.tileType != 'mvt') {
+    stop('This archive contains ' + tiles.tileType + ' tiles. Only vector tiles (MVT) are supported');
   }
-  z = opts.zoom >= 0 ? opts.zoom : chooseVectorTileZoom(zoom, header.minZoom, header.maxZoom);
-  if (z < header.minZoom || z > header.maxZoom) {
-    stop('Zoom level', z, 'is not available. Use a zoom from', header.minZoom, 'to', header.maxZoom);
+  z = opts.zoom >= 0 ? opts.zoom : chooseVectorTileZoom(zoom, tiles.minZoom, tiles.maxZoom);
+  if (z < tiles.minZoom || z > tiles.maxZoom) {
+    stop('Zoom level', z, 'is not available. Use a zoom from', tiles.minZoom, 'to', tiles.maxZoom);
   }
   range = getTileRange(lonLatBbox, z);
   tileCount = countTiles(range);
@@ -62,18 +81,20 @@ async function fetchFromArchive(archive, source, extent, lonLatBbox, opts, signa
   }
   message('Fetching ' + tileCount + ' tile' + (tileCount == 1 ? '' : 's') + ' at zoom ' + z +
     ' from ' + (source.title || source.url));
-  tiles = await fetchTiles(archive, range, signal);
-  dataset = stitchVectorTiles(tiles);
+  tileList = await fetchTiles(tiles, range, signal);
+  dataset = stitchVectorTiles(tileList);
   projectToExtent(dataset, extent);
   clipToExtent(dataset, extent.bbox);
-  if (libsPromise) {
-    libs = await libsPromise;
-    dataset = applyMapLibreStyle(dataset, getProtomapsStyleLayers(libs.basemaps, styleName, opts.lang), libs.spec, {
+  if (stylePromise) {
+    style = await stylePromise;
+    stopIfInterrupted(signal);
+    dataset = applyMapLibreStyle(dataset, style.layers, style.spec, {
       zoom: zoom,
       bbox: extent.bbox,
       frame: getLabelFrame(extent),
       allowCollisions: !!opts.allow_collisions,
-      keepAttribute: getAttributeFilter(opts.lang || DEFAULT_LANG)
+      keepAttribute: getAttributeFilter(opts.lang || DEFAULT_LANG),
+      sprite: style.sprite
     });
   }
   // remove arcs that are no longer used (e.g. outside the extent)
@@ -83,8 +104,8 @@ async function fetchFromArchive(archive, source, extent, lonLatBbox, opts, signa
     stop('No features were found for this area');
   }
   // a preset's attribution is reported by the caller
-  if (!source.attribution && archive.metadata.attribution) {
-    warn('This data requires attribution: ' + stripHtml(archive.metadata.attribution));
+  if (!source.attribution && tiles.attribution) {
+    warn('This data requires attribution: ' + stripHtml(tiles.attribution));
   }
   return dataset;
 }
@@ -121,6 +142,31 @@ function isProtomapsBasemap(metadata) {
   return !!metadata && /protomaps/i.test(metadata.name || '');
 }
 
+// Returns {layers, spec, sprite}; sprite is null if no visible layer has icons,
+// or the sprite could not be loaded
+async function loadProtomapsStyle(styleName, lang, zoom, signal) {
+  var libs = await loadVectorStyleLibs();
+  var layers = getProtomapsStyleLayers(libs.basemaps, styleName, lang);
+  var sprite = styleHasIcons(layers, zoom) ? await loadSprite(PROTOMAPS_SPRITE_URL + styleName, null, signal) : null;
+  return {layers: layers, spec: libs.spec, sprite: sprite};
+}
+
+// @style a MapLibre style document
+// @layers the style's layers that draw the fetched tiles
+// @styleUrl URL or path of the style; its sprite URL may be relative to it
+async function loadStyleLayers(style, layers, styleUrl, zoom, signal) {
+  var libs = await loadVectorStyleLibs();
+  var base = /^https?:\/\//i.test(styleUrl) ? styleUrl : null;
+  var sprite = style.sprite && styleHasIcons(layers, zoom) ? await loadSprite(style.sprite, base, signal) : null;
+  return {layers: layers, spec: libs.spec, sprite: sprite};
+}
+
+export function styleHasIcons(layers, zoom) {
+  return layers.some(function(lyr) {
+    return lyr.type == 'symbol' && !!lyr.layout && !!lyr.layout['icon-image'] && styleLayerIsVisible(lyr, zoom);
+  });
+}
+
 function getProtomapsStyleLayers(basemaps, styleName, lang) {
   var langs = basemaps.language_script_pairs ? basemaps.language_script_pairs.map(function(o) { return o.lang; }) : null;
   lang = lang || DEFAULT_LANG;
@@ -138,9 +184,9 @@ export function getAttributeFilter(lang) {
   };
 }
 
-async function fetchTiles(archive, range, signal) {
+async function fetchTiles(tiles, range, signal) {
   var jobs = [];
-  var tiles = [];
+  var found = [];
   var missing = 0, failed = 0, failure = null, fetched = 0;
   var meter = getProgressMeter({steps: true, marksTime: FETCH_MARKS_TIME});
   var t0 = Date.now();
@@ -151,10 +197,10 @@ async function fetchTiles(archive, range, signal) {
     }
   }
   try {
-    await runWithConcurrency(jobs, CONCURRENCY, async function(job) {
+    await runWithConcurrency(jobs, tiles.concurrency || CONCURRENCY, async function(job) {
       var bytes;
       if (signal && signal.aborted) return;
-      bytes = await archive.getTile(range.z, wrapTileX(job.x, range.z), job.y);
+      bytes = await tiles.getTile(range.z, wrapTileX(job.x, range.z), job.y);
       if (signal && signal.aborted) return;
       progress(meter.dot() + meter.update(Date.now() - t0, ++fetched / jobs.length));
       if (!bytes) {
@@ -165,7 +211,7 @@ async function fetchTiles(archive, range, signal) {
       } else {
         try {
           job.layers = decodeMVT(bytes);
-          tiles.push(job);
+          found.push(job);
         } catch(e) {
           failed++;
           failure = failure || {error: 'invalid vector tile'};
@@ -189,8 +235,8 @@ async function fetchTiles(archive, range, signal) {
   }
   // tiles arrive in any order; stitching them in a fixed order gives the
   // same output every time
-  tiles.sort(function(a, b) { return a.y - b.y || a.x - b.x; });
-  return tiles.map(function(job) {
+  found.sort(function(a, b) { return a.y - b.y || a.x - b.x; });
+  return found.map(function(job) {
     return {z: range.z, x: job.x, y: job.y, layers: job.layers};
   });
 }

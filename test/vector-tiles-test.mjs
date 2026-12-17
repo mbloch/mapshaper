@@ -8,11 +8,14 @@ import * as styleSpec from '@maplibre/maplibre-gl-style-spec';
 import { zxyToTileId, readPMTilesDirectory, findTileEntry } from '../src/fetch/mapshaper-pmtiles.mjs';
 import { decodeMVT, groupMVTRings, MVT_POINT, MVT_LINESTRING, MVT_POLYGON } from '../src/fetch/mapshaper-mvt.mjs';
 import { stitchVectorTiles, clipPathToTile, getAttributeKey } from '../src/fetch/mapshaper-vector-tile-stitch.mjs';
-import { applyMapLibreStyle, compileProperty, parseFontName, placeLabels, getColor, styleLayerIsVisible } from '../src/fetch/mapshaper-maplibre-style.mjs';
-import { getDisplayZoom, chooseVectorTileZoom, getAttributeFilter } from '../src/fetch/mapshaper-vector-tile-fetch.mjs';
+import { applyMapLibreStyle, compileProperty, parseFontName, placeLabels, getColor, styleLayerIsVisible,
+  getVariableOffset } from '../src/fetch/mapshaper-maplibre-style.mjs';
+import { getDisplayZoom, chooseVectorTileZoom, getAttributeFilter, styleHasIcons } from '../src/fetch/mapshaper-vector-tile-fetch.mjs';
+import { getSpriteSources, getSpriteFileUrl, findSpriteImage, cropImage } from '../src/fetch/mapshaper-sprites.mjs';
 import { isPMTilesPath, resolveFetchSource } from '../src/fetch/mapshaper-fetch-sources.mjs';
+import { resolveUrl, chooseVectorSource, getSourceStyleLayers, decompressTile } from '../src/fetch/mapshaper-style-sources.mjs';
 import { mergeLabelLines, getLineLabelAnchors, checkMaxAngle, keepUpright, fitLabelKnots,
-  getPathLabelBoxes, boxesOverlap } from '../src/fetch/mapshaper-line-labels.mjs';
+  getPathLabelBoxes, boxesOverlap, getRepeatTest, sortLinesByLength } from '../src/fetch/mapshaper-line-labels.mjs';
 import { fitCurveThroughKnots } from '../src/curves/mapshaper-curve-fit.mjs';
 
 var internal = api.internal;
@@ -437,7 +440,7 @@ describe('vector tiles (-fetch protomaps)', function () {
       var label = function(x, y, layerIndex, sortKey) {
         return {
           shape: [[x, y]],
-          record: {'label-text': 'Label', 'font-size': 12, 'label-pos': 'c'},
+          records: [{'label-text': 'Label', 'font-size': 12, 'label-pos': 'c'}],
           layerIndex: layerIndex, sortKey: sortKey, order: 0, padding: 2, placed: false
         };
       };
@@ -467,6 +470,8 @@ describe('vector tiles (-fetch protomaps)', function () {
         {id: 'roads', type: 'line', source: 's', 'source-layer': 'roads', filter: ['==', 'kind', 'major_road'],
           paint: {'line-color': '#ffffff', 'line-width': 2, 'line-gap-width': 1, 'line-dasharray': [2, 1]},
           layout: {'line-cap': 'round'}},
+        {id: 'casing', type: 'line', source: 's', 'source-layer': 'roads', filter: ['==', 'kind', 'major_road'],
+          paint: {'line-color': '#999999', 'line-width': 3}},
         {id: 'hidden', type: 'line', source: 's', 'source-layer': 'roads', minzoom: 15, paint: {'line-color': '#000000'}},
         {id: 'labels', type: 'symbol', source: 's', 'source-layer': 'places',
           layout: {'text-field': ['get', 'name'], 'text-font': ['Noto Sans Medium'], 'text-size': 14, 'text-transform': 'uppercase'},
@@ -479,11 +484,15 @@ describe('vector tiles (-fetch protomaps)', function () {
         frame: {bbox: b, unitsPerPixel: unitsPerPixel, width: 500, height: (b[3] - b[1]) / unitsPerPixel},
         keepAttribute: getAttributeFilter('en')
       });
-      assert.deepEqual(styled.layers.map(function(lyr) { return lyr.name; }), ['bg', 'water', 'roads', 'labels']);
+      assert.deepEqual(styled.layers.map(function(lyr) { return lyr.name; }), ['bg', 'water', 'roads', 'casing', 'labels']);
       assert.deepEqual(findLayer(styled, 'bg').data.getRecords(), [{fill: '#eeeeee'}]);
       assert.deepEqual(findLayer(styled, 'water').data.getRecords(), [{kind: 'lake', fill: '#0000ff', 'fill-opacity': 0.5}]);
       assert.deepEqual(findLayer(styled, 'roads').data.getRecords(), [{
         kind: 'major_road', stroke: '#ffffff', 'stroke-width': 5, 'stroke-dasharray': '10 5', 'stroke-linecap': 'round'
+      }]);
+      // MapLibre's default cap
+      assert.deepEqual(findLayer(styled, 'casing').data.getRecords(), [{
+        kind: 'major_road', stroke: '#999999', 'stroke-width': 3, 'stroke-linecap': 'butt'
       }]);
       assert.deepEqual(findLayer(styled, 'labels').data.getRecords(), [{
         name: 'Town', pop: 10, 'label-text': 'TOWN', 'font-size': 14, 'font-weight': 500,
@@ -531,6 +540,22 @@ describe('vector tiles (-fetch protomaps)', function () {
       assert.deepEqual(getLineLabelAnchors(200, 120, 250), [100]);
       assert.deepEqual(getLineLabelAnchors(1000, 120, 250), [125, 375, 625, 875]);
       assert.deepEqual(getLineLabelAnchors(1000, 120, 250, true), [500]);
+    })
+
+    it('getRepeatTest() finds labels near an earlier label with the same text', function () {
+      var isRepeated = getRepeatTest(100);
+      assert(!isRepeated('A', [0, 0]));
+      assert(isRepeated('A', [60, 60]));
+      assert(!isRepeated('B', [60, 60]));
+      assert(!isRepeated('A', [100, 0]));
+      // a repeated label isn't remembered: this is 81 from [60, 60]
+      assert(!isRepeated('A', [130, 100]));
+    })
+
+    it('sortLinesByLength() puts the longest line first', function () {
+      var sorted = sortLinesByLength([[[0, 0], [3, 4]], [[0, 0], [10, 0]]]);
+      assert.deepEqual(sorted.map(function(o) { return o.length; }), [10, 5]);
+      assert.deepEqual(sorted[1].lengths, [0, 5]);
     })
 
     it('checkMaxAngle() rejects a sharp bend, but not a gradual one', function () {
@@ -587,7 +612,7 @@ describe('vector tiles (-fetch protomaps)', function () {
       function makeDataset() {
         return stitchVectorTiles([{z: 10, x: 300, y: 500, layers: [{name: 'roads', extent: 4096, features: [
           lineFeature([[[0, 1000], [2000, 1000]], [[2000, 1000], [4096, 1000]]], {kind: 'major_road', name: 'Main St', 'name:fr': 'Rue'}),
-          lineFeature([[[0, 1004], [4096, 1004]]], {kind: 'major_road', name: 'Main St', oneway: true}),
+          lineFeature([[[0, 1004], [4096, 1004]]], {kind: 'major_road', name: 'Main Street', oneway: true}),
           lineFeature([[[0, 3000], [20, 3000]]], {kind: 'major_road', name: 'Short St'}),
           lineFeature([[[4096, 2000], [0, 2000]]], {kind: 'major_road', name: 'Two Line\nAvenue'})
         ]}]}]);
@@ -628,8 +653,17 @@ describe('vector tiles (-fetch protomaps)', function () {
 
       it('allowCollisions keeps labels that overlap', function () {
         var lyr = findLayer(style(makeDataset(), {}, true), 'road_labels');
-        var main = lyr.data.getRecords().filter(function(rec) { return rec['label-text'] == 'Main St'; });
+        var main = lyr.data.getRecords().filter(function(rec) { return /^Main St/.test(rec['label-text']); });
         assert.equal(main.length, 8);
+      })
+
+      it('leaves out labels near a label with the same text, even with allowCollisions', function () {
+        var dataset = stitchVectorTiles([{z: 10, x: 300, y: 500, layers: [{name: 'roads', extent: 4096, features: [
+          lineFeature([[[0, 1000], [4096, 1000]]], {kind: 'major_road', name: 'Main St'}),
+          lineFeature([[[0, 1004], [4096, 1004]]], {kind: 'major_road', name: 'Main St'})
+        ]}]}]);
+        var lyr = findLayer(style(dataset, {}, true), 'road_labels');
+        assert.equal(lyr.data.getRecords().length, 4);
       })
 
       it('text reads left to right', function () {
@@ -656,10 +690,236 @@ describe('vector tiles (-fetch protomaps)', function () {
         assert.equal(main.length, 1);
       })
 
-      it('text that stays upright (a road shield) is not drawn', function () {
-        var styled = style(makeDataset(), {'text-rotation-alignment': 'viewport'});
-        assert.equal(findLayer(styled, 'road_labels'), undefined);
+      it('text that stays upright is spaced along lines as point labels', function () {
+        var lyr = findLayer(style(makeDataset(), {'text-rotation-alignment': 'viewport'}), 'road_labels');
+        var main = lyr.data.getRecords().filter(function(rec) { return rec['label-text'] == 'Main St'; });
+        assert.equal(main.length, 4);
+        assert.equal(main[0]['label-pos'], 'c');
+        lyr.shapes.forEach(function(shp) { assert.equal(shp.length, 1); });
       })
+    })
+  })
+
+  describe('icons', function () {
+    it('getSpriteSources() accepts a URL or an array of sprites, relative to the style', function () {
+      assert.deepEqual(getSpriteSources('https://example.com/sprites/light'),
+        [{id: 'default', url: 'https://example.com/sprites/light'}]);
+      assert.deepEqual(getSpriteSources([{id: 'shops', url: '../sprites/shops'}], 'https://example.com/styles/style.json'),
+        [{id: 'shops', url: 'https://example.com/sprites/shops'}]);
+      assert.deepEqual(getSpriteSources(undefined), []);
+    })
+
+    it('getSpriteFileUrl() adds @2x and the extension before a query string', function () {
+      assert.equal(getSpriteFileUrl('https://example.com/sprite', '.json'), 'https://example.com/sprite@2x.json');
+      assert.equal(getSpriteFileUrl('https://example.com/sprite?key=abc', '.png'), 'https://example.com/sprite@2x.png?key=abc');
+    })
+
+    it('findSpriteImage(): icons of sheets other than the default sheet have a prefix', function () {
+      var sheets = [
+        {id: 'default', index: {airport: {x: 0}}},
+        {id: 'shops', index: {bakery: {x: 1}, airport: {x: 2}}}
+      ];
+      assert.equal(findSpriteImage(sheets, 'airport').entry.x, 0);
+      assert.equal(findSpriteImage(sheets, 'shops:airport').entry.x, 2);
+      assert.equal(findSpriteImage(sheets, 'bakery'), null);
+      assert.equal(findSpriteImage(sheets, 'shops:bakery').entry.x, 1);
+      assert.equal(findSpriteImage(sheets, 'toString'), null);
+    })
+
+    it('cropImage() copies a rectangle of pixels', function () {
+      // a 3x2 image whose pixels hold their index
+      var rgba = new Uint8ClampedArray(3 * 2 * 4);
+      for (var i = 0; i < 6; i++) rgba.fill(i, i * 4, i * 4 + 4);
+      var image = {rgba: rgba, width: 3, height: 2};
+      assert.deepEqual(Array.from(cropImage(image, 1, 0, 2, 2)).filter(function(v, i) { return i % 4 === 0; }), [1, 2, 4, 5]);
+      assert.equal(cropImage(image, 2, 0, 2, 1), null);
+    })
+
+    it('getVariableOffset() takes the direction of text-offset from the anchor', function () {
+      assert.deepEqual(getVariableOffset('left', [1.1, 0]), [1.1, 0]);
+      assert.deepEqual(getVariableOffset('right', [1.1, 0]), [-1.1, 0]);
+      assert.deepEqual(getVariableOffset('right', [-1.1, 0]), [-1.1, 0]);
+      assert.deepEqual(getVariableOffset('top', [0, 1]), [0, 1 - 7 / 24]);
+      assert.deepEqual(getVariableOffset('bottom-left', [1, 1]), [1, 7 / 24 - 1]);
+    })
+
+    it('styleHasIcons() looks for visible symbol layers with icons', function () {
+      var layers = [
+        {id: 'a', type: 'symbol', layout: {'text-field': 'x'}},
+        {id: 'b', type: 'symbol', minzoom: 16, layout: {'icon-image': 'arrow'}}
+      ];
+      assert(!styleHasIcons(layers, 12));
+      assert(styleHasIcons(layers, 16));
+    })
+
+    describe('applyMapLibreStyle() with a sprite', function () {
+      var ICONS = {
+        cafe: {href: 'data:image/png;base64,CAFE', width: 20, height: 20, sdf: false},
+        shield: {href: 'data:image/png;base64,SHIELD', width: 24, height: 18, sdf: false},
+        arrow: {href: 'data:image/png;base64,ARROW', width: 10, height: 10, sdf: false},
+        tinted: {href: 'data:image/png;base64,SDF', width: 10, height: 10, sdf: true}
+      };
+      var sprite = {getIcon: function(name) { return ICONS[name] || null; }};
+
+      // a point layer and a line layer in one tile, styled in a 1000px frame
+      function styled(styleLayers, points, lines, frameOpts) {
+        var dataset = stitchVectorTiles([{z: 10, x: 300, y: 500, layers: [
+          {name: 'pois', extent: 4096, features: (points || []).map(function(o) {
+            return {type: MVT_POINT, properties: o.properties, geometry: [[o.xy]]};
+          })},
+          {name: 'roads', extent: 4096, features: (lines || []).map(function(o) {
+            return lineFeature([o.path], o.properties);
+          })}
+        ]}]);
+        // the tile, in Web Mercator meters
+        var size = 2 * Math.PI * 6378137 / 1024;
+        var x0 = -Math.PI * 6378137 + 300 * size, y1 = Math.PI * 6378137 - 500 * size;
+        var b = [x0, y1 - size, x0 + size, y1];
+        var upp = size / 1000;
+        return applyMapLibreStyle(dataset, styleLayers, styleSpec, Object.assign({
+          zoom: 14,
+          bbox: b,
+          frame: {bbox: b, unitsPerPixel: upp, width: 1000, height: 1000},
+          sprite: sprite
+        }, frameOpts));
+      }
+
+      function poiLayer(layout) {
+        return {id: 'pois', type: 'symbol', source: 's', 'source-layer': 'pois', layout: Object.assign({
+          'icon-image': ['get', 'icon'],
+          'text-field': ['get', 'name'],
+          'text-size': 12,
+          'text-offset': [1.1, 0],
+          'text-variable-anchor': ['left', 'right']
+        }, layout)};
+      }
+
+      function symbol(rec) {
+        return JSON.parse(rec['svg-symbol']);
+      }
+
+      it('draws an icon at a point, with text beside it', function () {
+        var lyr = findLayer(styled([poiLayer({'icon-size': 0.5})],
+          [{xy: [2048, 2048], properties: {name: 'Corner Cafe', icon: 'cafe'}}]), 'pois');
+        var rec = lyr.data.getRecords()[0];
+        assert.deepEqual(symbol(rec), {type: 'image', href: ICONS.cafe.href, width: 10, height: 10});
+        assert.equal(rec['label-text'], 'Corner Cafe');
+        assert.equal(rec['label-pos'], 'e');
+        assert.equal(rec.dx, '1.1em');
+      })
+
+      it('moves text to the next variable anchor where the first is taken', function () {
+        // a point with no icon, just right of the cafe, has a higher priority
+        var layers = [
+          poiLayer({'symbol-sort-key': ['get', 'rank']})
+        ];
+        var lyr = findLayer(styled(layers, [
+          {xy: [2048, 2048], properties: {name: 'Corner Cafe', icon: 'cafe', rank: 2}},
+          {xy: [2250, 2048], properties: {name: 'Blocker', rank: 1}}
+        ]), 'pois');
+        var cafe = lyr.data.getRecords().find(function(rec) { return rec['label-text'] == 'Corner Cafe'; });
+        assert.equal(cafe['label-pos'], 'w');
+        assert.equal(cafe.dx, '-1.1em');
+      })
+
+      it('draws an icon with no text', function () {
+        var lyr = findLayer(styled([poiLayer({'text-field': ''})],
+          [{xy: [2048, 2048], properties: {icon: 'cafe'}}]), 'pois');
+        var rec = lyr.data.getRecords()[0];
+        assert.equal(symbol(rec).href, ICONS.cafe.href);
+        assert(!('label-text' in rec));
+      })
+
+      it('draws the text of a symbol whose icon is missing or is an SDF icon', function () {
+        var lyr = findLayer(styled([poiLayer({})], [
+          {xy: [1000, 1000], properties: {name: 'Nowhere', icon: 'missing'}},
+          {xy: [3000, 3000], properties: {name: 'Tinted', icon: 'tinted'}}
+        ]), 'pois');
+        var recs = lyr.data.getRecords();
+        assert.equal(recs.length, 2);
+        recs.forEach(function(rec) {
+          assert(!('svg-symbol' in rec));
+          assert.equal(rec['label-pos'], 'c');
+        });
+      })
+
+      it('spaces road shields along lines, with the text centered on the icon', function () {
+        var layer = {id: 'shields', type: 'symbol', source: 's', 'source-layer': 'roads', layout: {
+          'symbol-placement': 'line',
+          'icon-image': 'shield',
+          'icon-size': 0.8,
+          'icon-rotation-alignment': 'viewport',
+          'text-rotation-alignment': 'viewport',
+          'text-field': ['get', 'ref'],
+          'text-size': 8
+        }};
+        var lyr = findLayer(styled([layer], null, [{path: [[0, 2048], [4096, 2048]], properties: {ref: '95'}}]), 'shields');
+        var recs = lyr.data.getRecords();
+        assert.equal(recs.length, 4); // 1000px, one every 250px
+        lyr.shapes.forEach(function(shp) { assert.equal(shp.length, 1); });
+        assert.deepEqual(symbol(recs[0]), {type: 'image', href: ICONS.shield.href, width: 19.2, height: 14.4});
+        assert.equal(recs[0]['label-text'], '95');
+        assert.equal(recs[0]['label-pos'], 'c');
+        assert.equal(recs[0].dx, '0em');
+        assert.equal(recs[0].dy, '0.35em');
+      })
+
+      it('leaves out a shield that is near a shield with the same text', function () {
+        var layer = {id: 'shields', type: 'symbol', source: 's', 'source-layer': 'roads', layout: {
+          'symbol-placement': 'line',
+          'icon-image': 'shield',
+          'icon-rotation-alignment': 'viewport',
+          'text-rotation-alignment': 'viewport',
+          'text-field': ['get', 'ref']
+        }};
+        // pieces of a road 60px long, 80px apart, and a parallel road 40px away
+        var lyr = findLayer(styled([layer], null, [
+          {path: [[0, 2048], [246, 2048]], properties: {ref: '95'}},
+          {path: [[328, 2048], [573, 2048]], properties: {ref: '95'}},
+          {path: [[655, 2048], [901, 2048]], properties: {ref: '95'}},
+          {path: [[328, 3000], [573, 3000]], properties: {ref: '96'}},
+          {path: [[0, 2212], [4096, 2212]], properties: {ref: '95'}}
+        ]), 'shields');
+        var refs = lyr.data.getRecords().map(function(rec) { return rec['label-text']; });
+        // the long road comes first; the pieces are too close to its shields
+        assert.deepEqual(refs.sort(), ['95', '95', '95', '95', '96']);
+      })
+
+      it('turns icons that are aligned with the map along their lines', function () {
+        var layer = {id: 'oneway', type: 'symbol', source: 's', 'source-layer': 'roads', layout: {
+          'symbol-placement': 'line',
+          'icon-image': 'arrow',
+          'icon-rotate': 90,
+          'symbol-spacing': 100
+        }};
+        var lyr = findLayer(styled([layer], null, [
+          {path: [[0, 1000], [4096, 1000]], properties: {id: 1}}, // eastward
+          {path: [[4096, 3000], [0, 3000]], properties: {id: 2}} // westward
+        ]), 'oneway');
+        var transforms = lyr.data.getRecords().map(function(rec) {
+          return symbol(rec).children[0].properties.transform;
+        });
+        assert.equal(transforms.length, 20);
+        assert(transforms.includes('rotate(90)'));
+        assert(transforms.includes('rotate(270)'));
+      })
+    })
+
+    it('SVG output defines an icon that is drawn more than once in <defs>', async function () {
+      var sym = JSON.stringify({type: 'image', href: 'data:image/png;base64,AAAA', width: 10, height: 10});
+      var other = JSON.stringify({type: 'image', href: 'data:image/png;base64,BBBB', width: 10, height: 10});
+      var points = [[0, 0, sym], [10, 0, sym], [20, 0, sym], [30, 0, other]].map(function(o) {
+        return {type: 'Feature', properties: {'svg-symbol': o[2]}, geometry: {type: 'Point', coordinates: [o[0], o[1]]}};
+      });
+      var out = await api.applyCommands('-i points.json -o points.svg', {
+        'points.json': {type: 'FeatureCollection', features: points}
+      });
+      var svg = String(out['points.svg']);
+      assert.equal(svg.split('base64,AAAA').length - 1, 1);
+      assert.equal((svg.match(/<use [^>]*href="#image-/g) || []).length, 3);
+      assert(/<defs>[\s\S]*<image id="image-[^"]+" x="-5" y="-5" width="10" height="10" href="data:image\/png;base64,AAAA"\/>/.test(svg), svg);
+      // drawn once: left where it is
+      assert(/<image [^>]*href="data:image\/png;base64,BBBB"/.test(svg));
     })
   })
 
@@ -708,35 +968,84 @@ describe('vector tiles (-fetch protomaps)', function () {
       assert.throws(function() { resolveFetchSource({source: 'protomaps', year: 2020}); }, /year/);
       assert.throws(function() { resolveFetchSource({source: 'tilezen', style: 'dark'}); }, /style/);
     })
+
+    it('resolveFetchSource() with a style preset or a style URL', function () {
+      var preset = resolveFetchSource({source: 'openfreemap'});
+      assert.equal(preset.adapter, 'style');
+      assert.equal(preset.url, 'https://tiles.openfreemap.org/styles/liberty');
+      assert.equal(resolveFetchSource({source: 'openfreemap', style: 'Positron'}).url, 'https://tiles.openfreemap.org/styles/positron');
+      assert(resolveFetchSource({source: 'openfreemap', style: 'none'}).unstyled);
+      assert.throws(function() { resolveFetchSource({source: 'openfreemap', style: 'light'}); }, /Unknown style/);
+      assert.throws(function() { resolveFetchSource({source: 'openfreemap', lang: 'fr'}); }, /lang=/);
+      assert.equal(resolveFetchSource({source: 'https://example.com/style.json'}).adapter, 'style');
+      assert.equal(resolveFetchSource({source: 'styles/map.json'}).adapter, 'style');
+      assert.equal(resolveFetchSource({source: 'https://example.com/{z}/{x}/{y}.png'}).adapter, 'xyz');
+      assert(resolveFetchSource({source: 'https://example.com/style.json', style: 'none'}).unstyled);
+      assert.throws(function() { resolveFetchSource({source: 'https://example.com/style.json', style: 'dark'}); }, /style=/);
+    })
+
+    it('resolveUrl() resolves URLs relative to a style, keeping {z}, {x} and {y}', function () {
+      assert.equal(resolveUrl('tiles/{z}/{x}/{y}.pbf', 'https://example.com/styles/a.json'),
+        'https://example.com/styles/tiles/{z}/{x}/{y}.pbf');
+      assert.equal(resolveUrl('https://cdn.com/{z}/{x}/{y}.pbf', 'https://example.com/a.json'), 'https://cdn.com/{z}/{x}/{y}.pbf');
+      assert.equal(resolveUrl('pmtiles://https://example.com/a.pmtiles', 'https://example.com/a.json'),
+        'pmtiles://https://example.com/a.pmtiles');
+    })
+
+    it('decompressTile() unzips a gzipped tile, and leaves other tiles as they are', function () {
+      var bytes = new Uint8Array(encodeTile([{name: 'roads', extent: 4096, features: []}]));
+      assert.deepEqual(Array.from(decompressTile(new Uint8Array(zlib.gzipSync(bytes)))), Array.from(bytes));
+      assert.equal(decompressTile(bytes), bytes);
+    })
+
+    it('chooseVectorSource() picks the vector source of the most visible layers', function () {
+      var style = {
+        sources: {a: {type: 'vector'}, b: {type: 'vector'}, r: {type: 'raster'}},
+        layers: [
+          {id: 'bg', type: 'background'},
+          {id: 'a1', type: 'fill', source: 'a'},
+          {id: 'b1', type: 'fill', source: 'b'},
+          {id: 'b2', type: 'line', source: 'b'},
+          {id: 'b3', type: 'line', source: 'b', minzoom: 12},
+          {id: 'r1', type: 'raster', source: 'r'}
+        ]
+      };
+      assert.equal(chooseVectorSource(style, 10), 'b');
+      assert.deepEqual(getSourceStyleLayers(style, 'a', 10).map(function(lyr) { return lyr.id; }), ['bg', 'a1']);
+    })
   })
 
-  describe('-fetch with a PMTiles archive', function () {
-    // Four z1 tiles around lon 0, lat 0, as in a Protomaps basemap
-    function makeArchive(metadata, opts) {
-      var tiles = [];
-      [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(function(t) {
-        var x = t[0], y = t[1];
-        var a = lonLatToTileCoords(-20, -5, 1, x, y);
-        var b = lonLatToTileCoords(20, 5, 1, x, y);
-        var c = lonLatToTileCoords(1, 1, 1, x, y);
-        var features = {
-          earth: [polygonFeature([square(-64, -64, 4160, 4160)])],
-          roads: [lineFeature([[a, b]], {kind: 'highway'})],
-          places: []
-        };
-        if (c[0] >= 0 && c[0] < 4096 && c[1] >= 0 && c[1] < 4096) {
-          features.places.push({type: MVT_POINT, properties: {
-            kind: 'country', name: 'Testland', 'name:en': 'Testland', 'name:fr': 'Testlande', population_rank: 12, min_zoom: 2
-          }, geometry: [[c]]});
-        }
-        tiles.push({z: 1, x: x, y: y, bytes: encodeTile(Object.keys(features).map(function(name) {
-          return {name: name, extent: 4096, features: features[name]};
-        }))});
-      });
-      return tmpFile('basemap.pmtiles', writePMTiles(tiles, metadata, opts));
-    }
+  // Four z1 tiles around lon 0, lat 0, as in a Protomaps basemap
+  function makeBasemapTiles() {
+    var tiles = [];
+    [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(function(t) {
+      var x = t[0], y = t[1];
+      var a = lonLatToTileCoords(-20, -5, 1, x, y);
+      var b = lonLatToTileCoords(20, 5, 1, x, y);
+      var c = lonLatToTileCoords(1, 1, 1, x, y);
+      var features = {
+        earth: [polygonFeature([square(-64, -64, 4160, 4160)])],
+        roads: [lineFeature([[a, b]], {kind: 'highway'})],
+        places: []
+      };
+      if (c[0] >= 0 && c[0] < 4096 && c[1] >= 0 && c[1] < 4096) {
+        features.places.push({type: MVT_POINT, properties: {
+          kind: 'country', name: 'Testland', 'name:en': 'Testland', 'name:fr': 'Testlande', population_rank: 12, min_zoom: 2
+        }, geometry: [[c]]});
+      }
+      tiles.push({z: 1, x: x, y: y, bytes: encodeTile(Object.keys(features).map(function(name) {
+        return {name: name, extent: 4096, features: features[name]};
+      }))});
+    });
+    return tiles;
+  }
 
-    var FRAME = '-rectangle bbox=-10,-10,10,10 name=box -proj +proj=merc -frame width=400 ';
+  var FRAME = '-rectangle bbox=-10,-10,10,10 name=box -proj +proj=merc -frame width=400 ';
+
+  describe('-fetch with a PMTiles archive', function () {
+    function makeArchive(metadata, opts) {
+      return tmpFile('basemap.pmtiles', writePMTiles(makeBasemapTiles(), metadata, opts));
+    }
 
     it('style=none imports the stitched source layers', async function () {
       var file = makeArchive({name: 'Test'});
@@ -786,6 +1095,90 @@ describe('vector tiles (-fetch protomaps)', function () {
       await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' style=none lang=fr'), /requires a style/);
       await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' zoom=5'), /Zoom level 5 is not available/);
       await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' max-tiles=2'), /more than the limit of 2/);
+    })
+  })
+
+  describe('-fetch with a MapLibre style', function () {
+    function makeStyle(source) {
+      return {
+        version: 8,
+        sources: {
+          basemap: source,
+          shading: {type: 'raster', tiles: ['https://example.com/shading/{z}/{x}/{y}.png']}
+        },
+        layers: [
+          {id: 'bg', type: 'background', paint: {'background-color': '#eeeeee'}},
+          {id: 'land', type: 'fill', source: 'basemap', 'source-layer': 'earth', paint: {'fill-color': '#cceecc'}},
+          {id: 'highways', type: 'line', source: 'basemap', 'source-layer': 'roads',
+            filter: ['==', ['get', 'kind'], 'highway'], paint: {'line-color': '#ff0000'}},
+          {id: 'countries', type: 'symbol', source: 'basemap', 'source-layer': 'places',
+            layout: {'text-field': ['get', 'name'], 'text-size': 12}},
+          {id: 'hillshade', type: 'raster', source: 'shading'}
+        ]
+      };
+    }
+
+    // Replaces fetch() with a server of the files in @files, by URL
+    function stubFetch(files) {
+      var original = globalThis.fetch;
+      var urls = [];
+      globalThis.fetch = async function(url) {
+        var body = files[url];
+        urls.push(url);
+        return {
+          status: body ? 200 : 404,
+          ok: !!body,
+          headers: {get: function() { return null; }},
+          json: async function() { return body; },
+          arrayBuffer: async function() {
+            return body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+          }
+        };
+      };
+      return {urls: urls, restore: function() { globalThis.fetch = original; }};
+    }
+
+    function checkStyledLayers(catalog) {
+      assert.equal(findCatalogLayer(catalog, 'land').data.getRecords()[0].fill, '#cceecc');
+      assert.equal(findCatalogLayer(catalog, 'highways').data.getRecords()[0].stroke, '#ff0000');
+      assert.equal(findCatalogLayer(catalog, 'countries').data.getRecords()[0]['label-text'], 'Testland');
+      assert(findCatalogLayer(catalog, 'bg'));
+      assert(!findCatalogLayer(catalog, 'hillshade'));
+    }
+
+    it('a local style draws the tiles of a pmtiles:// source', async function () {
+      var archive = tmpFile('basemap.pmtiles', writePMTiles(makeBasemapTiles(), {name: 'Test'}));
+      var style = tmpFile('style.json', JSON.stringify(makeStyle({type: 'vector', url: 'pmtiles://' + archive})));
+      checkStyledLayers(await runCommands(FRAME + '-fetch ' + style));
+    })
+
+    it('a style URL draws the tiles listed in its TileJSON, which may be gzipped', async function () {
+      var files = {
+        'https://example.com/styles/basic.json': makeStyle({type: 'vector', url: '../tiles.json'}),
+        'https://example.com/tiles.json': {tiles: ['tiles/{z}/{x}/{y}.pbf'], minzoom: 0, maxzoom: 1}
+      };
+      makeBasemapTiles().forEach(function(t) {
+        files['https://example.com/tiles/1/' + t.x + '/' + t.y + '.pbf'] = t.x === 0 ? zlib.gzipSync(t.bytes) : t.bytes;
+      });
+      var server = stubFetch(files);
+      try {
+        checkStyledLayers(await runCommands(FRAME + '-fetch https://example.com/styles/basic.json'));
+        assert.equal(server.urls.filter(function(url) { return /\.pbf$/.test(url); }).length, 4);
+        server.urls.length = 0;
+        var catalog = await runCommands(FRAME + '-fetch https://example.com/styles/basic.json style=none');
+        assert(findCatalogLayer(catalog, 'earth'));
+        assert(!findCatalogLayer(catalog, 'land'));
+        await assert.rejects(runCommands(FRAME + '-fetch https://example.com/styles/basic.json zoom=3'),
+          /Zoom level 3 is not available/);
+        await assert.rejects(runCommands(FRAME + '-fetch https://example.com/missing.json'), /Style not found/);
+      } finally {
+        server.restore();
+      }
+    })
+
+    it('a document without sources and layers is not a style', async function () {
+      var file = tmpFile('data.json', JSON.stringify({type: 'FeatureCollection', features: []}));
+      await assert.rejects(runCommands(FRAME + '-fetch ' + file), /is not a MapLibre style/);
     })
   })
 })

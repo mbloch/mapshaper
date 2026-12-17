@@ -493,7 +493,8 @@ export function getJpegQuality(opts) {
   return Math.round(quality);
 }
 
-function encodePng(preview) {
+// @preview {pixels, width, height} -> base64 PNG
+export function encodePng(preview) {
   if (runningInBrowser() && typeof document != 'undefined') {
     return encodeWithCanvas(preview, 'image/png');
   }

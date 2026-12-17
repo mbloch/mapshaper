@@ -31,6 +31,7 @@ import {
   findRestrictedTilezenSources,
   formatFetchSourceList,
   getFetchSourceList,
+  isVectorSource,
   parseTilezenSourcesHeader,
   resolveFetchSource
 } from '../fetch/mapshaper-fetch-sources';
@@ -71,7 +72,7 @@ cmd.fetch = async function(catalog, targets, opts, signal) {
     return null;
   }
   var source = resolveFetchSource(opts);
-  var vector = source.adapter == 'pmtiles';
+  var vector = isVectorSource(source);
   var extent = getFetchExtent(catalog, targets, opts, vector);
   var dataset = vector ?
     await fetchVectorDataset(source, extent, opts, signal) :

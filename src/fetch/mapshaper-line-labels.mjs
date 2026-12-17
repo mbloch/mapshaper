@@ -135,6 +135,34 @@ export function getLineLabelAnchors(lineLength, labelLength, spacing, center) {
   return anchors;
 }
 
+// Returns a function that tells whether a symbol with text @text at point @p
+// is closer than @minDistance to an earlier symbol with the same text, and
+// remembers the symbol if it isn't. Like MapLibre, this keeps broken pieces of
+// a road and parallel carriageways from each getting their own label.
+export function getRepeatTest(minDistance) {
+  var index = new Map();
+  return function(text, p) {
+    var points = index.get(text);
+    if (!points) index.set(text, points = []);
+    for (var i = 0; i < points.length; i++) {
+      if (Math.hypot(p[0] - points[i][0], p[1] - points[i][1]) < minDistance) return true;
+    }
+    points.push(p);
+    return false;
+  };
+}
+
+// Lines with their cumulative lengths, longest first, so that symbols are
+// spaced along the main stretches of a road before its shorter pieces
+export function sortLinesByLength(lines) {
+  return lines.map(function(line) {
+    var lengths = getCumulativeLengths(line);
+    return {line: line, lengths: lengths, length: lengths[lengths.length - 1]};
+  }).sort(function(a, b) {
+    return b.length - a.length;
+  });
+}
+
 // The part of a path between distances @s0 and @s1 along it
 // @lengths cumulative lengths of the path (see getCumulativeLengths())
 export function getSubPath(path, lengths, s0, s1) {
@@ -146,14 +174,28 @@ export function getSubPath(path, lengths, s0, s1) {
   return out;
 }
 
-function getPointAt(path, lengths, s) {
-  var i = 1, t, a, b;
-  while (i < path.length - 1 && lengths[i] < s) i++;
+export function getPointAt(path, lengths, s) {
+  var i = findSegment(lengths, s), t, a, b;
   a = path[i - 1];
   b = path[i];
   t = lengths[i] > lengths[i - 1] ? (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1]) : 0;
   t = Math.max(0, Math.min(1, t));
   return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+}
+
+// Direction of a path at distance @s along it, in degrees clockwise from the
+// +x axis (frame pixels have y down)
+export function getDirectionAt(path, lengths, s) {
+  var i = findSegment(lengths, s);
+  var a = path[i - 1], b = path[i];
+  return Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+}
+
+// Index of the end of the segment at distance @s
+function findSegment(lengths, s) {
+  var i = 1;
+  while (i < lengths.length - 1 && lengths[i] < s) i++;
+  return i;
 }
 
 // Whether the path turns by no more than @maxAngle (radians) within any

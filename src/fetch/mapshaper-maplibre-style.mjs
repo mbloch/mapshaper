@@ -5,25 +5,33 @@ import { cloneShape } from '../paths/mapshaper-shape-utils';
 import { getMeasuredTextWidth, getMeasuredCapHeight } from '../svg/svg-label-metrics';
 import { getLabelPositionStyle } from '../svg/svg-properties';
 import { DEFAULT_LINE_HEIGHT } from '../svg/svg-labels';
-import { warnOnce } from '../utils/mapshaper-logging';
+import { warn, warnOnce } from '../utils/mapshaper-logging';
 import { getCurveLength } from '../curves/mapshaper-curve-fit';
-import { mergeLabelLines, getCumulativeLengths, getLineLabelAnchors, getSubPath,
-  checkMaxAngle, keepUpright, fitLabelKnots, getPathLabelBoxes, boxesOverlap } from './mapshaper-line-labels';
+import { mergeLabelLines, getLineLabelAnchors, getSubPath, getPointAt,
+  getDirectionAt, checkMaxAngle, keepUpright, fitLabelKnots, getPathLabelBoxes,
+  boxesOverlap, getRepeatTest, sortLinesByLength } from './mapshaper-line-labels';
 
 // Converts the layers of a MapLibre style (https://maplibre.org/maplibre-style-spec/)
 // into mapshaper layers with style attributes: one mapshaper layer for each
 // style layer, containing copies of the features the style layer draws.
 //
-// Supported: background, fill, line and circle layers, and the text of symbol
-// layers, at points and along lines (as path labels). Icons, and text that
-// stays upright along a line (road shields), are not drawn. Labels that would
-// overlap a label of higher priority are left out, as in MapLibre.
+// Supported: background, fill, line and circle layers, and symbol layers:
+// text and icons at points, text along lines (as path labels), and icons and
+// upright text spaced along lines (such as road shields and one-way arrows).
+// Icons come from the style's sprite. Labels that would overlap a label of
+// higher priority are left out, as in MapLibre.
 //
 // Style values are evaluated at a fixed zoom, so zoom-dependent values become
 // constants.
 
 var MVT_TYPES = {point: 1, polyline: 2, polygon: 3};
 var DEFAULT_TEXT_PADDING = 2;
+var DEFAULT_ICON_PADDING = 2;
+// MapLibre moves text with a top or bottom variable anchor this far toward
+// its point, in ems, to allow for the space below the baseline
+var BASELINE_OFFSET = 7 / 24;
+// number of missing icon names listed in a warning
+var MAX_LISTED_ICONS = 5;
 // width of a character, as a share of the font size, where the text can't be
 // measured
 var CHAR_WIDTH = 0.6;
@@ -76,11 +84,33 @@ var FONT_WEIGHTS = {
 // @opts.allowCollisions keep labels that overlap other labels
 // @opts.keepAttribute optional function(name) -> whether to copy a source
 //   attribute to the styled features
+// @opts.sprite optional icons (see Sprite in mapshaper-sprites.mjs): an
+//   object with a getIcon(name) method
 // Returns a dataset of styled layers, in drawing order
 export function applyMapLibreStyle(dataset, styleLayers, spec, opts) {
+  return withoutExpressionWarnings(function() {
+    return convertStyleLayers(dataset, styleLayers, spec, opts);
+  });
+}
+
+// An expression that fails for a feature (e.g. a comparison with a missing
+// value) takes its default value, as it should. The style spec also prints
+// each failure with console.warn(), which is noise outside a browser console.
+function withoutExpressionWarnings(fn) {
+  var consoleWarn = console.warn;
+  console.warn = function() {};
+  try {
+    return fn();
+  } finally {
+    console.warn = consoleWarn;
+  }
+}
+
+function convertStyleLayers(dataset, styleLayers, spec, opts) {
   var layers = [];
   var labels = [];
   var background = null;
+  opts = Object.assign({}, opts, {missingIcons: new Set()});
   styleLayers.forEach(function(styleLayer, i) {
     var lyr;
     if (!styleLayerIsVisible(styleLayer, opts.zoom)) return;
@@ -97,6 +127,7 @@ export function applyMapLibreStyle(dataset, styleLayers, spec, opts) {
     if (lyr) layers.push(lyr);
   });
   placeLabels(labels, opts.frame, !!opts.allowCollisions);
+  warnAboutMissingIcons(opts.missingIcons);
   layers = layers.filter(function(lyr) {
     var features;
     if (lyr.labels) {
@@ -114,6 +145,14 @@ export function applyMapLibreStyle(dataset, styleLayers, spec, opts) {
 
 function isPlaced(label) {
   return label.placed;
+}
+
+// A symbol whose icon is missing keeps its text, as in MapLibre
+function warnAboutMissingIcons(names) {
+  var list = Array.from(names);
+  if (list.length === 0) return;
+  warn('The sprite has no icon named ' + list.slice(0, MAX_LISTED_ICONS).join(', ') +
+    (list.length > MAX_LISTED_ICONS ? ' (and ' + (list.length - MAX_LISTED_ICONS) + ' more)' : ''));
 }
 
 // Styled layers share the arcs of the source layers; the background has
@@ -192,31 +231,160 @@ function convertGeometryLayer(styleLayer, dataset, spec, opts) {
 function convertSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels) {
   var layout = styleLayer.layout || {};
   var placement = layout['symbol-placement'] || 'point';
-  var getStyle, lyr;
+  var getText = getLabelStyler(styleLayer, spec, opts.zoom);
+  var getIcon = getIconStyler(styleLayer, spec, opts);
+  var lyr;
   if (placement != 'point') {
-    return convertLineLabelLayer(styleLayer, dataset, spec, opts, layerIndex, labels);
+    if (!opts.frame) return null;
+    // text that follows the line is a path label; icons along it are left out
+    if (layout['text-field'] && layout['text-rotation-alignment'] != 'viewport') {
+      return convertLineLabelLayer(styleLayer, dataset, spec, opts, layerIndex, labels);
+    }
+    return convertLineSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels, getText, getIcon);
   }
-  getStyle = getLabelStyler(styleLayer, spec, opts.zoom);
   lyr = {name: styleLayer.id, geometry_type: 'point', shapes: [], labels: []};
   forEachSourceFeature(styleLayer, 'point', dataset, spec, opts, function(shape, feature, rec) {
-    var style = getStyle(feature);
-    var record, label;
-    if (!style) return;
-    record = Object.assign(copyAttributes(rec, opts), style.record);
-    setPointLabelPosition(record, style.anchor, !!layout['text-variable-anchor']);
-    label = {
-      shape: cloneShape(shape),
-      record: record,
-      layerIndex: layerIndex,
-      sortKey: style.sortKey,
-      order: labels.length,
-      allowOverlap: style.allowOverlap,
-      padding: style.padding,
-      placed: false
-    };
-    label.features = [{shape: label.shape, record: record}];
-    lyr.labels.push(label);
-    labels.push(label);
+    var text = getText(feature);
+    var icon = getIcon(feature);
+    if (!text && !icon) return;
+    addLabel(lyr, labels, getPointSymbol(shape, copyAttributes(rec, opts), text, icon), layerIndex);
+  });
+  return lyr;
+}
+
+function addLabel(lyr, labels, label, layerIndex) {
+  label.layerIndex = layerIndex;
+  label.order = labels.length;
+  lyr.labels.push(label);
+  labels.push(label);
+}
+
+// A symbol at a point: text, an icon, or text placed around an icon.
+// label.records holds the record of each place the text can go, tried in
+// order by placeLabels().
+function getPointSymbol(shape, attributes, text, icon) {
+  var base = Object.assign({}, attributes, text ? text.record : null);
+  if (icon) base['svg-symbol'] = JSON.stringify(getIconSymbol(icon));
+  return {
+    shape: cloneShape(shape),
+    records: text ? getTextPlacements(base, text, !!icon) : [base],
+    icon: icon,
+    sortKey: text ? text.sortKey : icon.sortKey,
+    allowOverlap: text ? text.allowOverlap : false,
+    padding: text ? text.padding : 0,
+    placed: false
+  };
+}
+
+// An icon, centered on its point, as the value of an svg-symbol field
+function getIconSymbol(icon) {
+  var w = round(icon.width * icon.size, 2);
+  var h = round(icon.height * icon.size, 2);
+  var image;
+  if (!icon.rotate) {
+    image = {type: 'image', href: icon.href, width: w, height: h};
+    if (icon.opacity < 1) image.opacity = round(icon.opacity, 3);
+    return image;
+  }
+  // svg-symbol images can't be rotated, so a rotated icon is given as SVG.
+  // The outer group is the one the renderer moves to the point.
+  image = {tag: 'image', properties: {x: round(-w / 2, 2), y: round(-h / 2, 2), width: w, height: h, href: icon.href}};
+  if (icon.opacity < 1) image.properties.opacity = round(icon.opacity, 3);
+  return {tag: 'g', properties: {}, children: [
+    {tag: 'g', properties: {transform: 'rotate(' + round(icon.rotate, 1) + ')'}, children: [image]}
+  ]};
+}
+
+// Records of the places the text of a point symbol can go: one for each of
+// the style's variable anchors, or one for its anchor
+function getTextPlacements(base, text, hasIcon) {
+  var variable = !!(text.variableAnchors && text.variableAnchors.length > 0);
+  var offset = Array.isArray(text.offset) ? text.offset : [0, 0];
+  var anchors;
+  if (variable && hasIcon) {
+    anchors = text.variableAnchors;
+  } else {
+    // a variable anchor would make room for an icon, and there is none
+    anchors = [variable ? 'center' : text.anchor || 'center'];
+  }
+  return anchors.map(function(anchor) {
+    var rec = Object.assign({}, base);
+    var pos = LABEL_POSITIONS[anchor] || 'c';
+    var xy = variable ? getVariableOffset(anchor, offset) : offset;
+    rec['label-pos'] = pos;
+    setMultiLineOffset(rec, pos);
+    if (hasIcon || xy[0] || xy[1]) setTextOffset(rec, pos, xy, hasIcon);
+    return rec;
+  });
+}
+
+// With variable anchors, text-offset gives distances from the point, and the
+// anchor gives their direction (as in MapLibre's evaluateVariableOffset())
+export function getVariableOffset(anchor, offset) {
+  var ox = Math.abs(offset[0]), oy = Math.abs(offset[1]);
+  var x = 0, y = 0;
+  if (/^top/.test(anchor)) y = oy - BASELINE_OFFSET;
+  if (/^bottom/.test(anchor)) y = BASELINE_OFFSET - oy;
+  if (/right$/.test(anchor)) x = -ox;
+  if (/left$/.test(anchor)) x = ox;
+  return [x, y];
+}
+
+// MapLibre offsets text from its point by text-offset, in ems, and no more;
+// label-pos would add a gap of its own. Text centered on an icon is centered
+// on the icon's middle.
+function setTextOffset(rec, pos, xy, hasIcon) {
+  var dy = pos == 'c' && hasIcon ? (getMeasuredCapHeight(rec) || CAP_HEIGHT) / 2 :
+    parseFloat(rec.dy || getLabelPositionStyle(pos).dy);
+  rec.dx = round(xy[0], 3) + 'em';
+  rec.dy = round(dy + xy[1], 3) + 'em';
+}
+
+// Icons and upright text spaced along lines, such as road shields and one-way
+// arrows, become point symbols. Icons aligned with the map turn with the line.
+function convertLineSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels, getText, getIcon) {
+  var layout = styleLayer.layout || {};
+  var get = getPropertyGetter(styleLayer, spec, opts.zoom);
+  var spacing = toNumber(get('symbol-spacing'), 250);
+  var center = layout['symbol-placement'] == 'line-center';
+  var turnsWithLine = layout['icon-rotation-alignment'] != 'viewport';
+  var groups = new Map(); // lines with the same symbol
+  var lyr = {name: styleLayer.id, geometry_type: 'point', shapes: [], labels: []};
+  forEachSourceFeature(styleLayer, 'polyline', dataset, spec, opts, function(shape, feature, rec) {
+    var text = getText(feature);
+    var icon = getIcon(feature);
+    var key, group;
+    if (!text && !icon) return;
+    key = JSON.stringify([text && text.record, icon && icon.name, icon && icon.size, icon && icon.rotate]);
+    group = groups.get(key);
+    if (!group) {
+      groups.set(key, group = {text: text, icon: icon, attributes: copyAttributes(rec, opts), lines: []});
+    }
+    shape.forEach(function(ids) {
+      var path = getFramePath(ids, dataset.arcs, opts.frame);
+      if (path.length > 1) group.lines.push(path);
+    });
+  });
+  var isRepeated = getRepeatTest(spacing / 2);
+  groups.forEach(function(group) {
+    var icon = group.icon;
+    var text = group.text ? group.text.record['label-text'] : null;
+    var length = icon ? icon.width * icon.size : measureTextWidth(text, group.text.record);
+    var rotated = icon && turnsWithLine;
+    // merging would reverse some lines, which would turn arrows around
+    var lines = rotated ? group.lines : mergeLabelLines(group.lines);
+    sortLinesByLength(lines).forEach(function(o) {
+      var line = o.line, lengths = o.lengths;
+      getLineLabelAnchors(o.length, length, spacing, center).forEach(function(s) {
+        var p = getPointAt(line, lengths, s);
+        var shape, icon2;
+        // as in MapLibre, only symbols with text are spaced apart
+        if (text && isRepeated(text, p)) return;
+        shape = [[opts.frame.bbox[0] + p[0] * opts.frame.unitsPerPixel, opts.frame.bbox[3] - p[1] * opts.frame.unitsPerPixel]];
+        icon2 = rotated ? Object.assign({}, icon, {rotate: icon.rotate + getDirectionAt(line, lengths, s)}) : icon;
+        addLabel(lyr, labels, getPointSymbol(shape, group.attributes, group.text, icon2), layerIndex);
+      });
+    });
   });
   return lyr;
 }
@@ -227,9 +395,7 @@ function convertSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels)
 function convertLineLabelLayer(styleLayer, dataset, spec, opts, layerIndex, labels) {
   var layout = styleLayer.layout || {};
   var get = getPropertyGetter(styleLayer, spec, opts.zoom);
-  var getStyle, groups, lyr;
-  // text that stays upright along a line is a road shield, drawn with an icon
-  if (layout['text-rotation-alignment'] == 'viewport' || !opts.frame) return null;
+  var getStyle, groups, lyr, spacing, isRepeated;
   getStyle = getLabelStyler(styleLayer, spec, opts.zoom);
   groups = new Map(); // lines with the same label
   forEachSourceFeature(styleLayer, 'polyline', dataset, spec, opts, function(shape, feature, rec) {
@@ -247,9 +413,12 @@ function convertLineLabelLayer(styleLayer, dataset, spec, opts, layerIndex, labe
     });
   });
   lyr = {name: styleLayer.id, geometry_type: 'point', shapes: [], labels: []};
+  spacing = toNumber(get('symbol-spacing'), 250);
+  isRepeated = getRepeatTest(spacing / 2);
   groups.forEach(function(group) {
     var candidates = getLineLabelCandidates(group, {
-      spacing: toNumber(get('symbol-spacing'), 250),
+      spacing: spacing,
+      isRepeated: isRepeated,
       maxAngle: toNumber(get('text-max-angle'), 45) * Math.PI / 180,
       keepUpright: get('text-keep-upright') !== false,
       center: layout['symbol-placement'] == 'line-center',
@@ -289,12 +458,12 @@ function getLineLabelCandidates(group, params, frame) {
   var records = getPathLabelRecords(base, lines, group.attributes, params.lineHeight);
   var candidates = [];
   if (lines.length === 0) return candidates;
-  mergeLabelLines(group.lines).forEach(function(line) {
-    var lengths = getCumulativeLengths(line);
-    var total = lengths[lengths.length - 1];
-    getLineLabelAnchors(total, labelLength, params.spacing, params.center).forEach(function(c) {
+  sortLinesByLength(mergeLabelLines(group.lines)).forEach(function(o) {
+    var line = o.line, lengths = o.lengths;
+    getLineLabelAnchors(o.length, labelLength, params.spacing, params.center).forEach(function(c) {
       var path = getSubPath(line, lengths, c - labelLength / 2, c + labelLength / 2);
       if (!checkMaxAngle(path, ANGLE_WINDOW * size, params.maxAngle)) return;
+      if (params.isRepeated(base['label-text'], getPointAt(line, lengths, c))) return;
       if (params.keepUpright) path = keepUpright(path);
       candidates.push({
         boxes: getPathLabelBoxes(path, textLength, height),
@@ -437,7 +606,7 @@ function getLineStyler(styleLayer, spec, zoom) {
     var color = getColor(get('line-color', feature));
     var width = toNumber(get('line-width', feature), 1);
     var gap = toNumber(get('line-gap-width', feature), 0);
-    var opacity, dashes, cap, rec;
+    var opacity, dashes, rec;
     if (!color || width <= 0 || get('line-pattern', feature)) return null;
     opacity = color.alpha * toNumber(get('line-opacity', feature), 1);
     if (opacity <= 0) return null;
@@ -454,8 +623,9 @@ function getLineStyler(styleLayer, spec, zoom) {
         return Math.max(1, Math.round(d * width));
       }).join(' ');
     }
-    cap = get('line-cap', feature);
-    if (cap == 'round' || cap == 'square') rec['stroke-linecap'] = cap;
+    // MapLibre's default cap is butt; mapshaper's depends on whether the line
+    // is dashed
+    rec['stroke-linecap'] = get('line-cap', feature) || 'butt';
     return rec;
   };
 }
@@ -515,6 +685,8 @@ function getLabelStyler(styleLayer, spec, zoom) {
     return {
       record: rec,
       anchor: get('text-anchor', feature),
+      variableAnchors: get('text-variable-anchor', feature),
+      offset: get('text-offset', feature),
       sortKey: toNumber(get('symbol-sort-key', feature), 0),
       allowOverlap: !!(get('text-allow-overlap', feature) || get('text-ignore-placement', feature)),
       padding: toNumber(get('text-padding', feature), DEFAULT_TEXT_PADDING)
@@ -522,11 +694,41 @@ function getLabelStyler(styleLayer, spec, zoom) {
   };
 }
 
-function setPointLabelPosition(rec, anchor, variableAnchor) {
-  // A variable anchor is chosen to clear an icon, which is not drawn
-  var pos = LABEL_POSITIONS[variableAnchor ? 'center' : anchor] || 'c';
-  rec['label-pos'] = pos;
-  setMultiLineOffset(rec, pos);
+// Returns a function(feature) -> {href, width, height, name, size, rotate,
+// opacity, sortKey, allowOverlap, padding}, or null if the feature has no
+// icon that can be drawn
+function getIconStyler(styleLayer, spec, opts) {
+  var layout = styleLayer.layout || {};
+  var get = getPropertyGetter(styleLayer, spec, opts.zoom);
+  if (!layout['icon-image'] || !opts.sprite) return function() { return null; };
+  return function(feature) {
+    var name = get('icon-image', feature);
+    var opacity, icon;
+    // the style spec evaluates an image name to a ResolvedImage
+    if (name && typeof name == 'object') name = name.name;
+    if (!name) return null;
+    name = String(name);
+    opacity = toNumber(get('icon-opacity', feature), 1);
+    if (opacity <= 0) return null;
+    icon = opts.sprite.getIcon(name);
+    if (!icon) {
+      opts.missingIcons.add(name);
+      return null;
+    }
+    if (icon.sdf) {
+      warnOnce('Icons that take their color from the style (SDF icons) are not supported yet');
+      return null;
+    }
+    return Object.assign({}, icon, {
+      name: name,
+      size: toNumber(get('icon-size', feature), 1),
+      rotate: toNumber(get('icon-rotate', feature), 0),
+      opacity: opacity,
+      sortKey: toNumber(get('symbol-sort-key', feature), 0),
+      allowOverlap: !!(get('icon-allow-overlap', feature) || get('icon-ignore-placement', feature)),
+      padding: getPaddingValue(get('icon-padding', feature), DEFAULT_ICON_PADDING)
+    });
+  };
 }
 
 // The lines of a mapshaper label go down from the first line, which is placed
@@ -569,49 +771,82 @@ export function parseFontName(name) {
 // sort keys, as in MapLibre.
 // A label along a line has a series of boxes (label.boxes) and a finish()
 // function that completes it once it is placed, returning false if it can't
-// be completed.
+// be completed. A symbol at a point has a record for each place its text can
+// go (label.records), and is placed at the first that fits.
 // @allowCollisions keep every label that fits in the frame, overlapping or not
 export function placeLabels(labels, frame, allowCollisions) {
   var placedBoxes = [];
-  var overlapsPlaced = function(box) {
-    return placedBoxes.some(function(b) { return boxesOverlap(box, b); });
+  var overlapsPlaced = function(o) {
+    return !o.allowOverlap && placedBoxes.some(function(b) { return boxesOverlap(o.box, b); });
+  };
+  var outsideFrame = function(o) {
+    var box = o.box;
+    return !box || box[0] < 0 || box[1] < 0 || box[2] > frame.width || box[3] > frame.height;
   };
   labels.slice().sort(function(a, b) {
     return b.layerIndex - a.layerIndex || a.sortKey - b.sortKey || a.order - b.order;
   }).forEach(function(label) {
-    var boxes = label.boxes || [getLabelBox(label, frame)];
-    var allowOverlap = allowCollisions || label.allowOverlap;
-    if (boxes.length === 0 || boxes.some(function(box) {
-      return !box || box[0] < 0 || box[1] < 0 || box[2] > frame.width || box[3] > frame.height;
-    })) return;
-    if (!allowOverlap && boxes.some(overlapsPlaced)) return;
-    if (label.finish && !label.finish()) return;
-    label.placed = true;
-    if (!allowOverlap) placedBoxes.push.apply(placedBoxes, boxes);
+    (label.records || [null]).some(function(rec) {
+      var boxes = rec ? getPointSymbolBoxes(label, rec, frame) : label.boxes.map(function(box) {
+        return {box: box, allowOverlap: label.allowOverlap};
+      });
+      if (boxes.length === 0 || boxes.some(outsideFrame)) return false;
+      if (!allowCollisions && boxes.some(overlapsPlaced)) return false;
+      if (label.finish && !label.finish()) return false;
+      if (rec) label.features = [{shape: label.shape, record: rec}];
+      label.placed = true;
+      boxes.forEach(function(o) {
+        if (!allowCollisions && !o.allowOverlap) placedBoxes.push(o.box);
+      });
+      return true;
+    });
   });
 }
 
-// Box around a label's text, in frame pixels (y down), with padding
-function getLabelBox(label, frame) {
-  var rec = label.record;
+// Boxes of a point symbol's icon and text, in frame pixels (y down), with
+// padding, as [{box, allowOverlap}]
+function getPointSymbolBoxes(label, rec, frame) {
   var p = label.shape && label.shape[0];
+  var boxes = [];
+  var x, y;
+  if (!p) return boxes;
+  x = (p[0] - frame.bbox[0]) / frame.unitsPerPixel;
+  y = (frame.bbox[3] - p[1]) / frame.unitsPerPixel;
+  if (label.icon) {
+    boxes.push({box: getIconBox(label.icon, x, y), allowOverlap: label.icon.allowOverlap});
+  }
+  if (rec['label-text']) {
+    boxes.push({box: getTextBox(rec, x, y, label.padding), allowOverlap: label.allowOverlap});
+  }
+  return boxes;
+}
+
+// Box around an icon centered on x, y, turned by icon.rotate
+function getIconBox(icon, x, y) {
+  var w = icon.width * icon.size, h = icon.height * icon.size;
+  var a = (icon.rotate || 0) * Math.PI / 180;
+  var cos = Math.abs(Math.cos(a)), sin = Math.abs(Math.sin(a));
+  var hw = (w * cos + h * sin) / 2 + icon.padding;
+  var hh = (w * sin + h * cos) / 2 + icon.padding;
+  return [x - hw, y - hh, x + hw, y + hh];
+}
+
+// Box around a label's text, at x, y
+function getTextBox(rec, x, y, padding) {
   var size = rec['font-size'];
   var style = getLabelPositionStyle(rec['label-pos']);
   var lines = rec['label-text'].split('\n');
-  var width = 0, x, y, dx, dy, top, bottom, left, pad;
-  if (!p) return null;
+  var width = 0, dx, dy, top, bottom, left, pad;
   lines.forEach(function(line) {
     width = Math.max(width, measureTextWidth(line, rec));
   });
-  x = (p[0] - frame.bbox[0]) / frame.unitsPerPixel;
-  y = (frame.bbox[3] - p[1]) / frame.unitsPerPixel;
-  dx = emToPixels(style.dx, size);
+  dx = emToPixels(rec.dx || style.dx, size);
   dy = emToPixels(rec.dy || style.dy, size);
   top = y + dy - ASCENT * size;
   bottom = y + dy + (lines.length - 1) * DEFAULT_LINE_HEIGHT * size + DESCENT * size;
   left = style['text-anchor'] == 'middle' ? x + dx - width / 2 :
     style['text-anchor'] == 'end' ? x + dx - width : x + dx;
-  pad = label.padding + (rec['halo-width'] || 0);
+  pad = padding + (rec['halo-width'] || 0);
   return [left - pad, top - pad, left + width + pad, bottom + pad];
 }
 
@@ -656,6 +891,14 @@ export function getColor(val) {
 
 function setOpacity(rec, name, opacity) {
   if (opacity < 1) rec[name] = round(opacity, 3);
+}
+
+// A padding property may be a number, an array or a Padding object, giving
+// one to four sides; the largest is used
+function getPaddingValue(val, defaultVal) {
+  var values = val && val.values ? val.values : Array.isArray(val) ? val : [val];
+  var max = Math.max.apply(null, values.filter(function(n) { return typeof n == 'number' && isFinite(n); }));
+  return max >= 0 ? max : defaultVal;
 }
 
 function firstItem(val) {
