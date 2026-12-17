@@ -2817,6 +2817,10 @@ export function getOptionParser() {
     .option('lang', {
       describe: '(vector) language of labels, as a code like en (default), fr or ja'
     })
+    .option('allow-collisions', {
+      describe: '(vector) keep labels that overlap other labels',
+      type: 'flag'
+    })
     .option('year', {
       describe: 'year of imagery (blackmarble: 2012, 2016; eox: 2016, 2018-2025; naip: 2010-; sentinel2: 2016-; landsat: 1982-; default is the latest, or last year)',
       type: 'integer'

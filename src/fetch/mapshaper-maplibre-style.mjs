@@ -2,17 +2,21 @@ import { PathImporter } from '../paths/mapshaper-path-import';
 import { mergeDatasets } from '../dataset/mapshaper-merging';
 import { DataTable } from '../datatable/mapshaper-data-table';
 import { cloneShape } from '../paths/mapshaper-shape-utils';
-import { getMeasuredTextWidth } from '../svg/svg-label-metrics';
+import { getMeasuredTextWidth, getMeasuredCapHeight } from '../svg/svg-label-metrics';
 import { getLabelPositionStyle } from '../svg/svg-properties';
 import { DEFAULT_LINE_HEIGHT } from '../svg/svg-labels';
 import { warnOnce } from '../utils/mapshaper-logging';
+import { getCurveLength } from '../curves/mapshaper-curve-fit';
+import { mergeLabelLines, getCumulativeLengths, getLineLabelAnchors, getSubPath,
+  checkMaxAngle, keepUpright, fitLabelKnots, getPathLabelBoxes, boxesOverlap } from './mapshaper-line-labels';
 
 // Converts the layers of a MapLibre style (https://maplibre.org/maplibre-style-spec/)
 // into mapshaper layers with style attributes: one mapshaper layer for each
 // style layer, containing copies of the features the style layer draws.
 //
-// Supported: background, fill, line and circle layers, and the point labels of
-// symbol layers. Labels along lines and icons are not drawn. Labels that would
+// Supported: background, fill, line and circle layers, and the text of symbol
+// layers, at points and along lines (as path labels). Icons, and text that
+// stays upright along a line (road shields), are not drawn. Labels that would
 // overlap a label of higher priority are left out, as in MapLibre.
 //
 // Style values are evaluated at a fixed zoom, so zoom-dependent values become
@@ -25,6 +29,15 @@ var DEFAULT_TEXT_PADDING = 2;
 var CHAR_WIDTH = 0.6;
 var ASCENT = 0.8; // share of the font size above the baseline
 var DESCENT = 0.25;
+var CAP_HEIGHT = 0.7; // share of the font size, where the font can't be measured
+// how far a path label's curve may stray from its line, as a share of the
+// font size: loose enough for a smooth curve with few knots
+var PATH_LABEL_TOLERANCE = 0.3;
+// path beyond each end of a path label's text, as a share of the font size
+var PATH_LABEL_MARGIN = 0.25;
+// stretch of line within which text-max-angle applies, as a share of the
+// font size (as in MapLibre)
+var ANGLE_WINDOW = 0.6;
 
 // MapLibre text-anchor (the part of the text placed at the point) -> label-pos
 // (the direction of the text from the point)
@@ -60,6 +73,7 @@ var FONT_WEIGHTS = {
 // @opts.bbox extent of the background layer
 // @opts.frame {bbox, unitsPerPixel, width, height}: where labels must fit,
 //   its scale and its size in pixels
+// @opts.allowCollisions keep labels that overlap other labels
 // @opts.keepAttribute optional function(name) -> whether to copy a source
 //   attribute to the styled features
 // Returns a dataset of styled layers, in drawing order
@@ -82,11 +96,15 @@ export function applyMapLibreStyle(dataset, styleLayers, spec, opts) {
     }
     if (lyr) layers.push(lyr);
   });
-  placeLabels(labels, opts.frame);
+  placeLabels(labels, opts.frame, !!opts.allowCollisions);
   layers = layers.filter(function(lyr) {
+    var features;
     if (lyr.labels) {
-      lyr.shapes = lyr.labels.filter(isPlaced).map(function(o) { return o.shape; });
-      lyr.data = new DataTable(lyr.labels.filter(isPlaced).map(function(o) { return o.record; }));
+      features = lyr.labels.filter(isPlaced).reduce(function(memo, o) {
+        return memo.concat(o.features);
+      }, []);
+      lyr.shapes = features.map(function(o) { return o.shape; });
+      lyr.data = new DataTable(features.map(function(o) { return o.record; }));
       delete lyr.labels;
     }
     return lyr.shapes.length > 0;
@@ -173,19 +191,22 @@ function convertGeometryLayer(styleLayer, dataset, spec, opts) {
 
 function convertSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels) {
   var layout = styleLayer.layout || {};
+  var placement = layout['symbol-placement'] || 'point';
   var getStyle, lyr;
-  if (layout['symbol-placement'] && layout['symbol-placement'] != 'point') {
-    return null; // labels along lines are not supported
+  if (placement != 'point') {
+    return convertLineLabelLayer(styleLayer, dataset, spec, opts, layerIndex, labels);
   }
   getStyle = getLabelStyler(styleLayer, spec, opts.zoom);
   lyr = {name: styleLayer.id, geometry_type: 'point', shapes: [], labels: []};
   forEachSourceFeature(styleLayer, 'point', dataset, spec, opts, function(shape, feature, rec) {
     var style = getStyle(feature);
-    var label;
+    var record, label;
     if (!style) return;
+    record = Object.assign(copyAttributes(rec, opts), style.record);
+    setPointLabelPosition(record, style.anchor, !!layout['text-variable-anchor']);
     label = {
       shape: cloneShape(shape),
-      record: Object.assign(copyAttributes(rec, opts), style.record),
+      record: record,
       layerIndex: layerIndex,
       sortKey: style.sortKey,
       order: labels.length,
@@ -193,10 +214,123 @@ function convertSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels)
       padding: style.padding,
       placed: false
     };
+    label.features = [{shape: label.shape, record: record}];
     lyr.labels.push(label);
     labels.push(label);
   });
   return lyr;
+}
+
+// Labels along lines become path labels: multipoint features whose points
+// are the knots of a curve that follows the line. A label with several lines
+// of text becomes a path label for each line, on the same curve.
+function convertLineLabelLayer(styleLayer, dataset, spec, opts, layerIndex, labels) {
+  var layout = styleLayer.layout || {};
+  var get = getPropertyGetter(styleLayer, spec, opts.zoom);
+  var getStyle, groups, lyr;
+  // text that stays upright along a line is a road shield, drawn with an icon
+  if (layout['text-rotation-alignment'] == 'viewport' || !opts.frame) return null;
+  getStyle = getLabelStyler(styleLayer, spec, opts.zoom);
+  groups = new Map(); // lines with the same label
+  forEachSourceFeature(styleLayer, 'polyline', dataset, spec, opts, function(shape, feature, rec) {
+    var style = getStyle(feature);
+    var key, group;
+    if (!style) return;
+    key = JSON.stringify(style.record);
+    group = groups.get(key);
+    if (!group) {
+      groups.set(key, group = {style: style, attributes: copyAttributes(rec, opts), lines: []});
+    }
+    shape.forEach(function(ids) {
+      var path = getFramePath(ids, dataset.arcs, opts.frame);
+      if (path.length > 1) group.lines.push(path);
+    });
+  });
+  lyr = {name: styleLayer.id, geometry_type: 'point', shapes: [], labels: []};
+  groups.forEach(function(group) {
+    var candidates = getLineLabelCandidates(group, {
+      spacing: toNumber(get('symbol-spacing'), 250),
+      maxAngle: toNumber(get('text-max-angle'), 45) * Math.PI / 180,
+      keepUpright: get('text-keep-upright') !== false,
+      center: layout['symbol-placement'] == 'line-center',
+      lineHeight: toNumber(get('text-line-height'), 1.2)
+    }, opts.frame);
+    candidates.forEach(function(label) {
+      label.layerIndex = layerIndex;
+      label.order = labels.length;
+      lyr.labels.push(label);
+      labels.push(label);
+    });
+  });
+  return lyr;
+}
+
+// A path's coordinates in frame pixels
+function getFramePath(ids, arcs, frame) {
+  var iter = arcs.getShapeIter(ids);
+  var path = [];
+  while (iter.hasNext()) {
+    path.push([(iter.x - frame.bbox[0]) / frame.unitsPerPixel, (frame.bbox[3] - iter.y) / frame.unitsPerPixel]);
+  }
+  return path;
+}
+
+function getLineLabelCandidates(group, params, frame) {
+  var style = group.style;
+  var base = style.record;
+  var size = base['font-size'];
+  var lines = base['label-text'].split('\n').map(function(s) { return s.trim(); }).filter(Boolean);
+  var textLength = lines.reduce(function(memo, line) {
+    return Math.max(memo, measureTextWidth(line, base));
+  }, 0);
+  var margin = PATH_LABEL_MARGIN * size;
+  var labelLength = textLength + 2 * margin;
+  var height = size * (1 + (lines.length - 1) * params.lineHeight) + 2 * (style.padding + (base['halo-width'] || 0));
+  var records = getPathLabelRecords(base, lines, group.attributes, params.lineHeight);
+  var candidates = [];
+  if (lines.length === 0) return candidates;
+  mergeLabelLines(group.lines).forEach(function(line) {
+    var lengths = getCumulativeLengths(line);
+    var total = lengths[lengths.length - 1];
+    getLineLabelAnchors(total, labelLength, params.spacing, params.center).forEach(function(c) {
+      var path = getSubPath(line, lengths, c - labelLength / 2, c + labelLength / 2);
+      if (!checkMaxAngle(path, ANGLE_WINDOW * size, params.maxAngle)) return;
+      if (params.keepUpright) path = keepUpright(path);
+      candidates.push({
+        boxes: getPathLabelBoxes(path, textLength, height),
+        sortKey: style.sortKey,
+        allowOverlap: style.allowOverlap,
+        padding: style.padding,
+        placed: false,
+        // knots are fitted only for labels that are placed
+        finish: function() {
+          var knots = fitLabelKnots(path, PATH_LABEL_TOLERANCE * size);
+          var shape;
+          if (getCurveLength(knots) < textLength) return false;
+          shape = knots.map(function(p) {
+            return [frame.bbox[0] + p[0] * frame.unitsPerPixel, frame.bbox[3] - p[1] * frame.unitsPerPixel];
+          });
+          this.features = records.map(function(rec) {
+            return {shape: cloneShape(shape), record: Object.assign({}, rec)};
+          });
+          return true;
+        }
+      });
+    });
+  });
+  return candidates;
+}
+
+// SVG places text on a path with its baseline on the path; MapLibre centers
+// the block of lines on the line. Each line is moved down by @dy to put it
+// where MapLibre would.
+function getPathLabelRecords(base, lines, attributes, lineHeight) {
+  var capHeight = getMeasuredCapHeight(base) || CAP_HEIGHT;
+  return lines.map(function(line, i) {
+    var rec = Object.assign({}, attributes, base, {'label-text': line});
+    rec.dy = round((i - (lines.length - 1) / 2) * lineHeight + capHeight / 2, 3) + 'em';
+    return rec;
+  });
 }
 
 function forEachSourceFeature(styleLayer, geomType, dataset, spec, opts, cb) {
@@ -349,14 +483,13 @@ function getCircleStyler(styleLayer, spec, zoom) {
   };
 }
 
-// Returns a function(feature) -> {record, sortKey, allowOverlap, padding}, or
-// null if the feature has no label
+// Returns a function(feature) -> {record, anchor, sortKey, allowOverlap,
+// padding}, or null if the feature has no label
 function getLabelStyler(styleLayer, spec, zoom) {
   var get = getPropertyGetter(styleLayer, spec, zoom);
-  var layout = styleLayer.layout || {};
   return function(feature) {
     var text = get('text-field', feature);
-    var transform, size, color, haloColor, haloWidth, spacing, rec, anchor, pos;
+    var transform, size, color, haloColor, haloWidth, spacing, rec;
     text = text === null || text === undefined ? '' : String(text).trim();
     if (!text) return null; // an icon without text
     transform = get('text-transform', feature);
@@ -379,18 +512,21 @@ function getLabelStyler(styleLayer, spec, zoom) {
     }
     spacing = toNumber(get('text-letter-spacing', feature), 0);
     if (spacing) rec['letter-spacing'] = round(spacing, 3) + 'em';
-    // A variable anchor is chosen to clear an icon, which is not drawn
-    anchor = layout['text-variable-anchor'] ? 'center' : get('text-anchor', feature);
-    pos = LABEL_POSITIONS[anchor] || 'c';
-    rec['label-pos'] = pos;
-    setMultiLineOffset(rec, pos);
     return {
       record: rec,
+      anchor: get('text-anchor', feature),
       sortKey: toNumber(get('symbol-sort-key', feature), 0),
       allowOverlap: !!(get('text-allow-overlap', feature) || get('text-ignore-placement', feature)),
       padding: toNumber(get('text-padding', feature), DEFAULT_TEXT_PADDING)
     };
   };
+}
+
+function setPointLabelPosition(rec, anchor, variableAnchor) {
+  // A variable anchor is chosen to clear an icon, which is not drawn
+  var pos = LABEL_POSITIONS[variableAnchor ? 'center' : anchor] || 'c';
+  rec['label-pos'] = pos;
+  setMultiLineOffset(rec, pos);
 }
 
 // The lines of a mapshaper label go down from the first line, which is placed
@@ -431,22 +567,28 @@ export function parseFontName(name) {
 // out if it would overlap a label already placed or extend past the frame.
 // Labels of layers higher in the style come first, then labels with lower
 // sort keys, as in MapLibre.
-export function placeLabels(labels, frame) {
-  var placed = [];
+// A label along a line has a series of boxes (label.boxes) and a finish()
+// function that completes it once it is placed, returning false if it can't
+// be completed.
+// @allowCollisions keep every label that fits in the frame, overlapping or not
+export function placeLabels(labels, frame, allowCollisions) {
+  var placedBoxes = [];
+  var overlapsPlaced = function(box) {
+    return placedBoxes.some(function(b) { return boxesOverlap(box, b); });
+  };
   labels.slice().sort(function(a, b) {
     return b.layerIndex - a.layerIndex || a.sortKey - b.sortKey || a.order - b.order;
   }).forEach(function(label) {
-    var box = getLabelBox(label, frame);
-    if (!box) return;
-    if (box[0] < 0 || box[1] < 0 || box[2] > frame.width || box[3] > frame.height) return;
-    if (!label.allowOverlap && placed.some(function(b) { return boxesOverlap(box, b); })) return;
+    var boxes = label.boxes || [getLabelBox(label, frame)];
+    var allowOverlap = allowCollisions || label.allowOverlap;
+    if (boxes.length === 0 || boxes.some(function(box) {
+      return !box || box[0] < 0 || box[1] < 0 || box[2] > frame.width || box[3] > frame.height;
+    })) return;
+    if (!allowOverlap && boxes.some(overlapsPlaced)) return;
+    if (label.finish && !label.finish()) return;
     label.placed = true;
-    if (!label.allowOverlap) placed.push(box);
+    if (!allowOverlap) placedBoxes.push.apply(placedBoxes, boxes);
   });
-}
-
-function boxesOverlap(a, b) {
-  return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 }
 
 // Box around a label's text, in frame pixels (y down), with padding

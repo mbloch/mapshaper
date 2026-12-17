@@ -35,6 +35,10 @@ export var LABEL_PATH_PROPERTY = 'label-path-d';
 // it, via keepOverflow; export drops such labels instead.
 export var LABEL_OVERFLOW_CLASS = 'label-overflow';
 
+// Class of the <tspan> inside a path label's <textPath> that offsets its text
+// (dx and dy). The label editor writes the text into it.
+export var LABEL_PATH_OFFSET_CLASS = 'label-path-offset';
+
 export function featureIsPathLabel(geom, rec) {
   return !!(geom && geom.type == 'MultiPoint' && geom.coordinates &&
     geom.coordinates.length > 1 && featureHasLabel(rec));
@@ -87,7 +91,7 @@ export function renderPathLabel(rec, knots, opts) {
   var d = getLabelPathData(knots);
   var report = opts && opts.report;
   var id = opts && opts.id;
-  var state, text, textPath, o, cls;
+  var state, text, textPath, runs, offset, o, cls;
   if (!d) return null;
   state = getLabelFitState(rec, getCurveLength(knots));
   if (state == 'overflow') {
@@ -106,23 +110,31 @@ export function renderPathLabel(rec, knots, opts) {
     // everything after the first one
     addToReport(report, 'joined', id);
   }
-  textPath = applyRunsToSvgObject({
+  textPath = {
     tag: 'textPath',
     properties: {
       startOffset: rec['label-start-offset'] || getDefaultStartOffset(rec)
     }
-  }, joinLineRuns(splitLabelLineRuns(text)));
+  };
+  runs = joinLineRuns(splitLabelLineRuns(text));
+  // dx and dy shift the text along and across the path respectively. They go
+  // on a <tspan> holding the text: no renderer (Chrome, Firefox, Safari or
+  // resvg) applies them on a <textPath>, and x and y on a <text> are ignored
+  // once it has a <textPath> child.
+  if (rec.dx || rec.dy) {
+    offset = applyRunsToSvgObject({tag: 'tspan', properties: {class: LABEL_PATH_OFFSET_CLASS}}, runs);
+    if (rec.dx) offset.properties.dx = rec.dx;
+    if (rec.dy) offset.properties.dy = rec.dy;
+    textPath.value = '';
+    textPath.children = [offset];
+  } else {
+    applyRunsToSvgObject(textPath, runs);
+  }
   // the caller replaces this with a reference to a <defs> entry
   textPath.properties[LABEL_PATH_PROPERTY] = d;
   if (rec['label-side']) {
     textPath.properties.side = rec['label-side'];
   }
-  // dx and dy shift the text along and across the path respectively. They go
-  // on the <textPath>, not the <text>: x and y on a <text> are ignored once it
-  // has a <textPath> child, so renderLabel()'s trick of using x/y for offsets
-  // does not carry over.
-  if (rec.dx) textPath.properties.dx = rec.dx;
-  if (rec.dy) textPath.properties.dy = rec.dy;
   o = {tag: 'text', properties: {}, children: [textPath]};
   applyStyleAttributes(o, 'label', rec);
   applyLabelHalo(o, rec);

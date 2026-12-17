@@ -72,6 +72,7 @@ async function fetchFromArchive(archive, source, extent, lonLatBbox, opts, signa
       zoom: zoom,
       bbox: extent.bbox,
       frame: getLabelFrame(extent),
+      allowCollisions: !!opts.allow_collisions,
       keepAttribute: getAttributeFilter(opts.lang || DEFAULT_LANG)
     });
   }

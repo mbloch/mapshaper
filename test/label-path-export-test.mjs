@@ -293,11 +293,16 @@ describe('label path export', function () {
       assert.ok(tp.includes('startOffset="25%"'), tp);
     });
 
-    it('dx and dy go on the textPath, where they shift along and across the path', async function () {
+    // no renderer applies dx and dy on a <textPath> itself
+    it('dx and dy go on a tspan inside the textPath, where they shift along and across the path', async function () {
       var str = await svg(CURVE + ' text=Sierra dx=4 dy=-6');
       var tp = textPaths(str)[0];
-      assert.ok(tp.includes('dx="4"'), tp);
-      assert.ok(tp.includes('dy="-6"'), tp);
+      assert.ok(/^<textPath [^>]*><tspan class="label-path-offset" dx="4" dy="-6">Sierra<\/tspan><\/textPath>$/.test(tp), tp);
+    });
+
+    it('a label without dx or dy has no offset tspan', async function () {
+      var tp = textPaths(await svg(CURVE + ' text=Sierra'))[0];
+      assert.ok(!tp.includes('<tspan'), tp);
     });
 
     describe('the default startOffset follows text-anchor', function () {

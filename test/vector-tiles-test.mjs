@@ -11,6 +11,9 @@ import { stitchVectorTiles, clipPathToTile, getAttributeKey } from '../src/fetch
 import { applyMapLibreStyle, compileProperty, parseFontName, placeLabels, getColor, styleLayerIsVisible } from '../src/fetch/mapshaper-maplibre-style.mjs';
 import { getDisplayZoom, chooseVectorTileZoom, getAttributeFilter } from '../src/fetch/mapshaper-vector-tile-fetch.mjs';
 import { isPMTilesPath, resolveFetchSource } from '../src/fetch/mapshaper-fetch-sources.mjs';
+import { mergeLabelLines, getLineLabelAnchors, checkMaxAngle, keepUpright, fitLabelKnots,
+  getPathLabelBoxes, boxesOverlap } from '../src/fetch/mapshaper-line-labels.mjs';
+import { fitCurveThroughKnots } from '../src/curves/mapshaper-curve-fit.mjs';
 
 var internal = api.internal;
 var WORLD = 2 * Math.PI * 6378137;
@@ -210,6 +213,13 @@ function polygonFeature(rings, properties) {
 
 function lineFeature(paths, properties) {
   return {type: MVT_LINESTRING, properties: properties || {}, geometry: paths};
+}
+
+function segmentDistance(p, a, b) {
+  var dx = b[0] - a[0], dy = b[1] - a[1];
+  var len2 = dx * dx + dy * dy;
+  var t = len2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
 }
 
 function findLayer(dataset, name) {
@@ -479,6 +489,177 @@ describe('vector tiles (-fetch protomaps)', function () {
         name: 'Town', pop: 10, 'label-text': 'TOWN', 'font-size': 14, 'font-weight': 500,
         'font-family': 'Noto Sans,sans-serif', fill: '#333333', 'halo-color': '#ffffff', 'halo-width': 1, 'label-pos': 'c'
       }]);
+    })
+  })
+
+  describe('labels along lines', function () {
+    it('mergeLabelLines() joins lines end to end, in either direction', function () {
+      var chains = mergeLabelLines([
+        [[10, 0], [20, 0]],
+        [[30, 0], [20, 0]],
+        [[0, 0], [10, 0]]
+      ]);
+      assert.equal(chains.length, 1);
+      var xs = chains[0].map(function(p) { return p[0]; });
+      assert(xs.join() == '0,10,20,30' || xs.join() == '30,20,10,0', xs.join());
+    })
+
+    it('mergeLabelLines() joins the straightest continuation at a junction', function () {
+      var chains = mergeLabelLines([
+        [[0, 0], [50, 0]],
+        [[50, 0], [100, 2]], // nearly straight on
+        [[50, 0], [50, 50]] // a side branch
+      ]);
+      var lengths = chains.map(function(c) { return c.length; }).sort();
+      assert.deepEqual(lengths, [2, 3]);
+      assert(chains.some(function(c) {
+        return c.length == 3 && c.some(function(p) { return p[0] === 100; });
+      }));
+    })
+
+    it('mergeLabelLines() keeps a loop whole', function () {
+      var chains = mergeLabelLines([
+        [[0, 0], [10, 0], [10, 10]],
+        [[10, 10], [0, 10], [0, 0]]
+      ]);
+      assert.equal(chains.length, 1);
+      assert.equal(chains[0].length, 5);
+    })
+
+    it('getLineLabelAnchors() spaces labels evenly, and needs room for one', function () {
+      assert.deepEqual(getLineLabelAnchors(100, 120, 250), []);
+      assert.deepEqual(getLineLabelAnchors(200, 120, 250), [100]);
+      assert.deepEqual(getLineLabelAnchors(1000, 120, 250), [125, 375, 625, 875]);
+      assert.deepEqual(getLineLabelAnchors(1000, 120, 250, true), [500]);
+    })
+
+    it('checkMaxAngle() rejects a sharp bend, but not a gradual one', function () {
+      var gradual = [];
+      for (var i = 0; i <= 20; i++) {
+        var a = i / 20 * Math.PI / 2; // a quarter circle of radius 100
+        gradual.push([100 * Math.sin(a), 100 - 100 * Math.cos(a)]);
+      }
+      assert(checkMaxAngle(gradual, 7.2, Math.PI / 4));
+      assert(!checkMaxAngle([[0, 0], [50, 0], [50, 50]], 7.2, Math.PI / 4));
+      assert(checkMaxAngle([[0, 0], [50, 0], [100, 20]], 7.2, Math.PI / 4));
+    })
+
+    it('keepUpright() reverses a path that runs right to left', function () {
+      assert.deepEqual(keepUpright([[10, 0], [0, 5]]), [[0, 5], [10, 0]]);
+      assert.deepEqual(keepUpright([[0, 0], [10, 5]]), [[0, 0], [10, 5]]);
+    })
+
+    it('fitLabelKnots(): a straight path needs only its ends', function () {
+      assert.deepEqual(fitLabelKnots([[0, 0], [30, 0], [60, 0], [100, 0]], 3), [[0, 0], [100, 0]]);
+    })
+
+    it('fitLabelKnots(): the curve stays within the tolerance of a winding path', function () {
+      var path = [];
+      for (var x = 0; x <= 200; x += 4) path.push([x, 20 * Math.sin(x / 30)]);
+      var knots = fitLabelKnots(path, 2);
+      var curve = fitCurveThroughKnots(knots, 0.1);
+      assert(knots.length > 2 && knots.length < path.length);
+      path.forEach(function(p) {
+        var d = Infinity;
+        for (var i = 1; i < curve.length; i++) {
+          d = Math.min(d, segmentDistance(p, curve[i - 1], curve[i]));
+        }
+        assert(d <= 2, 'distance ' + d);
+      });
+    })
+
+    it('getPathLabelBoxes() covers the middle of the path', function () {
+      var boxes = getPathLabelBoxes([[0, 0], [100, 0]], 60, 10);
+      assert.deepEqual(boxes[0], [15, -5, 25, 5]);
+      assert.deepEqual(boxes[boxes.length - 1], [75, -5, 85, 5]);
+      assert.equal(boxes.length, 13);
+    })
+
+    it('boxesOverlap()', function () {
+      assert(boxesOverlap([0, 0, 10, 10], [5, 5, 15, 15]));
+      assert(boxesOverlap([100, 100, 200, 130], [150, 60, 160, 101]));
+      assert(!boxesOverlap([0, 0, 10, 10], [10, 0, 20, 10])); // touching
+      assert(!boxesOverlap([0, 0, 10, 10], [300, 300, 310, 310]));
+    })
+
+    describe('applyMapLibreStyle() with symbol-placement: line', function () {
+      // two parallel roads at tile z10, 4 tile units apart, plus a short one
+      function makeDataset() {
+        return stitchVectorTiles([{z: 10, x: 300, y: 500, layers: [{name: 'roads', extent: 4096, features: [
+          lineFeature([[[0, 1000], [2000, 1000]], [[2000, 1000], [4096, 1000]]], {kind: 'major_road', name: 'Main St', 'name:fr': 'Rue'}),
+          lineFeature([[[0, 1004], [4096, 1004]]], {kind: 'major_road', name: 'Main St', oneway: true}),
+          lineFeature([[[0, 3000], [20, 3000]]], {kind: 'major_road', name: 'Short St'}),
+          lineFeature([[[4096, 2000], [0, 2000]]], {kind: 'major_road', name: 'Two Line\nAvenue'})
+        ]}]}]);
+      }
+
+      function style(dataset, layout, allowCollisions) {
+        var b = dataset.arcs.getBounds().toArray();
+        var unitsPerPixel = (b[2] - b[0]) / 1000;
+        b = [b[0], b[1] - 100 * unitsPerPixel, b[2], b[3] + 100 * unitsPerPixel];
+        return applyMapLibreStyle(dataset, [{
+          id: 'road_labels', type: 'symbol', source: 's', 'source-layer': 'roads',
+          layout: Object.assign({'symbol-placement': 'line', 'text-field': ['get', 'name'], 'text-size': 12}, layout),
+          paint: {'text-color': '#333333', 'text-halo-color': '#ffffff', 'text-halo-width': 1}
+        }], styleSpec, {
+          zoom: 14,
+          bbox: b,
+          frame: {bbox: b, unitsPerPixel: unitsPerPixel, width: 1000, height: (b[3] - b[1]) / unitsPerPixel},
+          allowCollisions: allowCollisions,
+          keepAttribute: getAttributeFilter('en')
+        });
+      }
+
+      it('makes path labels along long enough lines, spaced along them, without overlaps', function () {
+        var styled = style(makeDataset());
+        var lyr = findLayer(styled, 'road_labels');
+        var main = lyr.data.getRecords().filter(function(rec) { return rec['label-text'] == 'Main St'; });
+        assert.equal(lyr.geometry_type, 'point');
+        // 1000 px of road: four labels on one of the two parallel lines
+        assert.equal(main.length, 4);
+        assert(!lyr.data.getRecords().some(function(rec) { return rec['label-text'] == 'Short St'; }));
+        lyr.shapes.forEach(function(shp) { assert(shp.length >= 2); });
+        assert.equal(main[0].fill, '#333333');
+        assert.equal(main[0]['halo-width'], 1);
+        assert(/^0\.35em$/.test(main[0].dy), main[0].dy);
+        assert(!('label-pos' in main[0]));
+        assert(!('name:fr' in main[0]));
+      })
+
+      it('allowCollisions keeps labels that overlap', function () {
+        var lyr = findLayer(style(makeDataset(), {}, true), 'road_labels');
+        var main = lyr.data.getRecords().filter(function(rec) { return rec['label-text'] == 'Main St'; });
+        assert.equal(main.length, 8);
+      })
+
+      it('text reads left to right', function () {
+        var lyr = findLayer(style(makeDataset()), 'road_labels');
+        lyr.shapes.forEach(function(shp) {
+          assert(shp[shp.length - 1][0] > shp[0][0]);
+        });
+      })
+
+      it('each line of a multi-line label is a path label on the same curve', function () {
+        var lyr = findLayer(style(makeDataset()), 'road_labels');
+        var recs = lyr.data.getRecords();
+        var i = recs.findIndex(function(rec) { return rec['label-text'] == 'Two Line'; });
+        assert.equal(recs[i + 1]['label-text'], 'Avenue');
+        assert.deepEqual(lyr.shapes[i], lyr.shapes[i + 1]);
+        assert.notEqual(lyr.shapes[i], lyr.shapes[i + 1]);
+        assert.equal(recs[i].dy, '-0.25em');
+        assert.equal(recs[i + 1].dy, '0.95em');
+      })
+
+      it('line-center places one label at the middle of a line', function () {
+        var lyr = findLayer(style(makeDataset(), {'symbol-placement': 'line-center'}), 'road_labels');
+        var main = lyr.data.getRecords().filter(function(rec) { return rec['label-text'] == 'Main St'; });
+        assert.equal(main.length, 1);
+      })
+
+      it('text that stays upright (a road shield) is not drawn', function () {
+        var styled = style(makeDataset(), {'text-rotation-alignment': 'viewport'});
+        assert.equal(findLayer(styled, 'road_labels'), undefined);
+      })
     })
   })
 
