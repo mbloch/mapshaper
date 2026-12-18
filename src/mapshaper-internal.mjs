@@ -217,6 +217,7 @@ import * as Fetch from './commands/mapshaper-fetch';
 import * as FetchSources from './fetch/mapshaper-fetch-sources';
 import * as TileFetch from './fetch/mapshaper-tile-fetch';
 import * as PlanetaryComputer from './fetch/mapshaper-planetary-computer';
+import * as Overture from './fetch/mapshaper-overture';
 import * as TileMath from './fetch/mapshaper-tile-math';
 import * as ElevationDecoding from './fetch/mapshaper-elevation-decoding';
 import * as RasterReprojection from './rasters/mapshaper-raster-reprojection';
@@ -419,6 +420,7 @@ Object.assign(internal,
   FetchSources,
   TileFetch,
   PlanetaryComputer,
+  Overture,
   TileMath,
   ElevationDecoding,
   RasterReprojection,

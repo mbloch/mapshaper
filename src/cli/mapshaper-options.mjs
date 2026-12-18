@@ -2806,16 +2806,23 @@ export function getOptionParser() {
     .option('no-replace', noReplaceOpt);
 
   parser.command('fetch')
-    .describe('download elevation, imagery or basemap tiles for the area of a map frame')
+    .describe('download elevation, imagery, basemap tiles or Overture data for the area of a map frame')
     .option('source', {
       DEFAULT: true,
-      describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap), URL template of a tile service, URL or path of a PMTiles archive of vector tiles, or URL of a MapLibre style; "sources" lists the sources'
+      describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), URL template of a tile service, URL or path of a PMTiles archive of vector tiles, or URL of a MapLibre style; "sources" lists the sources'
+    })
+    .option('layers', {
+      describe: '(vector) data to fetch (required for overture): boundaries, buildings, earth, landcover, landuse, places, pois, roads, water, or the layer names of the source (e.g. Overture types like division_area)',
+      type: 'strings'
+    })
+    .option('fields', {
+      describe: '(overture) fields=all keeps all of Overture\'s attributes, instead of a few common ones; nested values become JSON strings'
     })
     .option('style', {
       describe: '(vector) style of a basemap. protomaps: light (default), dark, white, black, grayscale; openfreemap: liberty (default), bright, positron, dark, fiord; none: unstyled layers'
     })
     .option('lang', {
-      describe: '(protomaps) language of labels, as a code like en (default), fr or ja'
+      describe: '(protomaps, overture) language of names, as a code like en, fr or ja (protomaps default: en; overture default: the local name)'
     })
     .option('allow-overlaps', {
       describe: '(vector) keep labels that overlap other labels or the edge of the map',

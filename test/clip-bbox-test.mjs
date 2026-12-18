@@ -86,5 +86,53 @@ describe('-clip bbox2=<bbox>', function () {
 
   });
 
+  describe('a polygon that encloses the clip shape, with another polygon that crosses its edge', function() {
+    // used to be removed (or for -erase, left without a hole), because the
+    // other polygon used the arcs of the clip shape
+    var input = {
+      type: 'FeatureCollection',
+      features: [{
+        type: 'Feature', properties: {name: 'big'},
+        geometry: {type: 'Polygon', coordinates: [[[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]]]}
+      }, {
+        type: 'Feature', properties: {name: 'crossing'},
+        geometry: {type: 'Polygon', coordinates: [[[2.5, 2.5], [2.5, 2.8], [4, 2.8], [4, 2.5], [2.5, 2.5]]]}
+      }]
+    };
+
+    async function run(cmd) {
+      var out = await api.applyCommands('-i input.json ' + cmd + ' -each "b = this.bounds.join(), rings = this.partCount" target=input -o format=json',
+        {'input.json': input});
+      return JSON.parse(out['input.json']);
+    }
+
+    it('-clip bbox=', async function() {
+      assert.deepEqual(await run('-clip bbox=2,2,3,3'), [
+        {name: 'big', b: '2,2,3,3', rings: 1},
+        {name: 'crossing', b: '2.5,2.5,3,2.8', rings: 1}
+      ]);
+    });
+
+    it('-clip bbox2=', async function() {
+      assert.deepEqual(await run('-clip bbox2=2,2,3,3'), [
+        {name: 'big', b: '2,2,3,3', rings: 1},
+        {name: 'crossing', b: '2.5,2.5,3,2.8', rings: 1}
+      ]);
+    });
+
+    it('-clip with a polygon layer', async function() {
+      assert.deepEqual(await run('-rectangle bbox=2,2,3,3 name=box + -clip box target=input'), [
+        {name: 'big', b: '2,2,3,3', rings: 1},
+        {name: 'crossing', b: '2.5,2.5,3,2.8', rings: 1}
+      ]);
+    });
+
+    it('-erase with a polygon layer', async function() {
+      assert.deepEqual(await run('-rectangle bbox=2,2,3,3 name=box + -erase box target=input'), [
+        {name: 'big', b: '0,0,10,10', rings: 2},
+        {name: 'crossing', b: '3,2.5,4,2.8', rings: 1}
+      ]);
+    });
+  });
 
 });

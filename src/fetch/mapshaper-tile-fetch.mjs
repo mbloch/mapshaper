@@ -175,7 +175,8 @@ async function fetchTile(url, source, signal) {
 // {url, error} if it could not be fetched
 export async function fetchWithRetries(url, init, retries, signal, read) {
   var resp, err, request;
-  if (!(retries >= 0)) retries = RETRIES;
+  // (null >= 0 is true)
+  if (retries === null || !(retries >= 0)) retries = RETRIES;
   if (typeof fetch != 'function') {
     stop('Fetching data requires a JavaScript runtime with fetch() (Node 18 or later)');
   }

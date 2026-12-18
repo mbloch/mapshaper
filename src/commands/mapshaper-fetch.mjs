@@ -37,6 +37,7 @@ import {
 } from '../fetch/mapshaper-fetch-sources';
 import { fetchTileMosaic } from '../fetch/mapshaper-tile-fetch';
 import { fetchVectorTileDataset } from '../fetch/mapshaper-vector-tile-fetch';
+import { fetchOvertureDataset } from '../fetch/mapshaper-overture';
 import { preparePlanetaryComputerSource, reportAcquisitions } from '../fetch/mapshaper-planetary-computer';
 import {
   chooseTileZoom,
@@ -196,6 +197,10 @@ async function fetchVectorDataset(source, extent, opts, signal) {
   var dataset;
   if (!(lonLatBbox[3] > lonLatBbox[1])) {
     stop('The area to fetch is outside the latitude range of the tiles');
+  }
+  if (source.adapter == 'overture') {
+    // reports its own licensing, which depends on the layers
+    return fetchOvertureDataset(source, extent, lonLatBbox, opts, signal);
   }
   dataset = await fetchVectorTileDataset(source, extent, lonLatBbox, opts, signal);
   checkTileLicensing(source, []);

@@ -201,6 +201,6 @@ export function resolveUrl(url, base) {
   return new URL(url, base).href.replace(/%7B/gi, '{').replace(/%7D/gi, '}');
 }
 
-function getRequestInit() {
+export function getRequestInit() {
   return runningInBrowser() ? null : {headers: {'User-Agent': USER_AGENT}};
 }

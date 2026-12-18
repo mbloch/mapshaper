@@ -274,7 +274,7 @@ function combineLayersByName(layers) {
 
 // Divides each dissolved feature into its parts, and replaces attribute keys
 // with the attributes they stand for
-function explodeDissolvedLayer(lyr, arcs, keys) {
+export function explodeDissolvedLayer(lyr, arcs, keys) {
   var shapes = [], records = [];
   var src = lyr.data.getRecords();
   lyr.shapes.forEach(function(shp, i) {

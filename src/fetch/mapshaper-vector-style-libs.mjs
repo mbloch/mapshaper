@@ -45,7 +45,8 @@ async function loadInBrowser() {
   };
 }
 
-function loadScript(src) {
+// Loads a script of the web GUI (in a browser)
+export function loadScript(src) {
   return new Promise(function(resolve, reject) {
     var script = document.createElement('script');
     script.src = src;

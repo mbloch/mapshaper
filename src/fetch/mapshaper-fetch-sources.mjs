@@ -1,6 +1,7 @@
 import { stop } from '../utils/mapshaper-logging';
 import { validateTileEncoding } from './mapshaper-elevation-decoding';
 import { applyPlanetaryComputerYear } from './mapshaper-planetary-computer';
+import { SHARED_LAYER_NAMES } from './mapshaper-fetch-layers';
 
 // Source presets for -fetch. A preset is a named bundle of adapter options;
 // options given on the command line override the preset's. A preset with
@@ -251,6 +252,8 @@ var PRESETS = {
     resolution: 'OpenStreetMap, updated weekly',
     terms: 'attribution required (ODbL)',
     adapter: 'pmtiles',
+    // layer names for layers= (see mapshaper-fetch-layers.mjs)
+    schema: 'protomaps',
     // Mapshaper's copy of a recent Protomaps daily build (Protomaps asks apps
     // not to read its builds directly); latest.json names the current file
     url: 'https://tiles.mapshaper.org/protomaps/latest.json',
@@ -265,11 +268,21 @@ var PRESETS = {
     resolution: 'OpenStreetMap, updated weekly',
     terms: 'attribution required (ODbL)',
     adapter: 'style',
+    schema: 'openmaptiles',
     styles: OPENFREEMAP_STYLES,
     style_url: 'https://tiles.openfreemap.org/styles/{style}',
     attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
     license: 'Open Database License (ODbL)',
     info: 'https://openfreemap.org/'
+  },
+  overture: {
+    description: 'Overture Maps: unstyled GeoParquet data of the latest release, chosen with layers=',
+    title: 'Overture Maps',
+    coverage: 'World',
+    resolution: 'OpenStreetMap and other sources, updated monthly',
+    terms: 'attribution required (mostly ODbL)',
+    // attribution depends on the layers (see mapshaper-overture.mjs)
+    adapter: 'overture'
   }
 };
 
@@ -367,9 +380,10 @@ function getPresetKind(preset) {
   return isVectorSource(preset) ? 'vector' : preset.encoding == 'rgb' ? 'imagery' : 'elevation';
 }
 
-// Vector tiles: a PMTiles archive, or the source of a MapLibre style
+// Vector tiles (a PMTiles archive, or the source of a MapLibre style), or
+// Overture's GeoParquet files
 export function isVectorSource(source) {
-  return source.adapter == 'pmtiles' || source.adapter == 'style';
+  return source.adapter == 'pmtiles' || source.adapter == 'style' || source.adapter == 'overture';
 }
 
 export function formatFetchSourceList(lines) {
@@ -394,7 +408,9 @@ function getPresetDetails(preset) {
   if (preset.min_zoom > 0) {
     details.push('zoom ' + preset.min_zoom + ' and up');
   }
-  if (preset.adapter == 'pmtiles') {
+  if (preset.adapter == 'overture') {
+    details.push('layers= ' + SHARED_LAYER_NAMES.join(', ') + ' or an Overture type');
+  } else if (preset.adapter == 'pmtiles') {
     details.push('style= ' + PROTOMAPS_STYLES.concat('none').join(', ') + ' (default: light)');
   } else if (preset.styles) {
     details.push('style= ' + preset.styles.concat('none').join(', ') + ' (default: ' + preset.styles[0] + ')');
@@ -444,9 +460,9 @@ export function resolveFetchSource(opts) {
   if (isVectorSource(source)) {
     return resolveVectorSource(source, opts);
   }
-  if (opts.style || opts.lang) {
-    stop((opts.style ? 'style=' : 'lang=') + ' is only available for vector tiles');
-  }
+  ['style', 'lang', 'layers', 'fields'].forEach(function(name) {
+    if (opts[name]) stop(name + '= is only available for vector data');
+  });
   if (source.adapter == 'planetary-computer') {
     source = applyPlanetaryComputerYear(source, opts.year);
   } else if (source.years) {
@@ -474,8 +490,17 @@ export function resolveFetchSource(opts) {
 // layer_name
 function resolveVectorSource(source, opts) {
   ['year', 'encoding', 'scheme', 'raster_res', 'name'].forEach(function(name) {
-    if (opts[name]) stop(name.replace('_', '-') + '= is not available for vector tiles');
+    if (opts[name]) stop(name.replace('_', '-') + '= is not available for vector data');
   });
+  if (source.adapter == 'overture') {
+    ['style', 'zoom', 'max_tiles', 'allow_overlaps'].forEach(function(name) {
+      if (opts[name]) stop(name.replace('_', '-') + '= is not available for Overture data, which is unstyled');
+    });
+    return source;
+  }
+  if (opts.fields) {
+    stop('fields= is only available for Overture data');
+  }
   return source.adapter == 'style' ? resolveStyleSource(source, opts) : source;
 }
 
@@ -484,7 +509,7 @@ function resolveVectorSource(source, opts) {
 function resolveStyleSource(source, opts) {
   var name = opts.style ? String(opts.style).toLowerCase() : null;
   if (opts.lang) {
-    stop('lang= is only available for the Protomaps basemap');
+    stop('lang= is only available for the Protomaps basemap and Overture data');
   }
   if (source.styles) {
     name = name || source.styles[0];

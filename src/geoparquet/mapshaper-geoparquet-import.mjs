@@ -42,7 +42,7 @@ export async function importGeoParquet(input, optsArg) {
   return dataset;
 }
 
-async function loadHyparquetLib() {
+export async function loadHyparquetLib() {
   if (runningInBrowser()) {
     var mod = require('hyparquet');
     if (mod && mod.default && !mod.parquetReadObjects) {
@@ -60,7 +60,7 @@ async function loadHyparquetLib() {
   return nodeMod.default && !nodeMod.parquetReadObjects ? nodeMod.default : nodeMod;
 }
 
-async function loadHyparquetCompressors() {
+export async function loadHyparquetCompressors() {
   if (runningInBrowser()) {
     return getHyparquetCompressors(require('hyparquet-compressors'));
   }
@@ -151,7 +151,7 @@ function convertGeoParquetRow(row, geometryColumn, geometryColumns) {
   return feature;
 }
 
-function normalizeGeoParquetValue(val, fieldName) {
+export function normalizeGeoParquetValue(val, fieldName) {
   if (typeof val == 'bigint') {
     return normalizeBigIntValue(val, fieldName);
   }

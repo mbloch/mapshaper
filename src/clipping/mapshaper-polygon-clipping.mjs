@@ -4,8 +4,7 @@ import {
   closeArcRoutes,
   openArcRoutes,
   getPathFinder,
-  setBits,
-  markPathsAsUsed } from '../paths/mapshaper-pathfinder';
+  setBits } from '../paths/mapshaper-pathfinder';
 import { getPolygonDissolver } from '../dissolve/mapshaper-polygon-dissolver';
 import { PathIndex } from '../paths/mapshaper-path-index';
 import { absArcId } from '../paths/mapshaper-arc-utils';
@@ -47,19 +46,22 @@ export function clipPolygons(targetShapes, clipShapes, nodes, type, optsArg) {
   });
   profileEnd('cp.clipShapes');
 
-  markPathsAsUsed(clippedShapes, routeFlags);
-
-  profileStart('cp.findUndividedClip');
-  var undividedClipShapes = findUndividedClipShapes(clipShapes);
-  profileEnd('cp.findUndividedClip');
+  profileStart('cp.findVisibleClip');
+  var visibleClipShapes = findVisibleClipShapes(clipShapes);
+  profileEnd('cp.findVisibleClip');
 
   closeArcRoutes(clipShapes, arcs, routeFlags, true, true);
   profileStart('cp.PathIndex#2');
-  index = new PathIndex(undividedClipShapes, arcs);
+  index = new PathIndex(visibleClipShapes, arcs);
   profileEnd('cp.PathIndex#2');
   profileStart('cp.findInteriorPaths');
+  // A clip ring inside a target shape is added to the shape unless the
+  // shape's clipped rings already follow it. Rings used by other target
+  // shapes are still added: e.g. a polygon that encloses a clip box gets the
+  // box, even if another polygon crosses the edge of the box.
+  var arcStamps = new Uint32Array(arcs.size());
   targetShapes.forEach(function(shape, shapeId) {
-    var paths = shape ? findInteriorPaths(shape, type, index) : null;
+    var paths = shape ? findInteriorPaths(shape, type, index, clippedShapes[shapeId], shapeId + 1) : null;
     if (paths) {
       clippedShapes[shapeId] = (clippedShapes[shapeId] || []).concat(paths);
     }
@@ -178,37 +180,21 @@ export function clipPolygons(targetShapes, clipShapes, nodes, type, optsArg) {
   }
 
 
-  // Filter a collection of shapes to exclude paths that incorporate parts of
-  // clip/erase polygons and paths that are hidden (e.g. internal boundaries)
-  function findUndividedClipShapes(clipShapes) {
+  // Filter a collection of shapes to exclude paths that are hidden (e.g.
+  // internal boundaries)
+  function findVisibleClipShapes(clipShapes) {
     return clipShapes.map(function(shape) {
       var usableParts = [];
       forEachShapePart(shape, function(ids) {
-        var pathIsClean = true,
-            pathIsVisible = false;
         for (var i=0; i<ids.length; i++) {
-          // check if arc was used in fw or rev direction
-          if (!arcIsUnused(ids[i], routeFlags)) {
-            pathIsClean = false;
+          if (arcIsVisible(ids[i], clipFlags)) {
+            usableParts.push(ids);
             break;
           }
-          // check if clip arc is visible
-          if (!pathIsVisible && arcIsVisible(ids[i], clipFlags)) {
-            pathIsVisible = true;
-          }
         }
-        if (pathIsClean && pathIsVisible) usableParts.push(ids);
       });
       return usableParts.length > 0 ? usableParts : null;
     });
-  }
-
-
-  function arcIsUnused(id, flags) {
-    var abs = absArcId(id),
-        flag = flags[abs];
-        return (flag & 0x88) === 0;
-        // return id < 0 ? (flag & 0x80) === 0 : (flag & 0x8) === 0;
   }
 
   function arcIsVisible(id, flags) {
@@ -216,12 +202,21 @@ export function clipPolygons(targetShapes, clipShapes, nodes, type, optsArg) {
     return (flag & 0x11) > 0;
   }
 
-  // search for indexed clipping paths contained in a shape
-  // dissolve them if needed
-  function findInteriorPaths(shape, type, index) {
+  // search for indexed clipping paths contained in a shape, apart from paths
+  // that share arcs with the shape's clipped rings; dissolve them if needed
+  // @clippedShape the shape's clipped rings (or null)
+  // @stamp a number that is unique to the shape
+  function findInteriorPaths(shape, type, index, clippedShape, stamp) {
     var enclosedPaths = index.findPathsInsideShape(shape),
         dissolvedPaths = [];
     if (!enclosedPaths) return null;
+    if (clippedShape) {
+      stampArcs(clippedShape, stamp);
+      enclosedPaths = enclosedPaths.filter(function(ids) {
+        return !ids.some(function(id) { return arcStamps[absArcId(id)] == stamp; });
+      });
+      if (enclosedPaths.length === 0) return null;
+    }
     // ...
     if (type == 'erase') enclosedPaths.forEach(reversePath);
     if (enclosedPaths.length <= 1) {
@@ -240,5 +235,13 @@ export function clipPolygons(targetShapes, clipShapes, nodes, type, optsArg) {
     }
 
     return dissolvedPaths.length > 0 ? dissolvedPaths : null;
+  }
+
+  function stampArcs(paths, stamp) {
+    for (var i=0; i<paths.length; i++) {
+      for (var j=0; j<paths[i].length; j++) {
+        arcStamps[absArcId(paths[i][j])] = stamp;
+      }
+    }
   }
 } // end clipPolygons()
