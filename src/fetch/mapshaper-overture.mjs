@@ -39,16 +39,22 @@ var LONLAT_PAD = 0.02;
 
 // Fields of each type, apart from id. A string is a column, copied as is.
 var NAME = {name: 'name', columns: ['names'], get: getName};
+// The English name, where Overture has one. Features in English-speaking
+// countries rarely have one: their primary name is English.
+var NAME_EN = {name: 'name_en', columns: ['names'], get: function(row) {
+  var common = row.names && row.names.common;
+  return common && common.en || null;
+}};
 var SOURCE_TAGS = {name: 'source_tags', columns: ['source_tags'], get: function(row) {
   return toJSON(row.source_tags);
 }};
 var CORE_FIELDS = {
   address: ['number', 'street', 'unit', 'postcode', 'postal_city', 'country'],
   bathymetry: ['depth'],
-  building: [NAME, 'subtype', 'class', 'height', 'min_height', 'num_floors', 'is_underground', 'has_parts', 'level'],
-  building_part: [NAME, 'building_id', 'height', 'min_height', 'num_floors', 'is_underground', 'level'],
+  building: [NAME, NAME_EN, 'subtype', 'class', 'height', 'min_height', 'num_floors', 'is_underground', 'has_parts', 'level'],
+  building_part: [NAME, NAME_EN, 'building_id', 'height', 'min_height', 'num_floors', 'is_underground', 'level'],
   connector: [],
-  division: [NAME, 'subtype', 'class', 'admin_level', 'country', 'region', 'population', 'wikidata',
+  division: [NAME, NAME_EN, 'subtype', 'class', 'admin_level', 'country', 'region', 'population', 'wikidata',
     'parent_division_id', {
       name: 'prominence', columns: ['cartography'], get: function(row) {
         return row.cartography ? row.cartography.prominence : null;
@@ -59,15 +65,15 @@ var CORE_FIELDS = {
         return joinValues(row.capital_of_divisions, function(o) { return o.subtype; });
       }
     }],
-  division_area: [NAME, 'subtype', 'class', 'admin_level', 'country', 'region', 'division_id', 'is_land', 'is_territorial'],
+  division_area: [NAME, NAME_EN, 'subtype', 'class', 'admin_level', 'country', 'region', 'division_id', 'is_land', 'is_territorial'],
   division_boundary: ['subtype', 'class', 'admin_level', 'country', 'region', 'is_disputed', 'is_land', 'is_territorial',
     getPerspectiveField('accepted_by'), getPerspectiveField('disputed_by')],
-  infrastructure: [NAME, 'subtype', 'class', 'height', 'surface', 'level', 'wikidata', SOURCE_TAGS],
-  land: [NAME, 'subtype', 'class', 'surface', 'elevation', 'level', 'wikidata', SOURCE_TAGS],
+  infrastructure: [NAME, NAME_EN, 'subtype', 'class', 'height', 'surface', 'level', 'wikidata', SOURCE_TAGS],
+  land: [NAME, NAME_EN, 'subtype', 'class', 'surface', 'elevation', 'level', 'wikidata', SOURCE_TAGS],
   land_cover: ['subtype'],
-  land_use: [NAME, 'subtype', 'class', 'surface', 'elevation', 'level', 'wikidata', SOURCE_TAGS],
-  water: [NAME, 'subtype', 'class', 'is_salt', 'is_intermittent', 'level', 'wikidata', SOURCE_TAGS],
-  place: [NAME, {
+  land_use: [NAME, NAME_EN, 'subtype', 'class', 'surface', 'elevation', 'level', 'wikidata', SOURCE_TAGS],
+  water: [NAME, NAME_EN, 'subtype', 'class', 'is_salt', 'is_intermittent', 'level', 'wikidata', SOURCE_TAGS],
+  place: [NAME, NAME_EN, {
     name: 'category', columns: ['taxonomy', 'categories'], get: function(row) {
       var o = row.taxonomy || row.categories;
       return o && o.primary || null;
@@ -85,7 +91,7 @@ var CORE_FIELDS = {
       return row.websites && row.websites[0] || null;
     }
   }],
-  segment: [NAME, 'subtype', 'class', 'subclass', {
+  segment: [NAME, NAME_EN, 'subtype', 'class', 'subclass', {
     // route numbers, e.g. "I 5;OR 99"
     name: 'ref', columns: ['routes'], get: function(row) {
       return joinValues(row.routes, function(o) { return o.ref; }, ';');

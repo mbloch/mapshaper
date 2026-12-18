@@ -130,7 +130,7 @@ describe('-fetch overture', function () {
         level_rules: [{value: 1, between: [0.2, 0.4]}],
         road_flags: [{values: ['is_bridge'], between: null}, {values: ['is_tunnel'], between: [0, 0.5]}]
       });
-      assert.deepEqual(rec, {id: 'a', name: 'Rue Principale', subtype: 'road', class: 'primary', subclass: null,
+      assert.deepEqual(rec, {id: 'a', name: 'Rue Principale', name_en: null, subtype: 'road', class: 'primary', subclass: null,
         ref: 'I 5;OR 99', network: 'US:I;US:OR', surface: 'paved', level: null, is_bridge: true, is_tunnel: false});
     })
 
@@ -139,6 +139,15 @@ describe('-fetch overture', function () {
       assert.equal(getCoreFieldsFunction('division', {})(row).name, 'Köln');
       assert.equal(getCoreFieldsFunction('division', {lang: 'ja'})(row).name, 'Köln');
       assert.equal(getCoreFieldsFunction('division', {lang: 'en'})(row).name, 'Cologne');
+    })
+
+    it('name_en is the English name, where there is one', function () {
+      var get = getCoreFieldsFunction('division_area', {});
+      var rec = get({id: 'a', names: {primary: 'ירושלים', common: {en: 'Jerusalem', fr: 'Jérusalem'}}});
+      assert.equal(rec.name, 'ירושלים');
+      assert.equal(rec.name_en, 'Jerusalem');
+      assert.strictEqual(get({id: 'b', names: {primary: 'Eugene'}}).name_en, null);
+      assert.strictEqual(get({id: 'c', names: null}).name_en, null);
     })
 
     it('places, boundaries and POIs', function () {
