@@ -6,6 +6,7 @@ import { projectDataset } from '../commands/mapshaper-proj';
 import { crsHaveSameTransform, parseCrsString, setDatasetCrsInfo } from '../crs/mapshaper-projections';
 import { dissolveArcs } from '../paths/mapshaper-arc-dissolve';
 import { DataTable } from '../datatable/mapshaper-data-table';
+import { getPlanarShapeArea } from '../geom/mapshaper-polygon-geom';
 import cmd from '../mapshaper-cmd';
 import '../commands/mapshaper-dissolve';
 import { loadHyparquetCompressors, loadHyparquetLib, normalizeGeoParquetValue } from '../geoparquet/mapshaper-geoparquet-import';
@@ -115,6 +116,9 @@ var CORE_FIELDS = {
 // the same attributes (apart from their ids)
 // Divisions that have boundaries in Overture's division_boundary type
 var BOUNDARY_SUBTYPES = ['country', 'dependency', 'region', 'county'];
+// Subtypes of divisions, smallest first
+var DIVISION_RANKS = ['microhood', 'neighborhood', 'macrohood', 'locality', 'localadmin', 'county',
+  'macrocounty', 'region', 'macroregion', 'dependency', 'country'];
 
 var MERGED_FEATURES = {
   segment: function() { return true; },
@@ -164,12 +168,25 @@ export async function fetchOvertureDataset(source, extent, lonLatBbox, opts, sig
     });
   });
   notes = await Promise.all(missing.map(function(layer) {
-    return layer.type == 'division_boundary' ?
-      getMissingBoundariesNote(layer, release, splitAtAntimeridian(lonLatBbox), libs, signal) :
-      'No ' + layer.name + ' features were found in this area';
+    if (layer.type == 'division_boundary') {
+      return getMissingBoundariesNote(layer, release, splitAtAntimeridian(lonLatBbox), libs, signal);
+    }
+    return layer.covering && layer.covering.length > 0 ? null : 'No ' + layer.name + ' features were found in this area';
   }));
+  layers.forEach(function(layer) {
+    var n = layer.covering ? layer.covering.length : 0;
+    var names = n > 0 ? formatDivisionNames(layer.covering) : '';
+    if (n > 0 && missing.includes(layer)) {
+      notes.unshift('This area is inside ' + names + '. The ' + layer.name +
+        ' polygons of these divisions cover the whole area, so they were left out');
+    } else if (n > 0) {
+      notes.unshift('Left out ' + n + ' ' + layer.name + ' polygon' + (n == 1 ? '' : 's') +
+        ' covering the whole area: ' + names);
+    }
+  });
+  notes = notes.filter(Boolean);
   if (!dataset) {
-    stop(missing.length == 1 ? notes[0] : 'No features were found for this area');
+    stop(notes.length > 0 && missing.length == 1 ? notes.join('. ') : 'No features were found for this area');
   }
   notes.forEach(function(note) { message(note); });
   reportLicensing(layers);
@@ -235,10 +252,61 @@ export function convertOvertureLayers(layers, extent, bbox, fields, opts) {
     projectDataset(dataset, wgs84, extent.crsInfo.crs, {});
   }
   clipToExtent(dataset, extent.bbox);
+  dataset.layers = dataset.layers.filter(function(lyr) {
+    var layer = layers.find(function(o) { return o.type == getLayerType(lyr.name, layers); });
+    if (layer.type == 'division_area' && lyr.geometry_type == 'polygon') {
+      layer.covering = removeCoveringPolygons(lyr, dataset.arcs, extent.bbox);
+    }
+    return lyr.shapes.length > 0;
+  });
   if (dataset.layers.length === 0) return null;
   if (dataset.arcs) dissolveArcs(dataset);
   setDatasetCrsInfo(dataset, extent.crsInfo);
   return dataset;
+}
+
+// Removes the polygons that cover the whole extent (clipped to the extent,
+// they are its rectangle), e.g. the county, state and country of a city map.
+// They add nothing to a map.
+// Returns the records of the removed polygons
+function removeCoveringPolygons(lyr, arcs, bbox) {
+  var bboxArea = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]);
+  var records = lyr.data.getRecords();
+  var kept = [], removed = [];
+  lyr.shapes.forEach(function(shp, i) {
+    var covers = !!shp && shp.length == 1 &&
+      Math.abs(getPlanarShapeArea(shp, arcs) - bboxArea) < bboxArea * 1e-9;
+    if (covers) {
+      removed.push(records[i]);
+    } else {
+      kept.push(i);
+    }
+  });
+  if (removed.length > 0) {
+    lyr.shapes = kept.map(function(i) { return lyr.shapes[i]; });
+    lyr.data = new DataTable(kept.map(function(i) { return records[i]; }));
+  }
+  return removed;
+}
+
+// "Lane County, Oregon, United States": the names of divisions, smallest
+// first, in English where Overture has an English name
+export function formatDivisionNames(records) {
+  var names = [];
+  records.concat().sort(function(a, b) {
+    return DIVISION_RANKS.indexOf(a.subtype) - DIVISION_RANKS.indexOf(b.subtype);
+  }).forEach(function(rec) {
+    var name = getRecordName(rec);
+    if (name && !names.includes(name)) names.push(name);
+  });
+  return names.join(', ');
+}
+
+// With fields=all, names is a JSON string
+function getRecordName(rec) {
+  var names = rec.names ? JSON.parse(rec.names) : null;
+  return rec.name_en || rec.name ||
+    names && (names.common && names.common.en || names.primary) || null;
 }
 
 function getFieldsOption(str) {

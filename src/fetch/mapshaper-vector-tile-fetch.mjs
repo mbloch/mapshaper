@@ -176,7 +176,11 @@ function getProtomapsStyleLayers(basemaps, styleName, lang) {
   if (langs && !langs.includes(lang)) {
     stop('Unsupported language:', lang + '.', 'Available languages:', langs.join(', '));
   }
-  return basemaps.layers('protomaps', basemaps.namedFlavor(styleName), {lang: lang});
+  return basemaps.layers('protomaps', basemaps.namedFlavor(styleName), {lang: lang}).filter(function(lyr) {
+    // The earth and water polygons cover the whole map, so the background
+    // rectangle would be hidden
+    return lyr.type != 'background';
+  });
 }
 
 // Styled features keep their source attributes, except the name in other

@@ -1,8 +1,8 @@
 import api from '../mapshaper.js';
 import assert from 'assert';
 import { resolveOvertureLayers, getTileLayerFilter, checkTileLayers } from '../src/fetch/mapshaper-fetch-layers.mjs';
-import { findRowGroups, getAllFields, getColumnsToRead, getCoreFieldsFunction, getEnclosingDivisionNames,
-  getItemBBoxes, splitAtAntimeridian } from '../src/fetch/mapshaper-overture.mjs';
+import { findRowGroups, formatDivisionNames, getAllFields, getColumnsToRead, getCoreFieldsFunction,
+  getEnclosingDivisionNames, getItemBBoxes, splitAtAntimeridian } from '../src/fetch/mapshaper-overture.mjs';
 import { resolveFetchSource } from '../src/fetch/mapshaper-fetch-sources.mjs';
 
 // these need the projection library, which the bundle loads
@@ -240,6 +240,37 @@ describe('-fetch overture', function () {
 
     it('returns null if no features are in the area', function () {
       assert.strictEqual(convert([{name: 'roads', rows: [line('a', [[20, 20], [21, 21]])]}]), null);
+    })
+
+    it('division areas that cover the whole area are left out', function () {
+      function area(id, subtype, name, rings) {
+        return {id: id, subtype: subtype, class: 'land', names: {primary: name},
+          geometry: {type: 'Polygon', coordinates: rings}};
+      }
+      var big = [[-5, -5], [-5, 15], [15, 15], [15, -5], [-5, -5]];
+      var hole = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]];
+      var rows = [
+        area('a', 'country', 'Country', [big]),
+        area('b', 'county', 'County', [big]),
+        area('c', 'locality', 'City', [[[1, 1], [1, 3], [3, 3], [3, 1], [1, 1]]]),
+        area('d', 'region', 'Region with a hole', [big, hole])
+      ];
+      var layer = Object.assign(resolveOvertureLayers(['division_area'])[0], {rows: rows});
+      var lyr = internal.convertOvertureLayers([layer], extent, [-1, -1, 11, 11], null, {}).layers[0];
+      assert.deepEqual(lyr.data.getRecords().map(function(rec) { return rec.id; }), ['c', 'd']);
+      assert.equal(formatDivisionNames(layer.covering), 'County, Country');
+      // no layer if all polygons cover the area
+      layer = Object.assign(resolveOvertureLayers(['division_area'])[0], {rows: rows.slice(0, 2)});
+      assert.strictEqual(internal.convertOvertureLayers([layer], extent, [-1, -1, 11, 11], null, {}), null);
+      assert.equal(layer.covering.length, 2);
+    })
+
+    it('formatDivisionNames() prefers English names, also with fields=all', function () {
+      assert.equal(formatDivisionNames([
+        {subtype: 'country', name: 'ישראל', name_en: 'Israel'},
+        {subtype: 'region', names: JSON.stringify({primary: 'מחוז הצפון', common: {en: 'North District'}})},
+        {subtype: 'locality', name: 'צפת'}
+      ]), 'צפת, North District, Israel');
     })
   })
 })

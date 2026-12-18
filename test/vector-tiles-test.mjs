@@ -1191,7 +1191,7 @@ describe('vector tiles (-fetch protomaps)', function () {
       var catalog = await runCommands(FRAME + '-fetch ' + file + ' style=dark');
       var earth = findCatalogLayer(catalog, 'earth');
       var label = findCatalogLayer(catalog, 'places_country');
-      assert(findCatalogLayer(catalog, 'background'));
+      assert(!findCatalogLayer(catalog, 'background'));
       assert(/^#/.test(earth.data.getRecords()[0].fill));
       assert(findCatalogLayer(catalog, 'roads_highway'));
       assert.equal(label.data.getRecords()[0]['label-text'], 'TESTLAND');
