@@ -9,7 +9,7 @@ import { zxyToTileId, readPMTilesDirectory, findTileEntry } from '../src/fetch/m
 import { decodeMVT, groupMVTRings, MVT_POINT, MVT_LINESTRING, MVT_POLYGON } from '../src/fetch/mapshaper-mvt.mjs';
 import { stitchVectorTiles, clipPathToTile, getAttributeKey } from '../src/fetch/mapshaper-vector-tile-stitch.mjs';
 import { applyMapLibreStyle, compileProperty, parseFontName, placeLabels, getColor, styleLayerIsVisible,
-  getVariableOffset } from '../src/fetch/mapshaper-maplibre-style.mjs';
+  getVariableOffset, getRadialOffset, wrapLabelText } from '../src/fetch/mapshaper-maplibre-style.mjs';
 import { getDisplayZoom, chooseVectorTileZoom, getAttributeFilter, styleHasIcons } from '../src/fetch/mapshaper-vector-tile-fetch.mjs';
 import { getSpriteSources, getSpriteFileUrl, findSpriteImage, cropImage } from '../src/fetch/mapshaper-sprites.mjs';
 import { isPMTilesPath, resolveFetchSource } from '../src/fetch/mapshaper-fetch-sources.mjs';
@@ -450,6 +450,10 @@ describe('vector tiles (-fetch protomaps)', function () {
       var d = label(5, 500, 1, 0); // extends past the left edge
       placeLabels([a, b, c, d], frame);
       assert.deepEqual([a, b, c, d].map(function(o) { return o.placed; }), [false, true, true, false]);
+      // allowOverlaps keeps them all
+      [a, b, c, d].forEach(function(o) { o.placed = false; });
+      placeLabels([a, b, c, d], frame, true);
+      assert.deepEqual([a, b, c, d].map(function(o) { return o.placed; }), [true, true, true, true]);
     })
 
     it('applyMapLibreStyle() converts fill, line and symbol layers', function () {
@@ -471,7 +475,7 @@ describe('vector tiles (-fetch protomaps)', function () {
           paint: {'line-color': '#ffffff', 'line-width': 2, 'line-gap-width': 1, 'line-dasharray': [2, 1]},
           layout: {'line-cap': 'round'}},
         {id: 'casing', type: 'line', source: 's', 'source-layer': 'roads', filter: ['==', 'kind', 'major_road'],
-          paint: {'line-color': '#999999', 'line-width': 3}},
+          paint: {'line-color': '#999999', 'line-width': 3, 'line-layer-opacity': 0.5}},
         {id: 'hidden', type: 'line', source: 's', 'source-layer': 'roads', minzoom: 15, paint: {'line-color': '#000000'}},
         {id: 'labels', type: 'symbol', source: 's', 'source-layer': 'places',
           layout: {'text-field': ['get', 'name'], 'text-font': ['Noto Sans Medium'], 'text-size': 14, 'text-transform': 'uppercase'},
@@ -490,9 +494,9 @@ describe('vector tiles (-fetch protomaps)', function () {
       assert.deepEqual(findLayer(styled, 'roads').data.getRecords(), [{
         kind: 'major_road', stroke: '#ffffff', 'stroke-width': 5, 'stroke-dasharray': '10 5', 'stroke-linecap': 'round'
       }]);
-      // MapLibre's default cap
+      // MapLibre's default cap; the layer's opacity
       assert.deepEqual(findLayer(styled, 'casing').data.getRecords(), [{
-        kind: 'major_road', stroke: '#999999', 'stroke-width': 3, 'stroke-linecap': 'butt'
+        kind: 'major_road', stroke: '#999999', 'stroke-width': 3, 'stroke-opacity': 0.5, 'stroke-linecap': 'butt'
       }]);
       assert.deepEqual(findLayer(styled, 'labels').data.getRecords(), [{
         name: 'Town', pop: 10, 'label-text': 'TOWN', 'font-size': 14, 'font-weight': 500,
@@ -618,7 +622,7 @@ describe('vector tiles (-fetch protomaps)', function () {
         ]}]}]);
       }
 
-      function style(dataset, layout, allowCollisions) {
+      function style(dataset, layout, allowOverlaps) {
         var b = dataset.arcs.getBounds().toArray();
         var unitsPerPixel = (b[2] - b[0]) / 1000;
         b = [b[0], b[1] - 100 * unitsPerPixel, b[2], b[3] + 100 * unitsPerPixel];
@@ -630,7 +634,7 @@ describe('vector tiles (-fetch protomaps)', function () {
           zoom: 14,
           bbox: b,
           frame: {bbox: b, unitsPerPixel: unitsPerPixel, width: 1000, height: (b[3] - b[1]) / unitsPerPixel},
-          allowCollisions: allowCollisions,
+          allowOverlaps: allowOverlaps,
           keepAttribute: getAttributeFilter('en')
         });
       }
@@ -651,13 +655,13 @@ describe('vector tiles (-fetch protomaps)', function () {
         assert(!('name:fr' in main[0]));
       })
 
-      it('allowCollisions keeps labels that overlap', function () {
+      it('allowOverlaps keeps labels that overlap', function () {
         var lyr = findLayer(style(makeDataset(), {}, true), 'road_labels');
         var main = lyr.data.getRecords().filter(function(rec) { return /^Main St/.test(rec['label-text']); });
         assert.equal(main.length, 8);
       })
 
-      it('leaves out labels near a label with the same text, even with allowCollisions', function () {
+      it('leaves out labels near a label with the same text, even with allowOverlaps', function () {
         var dataset = stitchVectorTiles([{z: 10, x: 300, y: 500, layers: [{name: 'roads', extent: 4096, features: [
           lineFeature([[[0, 1000], [4096, 1000]]], {kind: 'major_road', name: 'Main St'}),
           lineFeature([[[0, 1004], [4096, 1004]]], {kind: 'major_road', name: 'Main St'})
@@ -743,6 +747,44 @@ describe('vector tiles (-fetch protomaps)', function () {
       assert.deepEqual(getVariableOffset('bottom-left', [1, 1]), [1, 7 / 24 - 1]);
     })
 
+    it('getRadialOffset() moves text away from its anchor, diagonally at a corner', function () {
+      var d = 2 / Math.SQRT2;
+      assert.deepEqual(getRadialOffset('left', 2), [2, 0]);
+      assert.deepEqual(getRadialOffset('top', 2), [0, 2 - 7 / 24]);
+      assert.deepEqual(getRadialOffset('bottom-right', 2), [-d, 7 / 24 - d]);
+      assert.deepEqual(getRadialOffset('center', 2), [0, 0]);
+    })
+
+    it('wrapLabelText() breaks long text into even lines', function () {
+      var measure = function(str) { return str.length; };
+      assert.equal(wrapLabelText('Short name', 10, measure), 'Short name');
+      // four lines would fit; three are more even
+      assert.equal(wrapLabelText('International Airport of Somewhere', 10, measure),
+        'International\nAirport of\nSomewhere');
+      // a short last line is better than a long one
+      assert.equal(wrapLabelText('Aaaa Bbbb Cccc\nDd', 10, measure), 'Aaaa Bbbb\nCccc\nDd');
+    })
+
+    it('applyMapLibreStyle() converts fill-outline-color unless it matches the fill', function () {
+      var dataset = stitchVectorTiles([{z: 10, x: 300, y: 500, layers: [
+        {name: 'parks', extent: 4096, features: [polygonFeature([square(100, 100, 2000, 2000)], {})]}
+      ]}]);
+      var b = dataset.arcs.getBounds().toArray();
+      var fillLayer = function(id, paint) {
+        return {id: id, type: 'fill', source: 's', 'source-layer': 'parks', paint: Object.assign({'fill-color': '#d8e8c8'}, paint)};
+      };
+      var styled = applyMapLibreStyle(dataset, [
+        fillLayer('outlined', {'fill-outline-color': 'rgba(95, 208, 100, 0.5)', 'fill-opacity': 0.8}),
+        fillLayer('same', {'fill-outline-color': '#d8e8c8'}),
+        fillLayer('aliased', {'fill-outline-color': '#5fd064', 'fill-antialias': false})
+      ], styleSpec, {zoom: 12, bbox: b});
+      assert.deepEqual(findLayer(styled, 'outlined').data.getRecords(), [{
+        fill: '#d8e8c8', 'fill-opacity': 0.8, stroke: '#5fd064', 'stroke-width': 1, 'stroke-opacity': 0.4
+      }]);
+      assert.deepEqual(findLayer(styled, 'same').data.getRecords(), [{fill: '#d8e8c8'}]);
+      assert.deepEqual(findLayer(styled, 'aliased').data.getRecords(), [{fill: '#d8e8c8'}]);
+    })
+
     it('styleHasIcons() looks for visible symbol layers with icons', function () {
       var layers = [
         {id: 'a', type: 'symbol', layout: {'text-field': 'x'}},
@@ -806,6 +848,20 @@ describe('vector tiles (-fetch protomaps)', function () {
         assert.equal(rec['label-text'], 'Corner Cafe');
         assert.equal(rec['label-pos'], 'e');
         assert.equal(rec.dx, '1.1em');
+      })
+
+      it('wraps long text and centers its lines, as text-justify says', function () {
+        var name = 'The Very Long Name of a Corner Cafe';
+        var rec = findLayer(styled([poiLayer({})],
+          [{xy: [2048, 2048], properties: {name: name, icon: 'cafe'}}]), 'pois').data.getRecords()[0];
+        assert(rec['label-text'].indexOf('\n') > 0, rec['label-text']);
+        assert.equal(rec['label-text'].replace(/\n/g, ' '), name);
+        assert.equal(rec['line-height'], 1.2);
+        assert.equal(rec['label-pos'], 'e');
+        assert.equal(rec['label-align'], 'center');
+        rec = findLayer(styled([poiLayer({'text-justify': 'auto'})],
+          [{xy: [2048, 2048], properties: {name: name, icon: 'cafe'}}]), 'pois').data.getRecords()[0];
+        assert.equal(rec['label-align'], undefined);
       })
 
       it('moves text to the next variable anchor where the first is taken', function () {
@@ -961,7 +1017,7 @@ describe('vector tiles (-fetch protomaps)', function () {
       var preset = resolveFetchSource({source: 'protomaps'});
       var custom = resolveFetchSource({source: 'data/map.pmtiles', style: 'dark'});
       assert.equal(preset.adapter, 'pmtiles');
-      assert(/\.pmtiles$/.test(preset.url));
+      assert(/\/latest\.json$/.test(preset.url));
       assert(preset.attribution);
       assert.equal(custom.adapter, 'pmtiles');
       assert.equal(custom.url, 'data/map.pmtiles');
@@ -1067,6 +1123,67 @@ describe('vector tiles (-fetch protomaps)', function () {
     it('a file that is not a PMTiles archive is rejected', async function () {
       var file = tmpFile('bad.pmtiles', Buffer.alloc(200));
       await assert.rejects(runCommands(FRAME + '-fetch ' + file), /Not a PMTiles archive/);
+    })
+
+    // Replaces fetch() with a server of @files (by URL) that answers range
+    // requests; @etag(url, requestNumber) gives each response's ETag
+    function serveRanges(files, etag) {
+      var original = globalThis.fetch;
+      var urls = [];
+      globalThis.fetch = async function(url, init) {
+        var body = files[url];
+        var range = init && init.headers && init.headers.Range;
+        var match = range && /^bytes=(\d+)-(\d+)$/.exec(range);
+        var headers = {etag: etag ? etag(url, urls.length) : null};
+        urls.push(url);
+        if (match && body) body = body.subarray(+match[1], +match[2] + 1);
+        return {
+          status: !body ? 404 : match ? 206 : 200,
+          ok: !!body,
+          headers: {get: function(name) { return headers[name.toLowerCase()] || null; }},
+          json: async function() { return body; },
+          arrayBuffer: async function() {
+            return body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+          }
+        };
+      };
+      return {urls: urls, restore: function() { globalThis.fetch = original; }};
+    }
+
+    it('the protomaps preset reads the archive named by its pointer', async function () {
+      var server = serveRanges({
+        'https://tiles.mapshaper.org/protomaps/latest.json': {url: '20261217.pmtiles'},
+        'https://tiles.mapshaper.org/protomaps/20261217.pmtiles': writePMTiles(makeBasemapTiles(), {name: 'Test'})
+      }, function() { return 'W/"abc"'; });
+      try {
+        var catalog = await runCommands(FRAME + '-fetch protomaps style=none');
+        assert.equal(findCatalogLayer(catalog, 'earth').shapes.length, 1);
+        assert.equal(server.urls[0], 'https://tiles.mapshaper.org/protomaps/latest.json');
+        assert(server.urls.slice(1).every(function(url) { return /20261217\.pmtiles$/.test(url); }));
+      } finally {
+        server.restore();
+      }
+    })
+
+    it('an archive that changes while it is read is an error', async function () {
+      var server = serveRanges({
+        'https://example.com/basemap.pmtiles': writePMTiles(makeBasemapTiles(), {name: 'Test'}, {leaf: true})
+      }, function(url, i) { return i === 0 ? '"v1"' : '"v2"'; });
+      try {
+        await assert.rejects(runCommands(FRAME + '-fetch https://example.com/basemap.pmtiles style=none'),
+          /changed while it was being read/);
+      } finally {
+        server.restore();
+      }
+    })
+
+    it('a pointer must name an archive', async function () {
+      var server = serveRanges({'https://tiles.mapshaper.org/protomaps/latest.json': {version: '4'}});
+      try {
+        await assert.rejects(runCommands(FRAME + '-fetch protomaps style=none'), /does not name a PMTiles archive/);
+      } finally {
+        server.restore();
+      }
     })
 
     it('a Protomaps basemap is styled', async function () {

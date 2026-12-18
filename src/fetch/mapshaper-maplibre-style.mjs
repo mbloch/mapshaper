@@ -81,7 +81,8 @@ var FONT_WEIGHTS = {
 // @opts.bbox extent of the background layer
 // @opts.frame {bbox, unitsPerPixel, width, height}: where labels must fit,
 //   its scale and its size in pixels
-// @opts.allowCollisions keep labels that overlap other labels
+// @opts.allowOverlaps keep labels that overlap other labels or the edge of
+//   the frame
 // @opts.keepAttribute optional function(name) -> whether to copy a source
 //   attribute to the styled features
 // @opts.sprite optional icons (see Sprite in mapshaper-sprites.mjs): an
@@ -126,7 +127,7 @@ function convertStyleLayers(dataset, styleLayers, spec, opts) {
     }
     if (lyr) layers.push(lyr);
   });
-  placeLabels(labels, opts.frame, !!opts.allowCollisions);
+  placeLabels(labels, opts.frame, !!opts.allowOverlaps);
   warnAboutMissingIcons(opts.missingIcons);
   layers = layers.filter(function(lyr) {
     var features;
@@ -300,6 +301,7 @@ function getIconSymbol(icon) {
 function getTextPlacements(base, text, hasIcon) {
   var variable = !!(text.variableAnchors && text.variableAnchors.length > 0);
   var offset = Array.isArray(text.offset) ? text.offset : [0, 0];
+  var multiLine = base['label-text'].indexOf('\n') > -1;
   var anchors;
   if (variable && hasIcon) {
     anchors = text.variableAnchors;
@@ -307,15 +309,110 @@ function getTextPlacements(base, text, hasIcon) {
     // a variable anchor would make room for an icon, and there is none
     anchors = [variable ? 'center' : text.anchor || 'center'];
   }
+  if (multiLine) {
+    base = Object.assign({}, base, {'line-height': round(text.lineHeight, 3)});
+  }
   return anchors.map(function(anchor) {
     var rec = Object.assign({}, base);
     var pos = LABEL_POSITIONS[anchor] || 'c';
-    var xy = variable ? getVariableOffset(anchor, offset) : offset;
+    var xy = getAnchorOffset(anchor, offset, text.radialOffset, variable);
     rec['label-pos'] = pos;
+    if (multiLine) setLabelAlign(rec, pos, text.justify);
     setMultiLineOffset(rec, pos);
     if (hasIcon || xy[0] || xy[1]) setTextOffset(rec, pos, xy, hasIcon);
     return rec;
   });
+}
+
+// The offset of text from its point, in ems, as in MapLibre: a radial offset
+// replaces text-offset where it is set (with a fixed anchor, only where it
+// isn't zero)
+function getAnchorOffset(anchor, offset, radialOffset, variable) {
+  if (radialOffset !== null && (variable || radialOffset)) {
+    return getRadialOffset(anchor, radialOffset);
+  }
+  return variable ? getVariableOffset(anchor, offset) : offset;
+}
+
+// A radial offset is a distance from the point in the direction the anchor
+// gives, along a diagonal for a corner anchor (as in MapLibre's
+// fromRadialOffset())
+export function getRadialOffset(anchor, r) {
+  var d = r / Math.SQRT2;
+  var x = 0, y = 0;
+  if (anchor == 'top') y = r - BASELINE_OFFSET;
+  if (anchor == 'bottom') y = BASELINE_OFFSET - r;
+  if (/^top-/.test(anchor)) y = d - BASELINE_OFFSET;
+  if (/^bottom-/.test(anchor)) y = BASELINE_OFFSET - d;
+  if (anchor == 'left') x = r;
+  if (anchor == 'right') x = -r;
+  if (/-left$/.test(anchor)) x = d;
+  if (/-right$/.test(anchor)) x = -d;
+  return [x, y];
+}
+
+var JUSTIFY_ANCHORS = {left: 'start', center: 'middle', right: 'end'};
+
+// text-justify lines up the lines of a label; 'auto' lines them up on the
+// side of the anchor, as a label's position does. A different justification
+// becomes label-align, which keeps the block of lines where it was.
+function setLabelAlign(rec, pos, justify) {
+  var anchor = JUSTIFY_ANCHORS[justify];
+  if (anchor && anchor != getLabelPositionStyle(pos)['text-anchor']) {
+    rec['label-align'] = justify;
+  }
+}
+
+// Breaks text at spaces into as many lines as @maxWidth (px) requires, with
+// the breaks that make the lines most even, as in MapLibre's
+// determineLineBreaks(). Existing line breaks are kept.
+// @measure function(text) -> width in px
+export function wrapLabelText(text, maxWidth, measure) {
+  if (!(maxWidth > 0)) return text;
+  return text.split('\n').map(function(line) {
+    return wrapLine(line, maxWidth, measure);
+  }).join('\n');
+}
+
+function wrapLine(line, maxWidth, measure) {
+  var words = line.trim().split(/\s+/);
+  var widths, space, total, target, best, i, j, width, cost;
+  if (words.length < 2 || measure(line) <= maxWidth) return line;
+  widths = words.map(measure);
+  space = Math.max(0, measure('x x') - 2 * measure('x'));
+  total = widths.reduce(function(sum, w) { return sum + w; }, 0) + space * (words.length - 1);
+  target = total / Math.ceil(total / maxWidth);
+  // best[j]: the least badness of the lines before word j, and where the last
+  // of them starts
+  best = [{cost: 0, start: 0}];
+  for (j = 1; j <= words.length; j++) {
+    best[j] = null;
+    width = -space;
+    for (i = j - 1; i >= 0; i--) {
+      width += widths[i] + space;
+      cost = best[i].cost + getLineBadness(width, target, j == words.length);
+      if (!best[j] || cost < best[j].cost) best[j] = {cost: cost, start: i};
+    }
+  }
+  return getBrokenLines(words, best).join('\n');
+}
+
+// MapLibre's calculateBadness(): a last line may be short more easily than
+// it may be long
+function getLineBadness(width, target, isLast) {
+  var raggedness = (width - target) * (width - target);
+  if (!isLast) return raggedness;
+  return width < target ? raggedness / 2 : raggedness * 2;
+}
+
+function getBrokenLines(words, best) {
+  var lines = [];
+  var j = words.length;
+  while (j > 0) {
+    lines.unshift(words.slice(best[j].start, j).join(' '));
+    j = best[j].start;
+  }
+  return lines;
 }
 
 // With variable anchors, text-offset gives distances from the point, and the
@@ -592,12 +689,27 @@ function getFillStyler(styleLayer, spec, zoom) {
     var color = getColor(get(prefix + 'color', feature));
     var opacity, rec;
     if (!color || get(prefix + 'pattern', feature)) return null;
-    opacity = color.alpha * toNumber(get(prefix + 'opacity', feature), 1);
+    opacity = color.alpha * toNumber(get(prefix + 'opacity', feature), 1) *
+      toNumber(get(prefix + 'layer-opacity', feature), 1);
     if (opacity <= 0) return null;
     rec = {fill: color.hex};
     setOpacity(rec, 'fill-opacity', opacity);
+    if (prefix == 'fill-') setFillOutline(rec, get, feature, color, opacity / color.alpha);
     return rec;
   };
+}
+
+// MapLibre draws a 1px outline around an antialiased fill. An outline in the
+// fill's own color only covers the seams between polygons, which image
+// output covers itself (see applySeamStroke()), so only an outline of
+// another color becomes a stroke.
+function setFillOutline(rec, get, feature, fillColor, opacity) {
+  var color = getColor(get('fill-outline-color', feature));
+  if (!color || get('fill-antialias', feature) === false) return;
+  if (color.hex == fillColor.hex && color.alpha == fillColor.alpha) return;
+  rec.stroke = color.hex;
+  rec['stroke-width'] = 1;
+  setOpacity(rec, 'stroke-opacity', color.alpha * opacity);
 }
 
 function getLineStyler(styleLayer, spec, zoom) {
@@ -608,7 +720,10 @@ function getLineStyler(styleLayer, spec, zoom) {
     var gap = toNumber(get('line-gap-width', feature), 0);
     var opacity, dashes, rec;
     if (!color || width <= 0 || get('line-pattern', feature)) return null;
-    opacity = color.alpha * toNumber(get('line-opacity', feature), 1);
+    // *-layer-opacity applies to a layer as a whole, so it differs from a
+    // feature's opacity only where features overlap
+    opacity = color.alpha * toNumber(get('line-opacity', feature), 1) *
+      toNumber(get('line-layer-opacity', feature), 1);
     if (opacity <= 0) return null;
     dashes = get('line-dasharray', feature);
     // A line with a gap is drawn as two lines, one on either side of the gap.
@@ -653,10 +768,16 @@ function getCircleStyler(styleLayer, spec, zoom) {
   };
 }
 
-// Returns a function(feature) -> {record, anchor, sortKey, allowOverlap,
-// padding}, or null if the feature has no label
+// Returns a function(feature) -> {record, anchor, variableAnchors, offset,
+// radialOffset, justify, lineHeight, sortKey, allowOverlap, padding}, or null
+// if the feature has no label
 function getLabelStyler(styleLayer, spec, zoom) {
+  var layout = styleLayer.layout || {};
   var get = getPropertyGetter(styleLayer, spec, zoom);
+  // MapLibre wraps only text placed at points
+  var wraps = (layout['symbol-placement'] || 'point') == 'point';
+  // a radial offset replaces text-offset only where it is set
+  var hasRadialOffset = layout['text-radial-offset'] !== undefined;
   return function(feature) {
     var text = get('text-field', feature);
     var transform, size, color, haloColor, haloWidth, spacing, rec;
@@ -669,6 +790,13 @@ function getLabelStyler(styleLayer, spec, zoom) {
     color = getColor(get('text-color', feature));
     rec = {'label-text': text, 'font-size': round(size, 1)};
     Object.assign(rec, parseFontName(firstItem(get('text-font', feature))));
+    spacing = toNumber(get('text-letter-spacing', feature), 0);
+    if (spacing) rec['letter-spacing'] = round(spacing, 3) + 'em';
+    if (wraps) {
+      rec['label-text'] = wrapLabelText(text, toNumber(get('text-max-width', feature), 10) * size, function(str) {
+        return measureTextWidth(str, rec);
+      });
+    }
     if (color) {
       rec.fill = color.hex;
       setOpacity(rec, 'fill-opacity', color.alpha * toNumber(get('text-opacity', feature), 1));
@@ -680,13 +808,14 @@ function getLabelStyler(styleLayer, spec, zoom) {
       rec['halo-width'] = round(haloWidth, 2);
       setOpacity(rec, 'halo-opacity', haloColor.alpha);
     }
-    spacing = toNumber(get('text-letter-spacing', feature), 0);
-    if (spacing) rec['letter-spacing'] = round(spacing, 3) + 'em';
     return {
       record: rec,
       anchor: get('text-anchor', feature),
       variableAnchors: get('text-variable-anchor', feature),
       offset: get('text-offset', feature),
+      radialOffset: hasRadialOffset ? toNumber(get('text-radial-offset', feature), 0) : null,
+      justify: get('text-justify', feature) || 'center',
+      lineHeight: toNumber(get('text-line-height', feature), 1.2),
       sortKey: toNumber(get('symbol-sort-key', feature), 0),
       allowOverlap: !!(get('text-allow-overlap', feature) || get('text-ignore-placement', feature)),
       padding: toNumber(get('text-padding', feature), DEFAULT_TEXT_PADDING)
@@ -739,8 +868,13 @@ function setMultiLineOffset(rec, pos) {
   var shift = /^n/.test(pos) ? 1 : /^s/.test(pos) ? 0 : 0.5;
   var dy;
   if (lines < 2 || shift === 0) return;
-  dy = parseFloat(getLabelPositionStyle(pos).dy) - (lines - 1) * DEFAULT_LINE_HEIGHT * shift;
+  dy = parseFloat(getLabelPositionStyle(pos).dy) - (lines - 1) * getLineHeight(rec) * shift;
   rec.dy = round(dy, 3) + 'em';
+}
+
+// line-height is set by getTextPlacements(), in ems
+function getLineHeight(rec) {
+  return toNumber(rec['line-height'], DEFAULT_LINE_HEIGHT);
 }
 
 // "Noto Sans Medium Italic" -> {font-family, font-weight, font-style}
@@ -773,15 +907,17 @@ export function parseFontName(name) {
 // function that completes it once it is placed, returning false if it can't
 // be completed. A symbol at a point has a record for each place its text can
 // go (label.records), and is placed at the first that fits.
-// @allowCollisions keep every label that fits in the frame, overlapping or not
-export function placeLabels(labels, frame, allowCollisions) {
+// @allowOverlaps keep every label, whatever it overlaps: other labels or the
+//   edge of the frame
+export function placeLabels(labels, frame, allowOverlaps) {
   var placedBoxes = [];
   var overlapsPlaced = function(o) {
     return !o.allowOverlap && placedBoxes.some(function(b) { return boxesOverlap(o.box, b); });
   };
   var outsideFrame = function(o) {
     var box = o.box;
-    return !box || box[0] < 0 || box[1] < 0 || box[2] > frame.width || box[3] > frame.height;
+    if (!box) return true;
+    return !allowOverlaps && (box[0] < 0 || box[1] < 0 || box[2] > frame.width || box[3] > frame.height);
   };
   labels.slice().sort(function(a, b) {
     return b.layerIndex - a.layerIndex || a.sortKey - b.sortKey || a.order - b.order;
@@ -791,12 +927,12 @@ export function placeLabels(labels, frame, allowCollisions) {
         return {box: box, allowOverlap: label.allowOverlap};
       });
       if (boxes.length === 0 || boxes.some(outsideFrame)) return false;
-      if (!allowCollisions && boxes.some(overlapsPlaced)) return false;
+      if (!allowOverlaps && boxes.some(overlapsPlaced)) return false;
       if (label.finish && !label.finish()) return false;
       if (rec) label.features = [{shape: label.shape, record: rec}];
       label.placed = true;
       boxes.forEach(function(o) {
-        if (!allowCollisions && !o.allowOverlap) placedBoxes.push(o.box);
+        if (!allowOverlaps && !o.allowOverlap) placedBoxes.push(o.box);
       });
       return true;
     });
@@ -843,7 +979,7 @@ function getTextBox(rec, x, y, padding) {
   dx = emToPixels(rec.dx || style.dx, size);
   dy = emToPixels(rec.dy || style.dy, size);
   top = y + dy - ASCENT * size;
-  bottom = y + dy + (lines.length - 1) * DEFAULT_LINE_HEIGHT * size + DESCENT * size;
+  bottom = y + dy + (lines.length - 1) * getLineHeight(rec) * size + DESCENT * size;
   left = style['text-anchor'] == 'middle' ? x + dx - width / 2 :
     style['text-anchor'] == 'end' ? x + dx - width : x + dx;
   pad = padding + (rec['halo-width'] || 0);

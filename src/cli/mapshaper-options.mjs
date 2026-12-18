@@ -2817,8 +2817,8 @@ export function getOptionParser() {
     .option('lang', {
       describe: '(protomaps) language of labels, as a code like en (default), fr or ja'
     })
-    .option('allow-collisions', {
-      describe: '(vector) keep labels that overlap other labels',
+    .option('allow-overlaps', {
+      describe: '(vector) keep labels that overlap other labels or the edge of the map',
       type: 'flag'
     })
     .option('year', {

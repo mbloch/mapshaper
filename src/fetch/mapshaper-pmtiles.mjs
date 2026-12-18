@@ -94,23 +94,50 @@ async function readOrStop(read, offset, length, path, signal) {
 // the file does not exist, or {error}
 function getRangeReader(path, signal) {
   if (/^https?:\/\//i.test(path)) {
-    return function(offset, length) {
-      var init = {headers: {Range: 'bytes=' + offset + '-' + (offset + length - 1)}};
-      return fetchWithRetries(path, init, null, signal, async function(resp) {
-        // A server that ignores Range sends the whole archive, which can be
-        // many gigabytes; a range at the start of a small file is all there is
-        if (resp.status != 206 && !(offset === 0 && +resp.headers.get('content-length') <= length)) {
-          if (resp.body && resp.body.cancel) resp.body.cancel();
-          throw new Error('the server does not support range requests');
-        }
-        return new Uint8Array(await resp.arrayBuffer());
-      });
-    };
+    return getHttpRangeReader(path, signal);
   }
   if (runningInBrowser()) {
     stop('A PMTiles archive must be given as a URL');
   }
   return getFileRangeReader(path);
+}
+
+// An archive that is replaced while it is read would mix offsets from one
+// file with bytes from another, so every response must have the ETag of the
+// first one. The ETags are compared, rather than sent in an If-Match header,
+// because If-Match makes browsers send a CORS preflight request that many
+// servers refuse. A server that sends no ETag, or doesn't expose it to
+// cross-domain requests, isn't checked.
+function getHttpRangeReader(path, signal) {
+  var etag = null;
+  var changed = {};
+  return async function(offset, length) {
+    var init = {headers: {Range: 'bytes=' + offset + '-' + (offset + length - 1)}};
+    var bytes = await fetchWithRetries(path, init, null, signal, async function(resp) {
+      var tag = normalizeETag(resp.headers.get('etag'));
+      // A server that ignores Range sends the whole archive, which can be
+      // many gigabytes; a range at the start of a small file is all there is
+      if (resp.status != 206 && !(offset === 0 && +resp.headers.get('content-length') <= length)) {
+        if (resp.body && resp.body.cancel) resp.body.cancel();
+        throw new Error('the server does not support range requests');
+      }
+      if (tag && etag && tag != etag) {
+        if (resp.body && resp.body.cancel) resp.body.cancel();
+        return changed;
+      }
+      etag = etag || tag;
+      return new Uint8Array(await resp.arrayBuffer());
+    });
+    if (bytes === changed) {
+      stop('The PMTiles archive at', path, 'changed while it was being read. Run the command again');
+    }
+    return bytes;
+  };
+}
+
+// a weak ETag (W/"...") names the same version as the strong one
+function normalizeETag(str) {
+  return str ? str.replace(/^W\//, '') : null;
 }
 
 function getFileRangeReader(path) {

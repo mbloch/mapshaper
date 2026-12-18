@@ -116,8 +116,12 @@ function isPMTilesUrl(url) {
 }
 
 // A PMTiles archive, opened like a style source (see openStyleSource())
+// @path path or URL of the archive, or the URL of a pointer to it (see
+//   loadArchivePointer())
 export async function openArchiveSource(path, signal) {
-  var archive = await openPMTiles(path, signal);
+  var archive;
+  if (isPointerUrl(path)) path = await loadArchivePointer(path, signal);
+  archive = await openPMTiles(path, signal);
   return {
     minZoom: archive.header.minZoom,
     maxZoom: archive.header.maxZoom,
@@ -127,6 +131,27 @@ export async function openArchiveSource(path, signal) {
     getTile: archive.getTile,
     close: archive.close
   };
+}
+
+function isPointerUrl(url) {
+  return /^https?:\/\/.*\.json(\?.*)?$/i.test(url);
+}
+
+// A pointer is a JSON document like {"url": "20261217.pmtiles"}, naming the
+// current version of an archive (relative to the pointer's URL). Each version
+// is a new file, so an update doesn't change a file that is being read.
+// Returns the archive's URL
+async function loadArchivePointer(url, signal) {
+  var pointer = await fetchWithRetries(url, getRequestInit(), null, signal, function(resp) {
+    return resp.json();
+  });
+  stopIfInterrupted(signal);
+  if (!pointer) stop('Tile source not found:', url);
+  if (pointer.error) stop('Unable to load the tile source at', url + ' (' + pointer.error + ')');
+  if (typeof pointer.url != 'string' || !pointer.url) {
+    stop(url, 'does not name a PMTiles archive');
+  }
+  return resolveUrl(pointer.url, url);
 }
 
 async function loadTileJSON(url, signal) {

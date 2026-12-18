@@ -245,16 +245,15 @@ var PRESETS = {
     years: getEoxYears([2016, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025])
   },
   protomaps: {
-    description: 'Protomaps basemap: styled OpenStreetMap layers (Source Cooperative)',
-    title: 'Protomaps basemap (Source Cooperative)',
+    description: 'Protomaps basemap: styled OpenStreetMap layers',
+    title: 'Protomaps basemap',
     coverage: 'World',
-    resolution: 'OpenStreetMap, as of March 2026',
+    resolution: 'OpenStreetMap, updated weekly',
     terms: 'attribution required (ODbL)',
     adapter: 'pmtiles',
-    // Protomaps' own mirror of an older build. Unlike the daily builds, it
-    // allows cross-domain requests, but its README also discourages
-    // hotlinking.
-    url: 'https://data.source.coop/protomaps/openstreetmap/v4.pmtiles',
+    // Mapshaper's copy of a recent Protomaps daily build (Protomaps asks apps
+    // not to read its builds directly); latest.json names the current file
+    url: 'https://tiles.mapshaper.org/protomaps/latest.json',
     attribution: '© OpenStreetMap contributors',
     license: 'Open Database License (ODbL)',
     info: 'https://www.openstreetmap.org/copyright'

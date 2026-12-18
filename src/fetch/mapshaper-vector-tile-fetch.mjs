@@ -92,7 +92,7 @@ async function fetchStyledTiles(tiles, stylePromise, source, extent, lonLatBbox,
       zoom: zoom,
       bbox: extent.bbox,
       frame: getLabelFrame(extent),
-      allowCollisions: !!opts.allow_collisions,
+      allowOverlaps: !!opts.allow_overlaps,
       keepAttribute: getAttributeFilter(opts.lang || DEFAULT_LANG),
       sprite: style.sprite
     });
