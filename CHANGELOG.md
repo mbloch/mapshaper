@@ -1,3 +1,13 @@
+v0.8.24
+* -fetch imports vector basemaps for the area of a map frame: `protomaps` and `openfreemap` presets, PMTiles archives and MapLibre style URLs. Tiles are joined into whole features and styled with the basemap's style (fills, lines, labels, path labels and icons), or imported unstyled with `style=none`. Overlapping labels are left out unless `allow-overlaps` is used.
+* -fetch `overture` downloads Overture Maps data (buildings, roads, places, boundaries and other types) from Overture's GeoParquet files, reading only the parts that cover the area.
+* -fetch `layers=` selects the data to fetch (e.g. `layers=roads,water`), using names shared by Overture, Protomaps and OpenFreeMap, or a source's own layer names.
+* -fetch `latin-labels` labels Protomaps and OpenFreeMap basemaps with Latin-script names only, instead of bilingual labels.
+* -fetch `lang=` sets the language of Protomaps labels and Overture names. Overture features also get a `name_en` field.
+* Fixed -clip and -erase dropping polygons that enclose the clip area when another polygon crosses the clip boundary.
+* Fixed cases where -dissolve, -clip and -erase produced incorrect results for polygons sharing an edge (PR #723).
+* GeoJSON exports now write each feature's `properties` before its `geometry`, making attributes easier to scan in a text editor (issue #721).
+
 v0.8.23
 * Improved terrain smoothing levels 3–7 (-hillshade `smoothing=` and -smooth-terrain). Level 3 keeps more of the ribs and gullies on mountain slopes. Levels 4–7 remove small landforms from mountainous terrain while keeping ridges and cliff edges crisp.
 

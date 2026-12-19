@@ -617,6 +617,68 @@ export function getOptionParser() {
     })
     ;
 
+  parser.command('fetch')
+    .describe('download elevation, imagery, basemap tiles or Overture data for the area of a map frame')
+    .option('source', {
+      DEFAULT: true,
+      describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), URL template of a tile service, URL or path of a PMTiles archive of vector tiles, or URL of a MapLibre style; "sources" lists the sources'
+    })
+    .option('layers', {
+      describe: '(vector) data to fetch (required for overture): boundaries, buildings, earth, landcover, landuse, places, pois, roads, water, or the layer names of the source (e.g. Overture types like division_area)',
+      type: 'strings'
+    })
+    .option('fields', {
+      describe: '(overture) fields=all keeps all of Overture\'s attributes, instead of a few common ones; nested values become JSON strings'
+    })
+    .option('style', {
+      describe: '(vector) style of a basemap. protomaps: light (default), dark, white, black, grayscale; openfreemap: liberty (default), bright, positron, dark, fiord; none: unstyled layers'
+    })
+    .option('lang', {
+      describe: '(protomaps, overture) language of names, as a code like en, fr or ja (protomaps default: en; overture default: the local name)'
+    })
+    .option('latin-labels', {
+      describe: '(protomaps, openfreemap) label places with their Latin-script name only, instead of adding the local name in another script',
+      type: 'flag'
+    })
+    .option('allow-overlaps', {
+      describe: '(vector) keep labels that overlap other labels or the edge of the map',
+      type: 'flag'
+    })
+    .option('year', {
+      describe: 'year of imagery (blackmarble: 2012, 2016; eox: 2016, 2018-2025; naip: 2010-; sentinel2: 2016-; landsat: 1982-; default is the latest, or last year)',
+      type: 'integer'
+    })
+    .option('encoding', {
+      describe: 'how tile images encode their data: terrarium or mapbox (elevation), rgb (imagery), or bsq (float32 elevation from an ArcGIS exportImage URL with format=bsq&pixelType=F32&size=256,256)'
+    })
+    .option('scheme', {
+      describe: 'tile numbering scheme: xyz (default) or tms'
+    })
+    .option('zoom', {
+      describe: 'tile zoom level (default matches the resolution of the output)',
+      type: 'integer'
+    })
+    .option('raster-res', {
+      describe: 'raster pixels per frame pixel (default is 2)',
+      type: 'number'
+    })
+    .option('bleed', {
+      describe: 'extra area around the frame, in frame pixels (default is 10)',
+      type: 'number'
+    })
+    .option('bbox', {
+      describe: 'area to fetch (xmin,ymin,xmax,ymax), instead of the frame',
+      type: 'bbox'
+    })
+    .option('max-tiles', {
+      describe: 'maximum number of tiles to download (default is 500, or 200 for vector tiles)',
+      type: 'integer'
+    })
+    .option('name', {
+      describe: 'name of the new layer (default is the source name, or for a URL, elevation or imagery); vector tiles make a layer for each style layer'
+    })
+    .option('target', targetOpt);
+
   parser.section('Layer commands');
 
   parser.command('add-layer')
@@ -2670,7 +2732,7 @@ export function getOptionParser() {
     })
     .option('target', targetOpt);
 
-  parser.section('Raster commands (also -join, -proj, -clip, -erase)');
+  parser.section('Raster commands (also -fetch, -join, -proj, -clip, -erase)');
 
   var rasterOpacityOpt = {
     describe: 'opacity of the result, 0-1 (default is 1)',
@@ -2804,68 +2866,6 @@ export function getOptionParser() {
     .option('name', nameOpt)
     .option('target', targetOpt)
     .option('no-replace', noReplaceOpt);
-
-  parser.command('fetch')
-    .describe('download elevation, imagery, basemap tiles or Overture data for the area of a map frame')
-    .option('source', {
-      DEFAULT: true,
-      describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), URL template of a tile service, URL or path of a PMTiles archive of vector tiles, or URL of a MapLibre style; "sources" lists the sources'
-    })
-    .option('layers', {
-      describe: '(vector) data to fetch (required for overture): boundaries, buildings, earth, landcover, landuse, places, pois, roads, water, or the layer names of the source (e.g. Overture types like division_area)',
-      type: 'strings'
-    })
-    .option('fields', {
-      describe: '(overture) fields=all keeps all of Overture\'s attributes, instead of a few common ones; nested values become JSON strings'
-    })
-    .option('style', {
-      describe: '(vector) style of a basemap. protomaps: light (default), dark, white, black, grayscale; openfreemap: liberty (default), bright, positron, dark, fiord; none: unstyled layers'
-    })
-    .option('lang', {
-      describe: '(protomaps, overture) language of names, as a code like en, fr or ja (protomaps default: en; overture default: the local name)'
-    })
-    .option('latin-labels', {
-      describe: '(protomaps, openfreemap) label places with their Latin-script name only, instead of adding the local name in another script',
-      type: 'flag'
-    })
-    .option('allow-overlaps', {
-      describe: '(vector) keep labels that overlap other labels or the edge of the map',
-      type: 'flag'
-    })
-    .option('year', {
-      describe: 'year of imagery (blackmarble: 2012, 2016; eox: 2016, 2018-2025; naip: 2010-; sentinel2: 2016-; landsat: 1982-; default is the latest, or last year)',
-      type: 'integer'
-    })
-    .option('encoding', {
-      describe: 'how tile images encode their data: terrarium or mapbox (elevation), rgb (imagery), or bsq (float32 elevation from an ArcGIS exportImage URL with format=bsq&pixelType=F32&size=256,256)'
-    })
-    .option('scheme', {
-      describe: 'tile numbering scheme: xyz (default) or tms'
-    })
-    .option('zoom', {
-      describe: 'tile zoom level (default matches the resolution of the output)',
-      type: 'integer'
-    })
-    .option('raster-res', {
-      describe: 'raster pixels per frame pixel (default is 2)',
-      type: 'number'
-    })
-    .option('bleed', {
-      describe: 'extra area around the frame, in frame pixels (default is 10)',
-      type: 'number'
-    })
-    .option('bbox', {
-      describe: 'area to fetch (xmin,ymin,xmax,ymax), instead of the frame',
-      type: 'bbox'
-    })
-    .option('max-tiles', {
-      describe: 'maximum number of tiles to download (default is 500, or 200 for vector tiles)',
-      type: 'integer'
-    })
-    .option('name', {
-      describe: 'name of the new layer (default is the source name, or for a URL, elevation or imagery); vector tiles make a layer for each style layer'
-    })
-    .option('target', targetOpt);
 
   parser.command('hillshade')
     .describe('convert an elevation raster to shaded relief')

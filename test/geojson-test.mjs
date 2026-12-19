@@ -8,6 +8,19 @@ var fixPath = helpers.fixPath;
 var captureLogCalls = helpers.captureLogCalls;
 
 describe('mapshaper-geojson.js', function () {
+  it('writes properties before geometry, including null geometry', async function() {
+    var data = {type: 'FeatureCollection', features: [
+      {type: 'Feature', geometry: {type: 'Point', coordinates: [0, 1]}, properties: {id: 1}},
+      {type: 'Feature', geometry: null, properties: {id: 2}}
+    ]};
+    var out = await api.applyCommands('-i data.json -o out.geojson', {'data.json': data});
+    var features = JSON.parse(out['out.geojson']).features;
+    assert.equal(features.length, 2);
+    features.forEach(function(feature) {
+      assert.deepEqual(Object.keys(feature), ['type', 'properties', 'geometry']);
+    });
+  });
+
   describe('-o hoist option', function() {
 
     it('hoist= moves output properties to root of feature', async function() {

@@ -26,21 +26,10 @@ GeoJSON.pathIsRing = function(coords) {
 
 GeoJSON.toFeature = function(obj, properties) {
   var type = obj ? obj.type : null;
-  var feat;
-  if (type == 'Feature') {
-    feat = obj;
-  } else if (type in GeoJSON.typeLookup) {
-    feat = {
-      type: 'Feature',
-      geometry: obj,
-      properties: properties || null
-    };
-  } else {
-    feat = {
-      type: 'Feature',
-      geometry: null,
-      properties: properties || null
-    };
-  }
-  return feat;
+  if (type == 'Feature') return obj;
+  return {
+    type: 'Feature',
+    properties: properties || null,
+    geometry: type in GeoJSON.typeLookup ? obj : null
+  };
 };
