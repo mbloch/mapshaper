@@ -409,7 +409,7 @@
   //   }, []);
   // }
 
-  function uniq(src) {
+  function uniq$1(src) {
     var index = new Set();
     var arr = [];
     var item;
@@ -1129,7 +1129,7 @@
     replaceArray, rpad, rtrim,
     shuffle, some, sortArrayIndex, sortOn, splitLines, sum: sum$2,
     toArray: toArray$1, toBuffer, trim, trimQuotes,
-    uniq, uniqifyNames,
+    uniq: uniq$1, uniqifyNames,
     wildcardToRegExp
   };
 
@@ -3197,6 +3197,7 @@
   var STATS = {
     calls: 0,            // segmentIntersection() invocations
     touches: 0,          // pairs that returned a T-touch result
+    touchRobust: 0,      // point-to-line distances requiring an exact comparison
     endpointHits: 0,     // pairs that returned null via testEndpointHit
     crossCandidates: 0,  // pairs that reached findCrossIntersection()
     crossRejectedFast: 0,// rejected by segmentHit_fast early-out
@@ -3233,7 +3234,7 @@
     // One touch indicates either a T-intersection or two overlapping collinear
     // segments that share an endpoint. Two touches indicates overlapping
     // collinear segments that do not share an endpoint.
-    touches = findPointSegTouches(epsSq, ax, ay, bx, by, cx, cy, dx, dy);
+    touches = findPointSegTouches(eps, ax, ay, bx, by, cx, cy, dx, dy);
     if (touches) STATS.touches++;
     // Ignore endpoint-only intersections
     if (!touches && testEndpointHit(epsSq, ax, ay, bx, by, cx, cy, dx, dy)) {
@@ -3377,12 +3378,12 @@
       distanceSq(bx, by, dx, dy) <= epsSq;
   }
 
-  function findPointSegTouches(epsSq, ax, ay, bx, by, cx, cy, dx, dy) {
+  function findPointSegTouches(eps, ax, ay, bx, by, cx, cy, dx, dy) {
     var touches = [];
-    collectPointSegTouch(touches, epsSq, ax, ay, cx, cy, dx, dy);
-    collectPointSegTouch(touches, epsSq, bx, by, cx, cy, dx, dy);
-    collectPointSegTouch(touches, epsSq, cx, cy, ax, ay, bx, by);
-    collectPointSegTouch(touches, epsSq, dx, dy, ax, ay, bx, by);
+    collectPointSegTouch(touches, eps, ax, ay, cx, cy, dx, dy);
+    collectPointSegTouch(touches, eps, bx, by, cx, cy, dx, dy);
+    collectPointSegTouch(touches, eps, cx, cy, ax, ay, bx, by);
+    collectPointSegTouch(touches, eps, dx, dy, ax, ay, bx, by);
     if (touches.length === 0) return null;
     if (touches.length > 4) {
       // console.log('XX', touches.length)
@@ -3395,17 +3396,42 @@
     return touches;
   }
 
-  function collectPointSegTouch(arr, epsSq, px, py, ax, ay, bx, by) {
-    // The original point-seg distance function caused errors in test data.
-    // (probably because of large rounding errors with some inputs).
-    // var pab = pointSegDistSq(px, py, ax, ay, bx, by);
-    var pab = pointSegDistSq2(px, py, ax, ay, bx, by);
-    if (pab > epsSq) return; // point is too far from segment to touch
-    var pa = distanceSq(ax, ay, px, py);
-    var pb = distanceSq(bx, by, px, py);
-    if (pa <= epsSq || pb <= epsSq) return; // ignore endpoint hits
-    // console.log("Dist:", Math.sqrt(pab), "eps:", Math.sqrt(epsSq), "p:", px, py)
-    arr.push(px, py); // T intersection at P and AB
+  function collectPointSegTouch(arr, eps, px, py, ax, ay, bx, by) {
+    var ux = ax - px, uy = ay - py, vx = bx - px, vy = by - py;
+    var dx = bx - ax, dy = by - ay;
+    // Only count projections strictly inside AB, excluding snapped endpoints.
+    if (ux * dx + uy * dy >= 0 || vx * dx + vy * dy <= 0) return;
+    var epsSq = eps * eps;
+    if (ux * ux + uy * uy <= epsSq || vx * vx + vy * vy <= epsSq) return;
+
+    // Compare |PA x PB| with eps * |AB|. Reconstructing the projection can
+    // move even an exactly collinear vertex outside the tolerance (PR #723).
+    var left = ux * vy, right = uy * vx;
+    var limit = eps * Math.sqrt(dx * dx + dy * dy);
+    var gap = Math.abs(left - right) - limit;
+    // Each product includes two rounded differences and a multiplication.
+    // Allow six unit roundoffs (u = EPSILON / 2) for these, the length
+    // calculation and the subtractions. Use the magnitudes before cancellation.
+    // The bound only selects the arithmetic; it doesn't enlarge the tolerance.
+    var err = 3 * Number.EPSILON * (Math.abs(left) + Math.abs(right) + limit);
+    if (gap > err) return;
+    if (gap >= -err && !withinLineToleranceExact(px, py, ax, ay, bx, by, eps)) return;
+    arr.push(px, py);
+  }
+
+  function withinLineToleranceExact(px, py, ax, ay, bx, by, eps) {
+    STATS.touchRobust++;
+    // Scale the original doubles (not their rounded differences) by a common
+    // power of two. Both sides of the squared comparison scale identically.
+    var coords = [px, py, ax, ay, bx, by, eps];
+    while (!coords.every(Number.isInteger)) {
+      coords = coords.map(x => x * 2 ** 32);
+      if (!coords.every(Number.isFinite)) return false;
+    }
+    var [x, y, x1, y1, x2, y2, tol] = coords.map(BigInt);
+    var dx = x2 - x1, dy = y2 - y1;
+    var det = (x1 - x) * dy - (y1 - y) * dx;
+    return det * det <= tol * tol * (dx * dx + dy * dy);
   }
 
   // Used by mapshaper-undershoots.js
@@ -13026,7 +13052,7 @@
       LAYOUT_COPIES.forEach(function(copy) {
         var polygon = clipLayoutCopyDomain(boundary, copy.id);
         if (polygon.length < 3 ||
-            Math.abs(getRingArea$2(polygon)) < MIN_PIECE_AREA) return;
+            Math.abs(getRingArea$3(polygon)) < MIN_PIECE_AREA) return;
         [-LAYOUT_PERIOD, 0, LAYOUT_PERIOD].forEach(function(wrap) {
           var matrix = shiftMatrixX(copy.matrix, layoutPhase + wrap);
           var projected = polygon.map(function(p) {
@@ -13037,7 +13063,7 @@
           projected = clipPolygonAxis(projected, 1, RECT_YMIN, true);
           projected = clipPolygonAxis(projected, 1, RECT_YMAX, false);
           if (projected.length < 3 ||
-              Math.abs(getRingArea$2(projected)) < MIN_PIECE_AREA) return;
+              Math.abs(getRingArea$3(projected)) < MIN_PIECE_AREA) return;
           var boundary = projected.map(centerOutputPoint);
           pieces.push({
             id: pieces.length,
@@ -13417,7 +13443,7 @@
     return bounds;
   }
 
-  function getRingArea$2(ring) {
+  function getRingArea$3(ring) {
     var area = 0;
     for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
@@ -13521,7 +13547,7 @@
   // two of them stays within this distance (in degrees) of the true boundary.
   // It must be well under the width of the cut masks, so that no arc reaches
   // across a cut from one region into another.
-  var SEAM_TOLERANCE = 5e-6;
+  var SEAM_TOLERANCE$1 = 5e-6;
   var SEAM_MASK_WIDTH = 4e-5;
   var SEAM_STEPS = 720;
   var MAX_SEAM_REFINEMENT = 16;
@@ -13955,7 +13981,7 @@
   function refineCurve(points, fn, ta, va, tb, vb, depth) {
     var tm = (ta + tb) / 2;
     var vm = fn(tm);
-    if (!vm || depth >= MAX_SEAM_REFINEMENT || getChordError(va, vb, vm) <= SEAM_TOLERANCE) {
+    if (!vm || depth >= MAX_SEAM_REFINEMENT || getChordError(va, vb, vm) <= SEAM_TOLERANCE$1) {
       return;
     }
     refineCurve(points, fn, ta, va, tm, vm, depth + 1);
@@ -27740,7 +27766,7 @@
     if (joinToTail) {
       prependPath(ids1, ids2);
     } else {
-      appendPath(ids1, ids2);
+      appendPath$1(ids1, ids2);
     }
   }
 
@@ -27750,7 +27776,7 @@
     target.splice.apply(target, args);
   }
 
-  function appendPath(target, source) {
+  function appendPath$1(target, source) {
     target.push.apply(target, source);
   }
 
@@ -29383,23 +29409,12 @@
 
   GeoJSON.toFeature = function(obj, properties) {
     var type = obj ? obj.type : null;
-    var feat;
-    if (type == 'Feature') {
-      feat = obj;
-    } else if (type in GeoJSON.typeLookup) {
-      feat = {
-        type: 'Feature',
-        geometry: obj,
-        properties: properties || null
-      };
-    } else {
-      feat = {
-        type: 'Feature',
-        geometry: null,
-        properties: properties || null
-      };
-    }
-    return feat;
+    if (type == 'Feature') return obj;
+    return {
+      type: 'Feature',
+      properties: properties || null,
+      geometry: type in GeoJSON.typeLookup ? obj : null
+    };
   };
 
   function exportGeoJSON(dataset, opts) {
@@ -32780,8 +32795,8 @@
   var MIN_LEG = 8;
   // Where glyphs sit relative to their baseline, in ems, for estimating the
   // height of a block of text that is measured only for its width
-  var ASCENT = 0.8;
-  var DESCENT = 0.2;
+  var ASCENT$1 = 0.8;
+  var DESCENT$1 = 0.2;
   var MIDLINE = 0.35;
   // Average advance of a character, in ems, for estimating the width of text
   // that cannot be measured
@@ -32882,8 +32897,8 @@
     return {
       xmin: xmin,
       xmax: xmin + width,
-      ymin: baseline - ASCENT * fontSize,
-      ymax: baseline + (lines.length - 1) * lineHeight + DESCENT * fontSize,
+      ymin: baseline - ASCENT$1 * fontSize,
+      ymax: baseline + (lines.length - 1) * lineHeight + DESCENT$1 * fontSize,
       midline: baseline - MIDLINE * fontSize
     };
   }
@@ -33334,8 +33349,8 @@
   function getBaselineShift(baseline) {
     var val = String(baseline || '').toLowerCase();
     if (val == 'central' || val == 'middle') return MIDLINE;
-    if (val == 'hanging' || val == 'text-before-edge') return ASCENT;
-    if (val == 'text-after-edge' || val == 'ideographic') return -DESCENT;
+    if (val == 'hanging' || val == 'text-before-edge') return ASCENT$1;
+    if (val == 'text-after-edge' || val == 'ideographic') return -DESCENT$1;
     return 0;
   }
 
@@ -34302,7 +34317,7 @@
 
   // The icon's shape in the legacy svg-symbol format, or null for an icon that
   // renderIcon() draws itself (or that is not supported).
-  function getIconSymbol(d) {
+  function getIconSymbol$1(d) {
     var type = d && d.icon;
     var rotation = getNumber$1(d && d['icon-rotation']);
     // a curve is drawn through a feature's points (see svg-curve-symbols.mjs),
@@ -34624,7 +34639,7 @@
   // command warns about unsupported names when they are assigned instead.
   function renderIcon(d) {
     var type = d.icon || 'circle';
-    var sym = getIconSymbol(d);
+    var sym = getIconSymbol$1(d);
     if (sym) return renderComplexSymbol(sym);
     var r = getIconRadius(d, type);
     if (r > 0 === false) return empty();
@@ -36944,6 +36959,10 @@
   // it, via keepOverflow; export drops such labels instead.
   var LABEL_OVERFLOW_CLASS = 'label-overflow';
 
+  // Class of the <tspan> inside a path label's <textPath> that offsets its text
+  // (dx and dy). The label editor writes the text into it.
+  var LABEL_PATH_OFFSET_CLASS = 'label-path-offset';
+
   function featureIsPathLabel(geom, rec) {
     return !!(geom && geom.type == 'MultiPoint' && geom.coordinates &&
       geom.coordinates.length > 1 && featureHasLabel(rec));
@@ -36996,7 +37015,7 @@
     var d = getLabelPathData(knots);
     var report = opts && opts.report;
     var id = opts && opts.id;
-    var state, text, textPath, o, cls;
+    var state, text, textPath, runs, offset, o, cls;
     if (!d) return null;
     state = getLabelFitState(rec, getCurveLength(knots));
     if (state == 'overflow') {
@@ -37015,23 +37034,31 @@
       // everything after the first one
       addToReport(report, 'joined', id);
     }
-    textPath = applyRunsToSvgObject({
+    textPath = {
       tag: 'textPath',
       properties: {
         startOffset: rec['label-start-offset'] || getDefaultStartOffset(rec)
       }
-    }, joinLineRuns(splitLabelLineRuns(text)));
+    };
+    runs = joinLineRuns(splitLabelLineRuns(text));
+    // dx and dy shift the text along and across the path respectively. They go
+    // on a <tspan> holding the text: no renderer (Chrome, Firefox, Safari or
+    // resvg) applies them on a <textPath>, and x and y on a <text> are ignored
+    // once it has a <textPath> child.
+    if (rec.dx || rec.dy) {
+      offset = applyRunsToSvgObject({tag: 'tspan', properties: {class: LABEL_PATH_OFFSET_CLASS}}, runs);
+      if (rec.dx) offset.properties.dx = rec.dx;
+      if (rec.dy) offset.properties.dy = rec.dy;
+      textPath.value = '';
+      textPath.children = [offset];
+    } else {
+      applyRunsToSvgObject(textPath, runs);
+    }
     // the caller replaces this with a reference to a <defs> entry
     textPath.properties[LABEL_PATH_PROPERTY] = d;
     if (rec['label-side']) {
       textPath.properties.side = rec['label-side'];
     }
-    // dx and dy shift the text along and across the path respectively. They go
-    // on the <textPath>, not the <text>: x and y on a <text> are ignored once it
-    // has a <textPath> child, so renderLabel()'s trick of using x/y for offsets
-    // does not carry over.
-    if (rec.dx) textPath.properties.dx = rec.dx;
-    if (rec.dy) textPath.properties.dy = rec.dy;
     o = {tag: 'text', properties: {}, children: [textPath]};
     applyStyleAttributes(o, 'label', rec);
     applyLabelHalo(o, rec);
@@ -37137,6 +37164,7 @@
   var SvgLabelPaths = /*#__PURE__*/Object.freeze({
     __proto__: null,
     LABEL_OVERFLOW_CLASS: LABEL_OVERFLOW_CLASS,
+    LABEL_PATH_OFFSET_CLASS: LABEL_PATH_OFFSET_CLASS,
     LABEL_PATH_PROPERTY: LABEL_PATH_PROPERTY,
     featureIsPathLabel: featureIsPathLabel,
     getDefaultStartOffset: getDefaultStartOffset,
@@ -37749,7 +37777,7 @@
         return 'M ' + piece.points.map(fmt$1).join(' L ') + ' Z';
       }
       c = piece.center;
-      r = round$2(piece.radius);
+      r = round$3(piece.radius);
       if (piece.from) {
         return 'M ' + fmt$1(c) + ' L ' + fmt$1(piece.from) + ' A ' + r + ' ' + r +
           ' 0 0 1 ' + fmt$1(piece.to) + ' Z';
@@ -37833,7 +37861,7 @@
 
   function addSegment$1(pieces, a, b, ra, rb) {
     var n = getNormal(a, b);
-    addPolygon(pieces, [
+    addPolygon$1(pieces, [
       [a[0] + n[0] * ra, a[1] + n[1] * ra],
       [b[0] + n[0] * rb, b[1] + n[1] * rb],
       [b[0] - n[0] * rb, b[1] - n[1] * rb],
@@ -37856,7 +37884,7 @@
     p1 = [b[0] + side * n1[0] * r, b[1] + side * n1[1] * r];
     p2 = [b[0] + side * n2[0] * r, b[1] + side * n2[1] * r];
     if (Math.acos(Math.max(cos, -1)) <= ROUND_JOIN_ANGLE) {
-      addPolygon(pieces, [b, p1, p2]);
+      addPolygon$1(pieces, [b, p1, p2]);
       return;
     }
     // a round join, as two sectors meeting halfway round it, so that each is
@@ -37884,7 +37912,7 @@
       {center: center, radius: r, from: to, to: from});
   }
 
-  function addPolygon(pieces, points) {
+  function addPolygon$1(pieces, points) {
     if (getSignedArea(points) < 0) points.reverse();
     pieces.push({points: points});
   }
@@ -37921,10 +37949,10 @@
   }
 
   function fmt$1(p) {
-    return round$2(p[0]) + ' ' + round$2(p[1]);
+    return round$3(p[0]) + ' ' + round$3(p[1]);
   }
 
-  function round$2(n) {
+  function round$3(n) {
     return Math.round(n * 100) / 100;
   }
 
@@ -38326,6 +38354,7 @@
 
   // convert object properties to definitions for images and hatch fills
   function convertPropertiesToDefinitions(obj, defs) {
+    var repeatedImages = findRepeatedEmbeddedImages(obj);
     procNode(obj);
 
     function procNode(obj) {
@@ -38347,11 +38376,50 @@
       if (obj.tag == 'image') {
         if (/\.svg/.test(obj.properties.href || '')) {
           convertSvgImage(obj, defs);
+        } else if (repeatedImages.has(obj.properties.href)) {
+          convertEmbeddedImage(obj, defs);
         }
       } else if (obj.children) {
         obj.children.forEach(procNode);
       }
     }
+  }
+
+  // hrefs of data URI images that appear more than once, such as icons
+  function findRepeatedEmbeddedImages(obj) {
+    var counts = new Map();
+    var repeated = new Set();
+    (function walk(o) {
+      var href = o.tag == 'image' && o.properties ? o.properties.href : null;
+      if (href && href.indexOf('data:') === 0) {
+        counts.set(href, (counts.get(href) || 0) + 1);
+        if (counts.get(href) > 1) repeated.add(href);
+      }
+      if (o.children) o.children.forEach(walk);
+    })(obj);
+    return repeated;
+  }
+
+  // An image that is drawn many times is defined once, and each copy is a <use>
+  // of the definition
+  function convertEmbeddedImage(obj, defs) {
+    var p = obj.properties;
+    var key = [p.href, p.x, p.y, p.width, p.height].join(' ');
+    var item = utils.find(defs, function(item) {return item.imageKey === key;});
+    var props;
+    if (!item) {
+      item = {imageKey: key, id: 'image-' + sha1(key).substr(0, 12)};
+      item.svg = '<image id="' + item.id + '" x="' + (p.x || 0) + '" y="' + (p.y || 0) + '" width="' + p.width +
+        '" height="' + p.height + '" href="' + p.href + '"/>\n';
+      defs.push(item);
+    }
+    props = Object.assign({}, p, {href: '#' + item.id});
+    delete props.x;
+    delete props.y;
+    delete props.width;
+    delete props.height;
+    obj.tag = 'use';
+    obj.properties = props;
   }
 
   // Moves a label's baseline into <defs>, where it is referenced but never
@@ -38548,10 +38616,10 @@
   }
 
   function fmt(p) {
-    return round$1(p[0]) + ' ' + round$1(p[1]);
+    return round$2(p[0]) + ' ' + round$2(p[1]);
   }
 
-  function round$1(n) {
+  function round$2(n) {
     return Math.round(n * 100) / 100;
   }
 
@@ -39361,6 +39429,7 @@ ${svg}
     return Math.round(quality);
   }
 
+  // @preview {pixels, width, height} -> base64 PNG
   function encodePng(preview) {
     if (runningInBrowser() && typeof document != 'undefined') {
       return encodeWithCanvas(preview, 'image/png');
@@ -39620,6 +39689,7 @@ ${svg}
 
   var Svg = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    encodePng: encodePng,
     exportDataAttributesForSVG: exportDataAttributesForSVG,
     exportFurnitureLayerForSVG: exportFurnitureLayerForSVG,
     exportLayerForSVG: exportLayerForSVG,
@@ -45572,7 +45642,7 @@ ${css.join('\n')}
       if (i == n || i > 0 && isColStart) {
         colEnd = i == n ? undefined : i-1;
         colInfo.push({
-          name: readValue$1(headerLine, colStart, colEnd),
+          name: readValue$2(headerLine, colStart, colEnd),
           end: colEnd,
           start: colStart
         });
@@ -45592,7 +45662,7 @@ ${css.join('\n')}
     return max;
   }
 
-  function readValue$1(line, start, end) {
+  function readValue$2(line, start, end) {
     return line.substring(start, end).trim();
   }
 
@@ -45600,7 +45670,7 @@ ${css.join('\n')}
     var obj = {}, field;
     for (var i=0; i<fields.length; i++) {
       field = fields[i];
-      obj[field.name] = readValue$1(str, field.start, field.end);
+      obj[field.name] = readValue$2(str, field.start, field.end);
     }
     return obj;
   }
@@ -49259,7 +49329,7 @@ ${css.join('\n')}
 
   var writerPromise = null;
   var zstdPromise = null;
-  var dynamicImportModule$2 = Function('id', 'return import(id)');
+  var dynamicImportModule$3 = Function('id', 'return import(id)');
 
   async function exportGeoParquet(dataset, opts, filenameOverride) {
     var writer = await loadGeoParquetWriter();
@@ -49723,7 +49793,7 @@ ${css.join('\n')}
       return mod;
     }
     if (!writerPromise) {
-      writerPromise = dynamicImportModule$2('hyparquet-writer');
+      writerPromise = dynamicImportModule$3('hyparquet-writer');
     }
     var nodeMod = await writerPromise;
     return nodeMod.default && !isGeoParquetWriter(nodeMod) ? nodeMod.default : nodeMod;
@@ -49792,7 +49862,7 @@ ${css.join('\n')}
       mod = require$1('@bokuweb/zstd-wasm');
     } else {
       if (!zstdPromise) {
-        zstdPromise = dynamicImportModule$2('@bokuweb/zstd-wasm');
+        zstdPromise = dynamicImportModule$3('@bokuweb/zstd-wasm');
       }
       mod = await zstdPromise;
     }
@@ -50475,10 +50545,10 @@ ${css.join('\n')}
   // number of degrees comes back as 96.00000000000001 without this. Nine decimal
   // places is a fraction of a millimeter on the ground.
   function degrees(rad) {
-    return round(rad * R2D$1, 9);
+    return round$1(rad * R2D$1, 9);
   }
 
-  function round(val, digits) {
+  function round$1(val, digits) {
     var k = Math.pow(10, digits);
     return Math.round(val * k) / k;
   }
@@ -50506,7 +50576,7 @@ ${css.join('\n')}
       keys.GeogEllipsoidGeoKey = USER_DEFINED;
     }
     if (crs.es > 0) {
-      keys.GeogInvFlatteningGeoKey = round(1 / (1 - Math.sqrt(1 - crs.es)), 9);
+      keys.GeogInvFlatteningGeoKey = round$1(1 / (1 - Math.sqrt(1 - crs.es)), 9);
     } else {
       keys.GeogSemiMinorAxisGeoKey = crs.a; // a sphere
     }
@@ -54690,6 +54760,68 @@ ${css.join('\n')}
       })
       ;
 
+    parser.command('fetch')
+      .describe('download elevation, imagery, basemap tiles or Overture data for the area of a map frame')
+      .option('source', {
+        DEFAULT: true,
+        describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), URL template of a tile service, URL or path of a PMTiles archive of vector tiles, or URL of a MapLibre style; "sources" lists the sources'
+      })
+      .option('layers', {
+        describe: '(vector) data to fetch (required for overture): boundaries, buildings, earth, landcover, landuse, places, pois, roads, water, or the layer names of the source (e.g. Overture types like division_area)',
+        type: 'strings'
+      })
+      .option('fields', {
+        describe: '(overture) fields=all keeps all of Overture\'s attributes, instead of a few common ones; nested values become JSON strings'
+      })
+      .option('style', {
+        describe: '(vector) style of a basemap. protomaps: light (default), dark, white, black, grayscale; openfreemap: liberty (default), bright, positron, dark, fiord; none: unstyled layers'
+      })
+      .option('lang', {
+        describe: '(protomaps, overture) language of names, as a code like en, fr or ja (protomaps default: en; overture default: the local name)'
+      })
+      .option('latin-labels', {
+        describe: '(protomaps, openfreemap) label places with their Latin-script name only, instead of adding the local name in another script',
+        type: 'flag'
+      })
+      .option('allow-overlaps', {
+        describe: '(vector) keep labels that overlap other labels or the edge of the map',
+        type: 'flag'
+      })
+      .option('year', {
+        describe: 'year of imagery (blackmarble: 2012, 2016; eox: 2016, 2018-2025; naip: 2010-; sentinel2: 2016-; landsat: 1982-; default is the latest, or last year)',
+        type: 'integer'
+      })
+      .option('encoding', {
+        describe: 'how tile images encode their data: terrarium or mapbox (elevation), rgb (imagery), or bsq (float32 elevation from an ArcGIS exportImage URL with format=bsq&pixelType=F32&size=256,256)'
+      })
+      .option('scheme', {
+        describe: 'tile numbering scheme: xyz (default) or tms'
+      })
+      .option('zoom', {
+        describe: 'tile zoom level (default matches the resolution of the output)',
+        type: 'integer'
+      })
+      .option('raster-res', {
+        describe: 'raster pixels per frame pixel (default is 2)',
+        type: 'number'
+      })
+      .option('bleed', {
+        describe: 'extra area around the frame, in frame pixels (default is 10)',
+        type: 'number'
+      })
+      .option('bbox', {
+        describe: 'area to fetch (xmin,ymin,xmax,ymax), instead of the frame',
+        type: 'bbox'
+      })
+      .option('max-tiles', {
+        describe: 'maximum number of tiles to download (default is 500, or 200 for vector tiles)',
+        type: 'integer'
+      })
+      .option('name', {
+        describe: 'name of the new layer (default is the source name, or for a URL, elevation or imagery); vector tiles make a layer for each style layer'
+      })
+      .option('target', targetOpt);
+
     parser.section('Layer commands');
 
     parser.command('add-layer')
@@ -56743,7 +56875,7 @@ ${css.join('\n')}
       })
       .option('target', targetOpt);
 
-    parser.section('Raster commands (also -join, -proj, -clip, -erase)');
+    parser.section('Raster commands (also -fetch, -join, -proj, -clip, -erase)');
 
     var rasterOpacityOpt = {
       describe: 'opacity of the result, 0-1 (default is 1)',
@@ -56877,47 +57009,6 @@ ${css.join('\n')}
       .option('name', nameOpt)
       .option('target', targetOpt)
       .option('no-replace', noReplaceOpt);
-
-    parser.command('fetch')
-      .describe('download elevation or imagery tiles for the area of a map frame')
-      .option('source', {
-        DEFAULT: true,
-        describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox) or URL template of a tile service; "sources" lists the sources'
-      })
-      .option('year', {
-        describe: 'year of imagery (blackmarble: 2012, 2016; eox: 2016, 2018-2025; naip: 2010-; sentinel2: 2016-; landsat: 1982-; default is the latest, or last year)',
-        type: 'integer'
-      })
-      .option('encoding', {
-        describe: 'how tile images encode their data: terrarium or mapbox (elevation), rgb (imagery), or bsq (float32 elevation from an ArcGIS exportImage URL with format=bsq&pixelType=F32&size=256,256)'
-      })
-      .option('scheme', {
-        describe: 'tile numbering scheme: xyz (default) or tms'
-      })
-      .option('zoom', {
-        describe: 'tile zoom level (default matches the resolution of the output)',
-        type: 'integer'
-      })
-      .option('raster-res', {
-        describe: 'raster pixels per frame pixel (default is 2)',
-        type: 'number'
-      })
-      .option('bleed', {
-        describe: 'extra area around the frame, in frame pixels (default is 10)',
-        type: 'number'
-      })
-      .option('bbox', {
-        describe: 'area to fetch (xmin,ymin,xmax,ymax), instead of the frame',
-        type: 'bbox'
-      })
-      .option('max-tiles', {
-        describe: 'maximum number of tiles to download (default is 500)',
-        type: 'integer'
-      })
-      .option('name', {
-        describe: 'name of the new layer (default is the source name, or for a URL, elevation or imagery)'
-      })
-      .option('target', targetOpt);
 
     parser.command('hillshade')
       .describe('convert an elevation raster to shaded relief')
@@ -59492,7 +59583,7 @@ ${css.join('\n')}
     var reader = isArrayLike(arg) ? new BufferReader(arg) : arg;
     var src = ByteReader(reader, 0);
     skipWS(src);
-    var val = readValue(src);
+    var val = readValue$1(src);
     skipWS(src);
     if (src.peek() != EOF) {
       unexpectedCharAt(src.peek(), src.getIndex());
@@ -59634,14 +59725,14 @@ ${css.join('\n')}
     }
     // Fall back to general-purpose value reader
     src.setIndex(i);
-    return readValue(src);
+    return readValue$1(src);
   }
 
   function extendArray(src, arr) {
     skipWS(src);
     do {
       src.refresh(); // make make sure long arrays of numbers don't overflow
-      arr.push(readValue(src));
+      arr.push(readValue$1(src));
     } while(scanForAorB(src, COMMA, RBRACK) == COMMA);
     return arr;
   }
@@ -59675,7 +59766,7 @@ ${css.join('\n')}
   }
 
   // Assumes next char is the first char of a data object (not WS "," ":" "}" "]" etc)
-  function readValue(src) {
+  function readValue$1(src) {
     var c = src.peek();
     var val;
     if (isFirstNumChar(c)) val = readNumber(src);
@@ -59733,7 +59824,7 @@ ${css.join('\n')}
       } else if (key == 'type' && src.peek() == DQUOTE) {
         o[key] = readKeywordString(src); // use caching with GeoJSON "type" params
       } else {
-        o[key] = readValue(src);
+        o[key] = readValue$1(src);
       }
       c = scanForAorB(src, COMMA, RBRACE);
     }
@@ -60839,7 +60930,7 @@ ${css.join('\n')}
 
   var hyparquetPromise = null;
   var compressorsPromise = null;
-  var dynamicImportModule$1 = Function('id', 'return import(id)');
+  var dynamicImportModule$2 = Function('id', 'return import(id)');
   var mproj = null;
 
   async function importGeoParquet(input, optsArg) {
@@ -60886,7 +60977,7 @@ ${css.join('\n')}
       return mod;
     }
     if (!hyparquetPromise) {
-      hyparquetPromise = dynamicImportModule$1('hyparquet');
+      hyparquetPromise = dynamicImportModule$2('hyparquet');
     }
     var nodeMod = await hyparquetPromise;
     return nodeMod.default && !nodeMod.parquetReadObjects ? nodeMod.default : nodeMod;
@@ -60897,7 +60988,7 @@ ${css.join('\n')}
       return getHyparquetCompressors(require$1('hyparquet-compressors'));
     }
     if (!compressorsPromise) {
-      compressorsPromise = dynamicImportModule$1('hyparquet-compressors');
+      compressorsPromise = dynamicImportModule$2('hyparquet-compressors');
     }
     return getHyparquetCompressors(await compressorsPromise);
   }
@@ -66620,7 +66711,7 @@ ${css.join('\n')}
   var EXTRA_SAMPLE_UNASSOCIATED_ALPHA = 2;
   var geotiffPromise = null;
   var geoKeysToProj4Promise = null;
-  var dynamicImportModule = Function('id', 'return import(id)');
+  var dynamicImportModule$1 = Function('id', 'return import(id)');
 
   // aux: contents of the file's .aux.xml sidecar, if it has one
   // world: contents of the file's world file (e.g. .tfw), if it has one
@@ -66699,7 +66790,7 @@ ${css.join('\n')}
       }
     } else {
       if (!geotiffPromise) {
-        geotiffPromise = dynamicImportModule('geotiff');
+        geotiffPromise = dynamicImportModule$1('geotiff');
       }
       mod = await geotiffPromise;
       mod = mod.default && !mod.fromArrayBuffer ? mod.default : mod;
@@ -66714,7 +66805,7 @@ ${css.join('\n')}
       return require$1('geotiff-geokeys-to-proj4');
     }
     if (!geoKeysToProj4Promise) {
-      geoKeysToProj4Promise = dynamicImportModule('geotiff-geokeys-to-proj4');
+      geoKeysToProj4Promise = dynamicImportModule$1('geotiff-geokeys-to-proj4');
     }
     mod = await geoKeysToProj4Promise;
     return mod.default || mod;
@@ -67711,7 +67802,7 @@ ${css.join('\n')}
     var world = parseWorldFile(input.world && input.world.content);
     var sourceId = getFileBase(imageInput.filename || imageType);
     var decoded, transform, bbox, raster, dataset;
-    decoded = await decodeImage(imageInput, imageType, opts);
+    decoded = await decodeImage$1(imageInput, imageType, opts);
     if (decoded.width != decoded.sourceWidth || decoded.height != decoded.sourceHeight) {
       showResampledImageMessage(decoded, opts);
     }
@@ -67785,7 +67876,7 @@ ${css.join('\n')}
     return opts.interpretation || 'image';
   }
 
-  async function decodeImage(input, imageType, opts) {
+  async function decodeImage$1(input, imageType, opts) {
     if (runningInBrowser()) {
       return decodeImageInBrowser$1(input.content, imageType, opts);
     }
@@ -68639,7 +68730,7 @@ ${css.join('\n')}
       return {
         id: i,
         coords: coords,
-        area: Math.abs(getRingArea$1(coords)),
+        area: Math.abs(getRingArea$2(coords)),
         containers: [],
         depth: 0,
         parent: null
@@ -68921,7 +69012,7 @@ ${css.join('\n')}
     return ring[0];
   }
 
-  function getRingArea$1(ring) {
+  function getRingArea$2(ring) {
     var area = 0;
     for (var i = 0, n = ring.length - 1; i < n; i++) {
       area += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
@@ -71638,7 +71729,7 @@ ${css.join('\n')}
     return coords;
   }
 
-  cmd.addLabel = addLabel;
+  cmd.addLabel = addLabel$1;
 
   // Adds a map label to a point layer. One coordinate pair makes an anchored
   // label; several make a path-aligned label whose points are the knots its
@@ -71655,7 +71746,7 @@ ${css.join('\n')}
     text: true
   };
 
-  function addLabel(targetLayers, targetDataset, opts) {
+  function addLabel$1(targetLayers, targetDataset, opts) {
     var targetLyr, coords, feature, dataset, outputLyr, merged;
     if (targetLayers.length > 1) {
       stop$1('Command expects a single target layer');
@@ -72407,7 +72498,7 @@ ${css.join('\n')}
 
   cmd.addLayer = addLayer;
 
-  var GEOMETRY_TYPES = ['point', 'polygon', 'polyline'];
+  var GEOMETRY_TYPES$1 = ['point', 'polygon', 'polyline'];
 
   // Creates an empty layer, for features that are about to be added to it: by the
   // GUI's drawing and label tools, or by -add-shape and -add-label in a script.
@@ -72427,11 +72518,11 @@ ${css.join('\n')}
     var type = opts.geometry_type;
     var dataset;
     if (!type) {
-      stop$1('Missing required geometry-type parameter:', GEOMETRY_TYPES.join('|'));
+      stop$1('Missing required geometry-type parameter:', GEOMETRY_TYPES$1.join('|'));
     }
-    if (!GEOMETRY_TYPES.includes(type)) {
+    if (!GEOMETRY_TYPES$1.includes(type)) {
       stop$1('Unsupported geometry type:', type + '.', 'Expected',
-        GEOMETRY_TYPES.join('|'));
+        GEOMETRY_TYPES$1.join('|'));
     }
     dataset = {
       layers: [{
@@ -73022,7 +73113,7 @@ ${css.join('\n')}
   function getSymbolBox(d, cache) {
     var sym = d['svg-symbol'];
     if (sym) return getComplexSymbolBox(sym, cache);
-    if (featureHasIcon(d)) return getIconBox(d);
+    if (featureHasIcon(d)) return getIconBox$1(d);
     if (d.r > 0) return getSquareBox(+d.r + getStrokeOutset(d), 0, 0);
     return null;
   }
@@ -73030,13 +73121,13 @@ ${css.join('\n')}
   // The radius of the smallest circle centered on the point that covers an
   // icon, from its box -- which for a star or a polygon is a little generous.
   function getIconBoundingRadius(d) {
-    var box = getIconBox(d);
+    var box = getIconBox$1(d);
     return box ? Math.max(-box[0], -box[1], box[2], box[3]) : 0;
   }
 
-  function getIconBox(d) {
+  function getIconBox$1(d) {
     var type = d.icon || 'circle';
-    var sym = getIconSymbol(d);
+    var sym = getIconSymbol$1(d);
     var r, sw;
     if (sym) return getSymbolPartBox(sym, 0, 0);
     r = getIconRadius(d, type);
@@ -73392,11 +73483,11 @@ ${css.join('\n')}
     var found = names.filter(function(name) { return name in opts; });
     if (found.length > 0) {
       stop$1('Option' + utils.pluralSuffix(found.length) + ' only used',
-        modeLabel + ':', found.map(formatOptionName).join(', '));
+        modeLabel + ':', found.map(formatOptionName$1).join(', '));
     }
   }
 
-  function formatOptionName(name) {
+  function formatOptionName$1(name) {
     return name == 'no_replace' ? '+' : name.replace(/_/g, '-');
   }
 
@@ -79472,7 +79563,7 @@ ${css.join('\n')}
       var points = getProjectedRingPoints(path, bufArcs, spherical);
       var scale = getLocalBufferDistance(points[0], 1, spherical);
       var projDist = distance * scale; // nominal buffer distance in projected units
-      if (getRingArea(points) < (0.01 * projDist) * (0.01 * projDist)) {
+      if (getRingArea$1(points) < (0.01 * projDist) * (0.01 * projDist)) {
         // degenerate sliver ring (either sign): always an artifact
         return false;
       }
@@ -79703,7 +79794,7 @@ ${css.join('\n')}
   // inward by roughly half the ring's local thickness and verifying them
   // with a point-in-ring test.
   function getHoleInteriorProbes(points) {
-    var area = getRingArea(points);
+    var area = getRingArea$1(points);
     var perim = getRingPerimeter(points);
     var nudge = perim > 0 ? area / perim : 0;
     var probes = [];
@@ -79748,7 +79839,7 @@ ${css.join('\n')}
     return points;
   }
 
-  function getRingArea(points) {
+  function getRingArea$1(points) {
     var sum = 0;
     for (var i = 0, j = points.length - 1; i < points.length; j = i++) {
       sum += (points[j][0] + points[i][0]) * (points[j][1] - points[i][1]);
@@ -83012,19 +83103,21 @@ ${css.join('\n')}
     });
     profileEnd('cp.clipShapes');
 
-    markPathsAsUsed(clippedShapes, routeFlags);
-
-    profileStart('cp.findUndividedClip');
-    var undividedClipShapes = findUndividedClipShapes(clipShapes);
-    profileEnd('cp.findUndividedClip');
+    profileStart('cp.findVisibleClip');
+    var visibleClipShapes = findVisibleClipShapes(clipShapes);
+    profileEnd('cp.findVisibleClip');
 
     closeArcRoutes(clipShapes, arcs, routeFlags, true, true);
     profileStart('cp.PathIndex#2');
-    index = new PathIndex(undividedClipShapes, arcs);
+    index = new PathIndex(visibleClipShapes, arcs);
     profileEnd('cp.PathIndex#2');
     profileStart('cp.findInteriorPaths');
+    // Add isolated interior clip rings that weren't handled by route tracing.
+    // Track arcs per target: a polygon enclosing a clip box gets the box
+    // even if another polygon crosses its edge.
+    var arcStamps = new Uint32Array(arcs.size());
     targetShapes.forEach(function(shape, shapeId) {
-      var paths = shape ? findInteriorPaths(shape, type, index) : null;
+      var paths = shape ? findInteriorPaths(shape, type, index, clippedShapes[shapeId], shapeId + 1) : null;
       if (paths) {
         clippedShapes[shapeId] = (clippedShapes[shapeId] || []).concat(paths);
       }
@@ -83139,37 +83232,21 @@ ${css.join('\n')}
     }
 
 
-    // Filter a collection of shapes to exclude paths that incorporate parts of
-    // clip/erase polygons and paths that are hidden (e.g. internal boundaries)
-    function findUndividedClipShapes(clipShapes) {
+    // Filter a collection of shapes to exclude paths that are hidden (e.g.
+    // internal boundaries)
+    function findVisibleClipShapes(clipShapes) {
       return clipShapes.map(function(shape) {
         var usableParts = [];
         forEachShapePart(shape, function(ids) {
-          var pathIsClean = true,
-              pathIsVisible = false;
           for (var i=0; i<ids.length; i++) {
-            // check if arc was used in fw or rev direction
-            if (!arcIsUnused(ids[i], routeFlags)) {
-              pathIsClean = false;
+            if (arcIsVisible(ids[i], clipFlags)) {
+              usableParts.push(ids);
               break;
             }
-            // check if clip arc is visible
-            if (!pathIsVisible && arcIsVisible(ids[i], clipFlags)) {
-              pathIsVisible = true;
-            }
           }
-          if (pathIsClean && pathIsVisible) usableParts.push(ids);
         });
         return usableParts.length > 0 ? usableParts : null;
       });
-    }
-
-
-    function arcIsUnused(id, flags) {
-      var abs = absArcId(id),
-          flag = flags[abs];
-          return (flag & 0x88) === 0;
-          // return id < 0 ? (flag & 0x80) === 0 : (flag & 0x8) === 0;
     }
 
     function arcIsVisible(id, flags) {
@@ -83177,14 +83254,24 @@ ${css.join('\n')}
       return (flag & 0x11) > 0;
     }
 
-    // search for indexed clipping paths contained in a shape
-    // dissolve them if needed
-    function findInteriorPaths(shape, type, index) {
+    // Search for indexed clipping paths contained in a shape; dissolve them if needed.
+    // @clippedShape the shape's clipped rings (or null)
+    // @stamp a number that is unique to the shape
+    function findInteriorPaths(shape, type, index, clippedShape, stamp) {
       var enclosedPaths = index.findPathsInsideShape(shape),
           dissolvedPaths = [];
       if (!enclosedPaths) return null;
-      // ...
-      if (type == 'erase') enclosedPaths.forEach(reversePath);
+      // Route tracing handles shared boundaries, even when it leaves no output
+      // (e.g. adjacent triangles with identical bounds). A midpoint on such an
+      // arc can make the enclosure test return a false positive.
+      stampArcs(shape, stamp);
+      if (clippedShape) stampArcs(clippedShape, stamp);
+      enclosedPaths = enclosedPaths.filter(function(ids) {
+        return !ids.some(function(id) { return arcStamps[absArcId(id)] == stamp; });
+      });
+      if (enclosedPaths.length === 0) return null;
+      // Multiple targets can use the same indexed ring.
+      if (type == 'erase') enclosedPaths = enclosedPaths.map(ids => reversePath(ids.slice()));
       if (enclosedPaths.length <= 1) {
         dissolvedPaths = enclosedPaths; // no need to dissolve single-part paths
       } else {
@@ -83201,6 +83288,14 @@ ${css.join('\n')}
       }
 
       return dissolvedPaths.length > 0 ? dissolvedPaths : null;
+    }
+
+    function stampArcs(paths, stamp) {
+      for (var i=0; i<paths.length; i++) {
+        for (var j=0; j<paths[i].length; j++) {
+          arcStamps[absArcId(paths[i][j])] = stamp;
+        }
+      }
     }
   } // end clipPolygons()
 
@@ -102197,6 +102292,130 @@ ${css.join('\n')}
     summarizeScenes: summarizeScenes
   });
 
+  // Names for the layers= option of -fetch. The shared names are the layers of
+  // the Protomaps basemap; they also select the matching data from Overture and
+  // from tiles in the OpenMapTiles schema (OpenFreeMap). Other names are the
+  // native names of each source: Overture's feature types, or the layers of
+  // other vector tiles.
+
+  var SHARED_LAYER_NAMES = ['boundaries', 'buildings', 'earth', 'landcover', 'landuse', 'places',
+    'pois', 'roads', 'water'];
+
+  // Overture feature types, by theme
+  var OVERTURE_TYPES = {
+    address: 'addresses',
+    bathymetry: 'base',
+    infrastructure: 'base',
+    land: 'base',
+    land_cover: 'base',
+    land_use: 'base',
+    water: 'base',
+    building: 'buildings',
+    building_part: 'buildings',
+    division: 'divisions',
+    division_area: 'divisions',
+    division_boundary: 'divisions',
+    place: 'places',
+    connector: 'transportation',
+    segment: 'transportation'
+  };
+
+  // The data that each shared name selects, by schema. Overture's "places"
+  // theme is points of interest; its populated places are divisions.
+  var SCHEMAS = {
+    overture: {
+      boundaries: ['division_boundary'],
+      buildings: ['building'],
+      earth: ['land'],
+      landcover: ['land_cover'],
+      landuse: ['land_use'],
+      places: ['division'],
+      pois: ['place'],
+      roads: ['segment'],
+      water: ['water']
+    },
+    openmaptiles: {
+      boundaries: ['boundary'],
+      buildings: ['building'],
+      // OpenMapTiles has no land polygons: maps draw land as the background
+      earth: [],
+      landcover: ['landcover'],
+      landuse: ['landuse', 'park'],
+      places: ['place'],
+      pois: ['poi'],
+      roads: ['transportation', 'transportation_name'],
+      water: ['water', 'waterway', 'water_name']
+    }
+  };
+
+  // @names value of layers= (array of strings)
+  // Returns [{name, type, theme}] for each Overture type to fetch; layers are
+  // named after the requested names
+  function resolveOvertureLayers(names) {
+    if (!names || names.length === 0) {
+      stop$1('Use layers= to choose the Overture data to fetch.', getOvertureNamesHelp());
+    }
+    return uniq(names).map(function(name) {
+      var type = SCHEMAS.overture[name] ? SCHEMAS.overture[name][0] : name;
+      if (!OVERTURE_TYPES[type]) {
+        stop$1('Unknown Overture layer:', name + '.', getOvertureNamesHelp());
+      }
+      return {name: name, type: type, theme: OVERTURE_TYPES[type]};
+    }).filter(function(layer, i, arr) {
+      // e.g. layers=roads,segment
+      return arr.findIndex(function(o) { return o.type == layer.type; }) == i;
+    });
+  }
+
+  function getOvertureNamesHelp() {
+    return 'Available layers: ' + SHARED_LAYER_NAMES.join(', ') + ', or Overture types: ' +
+      Object.keys(OVERTURE_TYPES).join(', ');
+  }
+
+  // The tile layers to keep, or null to keep them all
+  // @names value of layers=, or null
+  // @schema 'protomaps', 'openmaptiles' or null for tiles of an unknown schema,
+  //   whose layers are only selected by their own names
+  // Returns {tileLayers, requested}: tileLayers are the names of the tile layers
+  //   to keep; requested is [{name, tileLayers}] for each name in layers=
+  function getTileLayerFilter(names, schema) {
+    var filter = {tileLayers: [], requested: []};
+    if (!names || names.length === 0) return null;
+    uniq(names).forEach(function(name) {
+      var mapped = SCHEMAS[schema] && SCHEMAS[schema][name] || [name];
+      if (mapped.length === 0) {
+        stop$1('These tiles have no', name, 'layer (the ' + schema + ' schema has no such data)');
+      }
+      filter.requested.push({name: name, tileLayers: mapped});
+      mapped.forEach(function(tileLayer) {
+        if (!filter.tileLayers.includes(tileLayer)) filter.tileLayers.push(tileLayer);
+      });
+    });
+    return filter;
+  }
+
+  // Stops if the tiles have none of the requested layers, and reports the
+  // requested layers that are missing
+  // @found names of the layers in the fetched tiles
+  function checkTileLayers(filter, found) {
+    var missing = filter.requested.filter(function(o) {
+      return !o.tileLayers.some(function(name) { return found.includes(name); });
+    });
+    if (missing.length == filter.requested.length) {
+      stop$1('None of the requested layers were found in these tiles.', found.length > 0 ?
+        'Layers in the tiles: ' + found.join(', ') : '');
+    }
+    missing.forEach(function(o) {
+      message('No ' + o.name + ' features were found in this area');
+    });
+  }
+
+  function uniq(arr) {
+    return arr.filter(function(name, i) {
+      return arr.indexOf(name) == i;
+    });
+  }
+
   // Source presets for -fetch. A preset is a named bundle of adapter options;
   // options given on the command line override the preset's. A preset with
   // several editions lists them in "years", each with the settings that differ
@@ -102212,6 +102431,12 @@ ${css.join('\n')}
   var PC_ELEVATION_TILES = 'assets=data&algorithm=terrarium&resampling=bilinear&reproject=bilinear&format=png';
   var LANDSAT_TILES = 'assets=red&assets=green&assets=blue&nodata=0&format=png&color_formula=' +
     encodeURIComponent('gamma RGB 2.7, saturation 1.5, sigmoidal RGB 15 0.55');
+
+  // Styles of the Protomaps basemap (flavors in @protomaps/basemaps)
+  var PROTOMAPS_STYLES = ['light', 'dark', 'white', 'black', 'grayscale'];
+  // The sprite of each style is here, named after the style
+  var PROTOMAPS_SPRITE_URL = 'https://protomaps.github.io/basemaps-assets/sprites/v4/';
+  var OPENFREEMAP_STYLES = ['liberty', 'bright', 'positron', 'dark', 'fiord'];
 
   var PRESETS = {
     tilezen: {
@@ -102432,6 +102657,45 @@ ${css.join('\n')}
       info: 'https://cloudless.eox.at/documentation/license',
       default_year: 2025,
       years: getEoxYears([2016, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025])
+    },
+    protomaps: {
+      description: 'Protomaps basemap: styled OpenStreetMap layers',
+      title: 'Protomaps basemap',
+      coverage: 'World',
+      resolution: 'OpenStreetMap, updated weekly',
+      terms: 'attribution required (ODbL)',
+      adapter: 'pmtiles',
+      // layer names for layers= (see mapshaper-fetch-layers.mjs)
+      schema: 'protomaps',
+      // Mapshaper's copy of a recent Protomaps daily build (Protomaps asks apps
+      // not to read its builds directly); latest.json names the current file
+      url: 'https://tiles.mapshaper.org/protomaps/latest.json',
+      attribution: '© OpenStreetMap contributors',
+      license: 'Open Database License (ODbL)',
+      info: 'https://www.openstreetmap.org/copyright'
+    },
+    openfreemap: {
+      description: 'OpenFreeMap: styled OpenStreetMap layers (OpenMapTiles schema)',
+      title: 'OpenFreeMap',
+      coverage: 'World',
+      resolution: 'OpenStreetMap, updated weekly',
+      terms: 'attribution required (ODbL)',
+      adapter: 'style',
+      schema: 'openmaptiles',
+      styles: OPENFREEMAP_STYLES,
+      style_url: 'https://tiles.openfreemap.org/styles/{style}',
+      attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+      license: 'Open Database License (ODbL)',
+      info: 'https://openfreemap.org/'
+    },
+    overture: {
+      description: 'Overture Maps: unstyled GeoParquet data of the latest release, chosen with layers=',
+      title: 'Overture Maps',
+      coverage: 'World',
+      resolution: 'OpenStreetMap and other sources, updated monthly',
+      terms: 'attribution required (mostly ODbL)',
+      // attribution depends on the layers (see mapshaper-overture.mjs)
+      adapter: 'overture'
     }
   };
 
@@ -102510,18 +102774,29 @@ ${css.join('\n')}
   function getFetchSourceList() {
     var names = getFetchPresetNames();
     var lines = [];
-    [['ELEVATION', false], ['IMAGERY', true]].forEach(function(group, i) {
+    [['ELEVATION', 'elevation'], ['IMAGERY', 'imagery'], ['VECTOR', 'vector']].forEach(function(group, i) {
       if (i > 0) lines.push('');
       lines.push(group[0]);
       names.forEach(function(name) {
         var preset = PRESETS[name];
-        if ((preset.encoding == 'rgb') != group[1]) return;
+        if (getPresetKind(preset) != group[1]) return;
         lines.push([name, preset.description || preset.title]);
         lines.push(['', getPresetDetails(preset).join('; ')]);
       });
     });
-    lines.push('', 'Use -fetch <name>, or a URL template with {z}, {x} and {y}');
+    lines.push('', 'Use -fetch <name>, a URL template with {z}, {x} and {y}, the URL or path of a .pmtiles file,',
+      'or the URL of a MapLibre style');
     return lines;
+  }
+
+  function getPresetKind(preset) {
+    return isVectorSource(preset) ? 'vector' : preset.encoding == 'rgb' ? 'imagery' : 'elevation';
+  }
+
+  // Vector tiles (a PMTiles archive, or the source of a MapLibre style), or
+  // Overture's GeoParquet files
+  function isVectorSource(source) {
+    return source.adapter == 'pmtiles' || source.adapter == 'style' || source.adapter == 'overture';
   }
 
   function formatFetchSourceList(lines) {
@@ -102545,6 +102820,13 @@ ${css.join('\n')}
     }
     if (preset.min_zoom > 0) {
       details.push('zoom ' + preset.min_zoom + ' and up');
+    }
+    if (preset.adapter == 'overture') {
+      details.push('layers= ' + SHARED_LAYER_NAMES.join(', ') + ' or an Overture type');
+    } else if (preset.adapter == 'pmtiles') {
+      details.push('style= ' + PROTOMAPS_STYLES.concat('none').join(', ') + ' (default: light)');
+    } else if (preset.styles) {
+      details.push('style= ' + preset.styles.concat('none').join(', ') + ' (default: ' + preset.styles[0] + ')');
     }
     details.push(preset.terms);
     return details;
@@ -102570,9 +102852,14 @@ ${css.join('\n')}
     var preset, source, id;
     if (!name) {
       stop$1('Missing a source. Use a preset name (' + getFetchPresetNames().join(', ') +
-        ') or a tile URL containing {z}, {x} and {y} (or {bbox-epsg-3857}). Run -fetch sources for a list');
+        '), a tile URL containing {z}, {x} and {y} (or {bbox-epsg-3857}), or the URL of a MapLibre style.' +
+        ' Run -fetch sources for a list');
     }
-    if (looksLikeUrl(name)) {
+    if (isPMTilesPath(name)) {
+      source = {id: 'custom', adapter: 'pmtiles', url: String(name)};
+    } else if (isStylePath(name)) {
+      source = {id: 'custom', adapter: 'style', url: String(name)};
+    } else if (looksLikeUrl(name)) {
       source = Object.assign({id: 'custom'}, CUSTOM_DEFAULTS, {url: name});
     } else {
       id = String(name).toLowerCase();
@@ -102583,6 +102870,12 @@ ${css.join('\n')}
       }
       source = Object.assign({id: id}, preset.adapter == 'planetary-computer' ? PLANETARY_COMPUTER_DEFAULTS : null, preset);
     }
+    if (isVectorSource(source)) {
+      return resolveVectorSource(source, opts);
+    }
+    ['style', 'lang', 'layers', 'fields', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
+      if (opts[name]) stop$1(formatOptionName(name) + ' is only available for vector data');
+    });
     if (source.adapter == 'planetary-computer') {
       source = applyPlanetaryComputerYear(source, opts.year);
     } else if (source.years) {
@@ -102602,6 +102895,53 @@ ${css.join('\n')}
     if (source.adapter != 'planetary-computer' && !usesBBoxToken(source.url) &&
         (!/\{z\}/.test(source.url) || !/\{x\}/.test(source.url) || !/\{y\}/.test(source.url))) {
       stop$1('A tile URL must contain {z}, {x} and {y}, or {bbox-epsg-3857}');
+    }
+    return source;
+  }
+
+  // Layers of vector tiles are named after their contents, so there is no
+  // layer_name
+  function resolveVectorSource(source, opts) {
+    ['year', 'encoding', 'scheme', 'raster_res', 'name'].forEach(function(name) {
+      if (opts[name]) stop$1(name.replace('_', '-') + '= is not available for vector data');
+    });
+    if (source.adapter == 'overture') {
+      ['style', 'zoom', 'max_tiles', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
+        if (opts[name]) stop$1(formatOptionName(name) + ' is not available for Overture data, which is unstyled');
+      });
+      return source;
+    }
+    if (opts.fields) {
+      stop$1('fields= is only available for Overture data');
+    }
+    return source.adapter == 'style' ? resolveStyleSource(source, opts) : source;
+  }
+
+  // max_tiles -> max-tiles=; allow_overlaps -> allow-overlaps (a flag)
+  function formatOptionName(name) {
+    var flag = name == 'allow_overlaps' || name == 'latin_labels';
+    return name.replace('_', '-') + (flag ? '' : '=');
+  }
+
+  // A style preset lists its styles; style=none gives the unstyled layers of
+  // a style's tiles
+  function resolveStyleSource(source, opts) {
+    var name = opts.style ? String(opts.style).toLowerCase() : null;
+    if (opts.lang) {
+      stop$1('lang= is only available for the Protomaps basemap and Overture data');
+    }
+    if (source.styles) {
+      name = name || source.styles[0];
+      if (name != 'none' && !source.styles.includes(name)) {
+        stop$1('Unknown style:', opts.style + '.', 'Available styles:', source.styles.concat('none').join(', '));
+      }
+      source = Object.assign({}, source, {url: source.style_url.replace('{style}', name == 'none' ? source.styles[0] : name)});
+    } else if (name && name != 'none') {
+      stop$1('style= is not available for a style URL (except style=none)');
+    }
+    source.unstyled = name == 'none';
+    if (source.unstyled && opts.latin_labels) {
+      stop$1('latin-labels requires a style');
     }
     return source;
   }
@@ -102644,12 +102984,30 @@ ${css.join('\n')}
     return /^https?:\/\//i.test(String(str));
   }
 
+  // A MapLibre style: a URL that isn't a tile URL template, or a local .json file
+  function isStylePath(str) {
+    str = String(str);
+    if (looksLikeUrl(str)) return !/\{(z|x|y|bbox-epsg-3857)\}/.test(str);
+    return /\.json$/i.test(str);
+  }
+
+  // A PMTiles archive: a URL or a local file (query strings are allowed, e.g.
+  // for signed URLs)
+  function isPMTilesPath(str) {
+    return /\.pmtiles(\?.*)?$/i.test(String(str));
+  }
+
   var FetchSources = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    PROTOMAPS_SPRITE_URL: PROTOMAPS_SPRITE_URL,
+    PROTOMAPS_STYLES: PROTOMAPS_STYLES,
     findRestrictedTilezenSources: findRestrictedTilezenSources,
     formatFetchSourceList: formatFetchSourceList,
     getFetchPresetNames: getFetchPresetNames,
     getFetchSourceList: getFetchSourceList,
+    isPMTilesPath: isPMTilesPath,
+    isStylePath: isStylePath,
+    isVectorSource: isVectorSource,
     parseTilezenSourcesHeader: parseTilezenSourcesHeader,
     resolveFetchSource: resolveFetchSource,
     usesBBoxToken: usesBBoxToken
@@ -102724,7 +103082,7 @@ ${css.join('\n')}
 
   var WEB_MERCATOR_RADIUS = 6378137;
   var WEB_MERCATOR_MAX_LAT = 85.0511287798066;
-  var WORLD_SIZE = 2 * Math.PI * WEB_MERCATOR_RADIUS;
+  var WORLD_SIZE$2 = 2 * Math.PI * WEB_MERCATOR_RADIUS;
   var MIN_LON_GAP = 60;
 
   function lonToTileX(lon, z) {
@@ -102738,7 +103096,7 @@ ${css.join('\n')}
 
   // Ground size of a tile pixel, in meters, at a latitude
   function getTileGroundResolution(lat, z, tileSize) {
-    return WORLD_SIZE * Math.cos(clampLat(lat) * Math.PI / 180) / (tileSize * Math.pow(2, z));
+    return WORLD_SIZE$2 * Math.cos(clampLat(lat) * Math.PI / 180) / (tileSize * Math.pow(2, z));
   }
 
   // The lowest zoom whose pixels are at least as fine as @metersPerPixel, so the
@@ -102804,8 +103162,8 @@ ${css.join('\n')}
   // antimeridian extend past the east edge of the world.
   function getTileRangeMercatorBBox(range) {
     var n = Math.pow(2, range.z);
-    var tileSize = WORLD_SIZE / n;
-    var half = WORLD_SIZE / 2;
+    var tileSize = WORLD_SIZE$2 / n;
+    var half = WORLD_SIZE$2 / 2;
     return [
       range.x0 * tileSize - half,
       half - (range.y1 + 1) * tileSize,
@@ -103337,12 +103695,12 @@ ${css.join('\n')}
 
   var ELEVATION_NODATA = -32768;
 
-  var CONCURRENCY = 6;
+  var CONCURRENCY$1 = 6;
   var RETRIES = 3;
   var RETRY_DELAY = 1000; // ms, doubled after each retry
   var TIMEOUT = 60000; // ms per request
   // when the progress line decides which percentages to show (see getProgressMeter())
-  var FETCH_MARKS_TIME = 5000;
+  var FETCH_MARKS_TIME$2 = 5000;
 
   // Fetches the tiles in @range and composites them into one grid in Web
   // Mercator: a Float32 grid of elevations, or for imagery (encoding "rgb") an
@@ -103370,9 +103728,9 @@ ${css.join('\n')}
       }
     }
     var failed = 0, failure = null, fetched = 0;
-    var meter = getProgressMeter({steps: true, marksTime: FETCH_MARKS_TIME}), t0 = Date.now();
+    var meter = getProgressMeter({steps: true, marksTime: FETCH_MARKS_TIME$2}), t0 = Date.now();
     try {
-      await runWithConcurrency(jobs, CONCURRENCY, fetchJob);
+      await runWithConcurrency(jobs, CONCURRENCY$1, fetchJob);
       if (failed < jobs.length && !(signal && signal.aborted)) progress(meter.finish(Date.now() - t0));
     } finally {
       endProgress();
@@ -103483,8 +103841,27 @@ ${css.join('\n')}
   // null if the tile does not exist (or @signal aborted), or {url, error} if it
   // could not be fetched
   async function fetchTile(url, source, signal) {
-    var resp, buf, decoded, err, request;
-    var retries = source.retries >= 0 ? source.retries : RETRIES;
+    return fetchWithRetries(url, null, source.retries, signal, async function(resp) {
+      var buf = await resp.arrayBuffer();
+      var decoded = source.encoding == 'bsq' ?
+        decodeBsqTile(buf, source.tile_size, ELEVATION_NODATA) :
+        await decodeImage(buf);
+      decoded.header = source.sources_header && resp.headers && resp.headers.get ?
+        resp.headers.get(source.sources_header) : null;
+      return decoded;
+    });
+  }
+
+  // Fetches @url, retrying after errors, and returns what @read(response)
+  // returns. An error thrown by @read is retried, like a network error.
+  // @init optional options for fetch()
+  // @retries number of retries (default 3)
+  // Returns null if the resource does not exist (or @signal aborted), or
+  // {url, error} if it could not be fetched
+  async function fetchWithRetries(url, init, retries, signal, read) {
+    var resp, err, request;
+    // (null >= 0 is true)
+    if (retries === null || !(retries >= 0)) retries = RETRIES;
     if (typeof fetch != 'function') {
       stop$1('Fetching data requires a JavaScript runtime with fetch() (Node 18 or later)');
     }
@@ -103493,17 +103870,11 @@ ${css.join('\n')}
       if (signal && signal.aborted) return null;
       request = getRequestSignal(signal, TIMEOUT);
       try {
-        resp = await fetch(url, request.signal ? {signal: request.signal} : undefined);
+        resp = await fetch(url, Object.assign({}, init, request.signal ? {signal: request.signal} : null));
         // S3 answers 403 for missing keys; the Planetary Computer answers 204 for empty tiles
         if (resp.status == 404 || resp.status == 403 || resp.status == 204) return null;
         if (!resp.ok) throw new Error('HTTP status ' + resp.status);
-        buf = await resp.arrayBuffer();
-        decoded = source.encoding == 'bsq' ?
-          decodeBsqTile(buf, source.tile_size, ELEVATION_NODATA) :
-          await decodeTileImage(buf);
-        decoded.header = source.sources_header && resp.headers && resp.headers.get ?
-          resp.headers.get(source.sources_header) : null;
-        return decoded;
+        return await read(resp);
       } catch(e) {
         if (signal && signal.aborted) return null;
         err = request.timedOut() ? new Error('no response after ' + TIMEOUT / 1000 + ' seconds') : e;
@@ -103514,7 +103885,8 @@ ${css.join('\n')}
     return {url: url, error: err && err.message || String(err)};
   }
 
-  async function decodeTileImage(buf) {
+  // Decodes a PNG, JPEG or WebP image -> {rgba, width, height}
+  async function decodeImage(buf) {
     var head = new Uint8Array(buf, 0, Math.min(buf.byteLength, 16));
     var webp = isWebP(head);
     var jpeg = head[0] == 0xFF && head[1] == 0xD8;
@@ -103565,9 +103937,3861 @@ ${css.join('\n')}
 
   var TileFetch = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    CONCURRENCY: CONCURRENCY$1,
     ELEVATION_NODATA: ELEVATION_NODATA,
+    decodeImage: decodeImage,
     fetchTileMosaic: fetchTileMosaic,
-    getTileUrl: getTileUrl
+    fetchWithRetries: fetchWithRetries,
+    getTileUrl: getTileUrl,
+    runWithConcurrency: runWithConcurrency
+  });
+
+  // Decodes Mapbox Vector Tiles (https://github.com/mapbox/vector-tile-spec).
+  // Pure functions, so they can be tested directly.
+
+  var MVT_POINT = 1;
+  var MVT_LINESTRING = 2;
+  var MVT_POLYGON = 3;
+
+  var DEFAULT_EXTENT = 4096;
+
+  // Returns an array of layers: {name, extent, features}
+  // Each feature is {id, type, properties, geometry}, where type is MVT_POINT,
+  // MVT_LINESTRING or MVT_POLYGON and geometry is an array of paths in tile
+  // coordinates (x to the right, y down from the top-left corner), each an array
+  // of [x, y] points. Polygon rings are closed.
+  function decodeMVT(bytes) {
+    var pbf = new PbfReader(bytes, 0, bytes.length);
+    var layers = [];
+    var tag;
+    while (pbf.pos < pbf.end) {
+      tag = pbf.readVarint();
+      if (tag >> 3 == 3 && (tag & 7) == 2) {
+        layers.push(readLayer(pbf.readMessage()));
+      } else {
+        pbf.skip(tag & 7);
+      }
+    }
+    return layers;
+  }
+
+  function readLayer(pbf) {
+    var name = '', extent = DEFAULT_EXTENT;
+    var keys = [], values = [], rawFeatures = [];
+    var tag, field;
+    while (pbf.pos < pbf.end) {
+      tag = pbf.readVarint();
+      field = tag >> 3;
+      if (field == 1) name = pbf.readString();
+      else if (field == 2) rawFeatures.push(pbf.readMessage());
+      else if (field == 3) keys.push(pbf.readString());
+      else if (field == 4) values.push(readValue(pbf.readMessage()));
+      else if (field == 5) extent = pbf.readVarint();
+      else pbf.skip(tag & 7);
+    }
+    return {
+      name: name,
+      extent: extent,
+      features: rawFeatures.map(function(msg) {
+        return readFeature(msg, keys, values);
+      }).filter(Boolean)
+    };
+  }
+
+  function readFeature(pbf, keys, values) {
+    var id = null, type = 0, tags = null, geom = null;
+    var tag, field;
+    while (pbf.pos < pbf.end) {
+      tag = pbf.readVarint();
+      field = tag >> 3;
+      if (field == 1) id = pbf.readVarint();
+      else if (field == 2) tags = pbf.readPackedVarints();
+      else if (field == 3) type = pbf.readVarint();
+      else if (field == 4) geom = pbf.readPackedVarints();
+      else pbf.skip(tag & 7);
+    }
+    if (type < 1 || type > 3 || !geom) return null;
+    return {
+      id: id,
+      type: type,
+      properties: readProperties(tags, keys, values),
+      geometry: decodeGeometry(geom, type)
+    };
+  }
+
+  function readProperties(tags, keys, values) {
+    var properties = {};
+    var key;
+    for (var i = 0; tags && i < tags.length - 1; i += 2) {
+      key = keys[tags[i]];
+      if (key !== undefined && tags[i + 1] < values.length) {
+        properties[key] = values[tags[i + 1]];
+      }
+    }
+    return properties;
+  }
+
+  function readValue(pbf) {
+    var val = null;
+    var tag, field;
+    while (pbf.pos < pbf.end) {
+      tag = pbf.readVarint();
+      field = tag >> 3;
+      if (field == 1) val = pbf.readString();
+      else if (field == 2) val = pbf.readFloat();
+      else if (field == 3) val = pbf.readDouble();
+      else if (field == 4) val = pbf.readSignedVarint(); // int64 (two's complement)
+      else if (field == 5) val = pbf.readVarint();
+      else if (field == 6) val = zigzag(pbf.readVarint());
+      else if (field == 7) val = !!pbf.readVarint();
+      else pbf.skip(tag & 7);
+    }
+    return val;
+  }
+
+  // Converts command-encoded geometry into paths
+  function decodeGeometry(geom, type) {
+    var paths = [];
+    var path = null;
+    var x = 0, y = 0;
+    var i = 0, cmd, count, j;
+    while (i < geom.length) {
+      cmd = geom[i] & 7;
+      count = geom[i] >>> 3;
+      i++;
+      if (cmd == 1 || cmd == 2) { // MoveTo, LineTo
+        for (j = 0; j < count && i + 1 < geom.length; j++) {
+          x += zigzag(geom[i++]);
+          y += zigzag(geom[i++]);
+          if (cmd == 1 && type != MVT_POINT) {
+            path = [];
+            paths.push(path);
+          }
+          if (type == MVT_POINT) {
+            paths.push([[x, y]]);
+          } else if (path) {
+            path.push([x, y]);
+          }
+        }
+      } else if (cmd == 7) { // ClosePath
+        if (path && path.length > 0) {
+          path.push(path[0].concat());
+        }
+      } else {
+        break; // invalid command
+      }
+    }
+    return paths;
+  }
+
+  // Groups the rings of an MVT polygon into polygons, each an array of rings
+  // (the first is the exterior ring). Exterior and interior rings wind in
+  // opposite directions; the first ring is exterior, which also handles
+  // version 1 tiles, which could wind either way.
+  function groupMVTRings(rings) {
+    var polygons = [];
+    var exteriorSign = 0;
+    var area, sign;
+    for (var i = 0; i < rings.length; i++) {
+      area = getRingArea(rings[i]);
+      if (area === 0) continue;
+      sign = area > 0 ? 1 : -1;
+      if (exteriorSign === 0) exteriorSign = sign;
+      if (sign == exteriorSign || polygons.length === 0) {
+        polygons.push([rings[i]]);
+      } else {
+        polygons[polygons.length - 1].push(rings[i]);
+      }
+    }
+    return polygons;
+  }
+
+  // Surveyor's formula, in tile coordinates
+  function getRingArea(ring) {
+    var sum = 0;
+    for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      sum += (ring[j][0] - ring[i][0]) * (ring[i][1] + ring[j][1]);
+    }
+    return sum / 2;
+  }
+
+  function zigzag(n) {
+    return n % 2 === 1 ? -(n + 1) / 2 : n / 2;
+  }
+
+  // A minimal reader for the protobuf encoding of vector tiles
+  function PbfReader(bytes, start, end) {
+    this.bytes = bytes;
+    this.pos = start;
+    this.end = end;
+    this.view = null;
+  }
+
+  PbfReader.prototype = {
+    readVarint: function() {
+      var bytes = this.bytes;
+      var val = 0, mult = 1, b;
+      do {
+        b = bytes[this.pos++];
+        val += (b & 0x7f) * mult;
+        mult *= 128;
+      } while (b & 0x80);
+      return val;
+    },
+
+    // int64 values are encoded as 64-bit two's complement varints
+    readSignedVarint: function() {
+      var val = this.readVarint();
+      return val >= 9223372036854775808 ? val - 18446744073709551616 : val;
+    },
+
+    readLength: function() {
+      var len = this.readVarint();
+      var start = this.pos;
+      this.pos += len;
+      return start;
+    },
+
+    readMessage: function() {
+      var start = this.readLength();
+      var reader = new PbfReader(this.bytes, start, this.pos);
+      reader.view = this.view;
+      return reader;
+    },
+
+    readString: function() {
+      var start = this.readLength();
+      return decodeUtf8(this.bytes.subarray(start, this.pos));
+    },
+
+    readPackedVarints: function() {
+      var end = this.readVarint() + this.pos;
+      var arr = [];
+      while (this.pos < end) arr.push(this.readVarint());
+      return arr;
+    },
+
+    readFloat: function() {
+      var val = this.getView().getFloat32(this.pos, true);
+      this.pos += 4;
+      return val;
+    },
+
+    readDouble: function() {
+      var val = this.getView().getFloat64(this.pos, true);
+      this.pos += 8;
+      return val;
+    },
+
+    getView: function() {
+      var b = this.bytes;
+      return this.view || (this.view = new DataView(b.buffer, b.byteOffset, b.byteLength));
+    },
+
+    skip: function(wireType) {
+      if (wireType === 0) this.readVarint();
+      else if (wireType == 1) this.pos += 8;
+      else if (wireType == 2) this.readLength();
+      else if (wireType == 5) this.pos += 4;
+      else throw new Error('Invalid vector tile');
+    }
+  };
+
+  var utf8Decoder = null;
+  function decodeUtf8(bytes) {
+    if (!utf8Decoder) utf8Decoder = new TextDecoder();
+    return utf8Decoder.decode(bytes);
+  }
+
+  // Reads tiles from a PMTiles v3 archive, a single file of tiles that is read
+  // with HTTP range requests (or, outside a browser, from a local file).
+  // Spec: https://github.com/protomaps/PMTiles/blob/main/spec/v3/spec.md
+
+  var HEADER_LENGTH = 127;
+  // the spec requires the header and root directory to fit in the first 16 KiB
+  var FIRST_READ = 16384;
+  // a tile is found within the root directory and at most a few leaf levels
+  var MAX_DEPTH = 4;
+  var COMPRESSION_NAMES = ['unknown', 'none', 'gzip', 'brotli', 'zstd'];
+  var PMTILES_TILE_TYPES = ['unknown', 'mvt', 'png', 'jpeg', 'webp', 'avif', 'mlt'];
+
+  // @path URL or (outside a browser) local file path
+  // Returns {header, metadata, getTile(z, x, y), close()}
+  // getTile() resolves to the tile's (decompressed) bytes, null if the archive
+  // has no such tile, or {error} if it could not be read
+  async function openPMTiles(path, signal) {
+    var read = getRangeReader(path, signal);
+    var first = await readOrStop(read, 0, FIRST_READ, path, signal);
+    var header = readPMTilesHeader(first);
+    var root = readPMTilesDirectory(decompress(
+      first.subarray(header.rootOffset, header.rootOffset + header.rootLength),
+      header.internalCompression));
+    var metadata = {};
+    var leaves = new Map(); // leaf directories, by offset
+    if (header.metadataLength > 0) {
+      metadata = JSON.parse(bytesToString(decompress(
+        await readOrStop(read, header.metadataOffset, header.metadataLength, path, signal),
+        header.internalCompression)));
+    }
+
+    async function getTile(z, x, y) {
+      var id = zxyToTileId(z, x, y);
+      var dir = root;
+      var entry, bytes;
+      if (z < header.minZoom || z > header.maxZoom) return null;
+      for (var depth = 0; depth < MAX_DEPTH; depth++) {
+        entry = findTileEntry(dir, id);
+        if (!entry) return null;
+        if (entry.runLength > 0) {
+          bytes = await read(header.tileDataOffset + entry.offset, entry.length);
+          if (!bytes || bytes.error) return bytes;
+          return decompress(bytes, header.tileCompression);
+        }
+        dir = await getLeafDirectory(entry);
+        if (!dir || dir.error) return dir;
+      }
+      return null;
+    }
+
+    // concurrent requests for the same leaf share one read
+    function getLeafDirectory(entry) {
+      var promise = leaves.get(entry.offset);
+      if (!promise) {
+        promise = read(header.leafDirectoryOffset + entry.offset, entry.length).then(function(bytes) {
+          if (!bytes || bytes.error) {
+            leaves.delete(entry.offset);
+            return bytes;
+          }
+          return readPMTilesDirectory(decompress(bytes, header.internalCompression));
+        });
+        leaves.set(entry.offset, promise);
+      }
+      return promise;
+    }
+
+    return {
+      header: header,
+      metadata: metadata,
+      getTile: getTile,
+      close: function() {
+        if (read.close) read.close();
+      }
+    };
+  }
+
+  async function readOrStop(read, offset, length, path, signal) {
+    var bytes = await read(offset, length);
+    stopIfInterrupted(signal);
+    if (!bytes) stop$1('PMTiles archive not found:', path);
+    if (bytes.error) stop$1('Unable to read', path + ' (' + bytes.error + ')' +
+      (runningInBrowser() ? '. Possible causes include no network connection, or a server that does not allow cross-domain requests (CORS).' : ''));
+    return bytes;
+  }
+
+  // Returns a function(offset, length) that resolves to a Uint8Array, null if
+  // the file does not exist, or {error}
+  function getRangeReader(path, signal) {
+    if (/^https?:\/\//i.test(path)) {
+      return getHttpRangeReader(path, signal);
+    }
+    if (runningInBrowser()) {
+      stop$1('A PMTiles archive must be given as a URL');
+    }
+    return getFileRangeReader(path);
+  }
+
+  // An archive that is replaced while it is read would mix offsets from one
+  // file with bytes from another, so every response must have the ETag of the
+  // first one. The ETags are compared, rather than sent in an If-Match header,
+  // because If-Match makes browsers send a CORS preflight request that many
+  // servers refuse. A server that sends no ETag, or doesn't expose it to
+  // cross-domain requests, isn't checked.
+  function getHttpRangeReader(path, signal) {
+    var etag = null;
+    var changed = {};
+    return async function(offset, length) {
+      var init = {headers: {Range: 'bytes=' + offset + '-' + (offset + length - 1)}};
+      var bytes = await fetchWithRetries(path, init, null, signal, async function(resp) {
+        var tag = normalizeETag(resp.headers.get('etag'));
+        // A server that ignores Range sends the whole archive, which can be
+        // many gigabytes; a range at the start of a small file is all there is
+        if (resp.status != 206 && !(offset === 0 && +resp.headers.get('content-length') <= length)) {
+          if (resp.body && resp.body.cancel) resp.body.cancel();
+          throw new Error('the server does not support range requests');
+        }
+        if (tag && etag && tag != etag) {
+          if (resp.body && resp.body.cancel) resp.body.cancel();
+          return changed;
+        }
+        etag = etag || tag;
+        return new Uint8Array(await resp.arrayBuffer());
+      });
+      if (bytes === changed) {
+        stop$1('The PMTiles archive at', path, 'changed while it was being read. Run the command again');
+      }
+      return bytes;
+    };
+  }
+
+  // a weak ETag (W/"...") names the same version as the strong one
+  function normalizeETag(str) {
+    return str ? str.replace(/^W\//, '') : null;
+  }
+
+  function getFileRangeReader(path) {
+    var fs = require$1('fs');
+    var fd;
+    if (!fs.existsSync(path)) stop$1('File not found:', path);
+    fd = fs.openSync(path, 'r');
+    var read = async function(offset, length) {
+      var buf = Buffer.alloc(length);
+      var n = fs.readSync(fd, buf, 0, length, offset);
+      return new Uint8Array(buf.buffer, buf.byteOffset, n);
+    };
+    read.close = function() {
+      fs.closeSync(fd);
+    };
+    return read;
+  }
+
+  function readPMTilesHeader(bytes) {
+    var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    var magic = bytesToString(bytes.subarray(0, 7));
+    if (bytes.length < HEADER_LENGTH || magic != 'PMTiles') {
+      stop$1('Not a PMTiles archive');
+    }
+    if (bytes[7] != 3) {
+      stop$1('Unsupported PMTiles version:', bytes[7] + '.', 'Only version 3 is supported');
+    }
+    return {
+      rootOffset: getUint64(view, 8),
+      rootLength: getUint64(view, 16),
+      metadataOffset: getUint64(view, 24),
+      metadataLength: getUint64(view, 32),
+      leafDirectoryOffset: getUint64(view, 40),
+      leafDirectoryLength: getUint64(view, 48),
+      tileDataOffset: getUint64(view, 56),
+      tileDataLength: getUint64(view, 64),
+      internalCompression: bytes[97],
+      tileCompression: bytes[98],
+      tileType: PMTILES_TILE_TYPES[bytes[99]] || 'unknown',
+      minZoom: bytes[100],
+      maxZoom: bytes[101],
+      bounds: [
+        view.getInt32(102, true) / 1e7,
+        view.getInt32(106, true) / 1e7,
+        view.getInt32(110, true) / 1e7,
+        view.getInt32(114, true) / 1e7
+      ]
+    };
+  }
+
+  // Returns an array of entries: {tileId, offset, length, runLength}, sorted by
+  // tile id. An entry with a runLength of 0 points to a leaf directory.
+  function readPMTilesDirectory(bytes) {
+    var pos = {i: 0};
+    var n = readVarint(bytes, pos);
+    var entries = [];
+    var tileId = 0;
+    var i, val;
+    for (i = 0; i < n; i++) {
+      tileId += readVarint(bytes, pos);
+      entries.push({tileId: tileId, offset: 0, length: 0, runLength: 0});
+    }
+    for (i = 0; i < n; i++) entries[i].runLength = readVarint(bytes, pos);
+    for (i = 0; i < n; i++) entries[i].length = readVarint(bytes, pos);
+    for (i = 0; i < n; i++) {
+      val = readVarint(bytes, pos);
+      // 0 means the entry follows the previous one
+      entries[i].offset = val === 0 && i > 0 ? entries[i - 1].offset + entries[i - 1].length : val - 1;
+    }
+    return entries;
+  }
+
+  // The entry for a tile, or for the leaf directory that may contain it
+  function findTileEntry(entries, tileId) {
+    var lo = 0, hi = entries.length - 1;
+    var mid, entry;
+    while (lo <= hi) {
+      mid = (lo + hi) >> 1;
+      if (tileId > entries[mid].tileId) {
+        lo = mid + 1;
+      } else if (tileId < entries[mid].tileId) {
+        hi = mid - 1;
+      } else {
+        return entries[mid];
+      }
+    }
+    // the preceding entry may be a leaf directory or a run of identical tiles
+    if (hi >= 0) {
+      entry = entries[hi];
+      if (entry.runLength === 0 || tileId - entry.tileId < entry.runLength) return entry;
+    }
+    return null;
+  }
+
+  // Tile ids number the tiles of each zoom along a Hilbert curve, after the
+  // tiles of all lower zooms
+  function zxyToTileId(z, x, y) {
+    var n = Math.pow(2, z);
+    var id = (Math.pow(4, z) - 1) / 3; // number of tiles at lower zooms
+    var rx, ry, t;
+    if (z > 26) stop$1('Unsupported zoom level:', z);
+    if (x < 0 || y < 0 || x >= n || y >= n) stop$1('Invalid tile:', z + '/' + x + '/' + y);
+    for (var s = n / 2; s >= 1; s /= 2) {
+      rx = (x & s) > 0 ? 1 : 0;
+      ry = (y & s) > 0 ? 1 : 0;
+      id += s * s * ((3 * rx) ^ ry);
+      if (ry === 0) {
+        if (rx === 1) {
+          x = n - 1 - x;
+          y = n - 1 - y;
+        }
+        t = x;
+        x = y;
+        y = t;
+      }
+    }
+    return id;
+  }
+
+  function decompress(bytes, compression) {
+    if (compression == 2) return gunzipSync(bytes);
+    if (compression <= 1) return bytes; // none, or unknown (assumed uncompressed)
+    stop$1('Unsupported PMTiles compression:', COMPRESSION_NAMES[compression] || compression);
+  }
+
+  // Varints can exceed 32 bits (byte offsets in large archives), so they are
+  // accumulated with arithmetic, not bit operations
+  function readVarint(bytes, pos) {
+    var val = 0, mult = 1, b;
+    do {
+      b = bytes[pos.i++];
+      val += (b & 0x7f) * mult;
+      mult *= 128;
+    } while (b & 0x80);
+    return val;
+  }
+
+  function getUint64(view, offset) {
+    return view.getUint32(offset, true) + view.getUint32(offset + 4, true) * 4294967296;
+  }
+
+  function bytesToString(bytes) {
+    return new TextDecoder().decode(bytes);
+  }
+
+  // Places labels along lines, as MapLibre does for symbol layers with
+  // symbol-placement: line, and converts each label into the knots of a
+  // mapshaper path label (a multipoint feature; see svg-label-paths.mjs).
+  //
+  // All coordinates are frame pixels, with y down.
+
+  // At a junction of three or more lines with the same label, two lines are
+  // joined only if one continues the other within this angle
+  var MAX_JOIN_DEVIATION = 60 * Math.PI / 180;
+  // how far into a line its direction at a junction is measured, in pixels
+  var DIRECTION_DISTANCE = 10;
+  var MAX_KNOTS = 12;
+
+  // Joins lines that share an end into longer lines, so that a road made of
+  // several features (split where a bridge or a one-way section begins, say)
+  // gets labels spaced along its whole length, as MapLibre's mergeLines() does.
+  // Where three or more lines meet, the lines that continue each other most
+  // nearly straight are joined.
+  // @lines array of paths, each an array of [x, y] points
+  // Returns an array of paths
+  function mergeLabelLines(lines) {
+    var nodes = new Map();
+    var links = lines.map(function() { return [null, null]; });
+    var visited = [];
+    var chains = [];
+    lines.forEach(function(path, i) {
+      addEnd(i, 0);
+      addEnd(i, 1);
+    });
+    nodes.forEach(pairEnds);
+    lines.forEach(function(path, i) {
+      if (!visited[i] && (!links[i][0] || !links[i][1])) {
+        chains.push(walk(i, links[i][0] ? 1 : 0));
+      }
+    });
+    lines.forEach(function(path, i) {
+      if (!visited[i]) chains.push(walk(i, 0)); // a loop
+    });
+    return chains;
+
+    function addEnd(i, end) {
+      var path = lines[i];
+      var p = end === 0 ? path[0] : path[path.length - 1];
+      var key = p[0] + ',' + p[1];
+      if (!nodes.has(key)) nodes.set(key, []);
+      nodes.get(key).push({line: i, end: end, dir: getEndDirection(path, end)});
+    }
+
+    function pairEnds(ends) {
+      var pairs = [];
+      var paired = [];
+      var i, j;
+      for (i = 0; i < ends.length; i++) {
+        for (j = i + 1; j < ends.length; j++) {
+          if (ends[i].line == ends[j].line) continue; // the two ends of a loop
+          pairs.push({a: i, b: j, deviation: Math.PI - getAngleBetween(ends[i].dir, ends[j].dir)});
+        }
+      }
+      pairs.sort(function(p, q) { return p.deviation - q.deviation; });
+      pairs.forEach(function(p) {
+        var a = ends[p.a], b = ends[p.b];
+        if (paired[p.a] || paired[p.b]) return;
+        if (ends.length > 2 && p.deviation > MAX_JOIN_DEVIATION) return;
+        paired[p.a] = paired[p.b] = true;
+        links[a.line][a.end] = b;
+        links[b.line][b.end] = a;
+      });
+    }
+
+    // Follows linked lines, starting with line @i entered at its end @end
+    function walk(i, end) {
+      var chain = [];
+      var next;
+      while (i !== null && !visited[i]) {
+        visited[i] = true;
+        appendPath(chain, end === 0 ? lines[i] : lines[i].slice().reverse());
+        next = links[i][1 - end];
+        i = next ? next.line : null;
+        end = next ? next.end : 0;
+      }
+      return chain;
+    }
+  }
+
+  function appendPath(chain, path) {
+    for (var i = chain.length > 0 ? 1 : 0; i < path.length; i++) {
+      chain.push(path[i]);
+    }
+  }
+
+  // Unit vector pointing from an end of a path into the path
+  function getEndDirection(path, end) {
+    var n = path.length;
+    var p = end === 0 ? path[0] : path[n - 1];
+    var dist = 0, q = p, prev = p, i, step;
+    for (i = 1; i < n && dist < DIRECTION_DISTANCE; i++) {
+      q = end === 0 ? path[i] : path[n - 1 - i];
+      dist += Math.hypot(q[0] - prev[0], q[1] - prev[1]);
+      prev = q;
+    }
+    step = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    return step > 0 ? [(q[0] - p[0]) / step, (q[1] - p[1]) / step] : [0, 0];
+  }
+
+  function getAngleBetween(u, v) {
+    return Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1])));
+  }
+
+  function getCumulativeLengths(path) {
+    var lengths = [0];
+    for (var i = 1; i < path.length; i++) {
+      lengths.push(lengths[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+    }
+    return lengths;
+  }
+
+  // Distances along a line of the centers of its labels: one every @spacing
+  // pixels, spread evenly over the line, or one at the middle if @center is
+  // true. A label must fit on the line.
+  function getLineLabelAnchors(lineLength, labelLength, spacing, center) {
+    var anchors = [];
+    var n, step, c, k;
+    if (!(lineLength >= labelLength)) return anchors;
+    if (center) return [lineLength / 2];
+    n = Math.max(1, Math.floor(lineLength / spacing));
+    step = lineLength / n;
+    for (k = 0; k < n; k++) {
+      c = step * (k + 0.5);
+      if (c - labelLength / 2 >= 0 && c + labelLength / 2 <= lineLength) {
+        anchors.push(c);
+      }
+    }
+    return anchors;
+  }
+
+  // Returns a function that tells whether a symbol with text @text at point @p
+  // is closer than @minDistance to an earlier symbol with the same text, and
+  // remembers the symbol if it isn't. Like MapLibre, this keeps broken pieces of
+  // a road and parallel carriageways from each getting their own label.
+  function getRepeatTest(minDistance) {
+    var index = new Map();
+    return function(text, p) {
+      var points = index.get(text);
+      if (!points) index.set(text, points = []);
+      for (var i = 0; i < points.length; i++) {
+        if (Math.hypot(p[0] - points[i][0], p[1] - points[i][1]) < minDistance) return true;
+      }
+      points.push(p);
+      return false;
+    };
+  }
+
+  // Lines with their cumulative lengths, longest first, so that symbols are
+  // spaced along the main stretches of a road before its shorter pieces
+  function sortLinesByLength(lines) {
+    return lines.map(function(line) {
+      var lengths = getCumulativeLengths(line);
+      return {line: line, lengths: lengths, length: lengths[lengths.length - 1]};
+    }).sort(function(a, b) {
+      return b.length - a.length;
+    });
+  }
+
+  // The part of a path between distances @s0 and @s1 along it
+  // @lengths cumulative lengths of the path (see getCumulativeLengths())
+  function getSubPath(path, lengths, s0, s1) {
+    var out = [getPointAt(path, lengths, s0)];
+    for (var i = 0; i < path.length; i++) {
+      if (lengths[i] > s0 && lengths[i] < s1) out.push(path[i]);
+    }
+    out.push(getPointAt(path, lengths, s1));
+    return out;
+  }
+
+  function getPointAt(path, lengths, s) {
+    var i = findSegment(lengths, s), t, a, b;
+    a = path[i - 1];
+    b = path[i];
+    t = lengths[i] > lengths[i - 1] ? (s - lengths[i - 1]) / (lengths[i] - lengths[i - 1]) : 0;
+    t = Math.max(0, Math.min(1, t));
+    return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+  }
+
+  // Direction of a path at distance @s along it, in degrees clockwise from the
+  // +x axis (frame pixels have y down)
+  function getDirectionAt(path, lengths, s) {
+    var i = findSegment(lengths, s);
+    var a = path[i - 1], b = path[i];
+    return Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+  }
+
+  // Index of the end of the segment at distance @s
+  function findSegment(lengths, s) {
+    var i = 1;
+    while (i < lengths.length - 1 && lengths[i] < s) i++;
+    return i;
+  }
+
+  // Whether the path turns by no more than @maxAngle (radians) within any
+  // stretch of @windowSize pixels, as in MapLibre's checkMaxAngle(): text on a
+  // sharper bend would be illegible
+  function checkMaxAngle(path, windowSize, maxAngle) {
+    var lengths = getCumulativeLengths(path);
+    var turns = [];
+    var sum = 0, start = 0, i, a1, a2, da;
+    for (i = 1; i < path.length - 1; i++) {
+      a1 = Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]);
+      a2 = Math.atan2(path[i + 1][1] - path[i][1], path[i + 1][0] - path[i][0]);
+      da = Math.abs(a2 - a1);
+      if (da > Math.PI) da = 2 * Math.PI - da;
+      if (lengths[i] == lengths[i - 1] || lengths[i + 1] == lengths[i]) da = 0; // repeated point
+      turns.push({dist: lengths[i], angle: da});
+    }
+    for (i = 0; i < turns.length; i++) {
+      sum += turns[i].angle;
+      while (turns[i].dist - turns[start].dist > windowSize) {
+        sum -= turns[start++].angle;
+      }
+      if (sum > maxAngle) return false;
+    }
+    return true;
+  }
+
+  // Text reads along its path, so a path that runs right to left (in pixels)
+  // is reversed to keep the text upright
+  function keepUpright(path) {
+    return path[path.length - 1][0] < path[0][0] ? path.slice().reverse() : path;
+  }
+
+  // Knots of a curve that follows @path to within @tolerance pixels: starting
+  // with the ends of the path, the point of the path farthest from the curve
+  // fitted through the knots is added until the curve is close enough (or the
+  // knots reach a limit, for a path that cannot be followed closely).
+  // Returns an array of [x, y] knots
+  function fitLabelKnots(path, tolerance) {
+    var lengths = getCumulativeLengths(path);
+    var total = lengths[lengths.length - 1];
+    var samples = getPathSamples(path, lengths, tolerance);
+    var knots = [{dist: 0, point: path[0]}, {dist: total, point: path[path.length - 1]}];
+    var curve, worst, i;
+    while (knots.length < MAX_KNOTS) {
+      curve = fitCurveThroughKnots(getPoints(knots), tolerance / 10);
+      worst = findFarthestSample(samples, curve);
+      if (worst.distance <= tolerance && getMaxDistance(curve, path) <= tolerance) break;
+      if (worst.distance <= tolerance) {
+        // the curve bulges away from a path that it passes close to everywhere:
+        // divide the longest stretch between knots
+        worst = getLongestInterval(knots);
+        worst = {dist: worst, point: getPointAt(path, lengths, worst)};
+      }
+      for (i = 1; i < knots.length && knots[i].dist < worst.dist; i++);
+      if (knots[i - 1].dist == worst.dist) break;
+      knots.splice(i, 0, {dist: worst.dist, point: worst.point});
+    }
+    return getPoints(knots);
+  }
+
+  function getPoints(knots) {
+    return knots.map(function(k) { return [k.point[0], k.point[1]]; });
+  }
+
+  // The vertices of a path, plus points between them, no more than @step apart
+  function getPathSamples(path, lengths, step) {
+    var samples = [];
+    var i, n, j, s;
+    for (i = 0; i < path.length; i++) {
+      if (i > 0) {
+        n = Math.floor((lengths[i] - lengths[i - 1]) / step);
+        for (j = 1; j <= n; j++) {
+          s = lengths[i - 1] + (lengths[i] - lengths[i - 1]) * j / (n + 1);
+          samples.push({dist: s, point: getPointAt(path, lengths, s)});
+        }
+      }
+      samples.push({dist: lengths[i], point: path[i]});
+    }
+    return samples;
+  }
+
+  function findFarthestSample(samples, curve) {
+    var worst = {distance: 0, dist: 0, point: null};
+    samples.forEach(function(o) {
+      var d = getDistanceToPath(o.point, curve);
+      if (d > worst.distance) {
+        worst = {distance: d, dist: o.dist, point: o.point};
+      }
+    });
+    return worst;
+  }
+
+  function getMaxDistance(points, path) {
+    var max = 0;
+    points.forEach(function(p) {
+      max = Math.max(max, getDistanceToPath(p, path));
+    });
+    return max;
+  }
+
+  function getLongestInterval(knots) {
+    var best = 0, mid = 0, i, len;
+    for (i = 1; i < knots.length; i++) {
+      len = knots[i].dist - knots[i - 1].dist;
+      if (len > best) {
+        best = len;
+        mid = (knots[i].dist + knots[i - 1].dist) / 2;
+      }
+    }
+    return mid;
+  }
+
+  function getDistanceToPath(p, path) {
+    var best = Infinity;
+    var i, ax, ay, dx, dy, len2, t;
+    for (i = 1; i < path.length; i++) {
+      ax = path[i - 1][0];
+      ay = path[i - 1][1];
+      dx = path[i][0] - ax;
+      dy = path[i][1] - ay;
+      len2 = dx * dx + dy * dy;
+      t = len2 > 0 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / len2)) : 0;
+      best = Math.min(best, Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy));
+    }
+    return best;
+  }
+
+  // Collision boxes for text centered on a path: squares of side @height,
+  // centered on the path every half @height, covering @textLength pixels of
+  // the path's middle. Returns an array of [xmin, ymin, xmax, ymax].
+  function getPathLabelBoxes(path, textLength, height) {
+    var lengths = getCumulativeLengths(path);
+    var total = lengths[lengths.length - 1];
+    var step = height / 2;
+    var s0 = (total - textLength) / 2;
+    var n = Math.max(1, Math.ceil(textLength / step));
+    var boxes = [];
+    var i, p;
+    for (i = 0; i <= n; i++) {
+      p = getPointAt(path, lengths, s0 + textLength * i / n);
+      boxes.push([p[0] - height / 2, p[1] - height / 2, p[0] + height / 2, p[1] + height / 2]);
+    }
+    return boxes;
+  }
+
+  // Boxes that only touch don't overlap
+  function boxesOverlap(a, b) {
+    return a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  }
+
+  // Converts the layers of a MapLibre style (https://maplibre.org/maplibre-style-spec/)
+  // into mapshaper layers with style attributes: one mapshaper layer for each
+  // style layer, containing copies of the features the style layer draws.
+  //
+  // Supported: background, fill, line and circle layers, and symbol layers:
+  // text and icons at points, text along lines (as path labels), and icons and
+  // upright text spaced along lines (such as road shields and one-way arrows).
+  // Icons come from the style's sprite. Labels that would overlap a label of
+  // higher priority are left out, as in MapLibre.
+  //
+  // Style values are evaluated at a fixed zoom, so zoom-dependent values become
+  // constants.
+
+  var MVT_TYPES = {point: 1, polyline: 2, polygon: 3};
+  var DEFAULT_TEXT_PADDING = 2;
+  var DEFAULT_ICON_PADDING = 2;
+  // MapLibre moves text with a top or bottom variable anchor this far toward
+  // its point, in ems, to allow for the space below the baseline
+  var BASELINE_OFFSET = 7 / 24;
+  // number of missing icon names listed in a warning
+  var MAX_LISTED_ICONS = 5;
+  // width of a character, as a share of the font size, where the text can't be
+  // measured
+  var CHAR_WIDTH = 0.6;
+  var ASCENT = 0.8; // share of the font size above the baseline
+  var DESCENT = 0.25;
+  var CAP_HEIGHT = 0.7; // share of the font size, where the font can't be measured
+  // how far a path label's curve may stray from its line, as a share of the
+  // font size: loose enough for a smooth curve with few knots
+  var PATH_LABEL_TOLERANCE = 0.3;
+  // path beyond each end of a path label's text, as a share of the font size
+  var PATH_LABEL_MARGIN = 0.25;
+  // stretch of line within which text-max-angle applies, as a share of the
+  // font size (as in MapLibre)
+  var ANGLE_WINDOW = 0.6;
+
+  // MapLibre text-anchor (the part of the text placed at the point) -> label-pos
+  // (the direction of the text from the point)
+  var LABEL_POSITIONS = {
+    center: 'c',
+    top: 's',
+    bottom: 'n',
+    left: 'e',
+    right: 'w',
+    'top-left': 'se',
+    'top-right': 'sw',
+    'bottom-left': 'ne',
+    'bottom-right': 'nw'
+  };
+
+  var FONT_WEIGHTS = {
+    thin: 100, hairline: 100,
+    extralight: 200, ultralight: 200,
+    light: 300,
+    regular: 400, normal: 400, book: 400,
+    medium: 500,
+    semibold: 600, demibold: 600,
+    bold: 700,
+    extrabold: 800, ultrabold: 800,
+    black: 900, heavy: 900
+  };
+
+  // @dataset stitched source layers (see stitchVectorTiles()), in the map's
+  //   coordinate system
+  // @styleLayers array of MapLibre style layers
+  // @spec the @maplibre/maplibre-gl-style-spec module
+  // @opts.zoom zoom at which to evaluate the style
+  // @opts.bbox extent of the background layer
+  // @opts.frame {bbox, unitsPerPixel, width, height}: where labels must fit,
+  //   its scale and its size in pixels
+  // @opts.allowOverlaps keep labels that overlap other labels or the edge of
+  //   the frame
+  // @opts.keepAttribute optional function(name) -> whether to copy a source
+  //   attribute to the styled features
+  // @opts.sprite optional icons (see Sprite in mapshaper-sprites.mjs): an
+  //   object with a getIcon(name) method
+  // Returns a dataset of styled layers, in drawing order
+  function applyMapLibreStyle(dataset, styleLayers, spec, opts) {
+    return withoutExpressionWarnings(function() {
+      return convertStyleLayers(dataset, styleLayers, spec, opts);
+    });
+  }
+
+  // An expression that fails for a feature (e.g. a comparison with a missing
+  // value) takes its default value, as it should. The style spec also prints
+  // each failure with console.warn(), which is noise outside a browser console.
+  function withoutExpressionWarnings(fn) {
+    var consoleWarn = console.warn;
+    console.warn = function() {};
+    try {
+      return fn();
+    } finally {
+      console.warn = consoleWarn;
+    }
+  }
+
+  function convertStyleLayers(dataset, styleLayers, spec, opts) {
+    var layers = [];
+    var labels = [];
+    var background = null;
+    opts = Object.assign({}, opts, {missingIcons: new Set()});
+    styleLayers.forEach(function(styleLayer, i) {
+      var lyr;
+      if (!styleLayerIsVisible(styleLayer, opts.zoom)) return;
+      if (styleLayer.type == 'background') {
+        background = convertBackgroundLayer(styleLayer, spec, opts);
+        if (background) layers.push(background.layers[0]);
+        return;
+      }
+      if (styleLayer.type == 'symbol') {
+        lyr = convertSymbolLayer(styleLayer, dataset, spec, opts, i, labels);
+      } else {
+        lyr = convertGeometryLayer(styleLayer, dataset, spec, opts);
+      }
+      if (lyr) layers.push(lyr);
+    });
+    placeLabels(labels, opts.frame, !!opts.allowOverlaps);
+    warnAboutMissingIcons(opts.missingIcons);
+    layers = layers.filter(function(lyr) {
+      var features;
+      if (lyr.labels) {
+        features = lyr.labels.filter(isPlaced).reduce(function(memo, o) {
+          return memo.concat(o.features);
+        }, []);
+        lyr.shapes = features.map(function(o) { return o.shape; });
+        lyr.data = new DataTable(features.map(function(o) { return o.record; }));
+        delete lyr.labels;
+      }
+      return lyr.shapes.length > 0;
+    });
+    return mergeStyledLayers(dataset, layers, background);
+  }
+
+  function isPlaced(label) {
+    return label.placed;
+  }
+
+  // A symbol whose icon is missing keeps its text, as in MapLibre
+  function warnAboutMissingIcons(names) {
+    var list = Array.from(names);
+    if (list.length === 0) return;
+    warn('The sprite has no icon named ' + list.slice(0, MAX_LISTED_ICONS).join(', ') +
+      (list.length > MAX_LISTED_ICONS ? ' (and ' + (list.length - MAX_LISTED_ICONS) + ' more)' : ''));
+  }
+
+  // Styled layers share the arcs of the source layers; the background has
+  // arcs of its own
+  function mergeStyledLayers(dataset, layers, background) {
+    var styled = {arcs: dataset.arcs, info: {}, layers: layers.filter(function(lyr) {
+      return !background || lyr != background.layers[0];
+    })};
+    var merged;
+    if (!background || layers.indexOf(background.layers[0]) == -1) return styled;
+    merged = mergeDatasets([styled, background]);
+    merged.layers = layers;
+    return merged;
+  }
+
+  function styleLayerIsVisible(styleLayer, zoom) {
+    if (styleLayer.layout && styleLayer.layout.visibility == 'none') return false;
+    if (styleLayer.minzoom !== undefined && zoom < styleLayer.minzoom) return false;
+    if (styleLayer.maxzoom !== undefined && zoom >= styleLayer.maxzoom) return false;
+    return true;
+  }
+
+  function convertBackgroundLayer(styleLayer, spec, opts) {
+    var globals = {zoom: opts.zoom};
+    var color = getColor(compileProperty(styleLayer, 'background-color', spec)(null, globals));
+    var opacity = toNumber(compileProperty(styleLayer, 'background-opacity', spec)(null, globals), 1);
+    var bbox = opts.bbox;
+    var importer, dataset, rec;
+    if (!color) return null;
+    rec = {fill: color.hex};
+    setOpacity(rec, 'fill-opacity', color.alpha * opacity);
+    importer = new PathImporter({});
+    importer.startShape(rec);
+    importer.importRing([[bbox[0], bbox[1]], [bbox[0], bbox[3]], [bbox[2], bbox[3]], [bbox[2], bbox[1]], [bbox[0], bbox[1]]]);
+    dataset = importer.done();
+    dataset.layers[0].name = styleLayer.id;
+    return dataset;
+  }
+
+  // fill, fill-extrusion, line and circle layers
+  function convertGeometryLayer(styleLayer, dataset, spec, opts) {
+    var type = styleLayer.type;
+    var getStyle, geometryTypes;
+    if (type == 'fill' || type == 'fill-extrusion') {
+      getStyle = getFillStyler(styleLayer, spec, opts.zoom);
+      geometryTypes = ['polygon'];
+    } else if (type == 'line') {
+      getStyle = getLineStyler(styleLayer, spec, opts.zoom);
+      geometryTypes = ['polyline', 'polygon'];
+    } else if (type == 'circle') {
+      getStyle = getCircleStyler(styleLayer, spec, opts.zoom);
+      geometryTypes = ['point'];
+    } else {
+      return null; // raster, hillshade, heatmap, etc.
+    }
+    var shapes = [], records = [];
+    var outputType = null;
+    geometryTypes.forEach(function(geomType) {
+      forEachSourceFeature(styleLayer, geomType, dataset, spec, opts, function(shape, feature, rec) {
+        var style = getStyle(feature);
+        if (!style) return;
+        // a line layer draws the outlines of polygons
+        if (type == 'line' && geomType == 'polygon') style.fill = 'none';
+        // a layer has one geometry type: polygon outlines are kept with lines only
+        // if there are no lines
+        outputType = outputType || geomType;
+        if (geomType != outputType) return;
+        shapes.push(cloneShape(shape));
+        records.push(Object.assign(copyAttributes(rec, opts), style));
+      });
+    });
+    if (shapes.length === 0) return null;
+    return {name: styleLayer.id, geometry_type: outputType, shapes: shapes, data: new DataTable(records)};
+  }
+
+  function convertSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels) {
+    var layout = styleLayer.layout || {};
+    var placement = layout['symbol-placement'] || 'point';
+    var getText = getLabelStyler(styleLayer, spec, opts.zoom);
+    var getIcon = getIconStyler(styleLayer, spec, opts);
+    var lyr;
+    if (placement != 'point') {
+      if (!opts.frame) return null;
+      // text that follows the line is a path label; icons along it are left out
+      if (layout['text-field'] && layout['text-rotation-alignment'] != 'viewport') {
+        return convertLineLabelLayer(styleLayer, dataset, spec, opts, layerIndex, labels);
+      }
+      return convertLineSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels, getText, getIcon);
+    }
+    lyr = {name: styleLayer.id, geometry_type: 'point', shapes: [], labels: []};
+    forEachSourceFeature(styleLayer, 'point', dataset, spec, opts, function(shape, feature, rec) {
+      var text = getText(feature);
+      var icon = getIcon(feature);
+      if (!text && !icon) return;
+      addLabel(lyr, labels, getPointSymbol(shape, copyAttributes(rec, opts), text, icon), layerIndex);
+    });
+    return lyr;
+  }
+
+  function addLabel(lyr, labels, label, layerIndex) {
+    label.layerIndex = layerIndex;
+    label.order = labels.length;
+    lyr.labels.push(label);
+    labels.push(label);
+  }
+
+  // A symbol at a point: text, an icon, or text placed around an icon.
+  // label.records holds the record of each place the text can go, tried in
+  // order by placeLabels().
+  function getPointSymbol(shape, attributes, text, icon) {
+    var base = Object.assign({}, attributes, text ? text.record : null);
+    if (icon) base['svg-symbol'] = JSON.stringify(getIconSymbol(icon));
+    return {
+      shape: cloneShape(shape),
+      records: text ? getTextPlacements(base, text, !!icon) : [base],
+      icon: icon,
+      sortKey: text ? text.sortKey : icon.sortKey,
+      allowOverlap: text ? text.allowOverlap : false,
+      padding: text ? text.padding : 0,
+      placed: false
+    };
+  }
+
+  // An icon, centered on its point, as the value of an svg-symbol field
+  function getIconSymbol(icon) {
+    var w = round(icon.width * icon.size, 2);
+    var h = round(icon.height * icon.size, 2);
+    var image;
+    if (!icon.rotate) {
+      image = {type: 'image', href: icon.href, width: w, height: h};
+      if (icon.opacity < 1) image.opacity = round(icon.opacity, 3);
+      return image;
+    }
+    // svg-symbol images can't be rotated, so a rotated icon is given as SVG.
+    // The outer group is the one the renderer moves to the point.
+    image = {tag: 'image', properties: {x: round(-w / 2, 2), y: round(-h / 2, 2), width: w, height: h, href: icon.href}};
+    if (icon.opacity < 1) image.properties.opacity = round(icon.opacity, 3);
+    return {tag: 'g', properties: {}, children: [
+      {tag: 'g', properties: {transform: 'rotate(' + round(icon.rotate, 1) + ')'}, children: [image]}
+    ]};
+  }
+
+  // Records of the places the text of a point symbol can go: one for each of
+  // the style's variable anchors, or one for its anchor
+  function getTextPlacements(base, text, hasIcon) {
+    var variable = !!(text.variableAnchors && text.variableAnchors.length > 0);
+    var offset = Array.isArray(text.offset) ? text.offset : [0, 0];
+    var multiLine = base['label-text'].indexOf('\n') > -1;
+    var anchors;
+    if (variable && hasIcon) {
+      anchors = text.variableAnchors;
+    } else {
+      // a variable anchor would make room for an icon, and there is none
+      anchors = [variable ? 'center' : text.anchor || 'center'];
+    }
+    if (multiLine) {
+      base = Object.assign({}, base, {'line-height': round(text.lineHeight, 3)});
+    }
+    return anchors.map(function(anchor) {
+      var rec = Object.assign({}, base);
+      var pos = LABEL_POSITIONS[anchor] || 'c';
+      var xy = getAnchorOffset(anchor, offset, text.radialOffset, variable);
+      rec['label-pos'] = pos;
+      if (multiLine) setLabelAlign(rec, pos, text.justify);
+      setMultiLineOffset(rec, pos);
+      if (hasIcon || xy[0] || xy[1]) setTextOffset(rec, pos, xy, hasIcon);
+      return rec;
+    });
+  }
+
+  // The offset of text from its point, in ems, as in MapLibre: a radial offset
+  // replaces text-offset where it is set (with a fixed anchor, only where it
+  // isn't zero)
+  function getAnchorOffset(anchor, offset, radialOffset, variable) {
+    if (radialOffset !== null && (variable || radialOffset)) {
+      return getRadialOffset(anchor, radialOffset);
+    }
+    return variable ? getVariableOffset(anchor, offset) : offset;
+  }
+
+  // A radial offset is a distance from the point in the direction the anchor
+  // gives, along a diagonal for a corner anchor (as in MapLibre's
+  // fromRadialOffset())
+  function getRadialOffset(anchor, r) {
+    var d = r / Math.SQRT2;
+    var x = 0, y = 0;
+    if (anchor == 'top') y = r - BASELINE_OFFSET;
+    if (anchor == 'bottom') y = BASELINE_OFFSET - r;
+    if (/^top-/.test(anchor)) y = d - BASELINE_OFFSET;
+    if (/^bottom-/.test(anchor)) y = BASELINE_OFFSET - d;
+    if (anchor == 'left') x = r;
+    if (anchor == 'right') x = -r;
+    if (/-left$/.test(anchor)) x = d;
+    if (/-right$/.test(anchor)) x = -d;
+    return [x, y];
+  }
+
+  var JUSTIFY_ANCHORS = {left: 'start', center: 'middle', right: 'end'};
+
+  // text-justify lines up the lines of a label; 'auto' lines them up on the
+  // side of the anchor, as a label's position does. A different justification
+  // becomes label-align, which keeps the block of lines where it was.
+  function setLabelAlign(rec, pos, justify) {
+    var anchor = JUSTIFY_ANCHORS[justify];
+    if (anchor && anchor != getLabelPositionStyle(pos)['text-anchor']) {
+      rec['label-align'] = justify;
+    }
+  }
+
+  // Breaks text at spaces into as many lines as @maxWidth (px) requires, with
+  // the breaks that make the lines most even, as in MapLibre's
+  // determineLineBreaks(). Existing line breaks are kept.
+  // @measure function(text) -> width in px
+  function wrapLabelText(text, maxWidth, measure) {
+    if (!(maxWidth > 0)) return text;
+    return text.split('\n').map(function(line) {
+      return wrapLine(line, maxWidth, measure);
+    }).join('\n');
+  }
+
+  function wrapLine(line, maxWidth, measure) {
+    var words = line.trim().split(/\s+/);
+    var widths, space, total, target, best, i, j, width, cost;
+    if (words.length < 2 || measure(line) <= maxWidth) return line;
+    widths = words.map(measure);
+    space = Math.max(0, measure('x x') - 2 * measure('x'));
+    total = widths.reduce(function(sum, w) { return sum + w; }, 0) + space * (words.length - 1);
+    target = total / Math.ceil(total / maxWidth);
+    // best[j]: the least badness of the lines before word j, and where the last
+    // of them starts
+    best = [{cost: 0, start: 0}];
+    for (j = 1; j <= words.length; j++) {
+      best[j] = null;
+      width = -space;
+      for (i = j - 1; i >= 0; i--) {
+        width += widths[i] + space;
+        cost = best[i].cost + getLineBadness(width, target, j == words.length);
+        if (!best[j] || cost < best[j].cost) best[j] = {cost: cost, start: i};
+      }
+    }
+    return getBrokenLines(words, best).join('\n');
+  }
+
+  // MapLibre's calculateBadness(): a last line may be short more easily than
+  // it may be long
+  function getLineBadness(width, target, isLast) {
+    var raggedness = (width - target) * (width - target);
+    if (!isLast) return raggedness;
+    return width < target ? raggedness / 2 : raggedness * 2;
+  }
+
+  function getBrokenLines(words, best) {
+    var lines = [];
+    var j = words.length;
+    while (j > 0) {
+      lines.unshift(words.slice(best[j].start, j).join(' '));
+      j = best[j].start;
+    }
+    return lines;
+  }
+
+  // With variable anchors, text-offset gives distances from the point, and the
+  // anchor gives their direction (as in MapLibre's evaluateVariableOffset())
+  function getVariableOffset(anchor, offset) {
+    var ox = Math.abs(offset[0]), oy = Math.abs(offset[1]);
+    var x = 0, y = 0;
+    if (/^top/.test(anchor)) y = oy - BASELINE_OFFSET;
+    if (/^bottom/.test(anchor)) y = BASELINE_OFFSET - oy;
+    if (/right$/.test(anchor)) x = -ox;
+    if (/left$/.test(anchor)) x = ox;
+    return [x, y];
+  }
+
+  // MapLibre offsets text from its point by text-offset, in ems, and no more;
+  // label-pos would add a gap of its own. Text centered on an icon is centered
+  // on the icon's middle.
+  function setTextOffset(rec, pos, xy, hasIcon) {
+    var dy = pos == 'c' && hasIcon ? (getMeasuredCapHeight(rec) || CAP_HEIGHT) / 2 :
+      parseFloat(rec.dy || getLabelPositionStyle(pos).dy);
+    rec.dx = round(xy[0], 3) + 'em';
+    rec.dy = round(dy + xy[1], 3) + 'em';
+  }
+
+  // Icons and upright text spaced along lines, such as road shields and one-way
+  // arrows, become point symbols. Icons aligned with the map turn with the line.
+  function convertLineSymbolLayer(styleLayer, dataset, spec, opts, layerIndex, labels, getText, getIcon) {
+    var layout = styleLayer.layout || {};
+    var get = getPropertyGetter(styleLayer, spec, opts.zoom);
+    var spacing = toNumber(get('symbol-spacing'), 250);
+    var center = layout['symbol-placement'] == 'line-center';
+    var turnsWithLine = layout['icon-rotation-alignment'] != 'viewport';
+    var groups = new Map(); // lines with the same symbol
+    var lyr = {name: styleLayer.id, geometry_type: 'point', shapes: [], labels: []};
+    forEachSourceFeature(styleLayer, 'polyline', dataset, spec, opts, function(shape, feature, rec) {
+      var text = getText(feature);
+      var icon = getIcon(feature);
+      var key, group;
+      if (!text && !icon) return;
+      key = JSON.stringify([text && text.record, icon && icon.name, icon && icon.size, icon && icon.rotate]);
+      group = groups.get(key);
+      if (!group) {
+        groups.set(key, group = {text: text, icon: icon, attributes: copyAttributes(rec, opts), lines: []});
+      }
+      shape.forEach(function(ids) {
+        var path = getFramePath(ids, dataset.arcs, opts.frame);
+        if (path.length > 1) group.lines.push(path);
+      });
+    });
+    var isRepeated = getRepeatTest(spacing / 2);
+    groups.forEach(function(group) {
+      var icon = group.icon;
+      var text = group.text ? group.text.record['label-text'] : null;
+      var length = icon ? icon.width * icon.size : measureTextWidth(text, group.text.record);
+      var rotated = icon && turnsWithLine;
+      // merging would reverse some lines, which would turn arrows around
+      var lines = rotated ? group.lines : mergeLabelLines(group.lines);
+      sortLinesByLength(lines).forEach(function(o) {
+        var line = o.line, lengths = o.lengths;
+        getLineLabelAnchors(o.length, length, spacing, center).forEach(function(s) {
+          var p = getPointAt(line, lengths, s);
+          var shape, icon2;
+          // as in MapLibre, only symbols with text are spaced apart
+          if (text && isRepeated(text, p)) return;
+          shape = [[opts.frame.bbox[0] + p[0] * opts.frame.unitsPerPixel, opts.frame.bbox[3] - p[1] * opts.frame.unitsPerPixel]];
+          icon2 = rotated ? Object.assign({}, icon, {rotate: icon.rotate + getDirectionAt(line, lengths, s)}) : icon;
+          addLabel(lyr, labels, getPointSymbol(shape, group.attributes, group.text, icon2), layerIndex);
+        });
+      });
+    });
+    return lyr;
+  }
+
+  // Labels along lines become path labels: multipoint features whose points
+  // are the knots of a curve that follows the line. A label with several lines
+  // of text becomes a path label for each line, on the same curve.
+  function convertLineLabelLayer(styleLayer, dataset, spec, opts, layerIndex, labels) {
+    var layout = styleLayer.layout || {};
+    var get = getPropertyGetter(styleLayer, spec, opts.zoom);
+    var getStyle, groups, lyr, spacing, isRepeated;
+    getStyle = getLabelStyler(styleLayer, spec, opts.zoom);
+    groups = new Map(); // lines with the same label
+    forEachSourceFeature(styleLayer, 'polyline', dataset, spec, opts, function(shape, feature, rec) {
+      var style = getStyle(feature);
+      var key, group;
+      if (!style) return;
+      key = JSON.stringify(style.record);
+      group = groups.get(key);
+      if (!group) {
+        groups.set(key, group = {style: style, attributes: copyAttributes(rec, opts), lines: []});
+      }
+      shape.forEach(function(ids) {
+        var path = getFramePath(ids, dataset.arcs, opts.frame);
+        if (path.length > 1) group.lines.push(path);
+      });
+    });
+    lyr = {name: styleLayer.id, geometry_type: 'point', shapes: [], labels: []};
+    spacing = toNumber(get('symbol-spacing'), 250);
+    isRepeated = getRepeatTest(spacing / 2);
+    groups.forEach(function(group) {
+      var candidates = getLineLabelCandidates(group, {
+        spacing: spacing,
+        isRepeated: isRepeated,
+        maxAngle: toNumber(get('text-max-angle'), 45) * Math.PI / 180,
+        keepUpright: get('text-keep-upright') !== false,
+        center: layout['symbol-placement'] == 'line-center',
+        lineHeight: toNumber(get('text-line-height'), 1.2)
+      }, opts.frame);
+      candidates.forEach(function(label) {
+        label.layerIndex = layerIndex;
+        label.order = labels.length;
+        lyr.labels.push(label);
+        labels.push(label);
+      });
+    });
+    return lyr;
+  }
+
+  // A path's coordinates in frame pixels
+  function getFramePath(ids, arcs, frame) {
+    var iter = arcs.getShapeIter(ids);
+    var path = [];
+    while (iter.hasNext()) {
+      path.push([(iter.x - frame.bbox[0]) / frame.unitsPerPixel, (frame.bbox[3] - iter.y) / frame.unitsPerPixel]);
+    }
+    return path;
+  }
+
+  function getLineLabelCandidates(group, params, frame) {
+    var style = group.style;
+    var base = style.record;
+    var size = base['font-size'];
+    var lines = base['label-text'].split('\n').map(function(s) { return s.trim(); }).filter(Boolean);
+    var textLength = lines.reduce(function(memo, line) {
+      return Math.max(memo, measureTextWidth(line, base));
+    }, 0);
+    var margin = PATH_LABEL_MARGIN * size;
+    var labelLength = textLength + 2 * margin;
+    var height = size * (1 + (lines.length - 1) * params.lineHeight) + 2 * (style.padding + (base['halo-width'] || 0));
+    var records = getPathLabelRecords(base, lines, group.attributes, params.lineHeight);
+    var candidates = [];
+    if (lines.length === 0) return candidates;
+    sortLinesByLength(mergeLabelLines(group.lines)).forEach(function(o) {
+      var line = o.line, lengths = o.lengths;
+      getLineLabelAnchors(o.length, labelLength, params.spacing, params.center).forEach(function(c) {
+        var path = getSubPath(line, lengths, c - labelLength / 2, c + labelLength / 2);
+        if (!checkMaxAngle(path, ANGLE_WINDOW * size, params.maxAngle)) return;
+        if (params.isRepeated(base['label-text'], getPointAt(line, lengths, c))) return;
+        if (params.keepUpright) path = keepUpright(path);
+        candidates.push({
+          boxes: getPathLabelBoxes(path, textLength, height),
+          sortKey: style.sortKey,
+          allowOverlap: style.allowOverlap,
+          padding: style.padding,
+          placed: false,
+          // knots are fitted only for labels that are placed
+          finish: function() {
+            var knots = fitLabelKnots(path, PATH_LABEL_TOLERANCE * size);
+            var shape;
+            if (getCurveLength(knots) < textLength) return false;
+            shape = knots.map(function(p) {
+              return [frame.bbox[0] + p[0] * frame.unitsPerPixel, frame.bbox[3] - p[1] * frame.unitsPerPixel];
+            });
+            this.features = records.map(function(rec) {
+              return {shape: cloneShape(shape), record: Object.assign({}, rec)};
+            });
+            return true;
+          }
+        });
+      });
+    });
+    return candidates;
+  }
+
+  // SVG places text on a path with its baseline on the path; MapLibre centers
+  // the block of lines on the line. Each line is moved down by @dy to put it
+  // where MapLibre would.
+  function getPathLabelRecords(base, lines, attributes, lineHeight) {
+    var capHeight = getMeasuredCapHeight(base) || CAP_HEIGHT;
+    return lines.map(function(line, i) {
+      var rec = Object.assign({}, attributes, base, {'label-text': line});
+      rec.dy = round((i - (lines.length - 1) / 2) * lineHeight + capHeight / 2, 3) + 'em';
+      return rec;
+    });
+  }
+
+  function forEachSourceFeature(styleLayer, geomType, dataset, spec, opts, cb) {
+    var lyr = findSourceLayer(dataset, styleLayer['source-layer'], geomType);
+    var filter = getFeatureFilter(styleLayer, spec);
+    var globals = {zoom: opts.zoom};
+    var feature = {type: MVT_TYPES[geomType], properties: null, geometry: []};
+    var records;
+    if (!lyr || !lyr.shapes) return;
+    records = lyr.data ? lyr.data.getRecords() : [];
+    lyr.shapes.forEach(function(shape, i) {
+      if (!shape) return;
+      feature.properties = records[i] || {};
+      if (filter && !filter.filter(globals, feature)) return;
+      cb(shape, feature, feature.properties);
+    });
+  }
+
+  // The layer of stitched features from a source layer, which is named after
+  // the source layer, with a suffix if the source layer has several geometry
+  // types (see stitchVectorTiles())
+  function findSourceLayer(dataset, name, geomType) {
+    var suffix = geomType == 'point' ? '-points' : geomType == 'polyline' ? '-lines' : '-polygons';
+    return dataset.layers.find(function(lyr) {
+      return lyr.geometry_type == geomType && (lyr.name == name || lyr.name == name + suffix);
+    }) || null;
+  }
+
+  function getFeatureFilter(styleLayer, spec) {
+    if (!styleLayer.filter) return null;
+    try {
+      return spec.featureFilter(styleLayer.filter, 'layers.' + styleLayer.id + '.filter');
+    } catch(e) {
+      warnOnce('Unable to use the filter of style layer ' + styleLayer.id + ': ' + e.message);
+      return {filter: function() { return false; }};
+    }
+  }
+
+  // Returns a function(feature) -> the property's value for a feature (the
+  // default value if the property is not set), or null if the property is
+  // unknown
+  function compileProperty(styleLayer, name, spec) {
+    var type = styleLayer.type;
+    var paint = styleLayer.paint || {};
+    var layout = styleLayer.layout || {};
+    var ref = (spec.latest['paint_' + type] || {})[name] || (spec.latest['layout_' + type] || {})[name];
+    var value = name in paint ? paint[name] : layout[name];
+    var expr, constant;
+    if (!ref) return function() { return null; };
+    if (value === undefined) value = ref.default;
+    if (value === undefined) return function() { return null; };
+    try {
+      expr = spec.expression.normalizePropertyExpression(value, 'layers.' + styleLayer.id + '.' + name, ref);
+    } catch(e) {
+      warnOnce('Unable to use ' + name + ' in style layer ' + styleLayer.id + ': ' + e.message);
+      return function() { return null; };
+    }
+    return function(feature, globals) {
+      // values that depend on the zoom only are evaluated once
+      if (expr.kind == 'constant' || expr.kind == 'camera') {
+        if (constant === undefined) constant = evaluate(expr, globals, null);
+        return constant;
+      }
+      return evaluate(expr, globals, feature);
+    };
+  }
+
+  function evaluate(expr, globals, feature) {
+    try {
+      return expr.evaluate(globals || {zoom: 0}, feature || undefined);
+    } catch(e) {
+      return null;
+    }
+  }
+
+  // Binds a style layer's properties to the zoom of the map
+  function getPropertyGetter(styleLayer, spec, zoom) {
+    var cache = {};
+    var globals = {zoom: zoom};
+    return function(name, feature) {
+      var fn = cache[name] || (cache[name] = compileProperty(styleLayer, name, spec));
+      return fn(feature, globals);
+    };
+  }
+
+  function getFillStyler(styleLayer, spec, zoom) {
+    var get = getPropertyGetter(styleLayer, spec, zoom);
+    var prefix = styleLayer.type == 'fill-extrusion' ? 'fill-extrusion-' : 'fill-';
+    return function(feature) {
+      var color = getColor(get(prefix + 'color', feature));
+      var opacity, rec;
+      if (!color || get(prefix + 'pattern', feature)) return null;
+      opacity = color.alpha * toNumber(get(prefix + 'opacity', feature), 1) *
+        toNumber(get(prefix + 'layer-opacity', feature), 1);
+      if (opacity <= 0) return null;
+      rec = {fill: color.hex};
+      setOpacity(rec, 'fill-opacity', opacity);
+      if (prefix == 'fill-') setFillOutline(rec, get, feature, color, opacity / color.alpha);
+      return rec;
+    };
+  }
+
+  // MapLibre draws a 1px outline around an antialiased fill. An outline in the
+  // fill's own color only covers the seams between polygons, which image
+  // output covers itself (see applySeamStroke()), so only an outline of
+  // another color becomes a stroke.
+  function setFillOutline(rec, get, feature, fillColor, opacity) {
+    var color = getColor(get('fill-outline-color', feature));
+    if (!color || get('fill-antialias', feature) === false) return;
+    if (color.hex == fillColor.hex && color.alpha == fillColor.alpha) return;
+    rec.stroke = color.hex;
+    rec['stroke-width'] = 1;
+    setOpacity(rec, 'stroke-opacity', color.alpha * opacity);
+  }
+
+  function getLineStyler(styleLayer, spec, zoom) {
+    var get = getPropertyGetter(styleLayer, spec, zoom);
+    return function(feature) {
+      var color = getColor(get('line-color', feature));
+      var width = toNumber(get('line-width', feature), 1);
+      var gap = toNumber(get('line-gap-width', feature), 0);
+      var opacity, dashes, rec;
+      if (!color || width <= 0 || get('line-pattern', feature)) return null;
+      // *-layer-opacity applies to a layer as a whole, so it differs from a
+      // feature's opacity only where features overlap
+      opacity = color.alpha * toNumber(get('line-opacity', feature), 1) *
+        toNumber(get('line-layer-opacity', feature), 1);
+      if (opacity <= 0) return null;
+      dashes = get('line-dasharray', feature);
+      // A line with a gap is drawn as two lines, one on either side of the gap.
+      // Styles use it for casings, drawn beneath the line that fills the gap,
+      // so it is drawn here as a single wide line.
+      if (gap > 0) width = width * 2 + gap;
+      rec = {stroke: color.hex, 'stroke-width': round(width, 2)};
+      setOpacity(rec, 'stroke-opacity', opacity);
+      if (Array.isArray(dashes) && dashes.length > 0) {
+        // dash lengths are in line widths; mapshaper's are in whole pixels
+        rec['stroke-dasharray'] = dashes.map(function(d) {
+          return Math.max(1, Math.round(d * width));
+        }).join(' ');
+      }
+      // MapLibre's default cap is butt; mapshaper's depends on whether the line
+      // is dashed
+      rec['stroke-linecap'] = get('line-cap', feature) || 'butt';
+      return rec;
+    };
+  }
+
+  function getCircleStyler(styleLayer, spec, zoom) {
+    var get = getPropertyGetter(styleLayer, spec, zoom);
+    return function(feature) {
+      var radius = toNumber(get('circle-radius', feature), 5);
+      var color = getColor(get('circle-color', feature));
+      var strokeColor = getColor(get('circle-stroke-color', feature));
+      var strokeWidth = toNumber(get('circle-stroke-width', feature), 0);
+      var rec;
+      if (radius <= 0) return null;
+      rec = {r: round(radius, 2)};
+      if (color) {
+        rec.fill = color.hex;
+        setOpacity(rec, 'fill-opacity', color.alpha * toNumber(get('circle-opacity', feature), 1));
+      }
+      if (strokeColor && strokeWidth > 0) {
+        rec.stroke = strokeColor.hex;
+        rec['stroke-width'] = round(strokeWidth, 2);
+        setOpacity(rec, 'stroke-opacity', strokeColor.alpha * toNumber(get('circle-stroke-opacity', feature), 1));
+      }
+      return rec;
+    };
+  }
+
+  // Returns a function(feature) -> {record, anchor, variableAnchors, offset,
+  // radialOffset, justify, lineHeight, sortKey, allowOverlap, padding}, or null
+  // if the feature has no label
+  function getLabelStyler(styleLayer, spec, zoom) {
+    var layout = styleLayer.layout || {};
+    var get = getPropertyGetter(styleLayer, spec, zoom);
+    // MapLibre wraps only text placed at points
+    var wraps = (layout['symbol-placement'] || 'point') == 'point';
+    // a radial offset replaces text-offset only where it is set
+    var hasRadialOffset = layout['text-radial-offset'] !== undefined;
+    return function(feature) {
+      var text = get('text-field', feature);
+      var transform, size, color, haloColor, haloWidth, spacing, rec;
+      text = text === null || text === undefined ? '' : String(text).trim();
+      if (!text) return null; // an icon without text
+      transform = get('text-transform', feature);
+      if (transform == 'uppercase') text = text.toUpperCase();
+      if (transform == 'lowercase') text = text.toLowerCase();
+      size = toNumber(get('text-size', feature), 16);
+      color = getColor(get('text-color', feature));
+      rec = {'label-text': text, 'font-size': round(size, 1)};
+      Object.assign(rec, parseFontName(firstItem(get('text-font', feature))));
+      spacing = toNumber(get('text-letter-spacing', feature), 0);
+      if (spacing) rec['letter-spacing'] = round(spacing, 3) + 'em';
+      if (wraps) {
+        rec['label-text'] = wrapLabelText(text, toNumber(get('text-max-width', feature), 10) * size, function(str) {
+          return measureTextWidth(str, rec);
+        });
+      }
+      if (color) {
+        rec.fill = color.hex;
+        setOpacity(rec, 'fill-opacity', color.alpha * toNumber(get('text-opacity', feature), 1));
+      }
+      haloColor = getColor(get('text-halo-color', feature));
+      haloWidth = toNumber(get('text-halo-width', feature), 0);
+      if (haloColor && haloWidth > 0 && haloColor.alpha > 0) {
+        rec['halo-color'] = haloColor.hex;
+        rec['halo-width'] = round(haloWidth, 2);
+        setOpacity(rec, 'halo-opacity', haloColor.alpha);
+      }
+      return {
+        record: rec,
+        anchor: get('text-anchor', feature),
+        variableAnchors: get('text-variable-anchor', feature),
+        offset: get('text-offset', feature),
+        radialOffset: hasRadialOffset ? toNumber(get('text-radial-offset', feature), 0) : null,
+        justify: get('text-justify', feature) || 'center',
+        lineHeight: toNumber(get('text-line-height', feature), 1.2),
+        sortKey: toNumber(get('symbol-sort-key', feature), 0),
+        allowOverlap: !!(get('text-allow-overlap', feature) || get('text-ignore-placement', feature)),
+        padding: toNumber(get('text-padding', feature), DEFAULT_TEXT_PADDING)
+      };
+    };
+  }
+
+  // Returns a function(feature) -> {href, width, height, name, size, rotate,
+  // opacity, sortKey, allowOverlap, padding}, or null if the feature has no
+  // icon that can be drawn
+  function getIconStyler(styleLayer, spec, opts) {
+    var layout = styleLayer.layout || {};
+    var get = getPropertyGetter(styleLayer, spec, opts.zoom);
+    if (!layout['icon-image'] || !opts.sprite) return function() { return null; };
+    return function(feature) {
+      var name = get('icon-image', feature);
+      var opacity, icon;
+      // the style spec evaluates an image name to a ResolvedImage
+      if (name && typeof name == 'object') name = name.name;
+      if (!name) return null;
+      name = String(name);
+      opacity = toNumber(get('icon-opacity', feature), 1);
+      if (opacity <= 0) return null;
+      icon = opts.sprite.getIcon(name);
+      if (!icon) {
+        opts.missingIcons.add(name);
+        return null;
+      }
+      if (icon.sdf) {
+        warnOnce('Icons that take their color from the style (SDF icons) are not supported yet');
+        return null;
+      }
+      return Object.assign({}, icon, {
+        name: name,
+        size: toNumber(get('icon-size', feature), 1),
+        rotate: toNumber(get('icon-rotate', feature), 0),
+        opacity: opacity,
+        sortKey: toNumber(get('symbol-sort-key', feature), 0),
+        allowOverlap: !!(get('icon-allow-overlap', feature) || get('icon-ignore-placement', feature)),
+        padding: getPaddingValue(get('icon-padding', feature), DEFAULT_ICON_PADDING)
+      });
+    };
+  }
+
+  // The lines of a mapshaper label go down from the first line, which is placed
+  // by label-pos; MapLibre places the block of lines. Moves the first line up,
+  // to put the block where MapLibre would.
+  function setMultiLineOffset(rec, pos) {
+    var lines = rec['label-text'].split('\n').length;
+    var shift = /^n/.test(pos) ? 1 : /^s/.test(pos) ? 0 : 0.5;
+    var dy;
+    if (lines < 2 || shift === 0) return;
+    dy = parseFloat(getLabelPositionStyle(pos).dy) - (lines - 1) * getLineHeight(rec) * shift;
+    rec.dy = round(dy, 3) + 'em';
+  }
+
+  // line-height is set by getTextPlacements(), in ems
+  function getLineHeight(rec) {
+    return toNumber(rec['line-height'], DEFAULT_LINE_HEIGHT);
+  }
+
+  // "Noto Sans Medium Italic" -> {font-family, font-weight, font-style}
+  function parseFontName(name) {
+    var words = String(name || '').trim().split(/\s+/);
+    var rec = {};
+    var word, family, generic;
+    while (words.length > 1) {
+      word = words[words.length - 1].toLowerCase();
+      if (word == 'italic' || word == 'oblique') {
+        rec['font-style'] = 'italic';
+      } else if (word in FONT_WEIGHTS) {
+        if (FONT_WEIGHTS[word] != 400) rec['font-weight'] = FONT_WEIGHTS[word];
+      } else {
+        break;
+      }
+      words.pop();
+    }
+    family = words.join(' ');
+    generic = /mono/i.test(family) ? 'monospace' : /serif/i.test(family) && !/sans/i.test(family) ? 'serif' : 'sans-serif';
+    rec['font-family'] = family ? family + ',' + generic : generic;
+    return rec;
+  }
+
+  // Greedy placement: labels are placed in priority order, and a label is left
+  // out if it would overlap a label already placed or extend past the frame.
+  // Labels of layers higher in the style come first, then labels with lower
+  // sort keys, as in MapLibre.
+  // A label along a line has a series of boxes (label.boxes) and a finish()
+  // function that completes it once it is placed, returning false if it can't
+  // be completed. A symbol at a point has a record for each place its text can
+  // go (label.records), and is placed at the first that fits.
+  // @allowOverlaps keep every label, whatever it overlaps: other labels or the
+  //   edge of the frame
+  function placeLabels(labels, frame, allowOverlaps) {
+    var placedBoxes = [];
+    var overlapsPlaced = function(o) {
+      return !o.allowOverlap && placedBoxes.some(function(b) { return boxesOverlap(o.box, b); });
+    };
+    var outsideFrame = function(o) {
+      var box = o.box;
+      if (!box) return true;
+      return !allowOverlaps && (box[0] < 0 || box[1] < 0 || box[2] > frame.width || box[3] > frame.height);
+    };
+    labels.slice().sort(function(a, b) {
+      return b.layerIndex - a.layerIndex || a.sortKey - b.sortKey || a.order - b.order;
+    }).forEach(function(label) {
+      (label.records || [null]).some(function(rec) {
+        var boxes = rec ? getPointSymbolBoxes(label, rec, frame) : label.boxes.map(function(box) {
+          return {box: box, allowOverlap: label.allowOverlap};
+        });
+        if (boxes.length === 0 || boxes.some(outsideFrame)) return false;
+        if (!allowOverlaps && boxes.some(overlapsPlaced)) return false;
+        if (label.finish && !label.finish()) return false;
+        if (rec) label.features = [{shape: label.shape, record: rec}];
+        label.placed = true;
+        boxes.forEach(function(o) {
+          if (!allowOverlaps && !o.allowOverlap) placedBoxes.push(o.box);
+        });
+        return true;
+      });
+    });
+  }
+
+  // Boxes of a point symbol's icon and text, in frame pixels (y down), with
+  // padding, as [{box, allowOverlap}]
+  function getPointSymbolBoxes(label, rec, frame) {
+    var p = label.shape && label.shape[0];
+    var boxes = [];
+    var x, y;
+    if (!p) return boxes;
+    x = (p[0] - frame.bbox[0]) / frame.unitsPerPixel;
+    y = (frame.bbox[3] - p[1]) / frame.unitsPerPixel;
+    if (label.icon) {
+      boxes.push({box: getIconBox(label.icon, x, y), allowOverlap: label.icon.allowOverlap});
+    }
+    if (rec['label-text']) {
+      boxes.push({box: getTextBox(rec, x, y, label.padding), allowOverlap: label.allowOverlap});
+    }
+    return boxes;
+  }
+
+  // Box around an icon centered on x, y, turned by icon.rotate
+  function getIconBox(icon, x, y) {
+    var w = icon.width * icon.size, h = icon.height * icon.size;
+    var a = (icon.rotate || 0) * Math.PI / 180;
+    var cos = Math.abs(Math.cos(a)), sin = Math.abs(Math.sin(a));
+    var hw = (w * cos + h * sin) / 2 + icon.padding;
+    var hh = (w * sin + h * cos) / 2 + icon.padding;
+    return [x - hw, y - hh, x + hw, y + hh];
+  }
+
+  // Box around a label's text, at x, y
+  function getTextBox(rec, x, y, padding) {
+    var size = rec['font-size'];
+    var style = getLabelPositionStyle(rec['label-pos']);
+    var lines = rec['label-text'].split('\n');
+    var width = 0, dx, dy, top, bottom, left, pad;
+    lines.forEach(function(line) {
+      width = Math.max(width, measureTextWidth(line, rec));
+    });
+    dx = emToPixels(rec.dx || style.dx, size);
+    dy = emToPixels(rec.dy || style.dy, size);
+    top = y + dy - ASCENT * size;
+    bottom = y + dy + (lines.length - 1) * getLineHeight(rec) * size + DESCENT * size;
+    left = style['text-anchor'] == 'middle' ? x + dx - width / 2 :
+      style['text-anchor'] == 'end' ? x + dx - width : x + dx;
+    pad = padding + (rec['halo-width'] || 0);
+    return [left - pad, top - pad, left + width + pad, bottom + pad];
+  }
+
+  function measureTextWidth(text, rec) {
+    var size = rec['font-size'];
+    var spacing = rec['letter-spacing'] ? parseFloat(rec['letter-spacing']) * size : 0;
+    var width = getMeasuredTextWidth(Object.assign({}, rec, {'label-text': text}));
+    if (!width) width = text.length * (size * CHAR_WIDTH + spacing);
+    return width;
+  }
+
+  function emToPixels(val, size) {
+    var n = parseFloat(val) || 0;
+    return /em$/.test(String(val)) ? n * size : n;
+  }
+
+  function copyAttributes(rec, opts) {
+    var copy = {};
+    for (var name in rec) {
+      if (!opts.keepAttribute || opts.keepAttribute(name)) copy[name] = rec[name];
+    }
+    return copy;
+  }
+
+  // Converts a color from the style spec to {hex, alpha}, or null if there is
+  // no color or it is transparent
+  function getColor(val) {
+    var match, rgb;
+    if (!val) return null;
+    match = /^rgba?\(([^)]+)\)$/.exec(String(val).replace(/\s/g, ''));
+    if (!match) return null;
+    rgb = match[1].split(',').map(Number);
+    if (rgb.length == 3) rgb.push(1);
+    if (!(rgb[3] > 0)) return null;
+    return {
+      hex: '#' + rgb.slice(0, 3).map(function(c) {
+        return Math.round(Math.max(0, Math.min(255, c))).toString(16).padStart(2, '0');
+      }).join(''),
+      alpha: rgb[3]
+    };
+  }
+
+  function setOpacity(rec, name, opacity) {
+    if (opacity < 1) rec[name] = round(opacity, 3);
+  }
+
+  // A padding property may be a number, an array or a Padding object, giving
+  // one to four sides; the largest is used
+  function getPaddingValue(val, defaultVal) {
+    var values = val && val.values ? val.values : Array.isArray(val) ? val : [val];
+    var max = Math.max.apply(null, values.filter(function(n) { return typeof n == 'number' && isFinite(n); }));
+    return max >= 0 ? max : defaultVal;
+  }
+
+  function firstItem(val) {
+    return Array.isArray(val) ? val[0] : val;
+  }
+
+  function toNumber(val, defaultVal) {
+    return typeof val == 'number' && isFinite(val) ? val : defaultVal;
+  }
+
+  function round(val, digits) {
+    var k = Math.pow(10, digits);
+    return Math.round(val * k) / k;
+  }
+
+  // A MapLibre style (https://maplibre.org/maplibre-style-spec/) and the vector
+  // tiles it draws. The tiles of a style's source are listed in a TileJSON
+  // document, listed in the style itself, or kept in a PMTiles archive
+  // (a pmtiles:// URL).
+
+  // Tile servers for apps ask for a few requests at a time (e.g. OpenFreeMap
+  // allows 4 for downloads); a PMTiles archive is a single file on a CDN
+  var TILE_SERVER_CONCURRENCY = 4;
+  // a browser sends its own User-Agent
+  var USER_AGENT = 'mapshaper (https://github.com/mbloch/mapshaper)';
+  // spec defaults of a vector source
+  var DEFAULT_MIN_ZOOM = 0;
+  var DEFAULT_MAX_ZOOM = 22;
+
+  // @url URL or (outside a browser) path of a style document
+  async function loadStyleDocument(url, signal) {
+    var style;
+    if (/^https?:\/\//i.test(url)) {
+      style = await fetchWithRetries(url, getRequestInit(), null, signal, function(resp) {
+        return resp.json();
+      });
+      stopIfInterrupted(signal);
+      if (!style) stop$1('Style not found:', url);
+      if (style.error) stop$1('Unable to load the style at', url + ' (' + style.error + ')');
+    } else if (runningInBrowser()) {
+      stop$1('A style must be given as a URL');
+    } else {
+      style = readLocalJson(url);
+    }
+    validateStyleDocument(style, url);
+    return style;
+  }
+
+  function readLocalJson(path) {
+    var fs = require$1('fs');
+    if (!fs.existsSync(path)) stop$1('File not found:', path);
+    try {
+      return JSON.parse(fs.readFileSync(path, 'utf8'));
+    } catch(e) {
+      stop$1('Unable to read', path + ' (' + e.message + ')');
+    }
+  }
+
+  function validateStyleDocument(style, url) {
+    if (!style || typeof style != 'object' || !Array.isArray(style.layers) || !style.sources) {
+      stop$1(url, 'is not a MapLibre style (a style has "sources" and "layers")');
+    }
+  }
+
+  // The id of the vector source drawn by the most visible layers of @style
+  function chooseVectorSource(style, zoom) {
+    var counts = new Map();
+    var best = null;
+    style.layers.forEach(function(lyr) {
+      var src = lyr.source && style.sources[lyr.source];
+      if (!src || src.type != 'vector' || !styleLayerIsVisible(lyr, zoom)) return;
+      counts.set(lyr.source, (counts.get(lyr.source) || 0) + 1);
+    });
+    counts.forEach(function(n, id) {
+      if (!best || n > counts.get(best)) best = id;
+    });
+    if (!best) stop$1('The style has no vector tile layers at this zoom');
+    return best;
+  }
+
+  // The layers of @style that draw source @sourceId, and its background
+  function getSourceStyleLayers(style, sourceId, zoom) {
+    var skipped = [];
+    var layers = style.layers.filter(function(lyr) {
+      if (lyr.type == 'background' || lyr.source == sourceId) return true;
+      if (styleLayerIsVisible(lyr, zoom)) skipped.push(lyr.id);
+      return false;
+    });
+    if (skipped.length > 0) {
+      warn('Style layers that draw other sources are left out: ' + skipped.join(', '));
+    }
+    return layers;
+  }
+
+  // Opens the vector tiles of a style source
+  // @def the source in the style
+  // @styleUrl URL or path of the style, for resolving relative URLs
+  // Returns {minZoom, maxZoom, tileType, attribution, concurrency, getTile(z, x, y), close()}
+  // getTile() resolves to the tile's (decompressed) bytes, null if there is no
+  // such tile, or {error} if it could not be fetched
+  async function openStyleSource(def, styleUrl, signal) {
+    var url = def.url ? resolveUrl(def.url, styleUrl) : null;
+    var tilejson;
+    if (url && /^pmtiles:\/\//i.test(url)) {
+      return openArchiveSource(url.replace(/^pmtiles:\/\//i, ''), signal);
+    }
+    if (url && /^mapbox:\/\//i.test(url)) {
+      stop$1('Mapbox sources (mapbox:// URLs) are not supported');
+    }
+    if (url && isPMTilesUrl(url)) {
+      return openArchiveSource(url, signal);
+    }
+    tilejson = url ? await loadTileJSON(url, signal) : def;
+    if (!Array.isArray(tilejson.tiles) || tilejson.tiles.length === 0) {
+      stop$1('The style\'s vector source has no tile URLs');
+    }
+    return openTileServerSource(Object.assign({}, def, tilejson), url || styleUrl, signal);
+  }
+
+  function isPMTilesUrl(url) {
+    return /\.pmtiles(\?.*)?$/i.test(url);
+  }
+
+  // A PMTiles archive, opened like a style source (see openStyleSource())
+  // @path path or URL of the archive, or the URL of a pointer to it (see
+  //   loadArchivePointer())
+  async function openArchiveSource(path, signal) {
+    var archive;
+    if (isPointerUrl(path)) path = await loadArchivePointer(path, signal);
+    archive = await openPMTiles(path, signal);
+    return {
+      minZoom: archive.header.minZoom,
+      maxZoom: archive.header.maxZoom,
+      tileType: archive.header.tileType,
+      attribution: archive.metadata.attribution || null,
+      metadata: archive.metadata,
+      getTile: archive.getTile,
+      close: archive.close
+    };
+  }
+
+  function isPointerUrl(url) {
+    return /^https?:\/\/.*\.json(\?.*)?$/i.test(url);
+  }
+
+  // A pointer is a JSON document like {"url": "20261217.pmtiles"}, naming the
+  // current version of an archive (relative to the pointer's URL). Each version
+  // is a new file, so an update doesn't change a file that is being read.
+  // Returns the archive's URL
+  async function loadArchivePointer(url, signal) {
+    var pointer = await fetchWithRetries(url, getRequestInit(), null, signal, function(resp) {
+      return resp.json();
+    });
+    stopIfInterrupted(signal);
+    if (!pointer) stop$1('Tile source not found:', url);
+    if (pointer.error) stop$1('Unable to load the tile source at', url + ' (' + pointer.error + ')');
+    if (typeof pointer.url != 'string' || !pointer.url) {
+      stop$1(url, 'does not name a PMTiles archive');
+    }
+    return resolveUrl(pointer.url, url);
+  }
+
+  async function loadTileJSON(url, signal) {
+    var tilejson = await fetchWithRetries(url, getRequestInit(), null, signal, function(resp) {
+      return resp.json();
+    });
+    stopIfInterrupted(signal);
+    if (!tilejson) stop$1('Tile source not found:', url);
+    if (tilejson.error) stop$1('Unable to load the tile source at', url + ' (' + tilejson.error + ')');
+    return tilejson;
+  }
+
+  // @tilejson {tiles, minzoom, maxzoom, scheme, attribution}
+  // @baseUrl URL that relative tile URLs are relative to
+  function openTileServerSource(tilejson, baseUrl, signal) {
+    var template = resolveUrl(tilejson.tiles[0], baseUrl);
+    var source = {url: template, scheme: tilejson.scheme == 'tms' ? 'tms' : 'xyz'};
+    var init = getRequestInit();
+    if (!/^https?:\/\//i.test(template)) {
+      stop$1('Unsupported tile URL:', template);
+    }
+    return {
+      minZoom: tilejson.minzoom >= 0 ? tilejson.minzoom : DEFAULT_MIN_ZOOM,
+      maxZoom: tilejson.maxzoom >= 0 ? tilejson.maxzoom : DEFAULT_MAX_ZOOM,
+      tileType: 'mvt',
+      attribution: tilejson.attribution || null,
+      concurrency: TILE_SERVER_CONCURRENCY,
+      getTile: function(z, x, y) {
+        return fetchWithRetries(getTileUrl(source, z, x, y), init, null, signal, async function(resp) {
+          return decompressTile(new Uint8Array(await resp.arrayBuffer()));
+        });
+      },
+      close: function() {}
+    };
+  }
+
+  // Some servers send gzipped tiles without a Content-Encoding header, so
+  // fetch() leaves them compressed
+  function decompressTile(bytes) {
+    return isGzipped(bytes) ? gunzipSync(bytes) : bytes;
+  }
+
+  // Resolves a URL relative to a style or TileJSON URL, keeping the braces of
+  // tokens like {z}, which URL() would escape
+  function resolveUrl(url, base) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(url) || !base || !/^https?:\/\//i.test(base)) return url;
+    return new URL(url, base).href.replace(/%7B/gi, '{').replace(/%7D/gi, '}');
+  }
+
+  function getRequestInit() {
+    return runningInBrowser() ? null : {headers: {'User-Agent': USER_AGENT}};
+  }
+
+  // Joins the features of adjacent vector tiles into whole features.
+  //
+  // A tile holds the parts of features that fall within it, plus a margin
+  // (buffer) around it. Each tile's polygons and lines are clipped to the tile,
+  // and the pieces of a feature are joined by dissolving pieces with identical
+  // attributes (tile feature ids can't be used: some tile generators number the
+  // features of each tile separately). Dissolving also merges distinct features
+  // with identical attributes, so the results are divided into their parts.
+  //
+  // Polygon pieces share their tile edge exactly, and are dissolved with
+  // allow_overlaps, which joins them without merging overlapping features. Line
+  // pieces end on the tile edge, but adjacent tiles can cross the edge at
+  // slightly different points (each tile is simplified separately), so matching
+  // line ends on either side of an edge are first moved to a common point.
+
+  var WORLD_SIZE$1 = 2 * Math.PI * WEB_MERCATOR_RADIUS;
+  var HALF_WORLD = WORLD_SIZE$1 / 2;
+  // largest distance between matching line ends on a tile edge, in tile units
+  var SEAM_TOLERANCE = 8;
+
+  var GEOMETRY_TYPES = {};
+  GEOMETRY_TYPES[MVT_POINT] = 'point';
+  GEOMETRY_TYPES[MVT_LINESTRING] = 'polyline';
+  GEOMETRY_TYPES[MVT_POLYGON] = 'polygon';
+
+  // @tiles array of {z, x, y, layers}, where layers is the output of
+  //   decodeMVT(); x may exceed the zoom's tile count, for a range of tiles
+  //   that crosses the antimeridian
+  // Returns a dataset in Web Mercator coordinates, with a layer for each source
+  // layer and geometry type. A layer is named after its source layer, with a
+  // suffix if the source layer has more than one geometry type.
+  function stitchVectorTiles(tiles) {
+    var groups = [];
+    var index = {};
+    var keys = new Map(); // attribute key -> attributes
+    var clipped = []; // datasets of polygons clipped to their tile
+    var datasets;
+    tiles.forEach(function(tile) {
+      var dataset = addTileFeatures(tile, getGroup, keys);
+      if (dataset) clipped.push(dataset);
+    });
+    snapSeamEndpoints(groups);
+    datasets = [
+      stitchPolygons(groups.filter(function(g) { return g.type == 'polygon'; }), clipped, keys),
+      stitchPolylines(groups.filter(function(g) { return g.type == 'polyline'; }), keys),
+      importPoints(groups.filter(function(g) { return g.type == 'point'; }))
+    ].filter(Boolean);
+    return orderLayers(datasets.length > 0 ? mergeDatasets(datasets) : {layers: [], arcs: null, info: {}}, groups);
+
+    function getGroup(layerName, type) {
+      var id = layerName + '\u0000' + type;
+      if (!index[id]) {
+        index[id] = {
+          id: id,
+          source: layerName,
+          type: type,
+          polygons: [], // features that lie within their tile
+          lines: [], // line pieces
+          points: []
+        };
+        groups.push(index[id]);
+      }
+      return index[id];
+    }
+  }
+
+  // Returns a dataset of the tile's polygons that were clipped, or null
+  function addTileFeatures(tile, getGroup, keys) {
+    var tileGroups = [];
+    tile.layers.forEach(function(layer) {
+      var extent = layer.extent;
+      var k = WORLD_SIZE$1 / (extent * Math.pow(2, tile.z));
+      var x0 = tile.x * extent, y0 = tile.y * extent;
+      var toMercator = function(p) {
+        return [(x0 + p[0]) * k - HALF_WORLD, HALF_WORLD - (y0 + p[1]) * k];
+      };
+      layer.features.forEach(function(f) {
+        var type = GEOMETRY_TYPES[f.type];
+        var group = getGroup(layer.name, type);
+        if (type == 'point') {
+          addPoints(f, extent, toMercator, group);
+        } else if (type == 'polyline') {
+          addLinePieces(f, extent, toMercator, tile, group, keys);
+        } else {
+          addPolygon(f, extent, toMercator, group, keys, tileGroups);
+        }
+      });
+    });
+    return clipTilePolygons(tile, tileGroups);
+  }
+
+  // Points in the tile's buffer are kept by the tile they fall in
+  function addPoints(f, extent, toMercator, group) {
+    f.geometry.forEach(function(path) {
+      var p = path[0];
+      if (p[0] >= 0 && p[1] >= 0 && p[0] < extent && p[1] < extent) {
+        group.points.push({point: toMercator(p), properties: f.properties});
+      }
+    });
+  }
+
+  function addLinePieces(f, extent, toMercator, tile, group, keys) {
+    var key = getAttributeKey(f.properties, keys);
+    f.geometry.forEach(function(path) {
+      clipPathToTile(path, extent).forEach(function(piece) {
+        group.lines.push({
+          key: key,
+          points: piece.map(toMercator),
+          start: getSeamEnd(piece[0], extent, tile),
+          end: getSeamEnd(piece[piece.length - 1], extent, tile)
+        });
+      });
+    });
+  }
+
+  function addPolygon(f, extent, toMercator, group, keys, tileGroups) {
+    var polygons = groupMVTRings(f.geometry);
+    var feature, crossesEdge;
+    if (polygons.length === 0) return;
+    crossesEdge = f.geometry.some(function(ring) {
+      return ring.some(function(p) {
+        return p[0] < 0 || p[1] < 0 || p[0] > extent || p[1] > extent;
+      });
+    });
+    feature = {
+      key: getAttributeKey(f.properties, keys),
+      polygons: polygons.map(function(rings) {
+        return rings.map(function(ring) { return ring.map(toMercator); });
+      })
+    };
+    if (crossesEdge) {
+      if (!group.tileFeatures) {
+        group.tileFeatures = [];
+        tileGroups.push(group);
+      }
+      group.tileFeatures.push(feature);
+    } else {
+      group.polygons.push(feature);
+    }
+  }
+
+  // Clips a tile's polygons that cross its edge
+  // Returns a dataset with a layer for each group, or null
+  function clipTilePolygons(tile, tileGroups) {
+    var datasets, dataset, layers, n, bbox;
+    if (tileGroups.length === 0) return null;
+    datasets = tileGroups.map(function(group) {
+      var ds = importPolygons(group.tileFeatures, group.id);
+      group.tileFeatures = null;
+      return ds;
+    });
+    dataset = mergeDatasets(datasets);
+    if (!dataset.arcs) return null;
+    buildTopology(dataset);
+    n = Math.pow(2, tile.z);
+    bbox = [
+      tile.x / n * WORLD_SIZE$1 - HALF_WORLD,
+      HALF_WORLD - (tile.y + 1) / n * WORLD_SIZE$1,
+      (tile.x + 1) / n * WORLD_SIZE$1 - HALF_WORLD,
+      HALF_WORLD - tile.y / n * WORLD_SIZE$1
+    ];
+    // clipping replaces dataset.arcs
+    layers = clipLayersByBBox(dataset.layers.concat(), dataset, {bbox2: bbox});
+    return {arcs: dataset.arcs, layers: layers, info: dataset.info};
+  }
+
+  function importPolygons(features, name) {
+    var importer = new PathImporter({});
+    var dataset;
+    features.forEach(function(feature) {
+      importer.startShape({_key: feature.key});
+      feature.polygons.forEach(function(rings) {
+        rings.forEach(function(ring, i) {
+          importer.importRing(ring, i > 0);
+        });
+      });
+    });
+    dataset = importer.done();
+    cleanPathsAfterImport(dataset, {});
+    dataset.layers[0].name = name;
+    return dataset;
+  }
+
+  function stitchPolygons(groups, clipped, keys) {
+    var datasets = groups.filter(function(group) {
+      return group.polygons.length > 0;
+    }).map(function(group) {
+      return importPolygons(group.polygons, group.id);
+    }).concat(clipped);
+    var dataset, layers;
+    if (datasets.length === 0) return null;
+    dataset = mergeDatasets(datasets);
+    dataset.layers = combineLayersByName(dataset.layers);
+    buildTopology(dataset);
+    layers = cmd.dissolve(dataset.layers, dataset, {fields: ['_key'], allow_overlaps: true, silent: true});
+    dataset.layers = layers.map(function(lyr) {
+      return explodeDissolvedLayer(lyr, dataset.arcs, keys);
+    });
+    return dataset;
+  }
+
+  function stitchPolylines(groups, keys) {
+    var datasets = groups.map(function(group) {
+      var importer = new PathImporter({});
+      var dataset;
+      group.lines.forEach(function(piece) {
+        importer.startShape({_key: piece.key});
+        importer.importLine(piece.points);
+      });
+      dataset = importer.done();
+      cleanPathsAfterImport(dataset, {});
+      dataset.layers[0].name = group.id;
+      return dataset;
+    }).filter(datasetHasShapes);
+    var dataset, layers;
+    if (datasets.length === 0) return null;
+    dataset = mergeDatasets(datasets);
+    buildTopology(dataset);
+    layers = cmd.dissolve(dataset.layers, dataset, {fields: ['_key'], silent: true});
+    dataset.layers = layers.map(function(lyr) {
+      return explodeDissolvedLayer(lyr, dataset.arcs, keys);
+    });
+    return dataset;
+  }
+
+  function importPoints(groups) {
+    var datasets = groups.map(function(group) {
+      var importer = new PathImporter({});
+      var dataset;
+      group.points.forEach(function(o) {
+        importer.startShape(Object.assign({}, o.properties));
+        importer.importPoints([o.point]);
+      });
+      dataset = importer.done();
+      dataset.layers[0].name = group.id;
+      return dataset;
+    }).filter(datasetHasShapes);
+    return datasets.length > 0 ? mergeDatasets(datasets) : null;
+  }
+
+  function datasetHasShapes(dataset) {
+    return dataset.layers[0].shapes && dataset.layers[0].shapes.length > 0;
+  }
+
+  // Merges layers with the same name (the parts of a layer from different tiles)
+  function combineLayersByName(layers) {
+    var index = {};
+    return layers.reduce(function(memo, lyr) {
+      var dest = index[lyr.name];
+      if (!lyr.shapes || lyr.shapes.length === 0) return memo;
+      if (!dest) {
+        dest = index[lyr.name] = {name: lyr.name, geometry_type: lyr.geometry_type, shapes: [], records: []};
+        memo.push(dest);
+      }
+      dest.shapes = dest.shapes.concat(lyr.shapes);
+      dest.records = dest.records.concat(lyr.data.getRecords());
+      return memo;
+    }, []).map(function(o) {
+      return {name: o.name, geometry_type: o.geometry_type, shapes: o.shapes, data: new DataTable(o.records)};
+    });
+  }
+
+  // Divides each dissolved feature into its parts, and replaces attribute keys
+  // with the attributes they stand for
+  function explodeDissolvedLayer(lyr, arcs, keys) {
+    var shapes = [], records = [];
+    var src = lyr.data.getRecords();
+    lyr.shapes.forEach(function(shp, i) {
+      var parts;
+      if (!shp) return;
+      parts = lyr.geometry_type == 'polygon' && shp.length > 1 ?
+        explodePolygon(shp, arcs) : shp.map(function(part) { return [part]; });
+      parts.forEach(function(part) {
+        shapes.push(part);
+        records.push(Object.assign({}, keys.get(src[i]._key)));
+      });
+    });
+    return {name: lyr.name, geometry_type: lyr.geometry_type, shapes: shapes, data: new DataTable(records)};
+  }
+
+  // Layers in the order their source layers first appear in the tiles, named
+  // after their source layers
+  function orderLayers(dataset, groups) {
+    var types = {};
+    groups.forEach(function(g) {
+      types[g.source] = (types[g.source] || 0) + 1;
+    });
+    dataset.layers = groups.map(function(g) {
+      var lyr = dataset.layers.find(function(lyr) { return lyr.name == g.id; });
+      if (lyr) {
+        lyr.name = types[g.source] > 1 ? g.source + '-' + getTypeSuffix$1(g.type) : g.source;
+      }
+      return lyr;
+    }).filter(Boolean);
+    return dataset;
+  }
+
+  function getTypeSuffix$1(type) {
+    return type == 'point' ? 'points' : type == 'polyline' ? 'lines' : 'polygons';
+  }
+
+  // Features with the same attributes get the same key, regardless of the order
+  // of their attributes
+  function getAttributeKey(properties, keys) {
+    var names = Object.keys(properties).sort();
+    var key = JSON.stringify(names.map(function(name) { return [name, properties[name]]; }));
+    if (!keys.has(key)) keys.set(key, properties);
+    return key;
+  }
+
+  // Clips a path to the tile square [0, size] x [0, size]. Points where the path
+  // crosses the edge lie exactly on the edge.
+  // Returns an array of pieces, each an array of [x, y] points
+  function clipPathToTile(path, size) {
+    var pieces = [];
+    var piece = null;
+    var a, b, c;
+    for (var i = 0; i < path.length - 1; i++) {
+      a = path[i];
+      b = path[i + 1];
+      c = clipSegment(a[0], a[1], b[0], b[1], size);
+      if (!c || c[1] <= c[0]) {
+        piece = null;
+        continue;
+      }
+      if (!piece || c[0] > 0) {
+        piece = [getClippedPoint(a, b, c[0], c[2], size)];
+        pieces.push(piece);
+      }
+      piece.push(getClippedPoint(a, b, c[1], c[3], size));
+      if (c[1] < 1) piece = null;
+    }
+    return pieces.filter(function(piece) {
+      return piece.length > 1;
+    });
+  }
+
+  // Liang-Barsky clipping of segment a-b to a square
+  // Returns [t0, t1, edge0, edge1], where t0 and t1 are the parameters of the
+  // clipped segment's ends, and edge0 and edge1 are the edges they lie on
+  // (-1 if they are a and b), or null if the segment is outside the square
+  // Edges: 0 left, 1 right, 2 top, 3 bottom
+  function clipSegment(ax, ay, bx, by, size) {
+    var dx = bx - ax, dy = by - ay;
+    var pp = [-dx, dx, -dy, dy];
+    var qq = [ax, size - ax, ay, size - ay];
+    var t0 = 0, t1 = 1, e0 = -1, e1 = -1;
+    var p, r;
+    for (var k = 0; k < 4; k++) {
+      p = pp[k];
+      if (p === 0) {
+        if (qq[k] < 0) return null;
+        continue;
+      }
+      r = qq[k] / p;
+      if (p < 0) {
+        if (r > t1) return null;
+        if (r > t0) {
+          t0 = r;
+          e0 = k;
+        }
+      } else {
+        if (r < t0) return null;
+        if (r < t1) {
+          t1 = r;
+          e1 = k;
+        }
+      }
+    }
+    return [t0, t1, e0, e1];
+  }
+
+  function getClippedPoint(a, b, t, edge, size) {
+    var x = edge === 0 ? 0 : edge == 1 ? size : t === 0 ? a[0] : t == 1 ? b[0] : a[0] + t * (b[0] - a[0]);
+    var y = edge == 2 ? 0 : edge == 3 ? size : t === 0 ? a[1] : t == 1 ? b[1] : a[1] + t * (b[1] - a[1]);
+    return [x, y];
+  }
+
+  // Identifies the tile edge (seam) that a line end lies on, if any.
+  // Returns {seam, side, along} or null. @along is the position along the
+  // seam, in tile units.
+  function getSeamEnd(p, size, tile) {
+    if (p[0] === 0 || p[0] == size) {
+      return {
+        seam: 'v' + (tile.x + (p[0] === 0 ? 0 : 1)) + ',' + tile.y,
+        side: p[0] === 0 ? 1 : 0,
+        along: p[1]
+      };
+    }
+    if (p[1] === 0 || p[1] == size) {
+      return {
+        seam: 'h' + tile.x + ',' + (tile.y + (p[1] === 0 ? 0 : 1)),
+        side: p[1] === 0 ? 1 : 0,
+        along: p[0]
+      };
+    }
+    return null;
+  }
+
+  // Moves the ends of line pieces that meet at a tile edge to a common point.
+  // An end is matched to the nearest end of a piece with the same attributes on
+  // the other side of the edge.
+  function snapSeamEndpoints(groups) {
+    groups.forEach(function(group) {
+      var seams = new Map();
+      if (group.type != 'polyline') return;
+      group.lines.forEach(function(piece) {
+        addEnd(piece.start, piece.points[0]);
+        addEnd(piece.end, piece.points[piece.points.length - 1]);
+        function addEnd(end, point) {
+          var id, sides;
+          if (!end) return;
+          id = end.seam + '|' + piece.key;
+          sides = seams.get(id);
+          if (!sides) seams.set(id, sides = [[], []]);
+          sides[end.side].push({along: end.along, point: point, vertical: end.seam[0] == 'v'});
+        }
+      });
+      seams.forEach(function(sides) {
+        if (sides[0].length > 0 && sides[1].length > 0) {
+          matchSeamEnds(sides[0], sides[1]);
+        }
+      });
+    });
+  }
+
+  function matchSeamEnds(a, b) {
+    var pairs = [];
+    a.forEach(function(p) {
+      b.forEach(function(q) {
+        var dist = Math.abs(p.along - q.along);
+        if (dist <= SEAM_TOLERANCE) pairs.push([dist, p, q]);
+      });
+    });
+    pairs.sort(function(x, y) { return x[0] - y[0]; });
+    pairs.forEach(function(pair) {
+      var p = pair[1], q = pair[2], i;
+      if (p.matched || q.matched) return;
+      p.matched = q.matched = true;
+      i = p.vertical ? 1 : 0; // the coordinate along the seam
+      p.point[i] = q.point[i] = (p.point[i] + q.point[i]) / 2;
+    });
+  }
+
+  // The libraries for styling vector tiles are loaded when they are first
+  // needed: in Node with a dynamic import, and in a browser from a separate
+  // script (www/vector-styles.js, built from src/mapshaper-gui-vector-styles.mjs).
+
+  var dynamicImportModule = Function('id', 'return import(id)');
+  var STYLE_SPEC = '@maplibre/maplibre-gl-style-spec';
+  var BASEMAPS = '@protomaps/basemaps';
+  var BROWSER_SCRIPT = 'vector-styles.js';
+  var libsPromise = null;
+
+  // Returns {spec, basemaps}: the MapLibre style spec module (expression
+  // evaluation) and the Protomaps basemap styles module
+  function loadVectorStyleLibs() {
+    if (!libsPromise) {
+      libsPromise = runningInBrowser() ? loadInBrowser() : loadInNode();
+      libsPromise.catch(function() {
+        libsPromise = null;
+      });
+    }
+    return libsPromise;
+  }
+
+  async function loadInNode() {
+    var mods = await Promise.all([dynamicImportModule(STYLE_SPEC), dynamicImportModule(BASEMAPS)]);
+    return {
+      spec: unwrap(mods[0], 'featureFilter'),
+      basemaps: unwrap(mods[1], 'layers')
+    };
+  }
+
+  async function loadInBrowser() {
+    if (!require$1(STYLE_SPEC) || !require$1(BASEMAPS)) {
+      await loadScript(BROWSER_SCRIPT);
+    }
+    if (!require$1(STYLE_SPEC) || !require$1(BASEMAPS)) {
+      stop$1('The vector tile style library is not loaded');
+    }
+    return {
+      spec: require$1(STYLE_SPEC),
+      basemaps: require$1(BASEMAPS)
+    };
+  }
+
+  // Loads a script of the web GUI (in a browser)
+  function loadScript(src) {
+    return new Promise(function(resolve, reject) {
+      var script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = function() {
+        reject(new Error('Failed to load script: ' + src));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  // a CommonJS module imported dynamically has its exports in "default"
+  function unwrap(mod, name) {
+    return mod[name] ? mod : mod.default;
+  }
+
+  // Icons from the sprite of a MapLibre style
+  // (https://maplibre.org/maplibre-style-spec/sprite/): a PNG sheet of icons,
+  // and a JSON index of where each icon is on the sheet. The @2x sheets are
+  // used, which match the pixel ratio of PNG output.
+
+  var SPRITE_RETRIES = 1;
+
+  // The sprite property of a style (a URL, or an array of {id, url}) ->
+  // [{id, url}], with URLs resolved relative to @styleUrl
+  function getSpriteSources(sprite, styleUrl) {
+    var list = Array.isArray(sprite) ? sprite : sprite ? [{id: 'default', url: sprite}] : [];
+    return list.map(function(o) {
+      return {id: o.id, url: styleUrl ? new URL(o.url, styleUrl).href : o.url};
+    });
+  }
+
+  // 'https://example.com/sprite?key=abc', '.json' ->
+  // 'https://example.com/sprite@2x.json?key=abc'
+  function getSpriteFileUrl(url, ext) {
+    var i = url.indexOf('?');
+    return i > -1 ? url.slice(0, i) + '@2x' + ext + url.slice(i) : url + '@2x' + ext;
+  }
+
+  // Returns a Sprite, or null (with a warning) if no sheet could be loaded
+  async function loadSprite(sprite, styleUrl, signal) {
+    var sources = getSpriteSources(sprite, styleUrl);
+    var sheets = await Promise.all(sources.map(function(src) {
+      return loadSpriteSheet(src, signal);
+    }));
+    sheets = sheets.filter(Boolean);
+    return sheets.length > 0 ? new Sprite(sheets) : null;
+  }
+
+  async function loadSpriteSheet(src, signal) {
+    var index, image, err;
+    index = await fetchWithRetries(getSpriteFileUrl(src.url, '.json'), null, SPRITE_RETRIES, signal, function(resp) {
+      return resp.json();
+    });
+    if (index && !index.error) {
+      image = await fetchWithRetries(getSpriteFileUrl(src.url, '.png'), null, SPRITE_RETRIES, signal, async function(resp) {
+        return decodeImage(await resp.arrayBuffer());
+      });
+    }
+    if (signal && signal.aborted) return null;
+    if (!image || image.error) {
+      err = index && index.error || image && image.error;
+      warn('Unable to load icons from ' + src.url + (err ? ' (' + err + ')' : '') + '; symbols are drawn without them');
+      return null;
+    }
+    return {id: src.id, index: index, image: image};
+  }
+
+  // @sheets [{id, index, image: {rgba, width, height}}]
+  function Sprite(sheets) {
+    var cache = new Map();
+
+    // Returns {href, width, height, sdf} (size in CSS pixels), or null if the
+    // sprite has no icon named @name
+    this.getIcon = function(name) {
+      if (!cache.has(name)) cache.set(name, makeIcon(name));
+      return cache.get(name);
+    };
+
+    function makeIcon(name) {
+      var found = findSpriteImage(sheets, name);
+      var e, pixels, ratio;
+      if (!found) return null;
+      e = found.entry;
+      pixels = cropImage(found.sheet.image, e.x, e.y, e.width, e.height);
+      if (!pixels) return null;
+      ratio = e.pixelRatio > 0 ? e.pixelRatio : 1;
+      return {
+        href: 'data:image/png;base64,' + encodePng({pixels: pixels, width: e.width, height: e.height}),
+        width: e.width / ratio,
+        height: e.height / ratio,
+        sdf: !!e.sdf
+      };
+    }
+  }
+
+  // Icons of a sheet other than the default sheet are named "<sheet id>:<name>"
+  function findSpriteImage(sheets, name) {
+    var sheet, key;
+    for (var i = 0; i < sheets.length; i++) {
+      sheet = sheets[i];
+      if (sheet.id == 'default') {
+        key = name;
+      } else if (name.indexOf(sheet.id + ':') === 0) {
+        key = name.slice(sheet.id.length + 1);
+      } else {
+        continue;
+      }
+      if (sheet.index && Object.prototype.hasOwnProperty.call(sheet.index, key)) {
+        return {sheet: sheet, entry: sheet.index[key]};
+      }
+    }
+    return null;
+  }
+
+  // RGBA pixels of a rectangle of @image, or null if it is not inside the image
+  function cropImage(image, x, y, w, h) {
+    var out, row;
+    if (!(w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= image.width && y + h <= image.height)) return null;
+    out = new Uint8ClampedArray(w * h * 4);
+    for (row = 0; row < h; row++) {
+      out.set(image.rgba.subarray(((y + row) * image.width + x) * 4, ((y + row) * image.width + x + w) * 4), row * w * 4);
+    }
+    return out;
+  }
+
+  // latin-labels: labels with only the Latin-script name of a feature, instead
+  // of the bilingual labels (a Latin name above the local name) of the
+  // Protomaps and OpenMapTiles styles. A feature without a Latin name keeps
+  // its local name.
+
+  // Protomaps basemap layers, from @protomaps/basemaps. Their bilingual labels
+  // come from get_multiline_name(), which reads name2 and name3 for places with
+  // several local names.
+  // @lang the language of labels; must be written in Latin script
+  function getLatinProtomapsLayers(layers, lang) {
+    return layers.map(function(lyr) {
+      var field = lyr.layout && lyr.layout['text-field'];
+      if (!field || !JSON.stringify(field).includes('"name2"')) return lyr;
+      return Object.assign({}, lyr, {layout: Object.assign({}, lyr.layout, {
+        'text-field': getProtomapsLatinName(lang)
+      })});
+    });
+  }
+
+  // The name in @lang; a local name in Latin script (Protomaps tiles have a
+  // script field only for names in other scripts); the English name; the
+  // local name
+  function getProtomapsLatinName(lang) {
+    return ['coalesce',
+      ['get', 'name:' + lang],
+      ['case', ['has', 'script'], ['get', 'name:en'], ['get', 'name']],
+      ['get', 'name']];
+  }
+
+  // Styles for the OpenMapTiles schema (e.g. OpenFreeMap's) write bilingual
+  // labels as ["case", ["has", "name:nonlatin"], <latin and nonlatin names>,
+  // <name>], or in older styles, as "{name:latin}\n{name:nonlatin}"
+  // Returns {layers, changed}: changed is the number of layers with new labels
+  function getLatinStyleLayers(layers) {
+    var changed = 0;
+    layers = layers.map(function(lyr) {
+      var field = lyr.layout && lyr.layout['text-field'];
+      var field2 = field ? removeNonLatinName(field) : field;
+      if (JSON.stringify(field2) == JSON.stringify(field)) return lyr;
+      changed++;
+      return Object.assign({}, lyr, {layout: Object.assign({}, lyr.layout, {'text-field': field2})});
+    });
+    return {layers: layers, changed: changed};
+  }
+
+  function removeNonLatinName(expr) {
+    if (typeof expr == 'string') {
+      return expr.replace(/\s*\{name:nonlatin\}/g, '');
+    }
+    if (!Array.isArray(expr)) return expr;
+    if (expr[0] == 'case' && expr.length == 4 && JSON.stringify(expr[1]) == '["has","name:nonlatin"]') {
+      return ['coalesce', ['get', 'name:latin'], removeNonLatinName(expr[3])];
+    }
+    return expr.map(removeNonLatinName);
+  }
+
+  // Fetches vector tiles from a PMTiles archive or the source of a MapLibre
+  // style, joins them into whole features and converts them into styled layers
+  // (with the style, or for a Protomaps basemap, a Protomaps style).
+
+  var DEFAULT_LANG = 'en';
+  // A map frame needs a dozen or so tiles; the tiles of a city at high zooms
+  // hold tens of thousands of features each
+  var DEFAULT_MAX_TILES$1 = 200;
+  // MapLibre draws vector tiles at 512 pixels; zoom levels are defined for that size
+  var TILE_SIZE = 512;
+  var WORLD_SIZE = 2 * Math.PI * WEB_MERCATOR_RADIUS;
+  var FETCH_MARKS_TIME$1 = 5000;
+
+  // @source a PMTiles archive, or a MapLibre style (see resolveFetchSource())
+  // @extent see getFetchExtent()
+  // @lonLatBbox lon-lat bounds of the extent
+  // Returns a dataset in the extent's coordinate system
+  async function fetchVectorTileDataset(source, extent, lonLatBbox, opts, signal) {
+    var centerLat = (lonLatBbox[1] + lonLatBbox[3]) / 2;
+    var zoom = getDisplayZoom(extent.frameMetersPerPixel, centerLat);
+    var style = null, sourceId, tiles, styleName, stylePromise, filter;
+    if (source.adapter == 'style') {
+      style = await loadStyleDocument(source.url, signal);
+      sourceId = chooseVectorSource(style, zoom);
+      tiles = await openStyleSource(style.sources[sourceId], source.url, signal);
+    } else {
+      tiles = await openArchiveSource(source.url, signal);
+    }
+    try {
+      filter = getTileLayerFilter(opts.layers, source.schema || (isProtomapsBasemap(tiles.metadata) ? 'protomaps' : null));
+      if (style) {
+        stylePromise = source.unstyled ? null :
+          loadStyleLayers(style, getSourceStyleLayers(style, sourceId, zoom), source.url, zoom, opts, signal);
+      } else {
+        styleName = getStyleName(source, opts, tiles.metadata);
+        stylePromise = styleName == 'none' ? null : loadProtomapsStyle(styleName, opts, zoom, signal);
+      }
+      return await fetchStyledTiles(tiles, stylePromise, filter, source, extent, lonLatBbox, zoom, opts, signal);
+    } finally {
+      tiles.close();
+    }
+  }
+
+  // @tiles see openStyleSource()
+  // @stylePromise resolves to {layers, spec, sprite}, or null for unstyled layers
+  // @filter the tile layers to keep (see getTileLayerFilter()), or null
+  async function fetchStyledTiles(tiles, stylePromise, filter, source, extent, lonLatBbox, zoom, opts, signal) {
+    var maxTiles = opts.max_tiles > 0 ? opts.max_tiles : DEFAULT_MAX_TILES$1;
+    var z, range, tileCount, tileList, dataset, style;
+    // the style loads while tiles are fetched; an error is reported when it is awaited
+    if (stylePromise) stylePromise.catch(function() {});
+    if (tiles.tileType != 'mvt') {
+      stop$1('This archive contains ' + tiles.tileType + ' tiles. Only vector tiles (MVT) are supported');
+    }
+    z = opts.zoom >= 0 ? opts.zoom : chooseVectorTileZoom(zoom, tiles.minZoom, tiles.maxZoom);
+    if (z < tiles.minZoom || z > tiles.maxZoom) {
+      stop$1('Zoom level', z, 'is not available. Use a zoom from', tiles.minZoom, 'to', tiles.maxZoom);
+    }
+    range = getTileRange(lonLatBbox, z);
+    tileCount = countTiles(range);
+    if (tileCount > maxTiles) {
+      stop$1('This would fetch ' + tileCount + ' tiles at zoom ' + z + ', more than the limit of ' + maxTiles +
+        '. Fetch a smaller area, use a lower zoom= value, or raise max-tiles=');
+    }
+    message('Fetching ' + tileCount + ' tile' + (tileCount == 1 ? '' : 's') + ' at zoom ' + z +
+      ' from ' + (source.title || source.url));
+    tileList = await fetchTiles(tiles, range, filter, signal);
+    dataset = stitchVectorTiles(tileList);
+    projectToExtent(dataset, extent);
+    clipToExtent(dataset, extent.bbox);
+    if (stylePromise) {
+      style = await stylePromise;
+      stopIfInterrupted(signal);
+      dataset = applyMapLibreStyle(dataset, filter ? filterStyleLayers(style.layers, filter) : style.layers, style.spec, {
+        zoom: zoom,
+        bbox: extent.bbox,
+        frame: getLabelFrame(extent),
+        allowOverlaps: !!opts.allow_overlaps,
+        keepAttribute: getAttributeFilter(opts.lang || DEFAULT_LANG),
+        sprite: style.sprite
+      });
+    }
+    // remove arcs that are no longer used (e.g. outside the extent)
+    if (dataset.arcs) dissolveArcs(dataset);
+    setDatasetCrsInfo(dataset, extent.crsInfo);
+    if (dataset.layers.length === 0) {
+      stop$1('No features were found for this area');
+    }
+    // a preset's attribution is reported by the caller
+    if (!source.attribution && tiles.attribution) {
+      warn('This data requires attribution: ' + stripHtml(tiles.attribution));
+    }
+    return dataset;
+  }
+
+  // '<a href="...">&copy; OpenStreetMap</a>' -> '© OpenStreetMap'
+  function stripHtml(str) {
+    return String(str).replace(/<[^>]*>/g, '').replace(/&copy;/g, '©').replace(/&amp;/g, '&').trim();
+  }
+
+  // The zoom of a MapLibre map at the scale of the extent
+  function getDisplayZoom(metersPerPixel, lat) {
+    return Math.log(WORLD_SIZE * Math.cos(lat * Math.PI / 180) / (TILE_SIZE * metersPerPixel)) / Math.LN2;
+  }
+
+  // MapLibre uses tiles of the nearest zoom, and enlarges the tiles of the
+  // archive's highest zoom at higher zooms
+  function chooseVectorTileZoom(displayZoom, minZoom, maxZoom) {
+    return Math.max(minZoom, Math.min(maxZoom, Math.round(displayZoom)));
+  }
+
+  function getStyleName(source, opts, metadata) {
+    var name = opts.style ? String(opts.style).toLowerCase() : source.style ||
+      (isProtomapsBasemap(metadata) ? PROTOMAPS_STYLES[0] : 'none');
+    if (name != 'none' && !PROTOMAPS_STYLES.includes(name)) {
+      stop$1('Unknown style:', opts.style + '.', 'Available styles:', PROTOMAPS_STYLES.concat('none').join(', '));
+    }
+    if (opts.lang && name == 'none') {
+      stop$1('lang= requires a style');
+    }
+    if (opts.latin_labels && name == 'none') {
+      stop$1('latin-labels requires a style');
+    }
+    return name;
+  }
+
+  function isProtomapsBasemap(metadata) {
+    return !!metadata && /protomaps/i.test(metadata.name || '');
+  }
+
+  // Returns {layers, spec, sprite}; sprite is null if no visible layer has icons,
+  // or the sprite could not be loaded
+  async function loadProtomapsStyle(styleName, opts, zoom, signal) {
+    var libs = await loadVectorStyleLibs();
+    var layers = getProtomapsStyleLayers(libs.basemaps, styleName, opts.lang, !!opts.latin_labels);
+    var sprite = styleHasIcons(layers, zoom) ? await loadSprite(PROTOMAPS_SPRITE_URL + styleName, null, signal) : null;
+    return {layers: layers, spec: libs.spec, sprite: sprite};
+  }
+
+  // @style a MapLibre style document
+  // @layers the style's layers that draw the fetched tiles
+  // @styleUrl URL or path of the style; its sprite URL may be relative to it
+  async function loadStyleLayers(style, layers, styleUrl, zoom, opts, signal) {
+    var libs = await loadVectorStyleLibs();
+    var base = /^https?:\/\//i.test(styleUrl) ? styleUrl : null;
+    var sprite = style.sprite && styleHasIcons(layers, zoom) ? await loadSprite(style.sprite, base, signal) : null;
+    var latin;
+    if (opts.latin_labels) {
+      latin = getLatinStyleLayers(layers);
+      if (latin.changed === 0 && layers.some(function(lyr) { return lyr.layout && lyr.layout['text-field']; })) {
+        warn('latin-labels had no effect: the labels of this style do not use the name:latin and name:nonlatin fields of the OpenMapTiles schema');
+      }
+      layers = latin.layers;
+    }
+    return {layers: layers, spec: libs.spec, sprite: sprite};
+  }
+
+  function styleHasIcons(layers, zoom) {
+    return layers.some(function(lyr) {
+      return lyr.type == 'symbol' && !!lyr.layout && !!lyr.layout['icon-image'] && styleLayerIsVisible(lyr, zoom);
+    });
+  }
+
+  function getProtomapsStyleLayers(basemaps, styleName, lang, latin) {
+    var pairs = basemaps.language_script_pairs || [];
+    var pair, layers;
+    lang = lang || DEFAULT_LANG;
+    pair = pairs.find(function(o) { return o.lang == lang; });
+    if (pairs.length > 0 && !pair) {
+      stop$1('Unsupported language:', lang + '.', 'Available languages:', pairs.map(function(o) { return o.lang; }).join(', '));
+    }
+    if (latin && pair && pair.script != 'Latin') {
+      stop$1('latin-labels requires a language written in Latin script (e.g. en, fr or es), not', lang);
+    }
+    layers = basemaps.layers('protomaps', basemaps.namedFlavor(styleName), {lang: lang}).filter(function(lyr) {
+      // The earth and water polygons cover the whole map, so the background
+      // rectangle would be hidden
+      return lyr.type != 'background';
+    });
+    return latin ? getLatinProtomapsLayers(layers, lang) : layers;
+  }
+
+  // Styled features keep their source attributes, except the name in other
+  // languages, which a Protomaps basemap has in dozens of fields
+  function getAttributeFilter(lang) {
+    return function(name) {
+      return name == 'name:' + lang || !/^(name:|pgf:|name\d$|script\d?$)/.test(name);
+    };
+  }
+
+  // The style layers that draw the selected tile layers (without the
+  // background, which draws no tile layer)
+  function filterStyleLayers(layers, filter) {
+    return layers.filter(function(lyr) {
+      return filter.tileLayers.includes(lyr['source-layer']);
+    });
+  }
+
+  // @filter the tile layers to keep, or null
+  async function fetchTiles(tiles, range, filter, signal) {
+    var jobs = [];
+    var found = [];
+    var layerNames = [];
+    var missing = 0, failed = 0, failure = null, fetched = 0;
+    var meter = getProgressMeter({steps: true, marksTime: FETCH_MARKS_TIME$1});
+    var t0 = Date.now();
+    var x, y;
+    for (y = range.y0; y <= range.y1; y++) {
+      for (x = range.x0; x <= range.x1; x++) {
+        jobs.push({x: x, y: y});
+      }
+    }
+    try {
+      await runWithConcurrency(jobs, tiles.concurrency || CONCURRENCY$1, async function(job) {
+        var bytes;
+        if (signal && signal.aborted) return;
+        bytes = await tiles.getTile(range.z, wrapTileX(job.x, range.z), job.y);
+        if (signal && signal.aborted) return;
+        progress(meter.dot() + meter.update(Date.now() - t0, ++fetched / jobs.length));
+        if (!bytes) {
+          missing++;
+        } else if (bytes.error) {
+          failed++;
+          failure = failure || bytes;
+        } else {
+          try {
+            job.layers = decodeMVT(bytes);
+            found.push(job);
+            if (filter) job.layers = selectTileLayers(job.layers, filter, layerNames);
+          } catch(e) {
+            failed++;
+            failure = failure || {error: 'invalid vector tile'};
+          }
+        }
+      });
+      if (failed < jobs.length && !(signal && signal.aborted)) progress(meter.finish(Date.now() - t0));
+    } finally {
+      endProgress();
+    }
+    stopIfInterrupted(signal);
+    if (failed == jobs.length) {
+      stop$1('Unable to fetch tiles (' + failure.error + ')');
+    }
+    if (missing + failed == jobs.length) {
+      stop$1('No tiles were found for this area');
+    }
+    if (failed > 0) {
+      warn(failed + ' of ' + jobs.length + ' tiles could not be fetched (' + failure.error +
+        '); those areas have no data. The server may be busy; try again later');
+    }
+    if (filter) checkTileLayers(filter, layerNames);
+    // tiles arrive in any order; stitching them in a fixed order gives the
+    // same output every time
+    found.sort(function(a, b) { return a.y - b.y || a.x - b.x; });
+    return found.map(function(job) {
+      return {z: range.z, x: job.x, y: job.y, layers: job.layers};
+    });
+  }
+
+  // Returns the layers of a tile that the filter keeps
+  // @names names of the layers seen in the tiles, for reporting missing layers
+  function selectTileLayers(layers, filter, names) {
+    return layers.filter(function(lyr) {
+      if (!names.includes(lyr.name)) names.push(lyr.name);
+      return filter.tileLayers.includes(lyr.name);
+    });
+  }
+
+  function projectToExtent(dataset, extent) {
+    var src = parseCrsString$1('webmercator');
+    var dest = extent.crsInfo.crs;
+    if (!crsHaveSameTransform(src, dest)) {
+      projectDataset(dataset, src, dest, {});
+    }
+  }
+
+  function clipToExtent(dataset, bbox) {
+    var layers;
+    if (dataset.arcs) {
+      layers = clipLayersByBBox(dataset.layers, dataset, {bbox2: bbox});
+    } else {
+      layers = dataset.layers.map(function(lyr) {
+        return clipPointLayer(lyr, bbox);
+      });
+    }
+    dataset.layers = layers.filter(function(lyr) {
+      return lyr.shapes && lyr.shapes.length > 0;
+    });
+  }
+
+  function clipPointLayer(lyr, bbox) {
+    var records = lyr.data ? lyr.data.getRecords() : null;
+    var shapes = [], kept = [];
+    lyr.shapes.forEach(function(shp, i) {
+      var p = shp && shp[0];
+      if (p && p[0] >= bbox[0] && p[0] <= bbox[2] && p[1] >= bbox[1] && p[1] <= bbox[3]) {
+        shapes.push(shp);
+        if (records) kept.push(records[i]);
+      }
+    });
+    return Object.assign({}, lyr, {shapes: shapes, data: records ? new DataTable(kept) : null});
+  }
+
+  // The part of the extent that labels must fit in (the frame, without bleed)
+  function getLabelFrame(extent) {
+    var bbox = extent.frameBBox;
+    return {
+      bbox: bbox,
+      unitsPerPixel: extent.unitsPerPixel,
+      width: (bbox[2] - bbox[0]) / extent.unitsPerPixel,
+      height: (bbox[3] - bbox[1]) / extent.unitsPerPixel
+    };
+  }
+
+  // Fetches features of the latest Overture release from its GeoParquet files.
+  // Files are found with Overture's STAC catalog; each is read with HTTP range
+  // requests: the footer, then the bbox column of the row groups whose
+  // statistics overlap the area, then the other columns of the row groups that
+  // have features in the area.
+
+  var STAC_URL = 'https://stac.overturemaps.org/';
+  var ATTRIBUTION_URL = 'https://docs.overturemaps.org/attribution/';
+  // Overture's files are sorted spatially; a city needs a few MB of each type
+  var MAX_DOWNLOAD = 500e6; // bytes
+  var CONCURRENCY = 4;
+  var FETCH_MARKS_TIME = 5000;
+  // The lon-lat bounds of a projected extent come from a grid of points (see
+  // getExtentLonLatBounds()); the pad covers the extent's edges between them
+  var LONLAT_PAD = 0.02;
+
+  // Fields of each type, apart from id. A string is a column, copied as is.
+  var NAME = {name: 'name', columns: ['names'], get: getName};
+  // The English name, where Overture has one. Features in English-speaking
+  // countries rarely have one: their primary name is English.
+  var NAME_EN = {name: 'name_en', columns: ['names'], get: function(row) {
+    var common = row.names && row.names.common;
+    return common && common.en || null;
+  }};
+  var SOURCE_TAGS = {name: 'source_tags', columns: ['source_tags'], get: function(row) {
+    return toJSON(row.source_tags);
+  }};
+  var CORE_FIELDS = {
+    address: ['number', 'street', 'unit', 'postcode', 'postal_city', 'country'],
+    bathymetry: ['depth'],
+    building: [NAME, NAME_EN, 'subtype', 'class', 'height', 'min_height', 'num_floors', 'is_underground', 'has_parts', 'level'],
+    building_part: [NAME, NAME_EN, 'building_id', 'height', 'min_height', 'num_floors', 'is_underground', 'level'],
+    connector: [],
+    division: [NAME, NAME_EN, 'subtype', 'class', 'admin_level', 'country', 'region', 'population', 'wikidata',
+      'parent_division_id', {
+        name: 'prominence', columns: ['cartography'], get: function(row) {
+          return row.cartography ? row.cartography.prominence : null;
+        }
+      }, {
+        // subtypes of the divisions that it is the capital of, e.g. "region,county"
+        name: 'capital_of', columns: ['capital_of_divisions'], get: function(row) {
+          return joinValues(row.capital_of_divisions, function(o) { return o.subtype; });
+        }
+      }],
+    division_area: [NAME, NAME_EN, 'subtype', 'class', 'admin_level', 'country', 'region', 'division_id', 'is_land', 'is_territorial'],
+    division_boundary: ['subtype', 'class', 'admin_level', 'country', 'region', 'is_disputed', 'is_land', 'is_territorial',
+      getPerspectiveField('accepted_by'), getPerspectiveField('disputed_by')],
+    infrastructure: [NAME, NAME_EN, 'subtype', 'class', 'height', 'surface', 'level', 'wikidata', SOURCE_TAGS],
+    land: [NAME, NAME_EN, 'subtype', 'class', 'surface', 'elevation', 'level', 'wikidata', SOURCE_TAGS],
+    land_cover: ['subtype'],
+    land_use: [NAME, NAME_EN, 'subtype', 'class', 'surface', 'elevation', 'level', 'wikidata', SOURCE_TAGS],
+    water: [NAME, NAME_EN, 'subtype', 'class', 'is_salt', 'is_intermittent', 'level', 'wikidata', SOURCE_TAGS],
+    place: [NAME, NAME_EN, {
+      name: 'category', columns: ['taxonomy', 'categories'], get: function(row) {
+        var o = row.taxonomy || row.categories;
+        return o && o.primary || null;
+      }
+    }, 'basic_category', 'confidence', 'operating_status', {
+      name: 'brand', columns: ['brand'], get: function(row) {
+        return row.brand && row.brand.names && row.brand.names.primary || null;
+      }
+    }, {
+      name: 'address', columns: ['addresses'], get: function(row) {
+        return row.addresses && row.addresses[0] && row.addresses[0].freeform || null;
+      }
+    }, {
+      name: 'website', columns: ['websites'], get: function(row) {
+        return row.websites && row.websites[0] || null;
+      }
+    }],
+    segment: [NAME, NAME_EN, 'subtype', 'class', 'subclass', {
+      // route numbers, e.g. "I 5;OR 99"
+      name: 'ref', columns: ['routes'], get: function(row) {
+        return joinValues(row.routes, function(o) { return o.ref; }, ';');
+      }
+    }, {
+      name: 'network', columns: ['routes'], get: function(row) {
+        return joinValues(row.routes, function(o) { return o.network; }, ';');
+      }
+    }, {
+      name: 'surface', columns: ['road_surface'], get: function(row) {
+        return getWholeSegmentValue(row.road_surface);
+      }
+    }, {
+      name: 'level', columns: ['level_rules'], get: function(row) {
+        return getWholeSegmentValue(row.level_rules);
+      }
+    }, getSegmentFlag('is_bridge'), getSegmentFlag('is_tunnel')]
+  };
+
+  // Features that Overture divides into pieces: they are joined if they have
+  // the same attributes (apart from their ids)
+  // Divisions that have boundaries in Overture's division_boundary type
+  var BOUNDARY_SUBTYPES = ['country', 'dependency', 'region', 'county'];
+  // Subtypes of divisions, smallest first
+  var DIVISION_RANKS = ['microhood', 'neighborhood', 'macrohood', 'locality', 'localadmin', 'county',
+    'macrocounty', 'region', 'macroregion', 'dependency', 'country'];
+
+  var MERGED_FEATURES = {
+    segment: function() { return true; },
+    // land and ocean polygons are cut into tiles of one degree
+    land: function(rec) { return rec.class == 'land'; },
+    water: function(rec) { return rec.class == 'ocean'; }
+  };
+
+  // @source the overture preset (see resolveFetchSource())
+  // @extent see getFetchExtent()
+  // @lonLatBbox lon-lat bounds of the extent
+  // Returns a dataset in the extent's coordinate system, with a layer for each
+  // name in layers= (or one for each geometry type)
+  async function fetchOvertureDataset(source, extent, lonLatBbox, opts, signal) {
+    var layers = resolveOvertureLayers(opts.layers);
+    var fields = getFieldsOption(opts.fields);
+    var bbox = padLonLatBBox(lonLatBbox);
+    var boxes = splitAtAntimeridian(bbox);
+    var libs = await loadParquetLibs();
+    var catalog = await fetchJSON(STAC_URL + 'catalog.json', signal);
+    var release = catalog.latest;
+    var reads, bytes, dataset, missing, notes;
+    if (!release) {
+      stop$1('Unable to find the latest Overture release');
+    }
+    message('Finding Overture data (release ' + release + ')');
+    await runWithConcurrency(layers, CONCURRENCY, async function(layer) {
+      layer.files = await findOvertureFiles(release, layer, boxes, signal);
+    });
+    reads = await planReads(layers, fields, boxes, libs, signal);
+    bytes = reads.reduce(function(memo, read) { return memo + read.bytes; }, 0);
+    if (bytes > MAX_DOWNLOAD) {
+      stop$1('This would download about ' + formatMB(bytes) + ' of Overture data, more than the limit of ' +
+        formatMB(MAX_DOWNLOAD) + '. Fetch a smaller area or fewer layers');
+    }
+    message('Downloading about ' + formatMB(bytes) + ' of Overture data');
+    await runReads(reads, boxes, libs, signal);
+    layers.forEach(function(layer) {
+      layer.rows = reads.reduce(function(memo, read) {
+        return read.layer == layer ? memo.concat(read.rows) : memo;
+      }, []);
+    });
+    dataset = convertOvertureLayers(layers, extent, bbox, fields, opts);
+    missing = layers.filter(function(layer) {
+      return !dataset || !dataset.layers.some(function(lyr) {
+        return getLayerType(lyr.name, layers) == layer.type;
+      });
+    });
+    notes = await Promise.all(missing.map(function(layer) {
+      if (layer.type == 'division_boundary') {
+        return getMissingBoundariesNote(layer, release, splitAtAntimeridian(lonLatBbox), libs, signal);
+      }
+      return layer.covering && layer.covering.length > 0 ? null : 'No ' + layer.name + ' features were found in this area';
+    }));
+    layers.forEach(function(layer) {
+      var n = layer.covering ? layer.covering.length : 0;
+      var names = n > 0 ? formatDivisionNames(layer.covering) : '';
+      if (n > 0 && missing.includes(layer)) {
+        notes.unshift('This area is inside ' + names + '. The ' + layer.name +
+          ' polygons of these divisions cover the whole area, so they were left out');
+      } else if (n > 0) {
+        notes.unshift('Left out ' + n + ' ' + layer.name + ' polygon' + (n == 1 ? '' : 's') +
+          ' covering the whole area: ' + names);
+      }
+    });
+    notes = notes.filter(Boolean);
+    if (!dataset) {
+      stop$1(notes.length > 0 && missing.length == 1 ? notes.join('. ') : 'No features were found for this area');
+    }
+    notes.forEach(function(note) { message(note); });
+    reportLicensing(layers);
+    return dataset;
+  }
+
+  // Overture's boundaries are those of countries, regions and counties, so an
+  // area inside a county has none. The note names the divisions that contain
+  // the area, if there are division points (e.g. cities) in the area.
+  async function getMissingBoundariesNote(layer, release, boxes, libs, signal) {
+    var divisions = {name: 'divisions', type: 'division', theme: 'divisions', columns: ['hierarchies']};
+    var reads, names;
+    divisions.files = await findOvertureFiles(release, divisions, boxes, signal);
+    reads = await planReads([divisions], null, boxes, libs, signal);
+    await runReads(reads, boxes, libs, signal, true);
+    names = getEnclosingDivisionNames(reads.reduce(function(memo, read) {
+      return memo.concat(read.rows);
+    }, []));
+    return 'No boundaries cross this area' + (names ? ', which is inside ' + names : '') +
+      '. Overture has the boundaries of countries, regions (e.g. states) and counties';
+  }
+
+  // Names of the country, region and county that contain a set of division
+  // points (from their hierarchies), e.g. "Lane County, Oregon, United States",
+  // or null if the points are in different divisions or have no hierarchies
+  // @rows [{hierarchies}]
+  function getEnclosingDivisionNames(rows) {
+    var longest = [];
+    var consistent = true;
+    rows.forEach(function(row) {
+      var hierarchy = row.hierarchies && row.hierarchies[0];
+      var names = (hierarchy || []).filter(function(o) {
+        return BOUNDARY_SUBTYPES.includes(o.subtype);
+      }).map(function(o) { return o.name; });
+      var shorter = names.length < longest.length ? names : longest;
+      var longer = shorter == names ? longest : names;
+      // a region's point has only the country and region
+      if (shorter.some(function(name, i) { return longer[i] != name; })) consistent = false;
+      longest = longer;
+    });
+    return consistent && longest.length > 0 ? longest.concat().reverse().join(', ') : null;
+  }
+
+  // Converts rows of Overture data to layers in the extent's coordinate system
+  // @layers [{name, type, rows}] (see resolveOvertureLayers())
+  // @bbox lon-lat bounds of the area
+  // @fields 'all', or null for the common fields
+  // Returns a dataset, or null if no features are in the area
+  function convertOvertureLayers(layers, extent, bbox, fields, opts) {
+    var dataset = importOvertureLayers(layers, fields, opts);
+    var wgs84 = parseCrsString$1('wgs84');
+    if (!dataset) return null;
+    // features are joined before clipping, which divides them at the edges
+    if (fields != 'all') {
+      dataset.layers = dataset.layers.map(function(lyr) {
+        var test = MERGED_FEATURES[getLayerType(lyr.name, layers)];
+        return test ? mergeFeatures(lyr, dataset, test) : lyr;
+      });
+    }
+    if (!crsHaveSameTransform(wgs84, extent.crsInfo.crs)) {
+      // large features (e.g. countries, oceans) are clipped before projecting
+      if (bbox[0] >= -180 && bbox[2] <= 180) clipToExtent(dataset, bbox);
+      projectDataset(dataset, wgs84, extent.crsInfo.crs, {});
+    }
+    clipToExtent(dataset, extent.bbox);
+    dataset.layers = dataset.layers.filter(function(lyr) {
+      var layer = layers.find(function(o) { return o.type == getLayerType(lyr.name, layers); });
+      if (layer.type == 'division_area' && lyr.geometry_type == 'polygon') {
+        layer.covering = removeCoveringPolygons(lyr, dataset.arcs, extent.bbox);
+      }
+      return lyr.shapes.length > 0;
+    });
+    if (dataset.layers.length === 0) return null;
+    if (dataset.arcs) dissolveArcs(dataset);
+    setDatasetCrsInfo(dataset, extent.crsInfo);
+    return dataset;
+  }
+
+  // Removes the polygons that cover the whole extent (clipped to the extent,
+  // they are its rectangle), e.g. the county, state and country of a city map.
+  // They add nothing to a map.
+  // Returns the records of the removed polygons
+  function removeCoveringPolygons(lyr, arcs, bbox) {
+    var bboxArea = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]);
+    var records = lyr.data.getRecords();
+    var kept = [], removed = [];
+    lyr.shapes.forEach(function(shp, i) {
+      var covers = !!shp && shp.length == 1 &&
+        Math.abs(getPlanarShapeArea(shp, arcs) - bboxArea) < bboxArea * 1e-9;
+      if (covers) {
+        removed.push(records[i]);
+      } else {
+        kept.push(i);
+      }
+    });
+    if (removed.length > 0) {
+      lyr.shapes = kept.map(function(i) { return lyr.shapes[i]; });
+      lyr.data = new DataTable(kept.map(function(i) { return records[i]; }));
+    }
+    return removed;
+  }
+
+  // "Lane County, Oregon, United States": the names of divisions, smallest
+  // first, in English where Overture has an English name
+  function formatDivisionNames(records) {
+    var names = [];
+    records.concat().sort(function(a, b) {
+      return DIVISION_RANKS.indexOf(a.subtype) - DIVISION_RANKS.indexOf(b.subtype);
+    }).forEach(function(rec) {
+      var name = getRecordName(rec);
+      if (name && !names.includes(name)) names.push(name);
+    });
+    return names.join(', ');
+  }
+
+  // With fields=all, names is a JSON string
+  function getRecordName(rec) {
+    var names = rec.names ? JSON.parse(rec.names) : null;
+    return rec.name_en || rec.name ||
+      names && (names.common && names.common.en || names.primary) || null;
+  }
+
+  function getFieldsOption(str) {
+    if (!str) return null;
+    if (str != 'all') {
+      stop$1('Unsupported fields= value:', str + '. Use fields=all to keep all of Overture\'s attributes');
+    }
+    return str;
+  }
+
+  function padLonLatBBox(bbox) {
+    var dx = (bbox[2] - bbox[0]) * LONLAT_PAD;
+    var dy = (bbox[3] - bbox[1]) * LONLAT_PAD;
+    return [bbox[0] - dx, Math.max(-90, bbox[1] - dy), bbox[2] + dx, Math.min(90, bbox[3] + dy)];
+  }
+
+  // The east edge of a bbox that crosses the antimeridian is greater than 180
+  function splitAtAntimeridian(bbox) {
+    if (bbox[2] <= 180 && bbox[0] >= -180) return [bbox];
+    if (bbox[2] > 180) {
+      return [[bbox[0], bbox[1], 180, bbox[3]], [-180, bbox[1], bbox[2] - 360, bbox[3]]];
+    }
+    return [[bbox[0] + 360, bbox[1], 180, bbox[3]], [-180, bbox[1], bbox[2], bbox[3]]];
+  }
+
+  function intersectsBoxes(xmin, ymin, xmax, ymax, boxes) {
+    return boxes.some(function(b) {
+      return xmin <= b[2] && xmax >= b[0] && ymin <= b[3] && ymax >= b[1];
+    });
+  }
+
+  async function loadParquetLibs() {
+    if (runningInBrowser() && !require$1('hyparquet')) {
+      await loadScript('geoparquet.js');
+    }
+    return {
+      hyparquet: await loadHyparquetLib(),
+      compressors: await loadHyparquetCompressors()
+    };
+  }
+
+  async function fetchJSON(url, signal) {
+    var json = await fetchWithRetries(url, getRequestInit(), null, signal, function(resp) {
+      return resp.json();
+    });
+    stopIfInterrupted(signal);
+    if (!json || json.error) {
+      stop$1('Unable to fetch ' + url + (json ? ' (' + json.error + ')' : ''));
+    }
+    return json;
+  }
+
+  // Returns [{url, size}] for the files of a type that overlap the area
+  async function findOvertureFiles(release, layer, boxes, signal) {
+    var url = STAC_URL + release + '/' + layer.theme + '/' + layer.type + '/collection.json';
+    var collection = await fetchJSON(url, signal);
+    var items = (collection.links || []).filter(function(link) {
+      return link.rel == 'item';
+    }).map(function(link) {
+      return new URL(link.href, url).href;
+    });
+    var bboxes = getItemBBoxes(collection, items.length);
+    var files = [];
+    items = items.filter(function(href, i) {
+      var b = bboxes && bboxes[i];
+      return !b || intersectsBoxes(b[0], b[1], b[2], b[3], boxes);
+    });
+    await runWithConcurrency(items, CONCURRENCY, async function(href) {
+      var item = await fetchJSON(href, signal);
+      var asset = getParquetAsset(item);
+      var b = item.bbox;
+      if (!asset || b && !intersectsBoxes(b[0], b[1], b[2], b[3], boxes)) return;
+      files.push({url: asset.href, size: asset['file:size'] || null, item: href});
+    });
+    // files are found in any order
+    files.sort(function(a, b) { return a.url < b.url ? -1 : 1; });
+    return files;
+  }
+
+  // The bbox of each item: the first bbox of a collection's extent covers all
+  // of its items, and is followed by the bbox of each item if there are several
+  function getItemBBoxes(collection, itemCount) {
+    var list = collection.extent && collection.extent.spatial && collection.extent.spatial.bbox || [];
+    if (itemCount == 1 && list.length == 1) return list;
+    if (list.length == itemCount + 1) return list.slice(1);
+    return null;
+  }
+
+  function getParquetAsset(item) {
+    var assets = item.assets || {};
+    if (assets.aws && assets.aws.href) return assets.aws;
+    return Object.keys(assets).map(function(key) { return assets[key]; }).find(function(asset) {
+      return /^https:/.test(asset.href) && /\.parquet$/.test(asset.href);
+    }) || null;
+  }
+
+  // A file read with range requests (an AsyncBuffer for hyparquet)
+  function getRemoteFile(file, signal) {
+    return {
+      byteLength: file.size,
+      slice: function(start, end) {
+        var promise = readRange(file, start, end === undefined ? file.size : end, signal);
+        // hyparquet requests the column chunks of a row group together and
+        // awaits them in turn; an error is reported by the first one awaited
+        promise.catch(function() {});
+        return promise;
+      }
+    };
+  }
+
+  async function readRange(file, start, end, signal) {
+    var init = getRequestInit() || {};
+    var buf = await fetchWithRetries(file.url, Object.assign({}, init, {
+      headers: Object.assign({}, init.headers, {Range: 'bytes=' + start + '-' + (end - 1)})
+    }), null, signal, function(resp) {
+      return resp.arrayBuffer();
+    });
+    stopIfInterrupted(signal);
+    if (!buf || buf.error) {
+      stop$1('Unable to read Overture data from ' + file.url + (buf ? ' (' + buf.error + ')' : ''));
+    }
+    return buf;
+  }
+
+  async function getFileSize(url, signal) {
+    var size = await fetchWithRetries(url, Object.assign({method: 'HEAD'}, getRequestInit()), null, signal, function(resp) {
+      return Number(resp.headers.get('content-length'));
+    });
+    stopIfInterrupted(signal);
+    if (!(size > 0)) {
+      stop$1('Unable to read Overture data from ' + url);
+    }
+    return size;
+  }
+
+  // Reads the footer of each file and finds the row groups to read
+  // Returns [{layer, file, metadata, rowStart, rowEnd, columns, bytes}]
+  async function planReads(layers, fields, boxes, libs, signal) {
+    var files = [];
+    layers.forEach(function(layer) {
+      layer.files.forEach(function(file) {
+        files.push({layer: layer, file: file});
+      });
+    });
+    await runWithConcurrency(files, CONCURRENCY, async function(o) {
+      if (!o.file.size) o.file.size = await getFileSize(o.file.url, signal);
+      o.buffer = getRemoteFile(o.file, signal);
+      o.metadata = await libs.hyparquet.parquetMetadataAsync(o.buffer);
+    });
+    return files.reduce(function(memo, o) {
+      var available = getColumnNames(o.metadata, libs.hyparquet);
+      var columns = o.layer.columns ? o.layer.columns.filter(function(name) {
+        return available.includes(name);
+      }) : getColumnsToRead(o.layer.type, fields, available);
+      return memo.concat(findRowGroups(o.metadata, columns, boxes).map(function(group) {
+        return Object.assign(group, {layer: o.layer, buffer: o.buffer, metadata: o.metadata, columns: columns, rows: []});
+      }));
+    }, []);
+  }
+
+  function getColumnNames(metadata, hyparquet) {
+    return hyparquet.parquetSchema(metadata).children.map(function(child) {
+      return child.element.name;
+    });
+  }
+
+  // Columns for the fields of a type, and the geometry
+  function getColumnsToRead(type, fields, available) {
+    var columns = fields == 'all' ? available.filter(function(name) {
+      return name != 'bbox';
+    }) : CORE_FIELDS[type].reduce(function(memo, field) {
+      return memo.concat(typeof field == 'string' ? [field] : field.columns);
+    }, ['id', 'geometry']);
+    return columns.filter(function(name, i) {
+      return available.includes(name) && columns.indexOf(name) == i;
+    });
+  }
+
+  // Row groups whose bbox statistics overlap the area
+  // Returns [{rowStart, rowEnd, bytes}]; bytes is the size of their columns
+  // (including the bbox column)
+  function findRowGroups(metadata, columns, boxes) {
+    var groups = [];
+    var rowStart = 0;
+    metadata.row_groups.forEach(function(rg) {
+      var rowEnd = rowStart + Number(rg.num_rows);
+      var chunks = {};
+      rg.columns.forEach(function(chunk) {
+        var meta = chunk.meta_data;
+        if (meta) chunks[meta.path_in_schema.join('.')] = meta;
+      });
+      if (rowGroupOverlaps(chunks, boxes)) {
+        groups.push({rowStart: rowStart, rowEnd: rowEnd, bytes: getChunkBytes(chunks, columns.concat('bbox'))});
+      }
+      rowStart = rowEnd;
+    });
+    return groups;
+  }
+
+  function rowGroupOverlaps(chunks, boxes) {
+    var xmin = getStatistic(chunks['bbox.xmin'], 'min');
+    var ymin = getStatistic(chunks['bbox.ymin'], 'min');
+    var xmax = getStatistic(chunks['bbox.xmax'], 'max');
+    var ymax = getStatistic(chunks['bbox.ymax'], 'max');
+    // without statistics, a row group is read
+    if ([xmin, ymin, xmax, ymax].some(isNaN)) return true;
+    return intersectsBoxes(xmin, ymin, xmax, ymax, boxes);
+  }
+
+  function getStatistic(meta, which) {
+    var stats = meta && meta.statistics;
+    var val = stats ? stats[which + '_value'] : null;
+    if (val === null || val === undefined) val = stats ? stats[which] : null;
+    return val === null || val === undefined ? NaN : Number(val);
+  }
+
+  function getChunkBytes(chunks, columns) {
+    return Object.keys(chunks).reduce(function(memo, path) {
+      return columns.includes(path.split('.')[0]) ? memo + Number(chunks[path].total_compressed_size || 0) : memo;
+    }, 0);
+  }
+
+  // @quiet true to skip the progress meter
+  async function runReads(reads, boxes, libs, signal, quiet) {
+    var meter = getProgressMeter({steps: true, marksTime: FETCH_MARKS_TIME});
+    var t0 = Date.now(), done = 0;
+    try {
+      await runWithConcurrency(reads, CONCURRENCY, async function(read) {
+        if (signal && signal.aborted) return;
+        await readRowGroup(read, boxes, libs);
+        if (!quiet) progress(meter.dot() + meter.update(Date.now() - t0, ++done / reads.length));
+      });
+      if (!quiet && !(signal && signal.aborted)) progress(meter.finish(Date.now() - t0));
+    } finally {
+      if (!quiet) endProgress();
+    }
+    stopIfInterrupted(signal);
+  }
+
+  // Reads the bbox column of a row group, then the other columns of the rows
+  // that overlap the area
+  async function readRowGroup(read, boxes, libs) {
+    var opts = {file: read.buffer, metadata: read.metadata, compressors: libs.compressors};
+    var bboxes = await libs.hyparquet.parquetReadObjects(Object.assign({
+      columns: ['bbox'], rowStart: read.rowStart, rowEnd: read.rowEnd
+    }, opts));
+    var hits = [];
+    var first, rows;
+    bboxes.forEach(function(row, i) {
+      var b = row.bbox;
+      if (b && intersectsBoxes(b.xmin, b.ymin, b.xmax, b.ymax, boxes)) hits.push(i);
+    });
+    if (hits.length === 0) return;
+    first = hits[0];
+    rows = await libs.hyparquet.parquetReadObjects(Object.assign({
+      columns: read.columns, rowStart: read.rowStart + first, rowEnd: read.rowStart + hits[hits.length - 1] + 1
+    }, opts));
+    read.rows = hits.map(function(i) {
+      return rows[i - first];
+    });
+  }
+
+  // Returns a lon-lat dataset with the layers of each requested name, or null
+  // if no features were found
+  function importOvertureLayers(layers, fields, opts) {
+    var datasets = layers.map(function(layer) {
+      return importOvertureRows(layer.rows, layer, fields, opts);
+    }).filter(Boolean);
+    var dataset;
+    if (datasets.length === 0) return null;
+    dataset = mergeDatasets(datasets);
+    if (dataset.arcs) buildTopology(dataset);
+    return dataset;
+  }
+
+  // Returns a dataset with a layer for each type of geometry, or null
+  function importOvertureRows(rows, layer, fields, opts) {
+    var parser = new GeoJSONParser({});
+    var getRecord = fields == 'all' ? getAllFields : getCoreFieldsFunction(layer.type, opts);
+    var dataset, layers;
+    rows.forEach(function(row) {
+      if (!row.geometry) return;
+      parser.parseObject({type: 'Feature', geometry: row.geometry, properties: getRecord(row)});
+    });
+    dataset = parser.done();
+    cleanPathsAfterImport(dataset, {});
+    layers = dataset.layers.filter(function(lyr) {
+      return lyr.geometry_type && lyr.shapes.length > 0;
+    });
+    if (layers.length === 0) return null;
+    layers.forEach(function(lyr) {
+      lyr.name = layers.length > 1 ? layer.name + '-' + getTypeSuffix(lyr.geometry_type) : layer.name;
+    });
+    dataset.layers = layers;
+    return dataset;
+  }
+
+  function getTypeSuffix(type) {
+    return type == 'point' ? 'points' : type == 'polyline' ? 'lines' : 'polygons';
+  }
+
+  // The Overture type of an output layer (named after a layer in layers=,
+  // possibly with a suffix for its geometry type)
+  function getLayerType(name, layers) {
+    var layer = layers.find(function(layer) {
+      return name == layer.name || /^-(points|lines|polygons)$/.test(name.slice(layer.name.length)) &&
+        name.indexOf(layer.name) === 0;
+    });
+    return layer ? layer.type : null;
+  }
+
+  function getCoreFieldsFunction(type, opts) {
+    var fields = CORE_FIELDS[type];
+    return function(row) {
+      var rec = {id: getValue(row.id, 'id')};
+      fields.forEach(function(field) {
+        var val = typeof field == 'string' ? getValue(row[field], field) : field.get(row, opts);
+        rec[field.name || field] = val === undefined ? null : val;
+      });
+      return rec;
+    };
+  }
+
+  // Nested values are JSON strings
+  function getAllFields(row) {
+    var rec = {};
+    Object.keys(row).forEach(function(key) {
+      if (key == 'geometry' || key == 'bbox') return;
+      rec[key] = getValue(row[key], key);
+    });
+    return rec;
+  }
+
+  function getValue(val, key) {
+    val = normalizeGeoParquetValue(val, key);
+    if (val === undefined) return null;
+    return val && typeof val == 'object' ? toJSON(val) : val;
+  }
+
+  function toJSON(val) {
+    if (val === null || val === undefined) return null;
+    return JSON.stringify(normalizeGeoParquetValue(val));
+  }
+
+  // The name in the language of lang=, or else the primary name
+  function getName(row, opts) {
+    var names = row.names;
+    var common = names && names.common;
+    var lang = opts && opts.lang;
+    return lang && common && common[lang] || names && names.primary || null;
+  }
+
+  function joinValues(arr, get, sep) {
+    var values = [];
+    (arr || []).forEach(function(o) {
+      var val = o && get(o);
+      if (val && !values.includes(val)) values.push(val);
+    });
+    return values.length > 0 ? values.join(sep || ',') : null;
+  }
+
+  // Countries that accept or dispute a boundary, e.g. "IN,PK"
+  function getPerspectiveField(mode) {
+    return {
+      name: mode, columns: ['perspectives'], get: function(row) {
+        var o = row.perspectives;
+        return o && o.mode == mode && o.countries ? o.countries.join(',') : null;
+      }
+    };
+  }
+
+  // Segments have rules that apply to the whole segment or to part of it
+  // ("between"); only the rules for the whole segment are used
+  function getWholeSegmentValue(rules) {
+    var rule = (rules || []).find(function(o) {
+      return o && !o.between;
+    });
+    return rule && rule.value !== undefined ? normalizeGeoParquetValue(rule.value) : null;
+  }
+
+  function getSegmentFlag(flag) {
+    return {
+      name: flag, columns: ['road_flags', 'rail_flags'], get: function(row) {
+        return (row.road_flags || []).concat(row.rail_flags || []).some(function(o) {
+          return o && !o.between && o.values && o.values.includes(flag);
+        });
+      }
+    };
+  }
+
+  // Joins the features of a layer that pass @test and touch each other, if
+  // they have the same attributes apart from their ids. The joined features
+  // come first, without ids.
+  function mergeFeatures(lyr, dataset, test) {
+    var records = lyr.data.getRecords();
+    var keys = new Map();
+    var merged = {shapes: [], records: []};
+    var kept = {shapes: [], records: []};
+    var dissolved, exploded;
+    lyr.shapes.forEach(function(shp, i) {
+      var dest = shp && test(records[i]) ? merged : kept;
+      dest.shapes.push(shp);
+      dest.records.push(records[i]);
+    });
+    if (merged.shapes.length < 2) return lyr;
+    dissolved = cmd.dissolve([{
+      name: lyr.name,
+      geometry_type: lyr.geometry_type,
+      shapes: merged.shapes,
+      data: new DataTable(merged.records.map(function(rec) {
+        return {_key: getAttributeKey(Object.assign({}, rec, {id: null}), keys)};
+      }))
+    }], dataset, {fields: ['_key'], allow_overlaps: true, silent: true})[0];
+    exploded = explodeDissolvedLayer(dissolved, dataset.arcs, keys);
+    return {
+      name: lyr.name,
+      geometry_type: lyr.geometry_type,
+      shapes: exploded.shapes.concat(kept.shapes),
+      data: new DataTable(exploded.data.getRecords().concat(kept.records))
+    };
+  }
+
+  function reportLicensing(layers) {
+    var themes = layers.map(function(layer) { return layer.theme; });
+    var notes = [];
+    if (themes.some(function(theme) { return theme != 'places' && theme != 'addresses'; })) {
+      notes.push('© OpenStreetMap contributors, Overture Maps Foundation (ODbL)');
+    }
+    if (layers.some(function(layer) { return layer.type == 'land_cover'; })) {
+      notes.push('ESA WorldCover (CC BY 4.0)');
+    }
+    if (themes.includes('places')) {
+      notes.push('Overture Maps Foundation (places: CDLA Permissive 2.0)');
+    }
+    if (themes.includes('addresses')) {
+      notes.push('address data from sources with various licenses');
+    }
+    warn('This data requires attribution: ' + notes.join('; ') + '. See ' + ATTRIBUTION_URL);
+  }
+
+  function formatMB(bytes) {
+    var mb = bytes / 1e6;
+    return (mb < 10 ? Math.round(mb * 10) / 10 : Math.round(mb)) + ' MB';
+  }
+
+  var Overture = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    convertOvertureLayers: convertOvertureLayers,
+    fetchOvertureDataset: fetchOvertureDataset,
+    findRowGroups: findRowGroups,
+    formatDivisionNames: formatDivisionNames,
+    getAllFields: getAllFields,
+    getColumnsToRead: getColumnsToRead,
+    getCoreFieldsFunction: getCoreFieldsFunction,
+    getEnclosingDivisionNames: getEnclosingDivisionNames,
+    getItemBBoxes: getItemBBoxes,
+    splitAtAntimeridian: splitAtAntimeridian
   });
 
   var DEFAULT_BLEED$1 = 10; // frame pixels
@@ -103594,21 +107818,28 @@ ${css.join('\n')}
       return null;
     }
     var source = resolveFetchSource(opts);
-    var extent = getFetchExtent(catalog, targets, opts);
-    var dataset = await fetchTileDataset(source, extent, opts, signal);
+    var vector = isVectorSource(source);
+    var extent = getFetchExtent(catalog, targets, opts, vector);
+    var dataset = vector ?
+      await fetchVectorDataset(source, extent, opts, signal) :
+      await fetchTileDataset(source, extent, opts, signal);
     return {dataset: dataset, extent: extent};
   };
 
   // The area, coordinate system and resolution to fetch: from the target's
   // frame, else from the target layers, else from bbox=.
-  // Returns {bbox, crsInfo, width, height, metersPerPixel, frame, targetDataset}
-  function getFetchExtent(catalog, targets, opts) {
+  // @vector true if fetching vector data (no raster is made)
+  // Returns {bbox, crsInfo, width, height, metersPerPixel, frame, targetDataset,
+  //   frameBBox, unitsPerPixel, frameMetersPerPixel}. The bbox is expanded by
+  //   the bleed; frameBBox is not. Map units and meters per pixel of the frame
+  //   are unitsPerPixel and frameMetersPerPixel.
+  function getFetchExtent(catalog, targets, opts, vector) {
     var target = targets && targets[0] || null;
     var targetDataset = target ? target.dataset : null;
     var frame = targetDataset ? resolveFrameForDataset(catalog, targetDataset) : getDefaultFrame(catalog);
     var res = opts.raster_res > 0 ? opts.raster_res : DEFAULT_RASTER_RES;
     var bleed = opts.bleed >= 0 ? opts.bleed : DEFAULT_BLEED$1;
-    var crsInfo, bbox, widthPx, frameData, unitsPerPx, expanded, width, height;
+    var crsInfo, bbox, widthPx, frameData, unitsPerPx, expanded, width, height, frameMetersPerPixel;
     if (frame && !opts.bbox) {
       crsInfo = getFrameCrsInfo(catalog, frame) || getDatasetCrsInfo(frame.dataset);
       frameData = getFrameLayerData(frame.layer, frame.dataset.arcs, crsInfo.crs);
@@ -103640,18 +107871,22 @@ ${css.join('\n')}
     ];
     width = Math.max(1, Math.round((expanded[2] - expanded[0]) / unitsPerPx * res));
     height = Math.max(1, Math.round((expanded[3] - expanded[1]) / unitsPerPx * res));
-    if (width * height > MAX_OUTPUT_PIXELS$1) {
+    if (!vector && width * height > MAX_OUTPUT_PIXELS$1) {
       stop$1('The requested raster is too large (' + width + 'x' + height + ' pixels). Use a smaller raster-res= value');
     }
+    frameMetersPerPixel = getGroundMetersPerPixel(bbox, widthPx, crsInfo.crs);
     return {
       bbox: expanded,
       crsInfo: crsInfo,
       width: width,
       height: height,
-      metersPerPixel: getGroundMetersPerPixel(bbox, widthPx, crsInfo.crs) / res,
+      metersPerPixel: frameMetersPerPixel / res,
       rasterRes: res,
       frame: frame && !opts.bbox ? frame : null,
-      targetDataset: targetDataset
+      targetDataset: targetDataset,
+      frameBBox: bbox.concat(),
+      unitsPerPixel: unitsPerPx,
+      frameMetersPerPixel: frameMetersPerPixel
     };
   }
 
@@ -103700,6 +107935,21 @@ ${css.join('\n')}
       lonRange[1],
       Math.min(WEB_MERCATOR_MAX_LAT, Math.max.apply(null, lats))
     ];
+  }
+
+  async function fetchVectorDataset(source, extent, opts, signal) {
+    var lonLatBbox = getExtentLonLatBounds(extent.bbox, extent.crsInfo.crs);
+    var dataset;
+    if (!(lonLatBbox[3] > lonLatBbox[1])) {
+      stop$1('The area to fetch is outside the latitude range of the tiles');
+    }
+    if (source.adapter == 'overture') {
+      // reports its own licensing, which depends on the layers
+      return fetchOvertureDataset(source, extent, lonLatBbox, opts, signal);
+    }
+    dataset = await fetchVectorTileDataset(source, extent, lonLatBbox, opts, signal);
+    checkTileLicensing(source, []);
+    return dataset;
   }
 
   async function fetchTileDataset(source, extent, opts, signal) {
@@ -115794,7 +120044,7 @@ ${css.join('\n')}
       stop$1('-repel is unable to size ' + (rec.icon == 'arrow' ? 'an arrow' : 'a curve') +
         ' symbol; use a radius= option to give it a radius.');
     }
-    sym = getIconSymbol(rec);
+    sym = getIconSymbol$1(rec);
     if (!sym) return getIconBoundingRadius(rec);
     r = getSymbolBoundingRadius(sym);
     return r === null ? getIconBoundingRadius(rec) : r;
@@ -120357,7 +124607,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.23";
+  var version = "0.8.24";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
@@ -122926,6 +127176,7 @@ ${css.join('\n')}
     FetchSources,
     TileFetch,
     PlanetaryComputer,
+    Overture,
     TileMath,
     ElevationDecoding,
     RasterReprojection,

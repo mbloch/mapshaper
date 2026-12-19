@@ -48,6 +48,7 @@ mapshaper states.geojson \
 
 [-i (input)](#-i-input)
 [-o (output)](#-o-output)
+[-fetch](#-fetch)
 
 **Layers**
 
@@ -115,7 +116,6 @@ mapshaper states.geojson \
 [-blur](#-blur)
 [-contours](#-contours)
 [-deshadow](#-deshadow)
-[-fetch](#-fetch)
 [-hillshade](#-hillshade)
 [-resample](#-resample)
 [-sharpen](#-sharpen)
@@ -385,6 +385,46 @@ HTML output of several frames of different widths is one file that shows one fra
 # files in a different directory.
 mapshaper -i shapefiles/*.shp batch-mode -o geojson/ format=geojson
 ```
+
+### -fetch
+
+Download elevation or imagery tiles and import them as a new raster layer, download a vector basemap and import it as styled vector layers, or download unstyled map data from Overture. The area and coordinate system come from the map frame, or else from the target layer, or else from `bbox=` (in lat-long, when there is no target layer). Run `-fetch sources` to list the data sources.
+
+`<source>` or `source=`  Name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), the URL template of a tile service, the URL or (on the command line) path of a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of vector tiles, or the URL or (on the command line) path of a [MapLibre style](https://maplibre.org/maplibre-style-spec/).
+
+The vector sources `protomaps` and `openfreemap` are styled OpenStreetMap basemaps: `protomaps` is a copy of a [Protomaps](https://protomaps.com/) build hosted by mapshaper and updated weekly, and `openfreemap` comes from [OpenFreeMap](https://openfreemap.org/). Each style layer becomes a mapshaper layer with style attributes. Icons that take their color from the style (SDF icons) are left out, and so are layers of a MapLibre style that reference other sources, such as raster hillshading.
+
+`overture` reads the latest release of [Overture Maps](https://docs.overturemaps.org/). Features are unstyled, with an `id` and a few common fields, such as `subtype`, `class`, `name` and `name_en`. Road segments with the same attributes are joined, as are the one-degree tiles of land and ocean polygons. Attribution requirements depend on the layers; see [Overture's attribution page](https://docs.overturemaps.org/attribution/).
+
+`layers=`  (vector) Comma-separated list of the data to fetch; required for `overture`. These names work with `overture`, `protomaps` and `openfreemap`: boundaries, buildings, earth (land), landcover, landuse, places (populated places), pois (points of interest), roads, water. Other names are the native names of a source: [Overture types](https://docs.overturemaps.org/schema/) (address, bathymetry, building, building_part, connector, division, division_area, division_boundary, infrastructure, land, land_cover, land_use, place, segment, water), or the layer names of vector tiles (e.g. `aeroway` in openfreemap). With a style, only the style layers that draw the chosen data are imported.
+
+`fields=all`  (overture) Import all of Overture's attributes, instead of a few common ones. Nested values, such as `names` and `sources`, become JSON strings. Road segments and land tiles are not joined.
+
+`style=`  (vector) Style of a basemap. protomaps: light (the default), dark, white, black, grayscale. openfreemap: liberty (the default), bright, positron, dark, fiord. Use none for unstyled layers (also with a style URL).
+
+`lang=`  (protomaps, overture) Language of names, as a language code. protomaps: the language of labels (default is en). overture: the language of the `name` field, for features that have a name in that language (default is each feature's local name).
+
+`latin-labels`  (protomaps, openfreemap) Label places with their name in Latin script only. By default, where the local name is in another script (e.g. Arabic, Cyrillic or Hebrew), labels have two lines: the name in Latin script (with Protomaps, in the language of `lang=`) and the local name. A feature without a name in Latin script keeps its local name. With Protomaps, `lang=` must be a language written in Latin script, such as en, fr or es. Also works with a style URL whose labels use the `name:latin` and `name:nonlatin` fields of the OpenMapTiles schema.
+
+`allow-overlaps`  (vector) Keep labels that overlap other labels or the edge of the frame, instead of leaving them out, so that every label in the tiles is available for choosing which to keep.
+
+`year=`  Year of imagery, for sources with more than one (default is the latest).
+
+`encoding=`  How a tile service's images encode their data: terrarium or mapbox (elevation), rgb (imagery) or bsq (float32 elevation from an ArcGIS exportImage URL).
+
+`scheme=`  Tile numbering scheme of a tile service: xyz (default) or tms.
+
+`zoom=`  Tile zoom level (default matches the resolution of the output).
+
+`raster-res=`  Raster pixels per frame pixel (default is 2).
+
+`bleed=`  Extra area around the frame, in frame pixels (default is 10).
+
+`bbox=`  Area to fetch (xmin,ymin,xmax,ymax), instead of the frame.
+
+`max-tiles=`  Maximum number of tiles to download (default is 500, or 200 for vector tiles).
+
+Common options: `name=` `target=`
 
 ## Layer Commands
 
@@ -2043,7 +2083,7 @@ mapshaper polygons.shp \
 
 ## Raster Commands
 
-`-join`, `-proj`, `-clip` and `-erase` also work with raster layers.
+`-join`, `-proj`, `-clip` and `-erase` also work with raster layers. [`-fetch`](#-fetch) downloads elevation and imagery.
 
 ### -blend
 
@@ -2169,30 +2209,6 @@ mapshaper dem.tif -contours interval=100 no-smoothing \
 `verbose`  Print technical details about the correction.
 
 Common options: `name=` `target=` `+`
-
-### -fetch
-
-Download elevation or imagery tiles and import them as a new raster layer. The area and coordinate system come from the map frame, or else from the target layer, or else from `bbox=` (in lat-long, when there is no target layer). Run `-fetch sources` to list the data sources.
-
-`<source>` or `source=`  Name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox), or the URL template of a tile service.
-
-`year=`  Year of imagery, for sources with more than one (default is the latest).
-
-`encoding=`  How a tile service's images encode their data: terrarium or mapbox (elevation), rgb (imagery) or bsq (float32 elevation from an ArcGIS exportImage URL).
-
-`scheme=`  Tile numbering scheme of a tile service: xyz (default) or tms.
-
-`zoom=`  Tile zoom level (default matches the resolution of the output).
-
-`raster-res=`  Raster pixels per frame pixel (default is 2).
-
-`bleed=`  Extra area around the frame, in frame pixels (default is 10).
-
-`bbox=`  Area to fetch (xmin,ymin,xmax,ymax), instead of the frame.
-
-`max-tiles=`  Maximum number of tiles to download (default is 500).
-
-Common options: `name=` `target=`
 
 ### -hillshade
 

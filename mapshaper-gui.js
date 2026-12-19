@@ -43130,14 +43130,20 @@
       if (o.pending) o.pending.group = null;
     }
 
+    // @content is the element the text is written into: a path label's
+    // <textPath>, or the <tspan> inside it that offsets the text
     function readNodes(symbol) {
       var text = !symbol ? null :
         symbol.tagName == 'text' ? symbol : symbol.querySelector('text');
+      var textPath;
       if (!text) return null;
+      textPath = text.querySelector('textPath');
       return {
         symbol: symbol,
         text: text,
-        content: text.querySelector('textPath') || text
+        textPath: textPath,
+        content: textPath && textPath.querySelector('.' + internal.svg.LABEL_PATH_OFFSET_CLASS) ||
+          textPath || text
       };
     }
 
@@ -43257,8 +43263,7 @@
     // the answer cannot change while a session is open.
     function getLayout(o) {
       if (o.layout === undefined) {
-        o.layout = o.nodes && o.nodes.content.tagName == 'textPath' ?
-          LINES_JOINED : LINES_STACKED;
+        o.layout = o.nodes && o.nodes.textPath ? LINES_JOINED : LINES_STACKED;
       }
       return o.layout;
     }
@@ -43408,9 +43413,9 @@
     }
 
     function getLabelPathId(nodes) {
-      var href = nodes.content.tagName != 'textPath' ? null :
-        nodes.content.getAttribute('href') ||
-        nodes.content.getAttribute('xlink:href');
+      var href = !nodes.textPath ? null :
+        nodes.textPath.getAttribute('href') ||
+        nodes.textPath.getAttribute('xlink:href');
       return href && href.charAt(0) == '#' ? href.substr(1) : null;
     }
 
