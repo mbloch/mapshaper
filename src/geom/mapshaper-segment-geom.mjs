@@ -1,7 +1,7 @@
 
 import { getHighPrecisionSnapInterval } from '../paths/mapshaper-snapping';
 import { debug } from '../utils/mapshaper-logging';
-import { distance2D, distanceSq, pointSegDistSq2 } from '../geom/mapshaper-basic-geom';
+import { distance2D, distanceSq } from '../geom/mapshaper-basic-geom';
 import { fromScaledStr, toScaledStr, findBigIntScaleFactor } from '../geom/mapshaper-bigint-utils';
 //import { findCrossIntersection_big } from '../geom/mapshaper-segment-geom-big';
 
@@ -10,6 +10,7 @@ import { fromScaledStr, toScaledStr, findBigIntScaleFactor } from '../geom/mapsh
 var STATS = {
   calls: 0,            // segmentIntersection() invocations
   touches: 0,          // pairs that returned a T-touch result
+  touchRobust: 0,      // point-to-line distances requiring an exact comparison
   endpointHits: 0,     // pairs that returned null via testEndpointHit
   crossCandidates: 0,  // pairs that reached findCrossIntersection()
   crossRejectedFast: 0,// rejected by segmentHit_fast early-out
@@ -46,7 +47,7 @@ export function segmentIntersection(ax, ay, bx, by, cx, cy, dx, dy, epsArg) {
   // One touch indicates either a T-intersection or two overlapping collinear
   // segments that share an endpoint. Two touches indicates overlapping
   // collinear segments that do not share an endpoint.
-  touches = findPointSegTouches(epsSq, ax, ay, bx, by, cx, cy, dx, dy);
+  touches = findPointSegTouches(eps, ax, ay, bx, by, cx, cy, dx, dy);
   if (touches) STATS.touches++;
   // Ignore endpoint-only intersections
   if (!touches && testEndpointHit(epsSq, ax, ay, bx, by, cx, cy, dx, dy)) {
@@ -190,12 +191,12 @@ function testEndpointHit(epsSq, ax, ay, bx, by, cx, cy, dx, dy) {
     distanceSq(bx, by, dx, dy) <= epsSq;
 }
 
-function findPointSegTouches(epsSq, ax, ay, bx, by, cx, cy, dx, dy) {
+function findPointSegTouches(eps, ax, ay, bx, by, cx, cy, dx, dy) {
   var touches = [];
-  collectPointSegTouch(touches, epsSq, ax, ay, cx, cy, dx, dy);
-  collectPointSegTouch(touches, epsSq, bx, by, cx, cy, dx, dy);
-  collectPointSegTouch(touches, epsSq, cx, cy, ax, ay, bx, by);
-  collectPointSegTouch(touches, epsSq, dx, dy, ax, ay, bx, by);
+  collectPointSegTouch(touches, eps, ax, ay, cx, cy, dx, dy);
+  collectPointSegTouch(touches, eps, bx, by, cx, cy, dx, dy);
+  collectPointSegTouch(touches, eps, cx, cy, ax, ay, bx, by);
+  collectPointSegTouch(touches, eps, dx, dy, ax, ay, bx, by);
   if (touches.length === 0) return null;
   if (touches.length > 4) {
     // console.log('XX', touches.length)
@@ -208,17 +209,42 @@ function findPointSegTouches(epsSq, ax, ay, bx, by, cx, cy, dx, dy) {
   return touches;
 }
 
-function collectPointSegTouch(arr, epsSq, px, py, ax, ay, bx, by) {
-  // The original point-seg distance function caused errors in test data.
-  // (probably because of large rounding errors with some inputs).
-  // var pab = pointSegDistSq(px, py, ax, ay, bx, by);
-  var pab = pointSegDistSq2(px, py, ax, ay, bx, by);
-  if (pab > epsSq) return; // point is too far from segment to touch
-  var pa = distanceSq(ax, ay, px, py);
-  var pb = distanceSq(bx, by, px, py);
-  if (pa <= epsSq || pb <= epsSq) return; // ignore endpoint hits
-  // console.log("Dist:", Math.sqrt(pab), "eps:", Math.sqrt(epsSq), "p:", px, py)
-  arr.push(px, py); // T intersection at P and AB
+function collectPointSegTouch(arr, eps, px, py, ax, ay, bx, by) {
+  var ux = ax - px, uy = ay - py, vx = bx - px, vy = by - py;
+  var dx = bx - ax, dy = by - ay;
+  // Only count projections strictly inside AB, excluding snapped endpoints.
+  if (ux * dx + uy * dy >= 0 || vx * dx + vy * dy <= 0) return;
+  var epsSq = eps * eps;
+  if (ux * ux + uy * uy <= epsSq || vx * vx + vy * vy <= epsSq) return;
+
+  // Compare |PA x PB| with eps * |AB|. Reconstructing the projection can
+  // move even an exactly collinear vertex outside the tolerance (PR #723).
+  var left = ux * vy, right = uy * vx;
+  var limit = eps * Math.sqrt(dx * dx + dy * dy);
+  var gap = Math.abs(left - right) - limit;
+  // Each product includes two rounded differences and a multiplication.
+  // Allow six unit roundoffs (u = EPSILON / 2) for these, the length
+  // calculation and the subtractions. Use the magnitudes before cancellation.
+  // The bound only selects the arithmetic; it doesn't enlarge the tolerance.
+  var err = 3 * Number.EPSILON * (Math.abs(left) + Math.abs(right) + limit);
+  if (gap > err) return;
+  if (gap >= -err && !withinLineToleranceExact(px, py, ax, ay, bx, by, eps)) return;
+  arr.push(px, py);
+}
+
+function withinLineToleranceExact(px, py, ax, ay, bx, by, eps) {
+  STATS.touchRobust++;
+  // Scale the original doubles (not their rounded differences) by a common
+  // power of two. Both sides of the squared comparison scale identically.
+  var coords = [px, py, ax, ay, bx, by, eps];
+  while (!coords.every(Number.isInteger)) {
+    coords = coords.map(x => x * 2 ** 32);
+    if (!coords.every(Number.isFinite)) return false;
+  }
+  var [x, y, x1, y1, x2, y2, tol] = coords.map(BigInt);
+  var dx = x2 - x1, dy = y2 - y1;
+  var det = (x1 - x) * dy - (y1 - y) * dx;
+  return det * det <= tol * tol * (dx * dx + dy * dy);
 }
 
 // Used by mapshaper-undershoots.js

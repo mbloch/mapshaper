@@ -113,6 +113,34 @@ describe('mapshaper-segment-geom.js', function () {
   })
 
   describe('segmentIntersection', function () {
+    it('tests the perpendicular distance in either direction at geographic and projected scales', function() {
+      for (var scale of [1, 2 ** 23]) {
+        var eps = scale * 2 ** -50;
+        var a = [-0.375 * scale, -1.375 * scale], b = [-a[0], -a[1]];
+        // Slope 11/3: the perpendicular distance is the y offset times 3/sqrt(130).
+        var near = [0.17578125 * scale, 0.64453125 * scale + 3.75 * eps];
+        var far = [near[0], 0.64453125 * scale + 4 * eps];
+        for (var [start, end] of [[a, b], [b, a]]) {
+          assert.deepEqual(segmentIntersection(...start, ...end, ...a, ...near), near);
+          assert.equal(segmentIntersection(...start, ...end, ...a, ...far), null);
+        }
+      }
+    });
+
+    it('distinguishes hits from misses even when the floating-point determinant is zero', function() {
+      var eps = 2 ** -55;
+      // A vertical offset of 2 eps puts p sqrt(2) * eps from the diagonal.
+      var p = [-0.5, -0.5 + 2 * eps];
+      assert.equal(segmentIntersection(-1, -1, 1, 1, -1, -1, ...p, eps), null);
+      assert.deepEqual(segmentIntersection(-1, -1, 1, 1, -1, -1, ...p, 2 * eps), p);
+    });
+
+    it('includes the tolerance boundary but excludes extensions of a segment', function() {
+      var eps = 2 ** -40, x = 18000000;
+      assert.deepEqual(segmentIntersection(x, 0, x + 2, 0, x, 0, x + 1, eps, eps), [x + 1, eps]);
+      assert.equal(segmentIntersection(x, 0, x + 2, 0, x + 3, 0, x + 4, 0, eps), null);
+    });
+
     it('Joined segs are not intersections', function () {
       assert.equal(segmentIntersection(0, 0, 0, 1, 0, 1, 1, 1), null)
       assert.equal(segmentIntersection(0, 0, 0, 1, 0, 1, 0, 2), null)

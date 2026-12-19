@@ -9,6 +9,32 @@ describe('mapshaper-dissolve.js', function () {
 
   describe('-dissolve command', function () {
 
+    it('keeps both sides of a shared edge split on only one side (PR #723)', async function() {
+      // All products fit in 53 bits: these triples are collinear as doubles.
+      // The old projection misses by > eps, with a nonzero rounded determinant
+      // in the second case and a miss of > 2 eps in the third.
+      var triples = [
+        [-29 / 16, 29 / 16, 17 / 16],
+        [-222791476, 228310924, 117535273].map(n => n / 2 ** 27),
+        [-212905313, 226136395, 158964627].map(n => n / 2 ** 27)
+      ];
+      for (var ys of triples) {
+        var [a, b, p] = ys.map(y => [y * (1 - 2 ** -25), y]);
+        var left = [-1.75, 1.7], right = [1.75, -1.7];
+        var input = {type: 'GeometryCollection', geometries: [
+          {type: 'Polygon', coordinates: [[a, b, left, a]]},
+          {type: 'Polygon', coordinates: [[a, right, b, p, a]]}
+        ]};
+        var out = await api.applyCommands('-i in.json -dissolve -o gj2008 out.json', {'in.json': input});
+        var geoms = JSON.parse(out['out.json']).geometries;
+        assert.equal(geoms.length, 1);
+        assert.equal(geoms[0].type, 'Polygon');
+        assert.equal(geoms[0].coordinates.length, 1);
+        var area = api.geom.getPlanarPathArea2;
+        assert.ok(Math.abs(area(geoms[0].coordinates[0]) - area([a, left, b, right, a])) < 1e-12);
+      }
+    });
+
     describe('layers emptied by a previous command', function() {
       var lines = JSON.stringify({type: 'FeatureCollection', features: [
         {type: 'Feature', properties: {k: 1}, geometry: {type: 'LineString', coordinates: [[0, 0], [5, 5]]}}

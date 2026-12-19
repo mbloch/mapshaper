@@ -55,10 +55,9 @@ export function clipPolygons(targetShapes, clipShapes, nodes, type, optsArg) {
   index = new PathIndex(visibleClipShapes, arcs);
   profileEnd('cp.PathIndex#2');
   profileStart('cp.findInteriorPaths');
-  // A clip ring inside a target shape is added to the shape unless the
-  // shape's clipped rings already follow it. Rings used by other target
-  // shapes are still added: e.g. a polygon that encloses a clip box gets the
-  // box, even if another polygon crosses the edge of the box.
+  // Add isolated interior clip rings that weren't handled by route tracing.
+  // Track arcs per target: a polygon enclosing a clip box gets the box
+  // even if another polygon crosses its edge.
   var arcStamps = new Uint32Array(arcs.size());
   targetShapes.forEach(function(shape, shapeId) {
     var paths = shape ? findInteriorPaths(shape, type, index, clippedShapes[shapeId], shapeId + 1) : null;
@@ -202,23 +201,24 @@ export function clipPolygons(targetShapes, clipShapes, nodes, type, optsArg) {
     return (flag & 0x11) > 0;
   }
 
-  // search for indexed clipping paths contained in a shape, apart from paths
-  // that share arcs with the shape's clipped rings; dissolve them if needed
+  // Search for indexed clipping paths contained in a shape; dissolve them if needed.
   // @clippedShape the shape's clipped rings (or null)
   // @stamp a number that is unique to the shape
   function findInteriorPaths(shape, type, index, clippedShape, stamp) {
     var enclosedPaths = index.findPathsInsideShape(shape),
         dissolvedPaths = [];
     if (!enclosedPaths) return null;
-    if (clippedShape) {
-      stampArcs(clippedShape, stamp);
-      enclosedPaths = enclosedPaths.filter(function(ids) {
-        return !ids.some(function(id) { return arcStamps[absArcId(id)] == stamp; });
-      });
-      if (enclosedPaths.length === 0) return null;
-    }
-    // ...
-    if (type == 'erase') enclosedPaths.forEach(reversePath);
+    // Route tracing handles shared boundaries, even when it leaves no output
+    // (e.g. adjacent triangles with identical bounds). A midpoint on such an
+    // arc can make the enclosure test return a false positive.
+    stampArcs(shape, stamp);
+    if (clippedShape) stampArcs(clippedShape, stamp);
+    enclosedPaths = enclosedPaths.filter(function(ids) {
+      return !ids.some(function(id) { return arcStamps[absArcId(id)] == stamp; });
+    });
+    if (enclosedPaths.length === 0) return null;
+    // Multiple targets can use the same indexed ring.
+    if (type == 'erase') enclosedPaths = enclosedPaths.map(ids => reversePath(ids.slice()));
     if (enclosedPaths.length <= 1) {
       dissolvedPaths = enclosedPaths; // no need to dissolve single-part paths
     } else {

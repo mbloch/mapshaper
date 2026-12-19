@@ -4,6 +4,33 @@ import assert from 'assert';
 describe('mapshaper-clip-erase.js', function () {
 
   describe('Misc. clipping issues', function () {
+    it('does not add an adjacent clip ring with identical bounds (PR #723)', async function() {
+      var a = {type: 'Polygon', coordinates: [[[0,0],[2,2],[0,2],[0,0]]]};
+      var b = {type: 'Polygon', coordinates: [[[0,0],[2,0],[2,2],[0,0]]]};
+      for (var input of [{'a.json': a, 'b.json': b}, {'a.json': b, 'b.json': a}]) {
+        var out = await api.applyCommands('-i a.json -clip b.json -o gj2008 out.json', input);
+        assert.deepEqual(JSON.parse(out['out.json']).geometries, []);
+      }
+    });
+
+    it('erasing a mask with a coincident outer ring leaves its hole in each target', async function() {
+      var outer = [[-1,-1],[3,-1],[3,3],[-1,3],[-1,-1]];
+      var hole = [[0,0],[0,2],[2,2],[0,0]];
+      var target = {type: 'Polygon', coordinates: [outer]};
+      var input = {
+        'a.json': {type: 'GeometryCollection', geometries: [target, target]},
+        'b.json': {type: 'Polygon', coordinates: [outer, hole]}
+      };
+      var out = await api.applyCommands('-i a.json -erase b.json -o gj2008 out.json', input);
+      var geoms = JSON.parse(out['out.json']).geometries;
+      assert.equal(geoms.length, 2);
+      geoms.forEach(function(geom) {
+        assert.equal(geom.type, 'Polygon');
+        assert.equal(geom.coordinates.length, 1);
+        assert.equal(api.geom.getPlanarPathArea2(geom.coordinates[0]), 2);
+      });
+    });
+
     it('Issue #595: small valid holes in clipping shape getting removed', async function() {
       var clipped = 'test/data/issues/595_clip_error/clipped.json';
       var clipper = 'test/data/issues/595_clip_error/clipper.json';
