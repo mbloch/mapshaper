@@ -213,12 +213,29 @@ function collectPointSegTouch(arr, epsSq, px, py, ax, ay, bx, by) {
   // (probably because of large rounding errors with some inputs).
   // var pab = pointSegDistSq(px, py, ax, ay, bx, by);
   var pab = pointSegDistSq2(px, py, ax, ay, bx, by);
-  if (pab > epsSq) return; // point is too far from segment to touch
+  // Reconstructing the projection can move an exactly collinear vertex
+  // outside the tolerance. Only retry within twice the snap distance,
+  // and require exact collinearity so the snap distance does not increase.
+  if (pab > epsSq && (pab > 4 * epsSq || orient2D(ax, ay, bx, by, px, py) !== 0 ||
+      !isCollinearPointOnSegment(px, py, ax, ay, bx, by))) return;
   var pa = distanceSq(ax, ay, px, py);
   var pb = distanceSq(bx, by, px, py);
   if (pa <= epsSq || pb <= epsSq) return; // ignore endpoint hits
   // console.log("Dist:", Math.sqrt(pab), "eps:", Math.sqrt(epsSq), "p:", px, py)
   arr.push(px, py); // T intersection at P and AB
+}
+
+// A zero floating-point determinant can also come from cancellation.
+// Scale by powers of two to check collinearity of the input doubles exactly.
+function isCollinearPointOnSegment(px, py, ax, ay, bx, by) {
+  if (px < Math.min(ax, bx) || px > Math.max(ax, bx) ||
+      py < Math.min(ay, by) || py > Math.max(ay, by)) return false;
+  var coords = [ax, ay, bx, by, px, py];
+  while (!coords.every(Number.isInteger)) {
+    coords = coords.map(v => v * 2 ** 16);
+    if (!coords.every(Number.isFinite)) return false;
+  }
+  return orient2D(...coords.map(BigInt)) === 0n;
 }
 
 // Used by mapshaper-undershoots.js

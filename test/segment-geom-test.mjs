@@ -113,6 +113,12 @@ describe('mapshaper-segment-geom.js', function () {
   })
 
   describe('segmentIntersection', function () {
+    it('does not snap a near miss when the floating-point determinant rounds to zero', function () {
+      var eps = 2 ** -55;
+      // The endpoint is sqrt(2) * eps from the diagonal.
+      assert.equal(segmentIntersection(-1, -1, 1, 1, -1, -1, -0.5, -0.5 + 2 * eps, eps), null);
+    })
+
     it('Joined segs are not intersections', function () {
       assert.equal(segmentIntersection(0, 0, 0, 1, 0, 1, 1, 1), null)
       assert.equal(segmentIntersection(0, 0, 0, 1, 0, 1, 0, 2), null)

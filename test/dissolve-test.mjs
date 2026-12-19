@@ -9,6 +9,27 @@ describe('mapshaper-dissolve.js', function () {
 
   describe('-dissolve command', function () {
 
+    it('retains both polygons when only one has a vertex inside their shared edge', async function () {
+      // The three points on the shared edge are exactly collinear in binary.
+      function point(y) {
+        return [y * (1 - 2 ** -25), y];
+      }
+      var a = point(-29 / 16), b = point(29 / 16), c = point(17 / 16);
+      var left = [-1.75, 1.7], right = [1.75, -1.7];
+      var input = {type: 'GeometryCollection', geometries: [
+        {type: 'Polygon', coordinates: [[a, b, left, a]]},
+        {type: 'Polygon', coordinates: [[a, right, b, c, a]]}
+      ]};
+      var out = await api.applyCommands('-i in.json -dissolve -o gj2008 out.json', {'in.json': input});
+      var geoms = JSON.parse(out['out.json']).geometries;
+      assert.equal(geoms.length, 1);
+      assert.equal(geoms[0].type, 'Polygon');
+      assert.equal(geoms[0].coordinates.length, 1);
+      var area = api.geom.getPlanarPathArea2;
+      var expected = area([a, left, b, right, a]);
+      assert.ok(Math.abs(area(geoms[0].coordinates[0]) - expected) < 1e-12);
+    });
+
     describe('layers emptied by a previous command', function() {
       var lines = JSON.stringify({type: 'FeatureCollection', features: [
         {type: 'Feature', properties: {k: 1}, geometry: {type: 'LineString', coordinates: [[0, 0], [5, 5]]}}
