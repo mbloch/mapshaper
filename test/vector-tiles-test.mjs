@@ -1204,12 +1204,13 @@ describe('vector tiles (-fetch protomaps)', function () {
       var label = findCatalogLayer(catalog, 'places_country');
       assert.equal(label.data.getRecords()[0]['label-text'], 'TESTLANDE');
     })
-
     it('errors', async function () {
       var file = makeArchive({name: 'Protomaps Basemap'});
       await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' style=neon'), /Unknown style/);
       await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' lang=xx'), /Unsupported language/);
       await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' style=none lang=fr'), /requires a style/);
+      await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' style=none latin-labels'), /requires a style/);
+      await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' lang=ja latin-labels'), /Latin script/);
       await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' zoom=5'), /Zoom level 5 is not available/);
       await assert.rejects(runCommands(FRAME + '-fetch ' + file + ' max-tiles=2'), /more than the limit of 2/);
     })

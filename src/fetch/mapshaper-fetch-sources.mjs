@@ -460,8 +460,8 @@ export function resolveFetchSource(opts) {
   if (isVectorSource(source)) {
     return resolveVectorSource(source, opts);
   }
-  ['style', 'lang', 'layers', 'fields'].forEach(function(name) {
-    if (opts[name]) stop(name + '= is only available for vector data');
+  ['style', 'lang', 'layers', 'fields', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
+    if (opts[name]) stop(formatOptionName(name) + ' is only available for vector data');
   });
   if (source.adapter == 'planetary-computer') {
     source = applyPlanetaryComputerYear(source, opts.year);
@@ -493,8 +493,8 @@ function resolveVectorSource(source, opts) {
     if (opts[name]) stop(name.replace('_', '-') + '= is not available for vector data');
   });
   if (source.adapter == 'overture') {
-    ['style', 'zoom', 'max_tiles', 'allow_overlaps'].forEach(function(name) {
-      if (opts[name]) stop(name.replace('_', '-') + '= is not available for Overture data, which is unstyled');
+    ['style', 'zoom', 'max_tiles', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
+      if (opts[name]) stop(formatOptionName(name) + ' is not available for Overture data, which is unstyled');
     });
     return source;
   }
@@ -502,6 +502,12 @@ function resolveVectorSource(source, opts) {
     stop('fields= is only available for Overture data');
   }
   return source.adapter == 'style' ? resolveStyleSource(source, opts) : source;
+}
+
+// max_tiles -> max-tiles=; allow_overlaps -> allow-overlaps (a flag)
+function formatOptionName(name) {
+  var flag = name == 'allow_overlaps' || name == 'latin_labels';
+  return name.replace('_', '-') + (flag ? '' : '=');
 }
 
 // A style preset lists its styles; style=none gives the unstyled layers of
@@ -521,6 +527,9 @@ function resolveStyleSource(source, opts) {
     stop('style= is not available for a style URL (except style=none)');
   }
   source.unstyled = name == 'none';
+  if (source.unstyled && opts.latin_labels) {
+    stop('latin-labels requires a style');
+  }
   return source;
 }
 

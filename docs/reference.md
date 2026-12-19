@@ -2190,6 +2190,8 @@ The tiles are joined into whole features, projected into the map's coordinate sy
 
 `lang=`  (protomaps, overture) Language of names, as a language code. protomaps: the language of labels (default is en). overture: the language of the `name` field, for features that have a name in that language (default is each feature's local name).
 
+`latin-labels`  (protomaps, openfreemap) Label places with their name in Latin script only. By default, where the local name is in another script (e.g. Arabic, Cyrillic or Hebrew), labels have two lines: the name in Latin script (with Protomaps, in the language of `lang=`) and the local name. A feature without a name in Latin script keeps its local name. With Protomaps, `lang=` must be a language written in Latin script, such as en, fr or es. Also works with a style URL whose labels use the `name:latin` and `name:nonlatin` fields of the OpenMapTiles schema.
+
 `allow-overlaps`  (vector) Keep labels that overlap other labels or the edge of the frame, instead of leaving them out, so that every label in the tiles is available for choosing which to keep.
 
 `year=`  Year of imagery, for sources with more than one (default is the latest).

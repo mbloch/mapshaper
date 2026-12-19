@@ -8,6 +8,7 @@ import { loadSprite } from './mapshaper-sprites';
 import { CONCURRENCY, runWithConcurrency } from './mapshaper-tile-fetch';
 import { PROTOMAPS_SPRITE_URL, PROTOMAPS_STYLES } from './mapshaper-fetch-sources';
 import { checkTileLayers, getTileLayerFilter } from './mapshaper-fetch-layers';
+import { getLatinProtomapsLayers, getLatinStyleLayers } from './mapshaper-latin-labels';
 import { countTiles, getTileRange, wrapTileX, WEB_MERCATOR_RADIUS } from './mapshaper-tile-math';
 import { crsHaveSameTransform, parseCrsString, setDatasetCrsInfo } from '../crs/mapshaper-projections';
 import { projectDataset } from '../commands/mapshaper-proj';
@@ -50,10 +51,10 @@ export async function fetchVectorTileDataset(source, extent, lonLatBbox, opts, s
     filter = getTileLayerFilter(opts.layers, source.schema || (isProtomapsBasemap(tiles.metadata) ? 'protomaps' : null));
     if (style) {
       stylePromise = source.unstyled ? null :
-        loadStyleLayers(style, getSourceStyleLayers(style, sourceId, zoom), source.url, zoom, signal);
+        loadStyleLayers(style, getSourceStyleLayers(style, sourceId, zoom), source.url, zoom, opts, signal);
     } else {
       styleName = getStyleName(source, opts, tiles.metadata);
-      stylePromise = styleName == 'none' ? null : loadProtomapsStyle(styleName, opts.lang, zoom, signal);
+      stylePromise = styleName == 'none' ? null : loadProtomapsStyle(styleName, opts, zoom, signal);
     }
     return await fetchStyledTiles(tiles, stylePromise, filter, source, extent, lonLatBbox, zoom, opts, signal);
   } finally {
@@ -138,6 +139,9 @@ function getStyleName(source, opts, metadata) {
   if (opts.lang && name == 'none') {
     stop('lang= requires a style');
   }
+  if (opts.latin_labels && name == 'none') {
+    stop('latin-labels requires a style');
+  }
   return name;
 }
 
@@ -147,9 +151,9 @@ function isProtomapsBasemap(metadata) {
 
 // Returns {layers, spec, sprite}; sprite is null if no visible layer has icons,
 // or the sprite could not be loaded
-async function loadProtomapsStyle(styleName, lang, zoom, signal) {
+async function loadProtomapsStyle(styleName, opts, zoom, signal) {
   var libs = await loadVectorStyleLibs();
-  var layers = getProtomapsStyleLayers(libs.basemaps, styleName, lang);
+  var layers = getProtomapsStyleLayers(libs.basemaps, styleName, opts.lang, !!opts.latin_labels);
   var sprite = styleHasIcons(layers, zoom) ? await loadSprite(PROTOMAPS_SPRITE_URL + styleName, null, signal) : null;
   return {layers: layers, spec: libs.spec, sprite: sprite};
 }
@@ -157,10 +161,18 @@ async function loadProtomapsStyle(styleName, lang, zoom, signal) {
 // @style a MapLibre style document
 // @layers the style's layers that draw the fetched tiles
 // @styleUrl URL or path of the style; its sprite URL may be relative to it
-async function loadStyleLayers(style, layers, styleUrl, zoom, signal) {
+async function loadStyleLayers(style, layers, styleUrl, zoom, opts, signal) {
   var libs = await loadVectorStyleLibs();
   var base = /^https?:\/\//i.test(styleUrl) ? styleUrl : null;
   var sprite = style.sprite && styleHasIcons(layers, zoom) ? await loadSprite(style.sprite, base, signal) : null;
+  var latin;
+  if (opts.latin_labels) {
+    latin = getLatinStyleLayers(layers);
+    if (latin.changed === 0 && layers.some(function(lyr) { return lyr.layout && lyr.layout['text-field']; })) {
+      warn('latin-labels had no effect: the labels of this style do not use the name:latin and name:nonlatin fields of the OpenMapTiles schema');
+    }
+    layers = latin.layers;
+  }
   return {layers: layers, spec: libs.spec, sprite: sprite};
 }
 
@@ -170,17 +182,23 @@ export function styleHasIcons(layers, zoom) {
   });
 }
 
-function getProtomapsStyleLayers(basemaps, styleName, lang) {
-  var langs = basemaps.language_script_pairs ? basemaps.language_script_pairs.map(function(o) { return o.lang; }) : null;
+function getProtomapsStyleLayers(basemaps, styleName, lang, latin) {
+  var pairs = basemaps.language_script_pairs || [];
+  var pair, layers;
   lang = lang || DEFAULT_LANG;
-  if (langs && !langs.includes(lang)) {
-    stop('Unsupported language:', lang + '.', 'Available languages:', langs.join(', '));
+  pair = pairs.find(function(o) { return o.lang == lang; });
+  if (pairs.length > 0 && !pair) {
+    stop('Unsupported language:', lang + '.', 'Available languages:', pairs.map(function(o) { return o.lang; }).join(', '));
   }
-  return basemaps.layers('protomaps', basemaps.namedFlavor(styleName), {lang: lang}).filter(function(lyr) {
+  if (latin && pair && pair.script != 'Latin') {
+    stop('latin-labels requires a language written in Latin script (e.g. en, fr or es), not', lang);
+  }
+  layers = basemaps.layers('protomaps', basemaps.namedFlavor(styleName), {lang: lang}).filter(function(lyr) {
     // The earth and water polygons cover the whole map, so the background
     // rectangle would be hidden
     return lyr.type != 'background';
   });
+  return latin ? getLatinProtomapsLayers(layers, lang) : layers;
 }
 
 // Styled features keep their source attributes, except the name in other
