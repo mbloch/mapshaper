@@ -114,22 +114,19 @@ export function PathIndex(shapes, arcs) {
     var b = arcs.getSimpleShapeBounds(pathIds),
         cands = boundsQuery(b.xmin, b.ymin, b.xmax, b.ymax),
         paths = [],
-        index;
+        index, boundary;
 
     if (cands.length > 6) {
       index = new PolygonIndex([pathIds], arcs);
     }
     cands.forEach(function(cand) {
-      var p = getTestPoint(cand.ids);
+      if (!b.contains(cand.bounds)) return;
+      // Adjacent rings may have identical bounds. Avoid testing a midpoint
+      // on their shared boundary when another arc is available.
+      if (!boundary) boundary = new Set(pathIds);
+      var id = cand.ids.find(id => !boundary.has(id) && !boundary.has(~id));
+      var p = getTestPoint(id === undefined ? cand.ids : [id]);
       var isEnclosed = b.containsPoint(p[0], p[1]) &&
-        // added a bounds-in-bounds test to handle a case where the test point
-        // fell along the shared boundary of two rings, but the rings did no overlap
-        // (this gave a false positive for the enclosure test)
-        // (for speed, the midpoint of an arc is used as the test point; this
-        // works well in the typical case where rings to not share an edge.
-        // Finding an internal test point would be better, we just need a fast
-        // function to find internal points)
-        b.contains(cand.bounds) &&
         (index ? index.pointInPolygon(p[0], p[1]) : geom.testPointInRing(p[0], p[1], pathIds, arcs));
       if (isEnclosed) {
         paths.push(cand.ids);

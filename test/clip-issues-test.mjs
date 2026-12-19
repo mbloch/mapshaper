@@ -4,6 +4,15 @@ import assert from 'assert';
 describe('mapshaper-clip-erase.js', function () {
 
   describe('Misc. clipping issues', function () {
+    it('clips adjacent triangles with identical bounds to an empty result', async function() {
+      var input = {
+        'a.json': {type: 'Polygon', coordinates: [[[0,0],[2,2],[0,2],[0,0]]]},
+        'b.json': {type: 'Polygon', coordinates: [[[0,0],[2,0],[2,2],[0,0]]]}
+      };
+      var out = await api.applyCommands('-i a.json -clip b.json -o gj2008 out.json', input);
+      assert.deepEqual(JSON.parse(out['out.json']).geometries, []);
+    });
+
     it('Issue #595: small valid holes in clipping shape getting removed', async function() {
       var clipped = 'test/data/issues/595_clip_error/clipped.json';
       var clipper = 'test/data/issues/595_clip_error/clipper.json';
