@@ -222,6 +222,29 @@ describe('-fetch overture', function () {
         [['land', null], ['wetland', 'c']]);
     })
 
+    it('keeps merged and unmerged polygons in sync when intersections renumber arcs', function () {
+      function tiles(name, x, cls, other) {
+        return {name: name, rows: [
+          square('c', x + 1, 1.5, other),
+          square('a', x, 1, cls),
+          square('b', x + 1, 1, cls)
+        ]};
+      }
+      var land = tiles('land', 1, 'land', 'wetland');
+      var water = tiles('water', 5, 'ocean', 'bay');
+      // Land alone used to throw; with another layer it silently lost the land tiles.
+      assert.equal(convert([land]).layers[0].shapes.length, 2);
+      var dataset = convert([land, water]);
+      assert.deepEqual(dataset.layers.map(function(lyr) {
+        return lyr.data.getRecords().map(function(rec, i) {
+          return [rec.class, rec.id, api.geom.getPlanarShapeArea(lyr.shapes[i], dataset.arcs)];
+        });
+      }), [
+        [['land', null, 2], ['wetland', 'c', 1]],
+        [['ocean', null, 2], ['bay', 'c', 1]]
+      ]);
+    })
+
     it('a layer with several types of geometry is divided', function () {
       var rows = [line('a', [[1, 1], [2, 2]]), {id: 'b', geometry: {type: 'Point', coordinates: [3, 3]}}];
       var names = convert([{name: 'water', rows: rows}]).layers.map(function(lyr) { return lyr.name; });

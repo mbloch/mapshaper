@@ -5,6 +5,8 @@ import { mergeDatasets } from '../dataset/mapshaper-merging';
 import { projectDataset } from '../commands/mapshaper-proj';
 import { crsHaveSameTransform, parseCrsString, setDatasetCrsInfo } from '../crs/mapshaper-projections';
 import { dissolveArcs } from '../paths/mapshaper-arc-dissolve';
+import { addIntersectionCuts } from '../paths/mapshaper-intersection-cuts';
+import { dissolvePolygonLayer2 } from '../dissolve/mapshaper-polygon-dissolve2';
 import { DataTable } from '../datatable/mapshaper-data-table';
 import { getPlanarShapeArea } from '../geom/mapshaper-polygon-geom';
 import cmd from '../mapshaper-cmd';
@@ -241,10 +243,7 @@ export function convertOvertureLayers(layers, extent, bbox, fields, opts) {
   if (!dataset) return null;
   // features are joined before clipping, which divides them at the edges
   if (fields != 'all') {
-    dataset.layers = dataset.layers.map(function(lyr) {
-      var test = MERGED_FEATURES[getLayerType(lyr.name, layers)];
-      return test ? mergeFeatures(lyr, dataset, test) : lyr;
-    });
+    mergeOvertureFeatures(dataset, layers);
   }
   if (!crsHaveSameTransform(wgs84, extent.crsInfo.crs)) {
     // large features (e.g. countries, oceans) are clipped before projecting
@@ -697,6 +696,25 @@ function getSegmentFlag(flag) {
   };
 }
 
+// Intersection cuts can replace the shapes of every path layer. Do this
+// once, before taking any subsets, so none retain obsolete arc ids.
+function mergeOvertureFeatures(dataset, layers) {
+  var tests = dataset.layers.map(function(lyr) {
+    return MERGED_FEATURES[getLayerType(lyr.name, layers)];
+  });
+  var needsCuts = dataset.layers.some(function(lyr, i) {
+    var test = tests[i], count = 0;
+    if (!test || lyr.geometry_type != 'polygon') return false;
+    return lyr.data.getRecords().some(function(rec, j) {
+      return lyr.shapes[j] && test(rec) && ++count == 2;
+    });
+  });
+  if (needsCuts) addIntersectionCuts(dataset, {});
+  dataset.layers = dataset.layers.map(function(lyr, i) {
+    return tests[i] ? mergeFeatures(lyr, dataset, tests[i]) : lyr;
+  });
+}
+
 // Joins the features of a layer that pass @test and touch each other, if
 // they have the same attributes apart from their ids. The joined features
 // come first, without ids.
@@ -705,21 +723,25 @@ function mergeFeatures(lyr, dataset, test) {
   var keys = new Map();
   var merged = {shapes: [], records: []};
   var kept = {shapes: [], records: []};
-  var dissolved, exploded;
+  var subset, dissolved, exploded;
   lyr.shapes.forEach(function(shp, i) {
     var dest = shp && test(records[i]) ? merged : kept;
     dest.shapes.push(shp);
     dest.records.push(records[i]);
   });
   if (merged.shapes.length < 2) return lyr;
-  dissolved = cmd.dissolve([{
+  subset = {
     name: lyr.name,
     geometry_type: lyr.geometry_type,
     shapes: merged.shapes,
     data: new DataTable(merged.records.map(function(rec) {
       return {_key: getAttributeKey(Object.assign({}, rec, {id: null}), keys)};
     }))
-  }], dataset, {fields: ['_key'], allow_overlaps: true, silent: true})[0];
+  };
+  // cmd.dissolve() would cut the dataset again for a polygon subset.
+  dissolved = lyr.geometry_type == 'polygon' ?
+    dissolvePolygonLayer2(subset, dataset, {fields: ['_key'], allow_overlaps: true, silent: true}) :
+    cmd.dissolve([subset], dataset, {fields: ['_key'], silent: true})[0];
   exploded = explodeDissolvedLayer(dissolved, dataset.arcs, keys);
   return {
     name: lyr.name,
