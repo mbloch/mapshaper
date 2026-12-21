@@ -300,14 +300,103 @@ mapshaper countries_wgs84.shp encoding=latin1 -info
 mapshaper -i shapefiles/*.shp batch-mode -o geojson/ format=geojson
 </code></pre>
 </section>
-<section class="cmd-section" data-id="-fetch" data-name="-fetch" data-options="bbox source protomaps openfreemap overture id subtype class name name_en layers aeroway names sources style lang latin-labels allow-overlaps year encoding scheme zoom raster-res bleed max-tiles target"><h3 id="-fetch">-fetch</h3>
+<section class="cmd-section" data-id="-fetch" data-name="-fetch" data-options="bbox source protomaps openfreemap overture id subtype class name name_en themes layers boundaries boundary buildings building earth landcover landuse park places place pois poi roads transportation transportation_name water waterway water_name addresses address base bathymetry infrastructure land land_cover land_use building_part divisions division division_area division_boundary connector segment names sources style compact style_layer lang latin-labels allow-overlaps year encoding scheme zoom raster-res bleed max-tiles target"><h3 id="-fetch">-fetch</h3>
 <p>Download elevation or imagery tiles and import them as a new raster layer, download a vector basemap and import it as styled vector layers, or download unstyled map data from Overture. The area and coordinate system come from the map frame, or else from the target layer, or else from <code>bbox=</code> (in lat-long, when there is no target layer). Run <code>-fetch sources</code> to list the data sources.</p>
 <p><code>&lt;source&gt;</code> or <code>source=</code>  Name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), the URL template of a tile service, the URL or (on the command line) path of a <a href="https://docs.protomaps.com/pmtiles/">PMTiles</a> archive of vector tiles, or the URL or (on the command line) path of a <a href="https://maplibre.org/maplibre-style-spec/">MapLibre style</a>.</p>
-<p>The vector sources <code>protomaps</code> and <code>openfreemap</code> are styled OpenStreetMap basemaps: <code>protomaps</code> is a copy of a <a href="https://protomaps.com/">Protomaps</a> build hosted by mapshaper and updated weekly, and <code>openfreemap</code> comes from <a href="https://openfreemap.org/">OpenFreeMap</a>. Each style layer becomes a mapshaper layer with style attributes. Icons that take their color from the style (SDF icons) are left out, and so are layers of a MapLibre style that reference other sources, such as raster hillshading.</p>
+<p>The vector sources <code>protomaps</code> and <code>openfreemap</code> are styled OpenStreetMap basemaps: <code>protomaps</code> is a copy of a <a href="https://protomaps.com/">Protomaps</a> build hosted by mapshaper and updated weekly, and <code>openfreemap</code> comes from <a href="https://openfreemap.org/">OpenFreeMap</a>. By default, each style layer becomes a mapshaper layer with style attributes. Icons that take their color from the style (SDF icons) are left out, and so are layers of a MapLibre style that reference other sources, such as raster hillshading.</p>
 <p><code>overture</code> reads the latest release of <a href="https://docs.overturemaps.org/">Overture Maps</a>. Features are unstyled, with an <code>id</code> and a few common fields, such as <code>subtype</code>, <code>class</code>, <code>name</code> and <code>name_en</code>. Road segments with the same attributes are joined, as are the one-degree tiles of land and ocean polygons. Attribution requirements depend on the layers; see <a href="https://docs.overturemaps.org/attribution/">Overture&#39;s attribution page</a>.</p>
-<p><code>layers=</code>  (vector) Comma-separated list of the data to fetch; required for <code>overture</code>. These names work with <code>overture</code>, <code>protomaps</code> and <code>openfreemap</code>: boundaries, buildings, earth (land), landcover, landuse, places (populated places), pois (points of interest), roads, water. Other names are the native names of a source: <a href="https://docs.overturemaps.org/schema/">Overture types</a> (address, bathymetry, building, building_part, connector, division, division_area, division_boundary, infrastructure, land, land_cover, land_use, place, segment, water), or the layer names of vector tiles (e.g. <code>aeroway</code> in openfreemap). With a style, only the style layers that draw the chosen data are imported.</p>
+<p><code>themes=</code>  (vector) Comma-separated list of themes. Each theme selects one or more source layers, as shown in the tables below.</p>
+<p><code>layers=</code>  (vector) Comma-separated list of <a href="https://docs.overturemaps.org/schema/">Overture types</a> or native vector tile layer names, not style layer names.</p>
+<table>
+<thead>
+<tr>
+<th>Theme (<code>themes=</code>)</th>
+<th>Protomaps layers (<code>layers=</code>)</th>
+<th>OpenFreeMap layers (<code>layers=</code>)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>boundaries</code></td>
+<td><code>boundaries</code></td>
+<td><code>boundary</code></td>
+</tr>
+<tr>
+<td><code>buildings</code></td>
+<td><code>buildings</code></td>
+<td><code>building</code></td>
+</tr>
+<tr>
+<td><code>earth</code></td>
+<td><code>earth</code></td>
+<td>Not available</td>
+</tr>
+<tr>
+<td><code>landcover</code></td>
+<td><code>landcover</code></td>
+<td><code>landcover</code></td>
+</tr>
+<tr>
+<td><code>landuse</code></td>
+<td><code>landuse</code></td>
+<td><code>landuse</code>, <code>park</code></td>
+</tr>
+<tr>
+<td><code>places</code> (populated places)</td>
+<td><code>places</code></td>
+<td><code>place</code></td>
+</tr>
+<tr>
+<td><code>pois</code></td>
+<td><code>pois</code></td>
+<td><code>poi</code></td>
+</tr>
+<tr>
+<td><code>roads</code></td>
+<td><code>roads</code></td>
+<td><code>transportation</code>, <code>transportation_name</code></td>
+</tr>
+<tr>
+<td><code>water</code></td>
+<td><code>water</code></td>
+<td><code>water</code>, <code>waterway</code>, <code>water_name</code></td>
+</tr>
+</tbody></table>
+<table>
+<thead>
+<tr>
+<th>Overture theme (<code>themes=</code>)</th>
+<th>Included layers (<code>layers=</code>)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>addresses</code></td>
+<td><code>address</code></td>
+</tr>
+<tr>
+<td><code>base</code></td>
+<td><code>bathymetry</code>, <code>infrastructure</code>, <code>land</code>, <code>land_cover</code>, <code>land_use</code>, <code>water</code></td>
+</tr>
+<tr>
+<td><code>buildings</code></td>
+<td><code>building</code>, <code>building_part</code></td>
+</tr>
+<tr>
+<td><code>divisions</code></td>
+<td><code>division</code>, <code>division_area</code>, <code>division_boundary</code></td>
+</tr>
+<tr>
+<td><code>places</code> (points of interest)</td>
+<td><code>place</code></td>
+</tr>
+<tr>
+<td><code>transportation</code></td>
+<td><code>connector</code>, <code>segment</code></td>
+</tr>
+</tbody></table>
+<p>To download Overture data, use <code>themes=</code>, <code>layers=</code> or both. For example, <code class="is-wrappable">-fetch overture themes=buildings layers=segment</code> fetches <code>building</code>, <code>building_part</code> and <code>segment</code>. Run <code>-fetch overture</code> alone to display the table without downloading data.</p>
 <p><code>fields=all</code>  (overture) Import all of Overture&#39;s attributes, instead of a few common ones. Nested values, such as <code>names</code> and <code>sources</code>, become JSON strings. Road segments and land tiles are not joined.</p>
 <p><code>style=</code>  (vector) Style of a basemap. protomaps: light (the default), dark, white, black, grayscale. openfreemap: liberty (the default), bright, positron, dark, fiord. Use none for unstyled layers (also with a style URL).</p>
+<p><code>compact</code>  (vector) Combine consecutive style layers of the same category and geometry type, preserving drawing order. For example, <code>-fetch protomaps compact</code> groups road lines into a transportation layer, but keeps bridges separate if a boundary layer intervenes. Each feature retains its original MapLibre style layer ID in <code>style_layer</code>. Requires a styled basemap.</p>
 <p><code>lang=</code>  (protomaps, overture) Language of names, as a language code. protomaps: the language of labels (default is en). overture: the language of the <code>name</code> field, for features that have a name in that language (default is each feature&#39;s local name).</p>
 <p><code>latin-labels</code>  (protomaps, openfreemap) Label places with their name in Latin script only. By default, where the local name is in another script (e.g. Arabic, Cyrillic or Hebrew), labels have two lines: the name in Latin script (with Protomaps, in the language of <code>lang=</code>) and the local name. A feature without a name in Latin script keeps its local name. With Protomaps, <code>lang=</code> must be a language written in Latin script, such as en, fr or es. Also works with a style URL whose labels use the <code>name:latin</code> and <code>name:nonlatin</code> fields of the OpenMapTiles schema.</p>
 <p><code>allow-overlaps</code>  (vector) Keep labels that overlap other labels or the edge of the frame, instead of leaving them out, so that every label in the tiles is available for choosing which to keep.</p>

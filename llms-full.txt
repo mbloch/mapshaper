@@ -775,15 +775,42 @@ Download elevation or imagery tiles and import them as a new raster layer, downl
 
 `<source>` or `source=`  Name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), the URL template of a tile service, the URL or (on the command line) path of a [PMTiles](https://docs.protomaps.com/pmtiles/) archive of vector tiles, or the URL or (on the command line) path of a [MapLibre style](https://maplibre.org/maplibre-style-spec/).
 
-The vector sources `protomaps` and `openfreemap` are styled OpenStreetMap basemaps: `protomaps` is a copy of a [Protomaps](https://protomaps.com/) build hosted by mapshaper and updated weekly, and `openfreemap` comes from [OpenFreeMap](https://openfreemap.org/). Each style layer becomes a mapshaper layer with style attributes. Icons that take their color from the style (SDF icons) are left out, and so are layers of a MapLibre style that reference other sources, such as raster hillshading.
+The vector sources `protomaps` and `openfreemap` are styled OpenStreetMap basemaps: `protomaps` is a copy of a [Protomaps](https://protomaps.com/) build hosted by mapshaper and updated weekly, and `openfreemap` comes from [OpenFreeMap](https://openfreemap.org/). By default, each style layer becomes a mapshaper layer with style attributes. Icons that take their color from the style (SDF icons) are left out, and so are layers of a MapLibre style that reference other sources, such as raster hillshading.
 
 `overture` reads the latest release of [Overture Maps](https://docs.overturemaps.org/). Features are unstyled, with an `id` and a few common fields, such as `subtype`, `class`, `name` and `name_en`. Road segments with the same attributes are joined, as are the one-degree tiles of land and ocean polygons. Attribution requirements depend on the layers; see [Overture's attribution page](https://docs.overturemaps.org/attribution/).
 
-`layers=`  (vector) Comma-separated list of the data to fetch; required for `overture`. These names work with `overture`, `protomaps` and `openfreemap`: boundaries, buildings, earth (land), landcover, landuse, places (populated places), pois (points of interest), roads, water. Other names are the native names of a source: [Overture types](https://docs.overturemaps.org/schema/) (address, bathymetry, building, building_part, connector, division, division_area, division_boundary, infrastructure, land, land_cover, land_use, place, segment, water), or the layer names of vector tiles (e.g. `aeroway` in openfreemap). With a style, only the style layers that draw the chosen data are imported.
+`themes=`  (vector) Comma-separated list of themes. Each theme selects one or more source layers, as shown in the tables below.
+
+`layers=`  (vector) Comma-separated list of [Overture types](https://docs.overturemaps.org/schema/) or native vector tile layer names, not style layer names.
+
+| Theme (`themes=`) | Protomaps layers (`layers=`) | OpenFreeMap layers (`layers=`) |
+| --- | --- | --- |
+| `boundaries` | `boundaries` | `boundary` |
+| `buildings` | `buildings` | `building` |
+| `earth` | `earth` | Not available |
+| `landcover` | `landcover` | `landcover` |
+| `landuse` | `landuse` | `landuse`, `park` |
+| `places` (populated places) | `places` | `place` |
+| `pois` | `pois` | `poi` |
+| `roads` | `roads` | `transportation`, `transportation_name` |
+| `water` | `water` | `water`, `waterway`, `water_name` |
+
+| Overture theme (`themes=`) | Included layers (`layers=`) |
+| --- | --- |
+| `addresses` | `address` |
+| `base` | `bathymetry`, `infrastructure`, `land`, `land_cover`, `land_use`, `water` |
+| `buildings` | `building`, `building_part` |
+| `divisions` | `division`, `division_area`, `division_boundary` |
+| `places` (points of interest) | `place` |
+| `transportation` | `connector`, `segment` |
+
+To download Overture data, use `themes=`, `layers=` or both. For example, `-fetch overture themes=buildings layers=segment` fetches `building`, `building_part` and `segment`. Run `-fetch overture` alone to display the table without downloading data.
 
 `fields=all`  (overture) Import all of Overture's attributes, instead of a few common ones. Nested values, such as `names` and `sources`, become JSON strings. Road segments and land tiles are not joined.
 
 `style=`  (vector) Style of a basemap. protomaps: light (the default), dark, white, black, grayscale. openfreemap: liberty (the default), bright, positron, dark, fiord. Use none for unstyled layers (also with a style URL).
+
+`compact`  (vector) Combine consecutive style layers of the same category and geometry type, preserving drawing order. For example, `-fetch protomaps compact` groups road lines into a transportation layer, but keeps bridges separate if a boundary layer intervenes. Each feature retains its original MapLibre style layer ID in `style_layer`. Requires a styled basemap.
 
 `lang=`  (protomaps, overture) Language of names, as a language code. protomaps: the language of labels (default is en). overture: the language of the `name` field, for features that have a name in that language (default is each feature's local name).
 

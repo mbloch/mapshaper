@@ -45508,6 +45508,7 @@ ${css.join('\n')}
       active: !!(lyr.active || lyr == opts.active_layer) // lyr.active: deprecated
     };
     if (lyr.frame_hidden) obj.frame_hidden = true;
+    if (lyr.batch_field) obj.batch_field = lyr.batch_field;
     return obj;
   }
 
@@ -54766,8 +54767,12 @@ ${css.join('\n')}
         DEFAULT: true,
         describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), URL template of a tile service, URL or path of a PMTiles archive of vector tiles, or URL of a MapLibre style; "sources" lists the sources'
       })
+      .option('themes', {
+        describe: '(vector) groups of source layers. protomaps and openfreemap: boundaries, buildings, earth (protomaps only), landcover, landuse, places, pois, roads, water. Run -fetch overture to list Overture themes and layers',
+        type: 'strings'
+      })
       .option('layers', {
-        describe: '(vector) data to fetch (required for overture): boundaries, buildings, earth, landcover, landuse, places, pois, roads, water, or the layer names of the source (e.g. Overture types like division_area)',
+        describe: '(vector) source layer names or Overture types (e.g. segment, division_area). Can be combined with themes=',
         type: 'strings'
       })
       .option('fields', {
@@ -54775,6 +54780,10 @@ ${css.join('\n')}
       })
       .option('style', {
         describe: '(vector) style of a basemap. protomaps: light (default), dark, white, black, grayscale; openfreemap: liberty (default), bright, positron, dark, fiord; none: unstyled layers'
+      })
+      .option('compact', {
+        describe: '(vector) combine adjacent basemap style layers by category and geometry type, keeping style IDs in style_layer',
+        type: 'flag'
       })
       .option('lang', {
         describe: '(protomaps, overture) language of names, as a code like en, fr or ja (protomaps default: en; overture default: the local name)'
@@ -54818,7 +54827,7 @@ ${css.join('\n')}
         type: 'integer'
       })
       .option('name', {
-        describe: 'name of the new layer (default is the source name, or for a URL, elevation or imagery); vector tiles make a layer for each style layer'
+        describe: '(raster) name of the new layer (default is the source name, or for a URL, elevation or imagery)'
       })
       .option('target', targetOpt);
 
@@ -102292,106 +102301,96 @@ ${css.join('\n')}
     summarizeScenes: summarizeScenes
   });
 
-  // Names for the layers= option of -fetch. The shared names are the layers of
-  // the Protomaps basemap; they also select the matching data from Overture and
-  // from tiles in the OpenMapTiles schema (OpenFreeMap). Other names are the
-  // native names of each source: Overture's feature types, or the layers of
-  // other vector tiles.
-
-  var SHARED_LAYER_NAMES = ['boundaries', 'buildings', 'earth', 'landcover', 'landuse', 'places',
-    'pois', 'roads', 'water'];
-
-  // Overture feature types, by theme
-  var OVERTURE_TYPES = {
-    address: 'addresses',
-    bathymetry: 'base',
-    infrastructure: 'base',
-    land: 'base',
-    land_cover: 'base',
-    land_use: 'base',
-    water: 'base',
-    building: 'buildings',
-    building_part: 'buildings',
-    division: 'divisions',
-    division_area: 'divisions',
-    division_boundary: 'divisions',
-    place: 'places',
-    connector: 'transportation',
-    segment: 'transportation'
+  // Overture's own themes and types. Unlike the tile basemaps, Overture
+  // groups points of interest under places and populated places under divisions.
+  var OVERTURE_THEMES = {
+    addresses: ['address'],
+    base: ['bathymetry', 'infrastructure', 'land', 'land_cover', 'land_use', 'water'],
+    buildings: ['building', 'building_part'],
+    divisions: ['division', 'division_area', 'division_boundary'],
+    places: ['place'],
+    transportation: ['connector', 'segment']
   };
 
-  // The data that each shared name selects, by schema. Overture's "places"
-  // theme is points of interest; its populated places are divisions.
-  var SCHEMAS = {
-    overture: {
-      boundaries: ['division_boundary'],
-      buildings: ['building'],
-      earth: ['land'],
-      landcover: ['land_cover'],
-      landuse: ['land_use'],
-      places: ['division'],
-      pois: ['place'],
-      roads: ['segment'],
-      water: ['water']
-    },
-    openmaptiles: {
-      boundaries: ['boundary'],
-      buildings: ['building'],
-      // OpenMapTiles has no land polygons: maps draw land as the background
-      earth: [],
-      landcover: ['landcover'],
-      landuse: ['landuse', 'park'],
-      places: ['place'],
-      pois: ['poi'],
-      roads: ['transportation', 'transportation_name'],
-      water: ['water', 'waterway', 'water_name']
-    }
+  // Tile themes are named after Protomaps source layers. OpenMapTiles
+  // (OpenFreeMap) splits some of them across several source layers.
+  var OPENMAPTILES_THEMES = {
+    boundaries: ['boundary'],
+    buildings: ['building'],
+    earth: [], // OpenMapTiles draws land as the background
+    landcover: ['landcover'],
+    landuse: ['landuse', 'park'],
+    places: ['place'],
+    pois: ['poi'],
+    roads: ['transportation', 'transportation_name'],
+    water: ['water', 'waterway', 'water_name']
   };
 
-  // @names value of layers= (array of strings)
-  // Returns [{name, type, theme}] for each Overture type to fetch; layers are
-  // named after the requested names
-  function resolveOvertureLayers(names) {
-    if (!names || names.length === 0) {
-      stop$1('Use layers= to choose the Overture data to fetch.', getOvertureNamesHelp());
-    }
-    return uniq(names).map(function(name) {
-      var type = SCHEMAS.overture[name] ? SCHEMAS.overture[name][0] : name;
-      if (!OVERTURE_TYPES[type]) {
-        stop$1('Unknown Overture layer:', name + '.', getOvertureNamesHelp());
+  function getOvertureTable() {
+    var rows = [['THEME', 'LAYERS']];
+    Object.keys(OVERTURE_THEMES).forEach(function(theme) {
+      rows.push([theme, OVERTURE_THEMES[theme].join(', ')]);
+    });
+    return rows;
+  }
+
+  function getOvertureHelp() {
+    return ['Overture Maps', '', ...getOvertureTable(), '',
+      'Use themes= for entire themes or layers= for individual layers. The two options can be combined.',
+      '', 'Examples:',
+      '  -fetch overture themes=buildings',
+      '  -fetch overture layers=land,water',
+      '  -fetch overture themes=divisions layers=segment'];
+  }
+
+  // layers= selects individual Overture types. Expand themes= first and
+  // fetch each type once, even when it was also requested by name.
+  function resolveOvertureLayers(types, themes) {
+    var available = Object.keys(OVERTURE_THEMES);
+    var selected = [];
+    (themes || []).forEach(function(theme) {
+      if (!available.includes(theme)) {
+        stop$1('Unknown Overture theme:', theme + '.\n\n' + formatColumns(getOvertureTable()));
       }
-      return {name: name, type: type, theme: OVERTURE_TYPES[type]};
-    }).filter(function(layer, i, arr) {
-      // e.g. layers=roads,segment
-      return arr.findIndex(function(o) { return o.type == layer.type; }) == i;
+      selected.push(...OVERTURE_THEMES[theme]);
+    });
+    selected = uniq(selected.concat(types || []));
+    return selected.map(function(type) {
+      var theme = available.find(function(name) { return OVERTURE_THEMES[name].includes(type); });
+      if (!theme) stop$1('Unknown Overture layer:', type + '.\n\n' + formatColumns(getOvertureTable()));
+      return {type: type, theme: theme};
     });
   }
 
-  function getOvertureNamesHelp() {
-    return 'Available layers: ' + SHARED_LAYER_NAMES.join(', ') + ', or Overture types: ' +
-      Object.keys(OVERTURE_TYPES).join(', ');
+  function getTileThemeNames(schema) {
+    return Object.keys(OPENMAPTILES_THEMES).filter(function(name) {
+      return schema == 'protomaps' || schema == 'openmaptiles' && OPENMAPTILES_THEMES[name].length > 0;
+    });
   }
 
-  // The tile layers to keep, or null to keep them all
-  // @names value of layers=, or null
-  // @schema 'protomaps', 'openmaptiles' or null for tiles of an unknown schema,
-  //   whose layers are only selected by their own names
-  // Returns {tileLayers, requested}: tileLayers are the names of the tile layers
-  //   to keep; requested is [{name, tileLayers}] for each name in layers=
-  function getTileLayerFilter(names, schema) {
-    var filter = {tileLayers: [], requested: []};
-    if (!names || names.length === 0) return null;
-    uniq(names).forEach(function(name) {
-      var mapped = SCHEMAS[schema] && SCHEMAS[schema][name] || [name];
-      if (mapped.length === 0) {
-        stop$1('These tiles have no', name, 'layer (the ' + schema + ' schema has no such data)');
+  // layers= always selects literal source-layer names, even when a theme
+  // has the same name. Keep each theme grouped for missing-data messages.
+  function getTileLayerFilter(layers, themes, schema) {
+    var requested = [], tileLayers = [];
+    if (!layers && !themes) return null;
+    var available = getTileThemeNames(schema);
+    uniq(themes || []).forEach(function(name) {
+      if (!available.length) {
+        stop$1('This tile source has no known themes. Use layers= to select source layers');
       }
-      filter.requested.push({name: name, tileLayers: mapped});
-      mapped.forEach(function(tileLayer) {
-        if (!filter.tileLayers.includes(tileLayer)) filter.tileLayers.push(tileLayer);
-      });
+      if (!available.includes(name)) {
+        stop$1('Unknown theme for ' + schema + ':', name + '.', 'Available themes:', available.join(', '));
+      }
+      var mapped = schema == 'protomaps' ? [name] : OPENMAPTILES_THEMES[name];
+      requested.push({name: name, tileLayers: mapped});
+      tileLayers.push(...mapped);
     });
-    return filter;
+    uniq(layers || []).forEach(function(name) {
+      if (tileLayers.includes(name)) return;
+      requested.push({name: name, tileLayers: [name]});
+      tileLayers.push(name);
+    });
+    return requested.length ? {tileLayers: tileLayers, requested: requested} : null;
   }
 
   // Stops if the tiles have none of the requested layers, and reports the
@@ -102665,7 +102664,7 @@ ${css.join('\n')}
       resolution: 'OpenStreetMap, updated weekly',
       terms: 'attribution required (ODbL)',
       adapter: 'pmtiles',
-      // layer names for layers= (see mapshaper-fetch-layers.mjs)
+      // source layers for themes= (see mapshaper-fetch-layers.mjs)
       schema: 'protomaps',
       // Mapshaper's copy of a recent Protomaps daily build (Protomaps asks apps
       // not to read its builds directly); latest.json names the current file
@@ -102689,7 +102688,7 @@ ${css.join('\n')}
       info: 'https://openfreemap.org/'
     },
     overture: {
-      description: 'Overture Maps: unstyled GeoParquet data of the latest release, chosen with layers=',
+      description: 'Overture Maps: unstyled GeoParquet data. Run -fetch overture to list themes and layers',
       title: 'Overture Maps',
       coverage: 'World',
       resolution: 'OpenStreetMap and other sources, updated monthly',
@@ -102782,6 +102781,9 @@ ${css.join('\n')}
         if (getPresetKind(preset) != group[1]) return;
         lines.push([name, preset.description || preset.title]);
         lines.push(['', getPresetDetails(preset).join('; ')]);
+        if (preset.schema) {
+          lines.push(['', 'themes= ' + getTileThemeNames(preset.schema).join(', ')]);
+        }
       });
     });
     lines.push('', 'Use -fetch <name>, a URL template with {z}, {x} and {y}, the URL or path of a .pmtiles file,',
@@ -102821,9 +102823,7 @@ ${css.join('\n')}
     if (preset.min_zoom > 0) {
       details.push('zoom ' + preset.min_zoom + ' and up');
     }
-    if (preset.adapter == 'overture') {
-      details.push('layers= ' + SHARED_LAYER_NAMES.join(', ') + ' or an Overture type');
-    } else if (preset.adapter == 'pmtiles') {
+    if (preset.adapter == 'pmtiles') {
       details.push('style= ' + PROTOMAPS_STYLES.concat('none').join(', ') + ' (default: light)');
     } else if (preset.styles) {
       details.push('style= ' + preset.styles.concat('none').join(', ') + ' (default: ' + preset.styles[0] + ')');
@@ -102873,7 +102873,7 @@ ${css.join('\n')}
     if (isVectorSource(source)) {
       return resolveVectorSource(source, opts);
     }
-    ['style', 'lang', 'layers', 'fields', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
+    ['style', 'lang', 'themes', 'layers', 'fields', 'compact', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
       if (opts[name]) stop$1(formatOptionName(name) + ' is only available for vector data');
     });
     if (source.adapter == 'planetary-computer') {
@@ -102906,20 +102906,27 @@ ${css.join('\n')}
       if (opts[name]) stop$1(name.replace('_', '-') + '= is not available for vector data');
     });
     if (source.adapter == 'overture') {
-      ['style', 'zoom', 'max_tiles', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
+      ['style', 'zoom', 'max_tiles', 'compact', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
         if (opts[name]) stop$1(formatOptionName(name) + ' is not available for Overture data, which is unstyled');
       });
+      if (opts.fields && opts.fields != 'all') {
+        stop$1('Unsupported fields= value:', opts.fields + '. Use fields=all to keep all of Overture\'s attributes');
+      }
+      source.layers = resolveOvertureLayers(opts.layers, opts.themes);
       return source;
     }
     if (opts.fields) {
       stop$1('fields= is only available for Overture data');
+    }
+    if (opts.compact && String(opts.style).toLowerCase() == 'none') {
+      stop$1('compact requires a style');
     }
     return source.adapter == 'style' ? resolveStyleSource(source, opts) : source;
   }
 
   // max_tiles -> max-tiles=; allow_overlaps -> allow-overlaps (a flag)
   function formatOptionName(name) {
-    var flag = name == 'allow_overlaps' || name == 'latin_labels';
+    var flag = name == 'allow_overlaps' || name == 'latin_labels' || name == 'compact';
     return name.replace('_', '-') + (flag ? '' : '=');
   }
 
@@ -106509,6 +106516,79 @@ ${css.join('\n')}
     });
   }
 
+  // Group the output of applyMapLibreStyle(), after label placement and removal
+  // of empty layers. Never move a feature past an intervening group.
+  function compactBasemapLayers(layers, styleLayers) {
+    var styles = new Map(styleLayers.map(function(s) { return [s.id, s]; }));
+    var groups = [];
+    var group;
+    layers.forEach(function(lyr) {
+      var category = getCategory(styles.get(lyr.name), lyr.geometry_type);
+      if (!group || group.name != category || group.geometry_type != lyr.geometry_type) {
+        group = {name: category, geometry_type: lyr.geometry_type, layers: []};
+        groups.push(group);
+      }
+      group.layers.push(lyr);
+    });
+    var names = uniqifyNames(groups.map(getGroupName), function(name, i) {
+      return name + '_' + i;
+    });
+    return groups.map(function(g, i) {
+      var shapes = [], records = [];
+      g.layers.forEach(function(lyr) {
+        lyr.data.getRecords().forEach(function(rec, j) {
+          rec.style_layer = lyr.name;
+          records.push(rec);
+          shapes.push(lyr.shapes[j]);
+        });
+      });
+      // Source attributes and optional style fields (e.g. dashes) may first
+      // appear well after the first record, which defines the table schema.
+      fixInconsistentFields(records);
+      var out = {name: names[i], geometry_type: g.geometry_type, shapes: shapes, data: new DataTable(records)};
+      // The canvas must finish each style layer before drawing the next.
+      if (g.layers.length > 1 && g.geometry_type != 'point') out.batch_field = 'style_layer';
+      return out;
+    });
+  }
+
+  function getGroupName(group) {
+    // Some styles draw tunnels below buildings and bridges above boundaries.
+    // Qualify the name only when the entire run is a separate pass.
+    if (group.name == 'transportation') {
+      if (group.layers.every(function(lyr) { return /tunnel/i.test(lyr.name); })) return 'transportation_tunnels';
+      if (group.layers.every(function(lyr) { return /bridge/i.test(lyr.name); })) return 'transportation_bridges';
+    }
+    return group.name;
+  }
+
+  // Use the native source layer, not the style's choice of layer ID. A source
+  // can supply several kinds of geometry as well as labels and icons.
+  function getCategory(style, geom) {
+    var source = style['source-layer'];
+    if (style.type == 'background') return 'land';
+    if (style.type == 'circle') return 'symbols';
+    if (style.type == 'symbol') {
+      if (source == 'place' || source == 'places') return 'places';
+      if (source == 'poi' || source == 'pois') return 'pois';
+      return 'labels';
+    }
+    switch (source) {
+      case 'earth': case 'landcover': case 'landuse': case 'park':
+        return 'land';
+      case 'water': case 'waterway':
+        return geom == 'polyline' ? 'waterways' : 'water';
+      case 'building': case 'buildings':
+        return 'buildings';
+      case 'roads': case 'transportation': case 'aeroway':
+        return 'transportation';
+      case 'boundary': case 'boundaries':
+        return 'boundaries';
+      default:
+        return source;
+    }
+  }
+
   // The libraries for styling vector tiles are loaded when they are first
   // needed: in Node with a dynamic import, and in a browser from a separate
   // script (www/vector-styles.js, built from src/mapshaper-gui-vector-styles.mjs).
@@ -106765,7 +106845,8 @@ ${css.join('\n')}
       tiles = await openArchiveSource(source.url, signal);
     }
     try {
-      filter = getTileLayerFilter(opts.layers, source.schema || (isProtomapsBasemap(tiles.metadata) ? 'protomaps' : null));
+      filter = getTileLayerFilter(opts.layers, opts.themes,
+        source.schema || (isProtomapsBasemap(tiles.metadata) ? 'protomaps' : null));
       if (style) {
         stylePromise = source.unstyled ? null :
           loadStyleLayers(style, getSourceStyleLayers(style, sourceId, zoom), source.url, zoom, opts, signal);
@@ -106817,6 +106898,7 @@ ${css.join('\n')}
         keepAttribute: getAttributeFilter(opts.lang || DEFAULT_LANG),
         sprite: style.sprite
       });
+      if (opts.compact) dataset.layers = compactBasemapLayers(dataset.layers, style.layers);
     }
     // remove arcs that are no longer used (e.g. outside the extent)
     if (dataset.arcs) dissolveArcs(dataset);
@@ -106858,6 +106940,9 @@ ${css.join('\n')}
     }
     if (opts.latin_labels && name == 'none') {
       stop$1('latin-labels requires a style');
+    }
+    if (opts.compact && name == 'none') {
+      stop$1('compact requires a style');
     }
     return name;
   }
@@ -107159,10 +107244,10 @@ ${css.join('\n')}
   // @extent see getFetchExtent()
   // @lonLatBbox lon-lat bounds of the extent
   // Returns a dataset in the extent's coordinate system, with a layer for each
-  // name in layers= (or one for each geometry type)
+  // selected Overture type (or one for each geometry type)
   async function fetchOvertureDataset(source, extent, lonLatBbox, opts, signal) {
-    var layers = resolveOvertureLayers(opts.layers);
-    var fields = getFieldsOption(opts.fields);
+    var layers = source.layers;
+    var fields = opts.fields || null;
     var bbox = padLonLatBBox(lonLatBbox);
     var boxes = splitAtAntimeridian(bbox);
     var libs = await loadParquetLibs();
@@ -107192,23 +107277,23 @@ ${css.join('\n')}
     dataset = convertOvertureLayers(layers, extent, bbox, fields, opts);
     missing = layers.filter(function(layer) {
       return !dataset || !dataset.layers.some(function(lyr) {
-        return getLayerType(lyr.name, layers) == layer.type;
+        return getLayerType(lyr.name) == layer.type;
       });
     });
     notes = await Promise.all(missing.map(function(layer) {
       if (layer.type == 'division_boundary') {
         return getMissingBoundariesNote(layer, release, splitAtAntimeridian(lonLatBbox), libs, signal);
       }
-      return layer.covering && layer.covering.length > 0 ? null : 'No ' + layer.name + ' features were found in this area';
+      return layer.covering && layer.covering.length > 0 ? null : 'No ' + layer.type + ' features were found in this area';
     }));
     layers.forEach(function(layer) {
       var n = layer.covering ? layer.covering.length : 0;
       var names = n > 0 ? formatDivisionNames(layer.covering) : '';
       if (n > 0 && missing.includes(layer)) {
-        notes.unshift('This area is inside ' + names + '. The ' + layer.name +
+        notes.unshift('This area is inside ' + names + '. The ' + layer.type +
           ' polygons of these divisions cover the whole area, so they were left out');
       } else if (n > 0) {
-        notes.unshift('Left out ' + n + ' ' + layer.name + ' polygon' + (n == 1 ? '' : 's') +
+        notes.unshift('Left out ' + n + ' ' + layer.type + ' polygon' + (n == 1 ? '' : 's') +
           ' covering the whole area: ' + names);
       }
     });
@@ -107225,7 +107310,7 @@ ${css.join('\n')}
   // area inside a county has none. The note names the divisions that contain
   // the area, if there are division points (e.g. cities) in the area.
   async function getMissingBoundariesNote(layer, release, boxes, libs, signal) {
-    var divisions = {name: 'divisions', type: 'division', theme: 'divisions', columns: ['hierarchies']};
+    var divisions = {type: 'division', theme: 'divisions', columns: ['hierarchies']};
     var reads, names;
     divisions.files = await findOvertureFiles(release, divisions, boxes, signal);
     reads = await planReads([divisions], null, boxes, libs, signal);
@@ -107259,7 +107344,7 @@ ${css.join('\n')}
   }
 
   // Converts rows of Overture data to layers in the extent's coordinate system
-  // @layers [{name, type, rows}] (see resolveOvertureLayers())
+  // @layers [{type, theme, rows}] (see resolveOvertureLayers())
   // @bbox lon-lat bounds of the area
   // @fields 'all', or null for the common fields
   // Returns a dataset, or null if no features are in the area
@@ -107269,10 +107354,7 @@ ${css.join('\n')}
     if (!dataset) return null;
     // features are joined before clipping, which divides them at the edges
     if (fields != 'all') {
-      dataset.layers = dataset.layers.map(function(lyr) {
-        var test = MERGED_FEATURES[getLayerType(lyr.name, layers)];
-        return test ? mergeFeatures(lyr, dataset, test) : lyr;
-      });
+      mergeOvertureFeatures(dataset);
     }
     if (!crsHaveSameTransform(wgs84, extent.crsInfo.crs)) {
       // large features (e.g. countries, oceans) are clipped before projecting
@@ -107281,8 +107363,8 @@ ${css.join('\n')}
     }
     clipToExtent(dataset, extent.bbox);
     dataset.layers = dataset.layers.filter(function(lyr) {
-      var layer = layers.find(function(o) { return o.type == getLayerType(lyr.name, layers); });
-      if (layer.type == 'division_area' && lyr.geometry_type == 'polygon') {
+      if (getLayerType(lyr.name) == 'division_area' && lyr.geometry_type == 'polygon') {
+        var layer = layers.find(function(o) { return o.type == 'division_area'; });
         layer.covering = removeCoveringPolygons(lyr, dataset.arcs, extent.bbox);
       }
       return lyr.shapes.length > 0;
@@ -107335,14 +107417,6 @@ ${css.join('\n')}
     var names = rec.names ? JSON.parse(rec.names) : null;
     return rec.name_en || rec.name ||
       names && (names.common && names.common.en || names.primary) || null;
-  }
-
-  function getFieldsOption(str) {
-    if (!str) return null;
-    if (str != 'all') {
-      stop$1('Unsupported fields= value:', str + '. Use fields=all to keep all of Overture\'s attributes');
-    }
-    return str;
   }
 
   function padLonLatBBox(bbox) {
@@ -107626,7 +107700,7 @@ ${css.join('\n')}
     });
     if (layers.length === 0) return null;
     layers.forEach(function(lyr) {
-      lyr.name = layers.length > 1 ? layer.name + '-' + getTypeSuffix(lyr.geometry_type) : layer.name;
+      lyr.name = layers.length > 1 ? layer.type + '-' + getTypeSuffix(lyr.geometry_type) : layer.type;
     });
     dataset.layers = layers;
     return dataset;
@@ -107636,14 +107710,9 @@ ${css.join('\n')}
     return type == 'point' ? 'points' : type == 'polyline' ? 'lines' : 'polygons';
   }
 
-  // The Overture type of an output layer (named after a layer in layers=,
-  // possibly with a suffix for its geometry type)
-  function getLayerType(name, layers) {
-    var layer = layers.find(function(layer) {
-      return name == layer.name || /^-(points|lines|polygons)$/.test(name.slice(layer.name.length)) &&
-        name.indexOf(layer.name) === 0;
-    });
-    return layer ? layer.type : null;
+  // Output names are native Overture types, optionally with a geometry suffix.
+  function getLayerType(name) {
+    return name.replace(/-(points|lines|polygons)$/, '');
   }
 
   function getCoreFieldsFunction(type, opts) {
@@ -107725,6 +107794,25 @@ ${css.join('\n')}
     };
   }
 
+  // Intersection cuts can replace the shapes of every path layer. Do this
+  // once, before taking any subsets, so none retain obsolete arc ids.
+  function mergeOvertureFeatures(dataset) {
+    var tests = dataset.layers.map(function(lyr) {
+      return MERGED_FEATURES[getLayerType(lyr.name)];
+    });
+    var needsCuts = dataset.layers.some(function(lyr, i) {
+      var test = tests[i], count = 0;
+      if (!test || lyr.geometry_type != 'polygon') return false;
+      return lyr.data.getRecords().some(function(rec, j) {
+        return lyr.shapes[j] && test(rec) && ++count == 2;
+      });
+    });
+    if (needsCuts) addIntersectionCuts(dataset, {});
+    dataset.layers = dataset.layers.map(function(lyr, i) {
+      return tests[i] ? mergeFeatures(lyr, dataset, tests[i]) : lyr;
+    });
+  }
+
   // Joins the features of a layer that pass @test and touch each other, if
   // they have the same attributes apart from their ids. The joined features
   // come first, without ids.
@@ -107733,21 +107821,25 @@ ${css.join('\n')}
     var keys = new Map();
     var merged = {shapes: [], records: []};
     var kept = {shapes: [], records: []};
-    var dissolved, exploded;
+    var subset, dissolved, exploded;
     lyr.shapes.forEach(function(shp, i) {
       var dest = shp && test(records[i]) ? merged : kept;
       dest.shapes.push(shp);
       dest.records.push(records[i]);
     });
     if (merged.shapes.length < 2) return lyr;
-    dissolved = cmd.dissolve([{
+    subset = {
       name: lyr.name,
       geometry_type: lyr.geometry_type,
       shapes: merged.shapes,
       data: new DataTable(merged.records.map(function(rec) {
         return {_key: getAttributeKey(Object.assign({}, rec, {id: null}), keys)};
       }))
-    }], dataset, {fields: ['_key'], allow_overlaps: true, silent: true})[0];
+    };
+    // cmd.dissolve() would cut the dataset again for a polygon subset.
+    dissolved = lyr.geometry_type == 'polygon' ?
+      dissolvePolygonLayer2(subset, dataset, {fields: ['_key'], allow_overlaps: true, silent: true}) :
+      cmd.dissolve([subset], dataset, {fields: ['_key'], silent: true})[0];
     exploded = explodeDissolvedLayer(dissolved, dataset.arcs, keys);
     return {
       name: lyr.name,
@@ -107806,18 +107898,18 @@ ${css.join('\n')}
 
   // Fetches data for the target frame and returns a new dataset; the caller
   // adds it to the catalog (see addFetchedDataset()).
-  // "-fetch sources" lists the presets and returns null
+  // "-fetch sources" and "-fetch overture" print help and return null.
   // @signal optional AbortSignal that stops the fetch (see mapshaper-interrupt.mjs)
   cmd.fetch = async function(catalog, targets, opts, signal) {
     if (String(opts.source).toLowerCase() == 'sources') {
-      if (runningInBrowser()) {
-        message({type: 'mapshaper-console-help', lines: getFetchSourceList()});
-      } else {
-        print(formatFetchSourceList(getFetchSourceList()));
-      }
+      printFetchHelp(getFetchSourceList());
       return null;
     }
     var source = resolveFetchSource(opts);
+    if (source.adapter == 'overture' && source.layers.length === 0) {
+      printFetchHelp(getOvertureHelp());
+      return null;
+    }
     var vector = isVectorSource(source);
     var extent = getFetchExtent(catalog, targets, opts, vector);
     var dataset = vector ?
@@ -107825,6 +107917,14 @@ ${css.join('\n')}
       await fetchTileDataset(source, extent, opts, signal);
     return {dataset: dataset, extent: extent};
   };
+
+  function printFetchHelp(lines) {
+    if (runningInBrowser()) {
+      message({type: 'mapshaper-console-help', lines: lines});
+    } else {
+      print(formatFetchSourceList(lines));
+    }
+  }
 
   // The area, coordinate system and resolution to fetch: from the target's
   // frame, else from the target layers, else from bbox=.
@@ -124607,7 +124707,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.24";
+  var version = "0.8.25";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
