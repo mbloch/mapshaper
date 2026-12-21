@@ -10,45 +10,54 @@ var internal = api.internal;
 
 describe('-fetch overture', function () {
 
-  describe('layer names', function () {
-    it('shared names select Overture types; native types are accepted', function () {
-      assert.deepEqual(resolveOvertureLayers(['roads', 'places', 'division_area']), [
-        {name: 'roads', type: 'segment', theme: 'transportation'},
-        {name: 'places', type: 'division', theme: 'divisions'},
-        {name: 'division_area', type: 'division_area', theme: 'divisions'}
+  describe('themes and source layers', function () {
+    it('layers= selects native Overture types and themes= selects whole themes', function () {
+      assert.deepEqual(resolveOvertureLayers(['segment', 'division_area']), [
+        {type: 'segment', theme: 'transportation'},
+        {type: 'division_area', theme: 'divisions'}
+      ]);
+      assert.deepEqual(resolveOvertureLayers(null, ['places', 'buildings']), [
+        {type: 'place', theme: 'places'},
+        {type: 'building', theme: 'buildings'},
+        {type: 'building_part', theme: 'buildings'}
       ]);
     })
 
-    it('a type is fetched once', function () {
-      assert.deepEqual(resolveOvertureLayers(['roads', 'segment', 'roads']).map(function(o) { return o.name; }), ['roads']);
+    it('combines themes and layers without fetching a type twice', function () {
+      var layers = resolveOvertureLayers(['segment', 'water', 'water'], ['transportation', 'transportation']);
+      assert.deepEqual(layers.map(function(o) { return o.type; }), ['connector', 'segment', 'water']);
     })
 
-    it('layers= is required, and unknown names are an error', function () {
-      assert.throws(function() { resolveOvertureLayers(null); }, /layers=.*roads.*division_area/);
-      assert.throws(function() { resolveOvertureLayers(['streets']); }, /Unknown Overture layer: streets/);
+    it('returns an empty selection for help and rejects old aliases and unknown themes', function () {
+      assert.deepEqual(resolveOvertureLayers(null), []);
+      assert.throws(function() { resolveOvertureLayers(['roads']); }, /Unknown Overture layer: roads/);
+      assert.throws(function() { resolveOvertureLayers(['places']); }, /Unknown Overture layer: places/);
+      assert.throws(function() { resolveOvertureLayers(['land'], ['roads']); }, /Unknown Overture theme: roads/);
     })
 
-    it('tile layers: Protomaps names, OpenMapTiles mapping, other names as is', function () {
-      assert.deepEqual(getTileLayerFilter(['roads', 'water'], 'protomaps').tileLayers, ['roads', 'water']);
-      assert.deepEqual(getTileLayerFilter(['roads', 'pois'], 'openmaptiles').tileLayers,
+    it('tile themes expand according to the schema; layer names are always literal', function () {
+      assert.deepEqual(getTileLayerFilter(null, ['roads', 'water'], 'protomaps').tileLayers, ['roads', 'water']);
+      assert.deepEqual(getTileLayerFilter(null, ['roads', 'pois'], 'openmaptiles').tileLayers,
         ['transportation', 'transportation_name', 'poi']);
-      assert.deepEqual(getTileLayerFilter(['roads', 'aeroway'], 'openmaptiles').tileLayers,
-        ['transportation', 'transportation_name', 'aeroway']);
-      assert.deepEqual(getTileLayerFilter(['roads'], null).tileLayers, ['roads']);
-      assert.equal(getTileLayerFilter(null, 'protomaps'), null);
-      assert.throws(function() { getTileLayerFilter(['earth'], 'openmaptiles'); }, /no earth layer/);
+      assert.deepEqual(getTileLayerFilter(['water', 'landuse'], null, 'openmaptiles').tileLayers, ['water', 'landuse']);
+      assert.deepEqual(getTileLayerFilter(['water', 'aeroway'], ['water'], 'openmaptiles').tileLayers,
+        ['water', 'waterway', 'water_name', 'aeroway']);
+      assert.deepEqual(getTileLayerFilter(['roads'], null, null).tileLayers, ['roads']);
+      assert.equal(getTileLayerFilter(null, null, 'protomaps'), null);
+      assert.throws(function() { getTileLayerFilter(null, ['earth'], 'openmaptiles'); }, /Unknown theme.*earth/);
+      assert.throws(function() { getTileLayerFilter(null, ['water'], null); }, /Use layers=/);
     })
 
     it('checkTileLayers() stops if none of the requested layers are in the tiles', function () {
-      var filter = getTileLayerFilter(['roads', 'water'], 'protomaps');
-      checkTileLayers(filter, ['roads', 'buildings']);
+      var filter = getTileLayerFilter(['park'], ['water'], 'openmaptiles');
+      checkTileLayers(filter, ['waterway', 'building']);
       assert.throws(function() { checkTileLayers(filter, ['buildings']); }, /Layers in the tiles: buildings/);
     })
   })
 
   describe('options', function () {
     it('the overture preset', function () {
-      assert.equal(resolveFetchSource({source: 'overture', layers: ['roads']}).adapter, 'overture');
+      assert.equal(resolveFetchSource({source: 'overture', themes: ['base']}).adapter, 'overture');
       assert.throws(function() { resolveFetchSource({source: 'overture', style: 'dark'}); }, /style=/);
       assert.throws(function() { resolveFetchSource({source: 'overture', zoom: 12}); }, /zoom=/);
     })
@@ -56,8 +65,9 @@ describe('-fetch overture', function () {
     it('fields= is only for Overture; layers= is only for vector data', function () {
       assert.throws(function() { resolveFetchSource({source: 'protomaps', fields: 'all'}); }, /fields=/);
       assert.throws(function() { resolveFetchSource({source: 'tilezen', layers: ['roads']}); }, /layers=/);
+      assert.throws(function() { resolveFetchSource({source: 'tilezen', themes: ['roads']}); }, /themes=/);
       assert.equal(resolveFetchSource({source: 'protomaps', layers: ['roads']}).schema, 'protomaps');
-      assert.equal(resolveFetchSource({source: 'openfreemap', layers: ['roads']}).schema, 'openmaptiles');
+      assert.equal(resolveFetchSource({source: 'openfreemap', themes: ['roads']}).schema, 'openmaptiles');
     })
   })
 
@@ -205,19 +215,19 @@ describe('-fetch overture', function () {
         line('c', [[3, 1], [4, 1]], {class: 'primary'}),
         line('d', [[1, 5], [2, 5]])
       ];
-      var lyr = convert([{name: 'roads', rows: rows}]).layers[0];
+      var lyr = convert([{name: 'segment', rows: rows}]).layers[0];
       var records = lyr.data.getRecords();
-      assert.equal(lyr.name, 'roads');
+      assert.equal(lyr.name, 'segment');
       assert.equal(lyr.shapes.length, 3);
       assert.deepEqual(records.map(function(rec) { return rec.class; }).sort(), ['primary', 'residential', 'residential']);
       assert(records.every(function(rec) { return rec.id === null; }));
       // fields=all keeps the segments
-      assert.equal(convert([{name: 'roads', rows: rows}], 'all').layers[0].shapes.length, 4);
+      assert.equal(convert([{name: 'segment', rows: rows}], 'all').layers[0].shapes.length, 4);
     })
 
     it('joins tiles of land, and keeps other land features', function () {
       var rows = [square('a', 1, 1, 'land'), square('b', 2, 1, 'land'), square('c', 5, 5, 'wetland')];
-      var lyr = convert([{name: 'earth', rows: rows}]).layers[0];
+      var lyr = convert([{name: 'land', rows: rows}]).layers[0];
       assert.deepEqual(lyr.data.getRecords().map(function(rec) { return [rec.class, rec.id]; }),
         [['land', null], ['wetland', 'c']]);
     })
@@ -254,7 +264,7 @@ describe('-fetch overture', function () {
     it('features are clipped to the extent and projected', function () {
       var merc = {crs: internal.parseCrsString('webmercator'), crs_string: 'webmercator'};
       var rows = [line('a', [[-5, 1], [5, 1]]), line('b', [[20, 20], [21, 21]], {class: 'primary'})];
-      var dataset = convert([{name: 'roads', rows: rows}], null, {bbox: [0, 0, 1e6, 1e6], crsInfo: merc});
+      var dataset = convert([{name: 'segment', rows: rows}], null, {bbox: [0, 0, 1e6, 1e6], crsInfo: merc});
       var bounds = dataset.arcs.getBounds();
       assert.equal(dataset.layers[0].shapes.length, 1);
       assert(Math.abs(bounds.xmin) < 1e-6);
@@ -262,7 +272,7 @@ describe('-fetch overture', function () {
     })
 
     it('returns null if no features are in the area', function () {
-      assert.strictEqual(convert([{name: 'roads', rows: [line('a', [[20, 20], [21, 21]])]}]), null);
+      assert.strictEqual(convert([{name: 'segment', rows: [line('a', [[20, 20], [21, 21]])]}]), null);
     })
 
     it('division areas that cover the whole area are left out', function () {

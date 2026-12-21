@@ -1,105 +1,95 @@
-import { message, stop } from '../utils/mapshaper-logging';
+import { formatColumns, message, stop } from '../utils/mapshaper-logging';
 
-// Names for the layers= option of -fetch. The shared names are the layers of
-// the Protomaps basemap; they also select the matching data from Overture and
-// from tiles in the OpenMapTiles schema (OpenFreeMap). Other names are the
-// native names of each source: Overture's feature types, or the layers of
-// other vector tiles.
-
-export var SHARED_LAYER_NAMES = ['boundaries', 'buildings', 'earth', 'landcover', 'landuse', 'places',
-  'pois', 'roads', 'water'];
-
-// Overture feature types, by theme
-export var OVERTURE_TYPES = {
-  address: 'addresses',
-  bathymetry: 'base',
-  infrastructure: 'base',
-  land: 'base',
-  land_cover: 'base',
-  land_use: 'base',
-  water: 'base',
-  building: 'buildings',
-  building_part: 'buildings',
-  division: 'divisions',
-  division_area: 'divisions',
-  division_boundary: 'divisions',
-  place: 'places',
-  connector: 'transportation',
-  segment: 'transportation'
+// Overture's own themes and types. Unlike the tile basemaps, Overture
+// groups points of interest under places and populated places under divisions.
+var OVERTURE_THEMES = {
+  addresses: ['address'],
+  base: ['bathymetry', 'infrastructure', 'land', 'land_cover', 'land_use', 'water'],
+  buildings: ['building', 'building_part'],
+  divisions: ['division', 'division_area', 'division_boundary'],
+  places: ['place'],
+  transportation: ['connector', 'segment']
 };
 
-// The data that each shared name selects, by schema. Overture's "places"
-// theme is points of interest; its populated places are divisions.
-var SCHEMAS = {
-  overture: {
-    boundaries: ['division_boundary'],
-    buildings: ['building'],
-    earth: ['land'],
-    landcover: ['land_cover'],
-    landuse: ['land_use'],
-    places: ['division'],
-    pois: ['place'],
-    roads: ['segment'],
-    water: ['water']
-  },
-  openmaptiles: {
-    boundaries: ['boundary'],
-    buildings: ['building'],
-    // OpenMapTiles has no land polygons: maps draw land as the background
-    earth: [],
-    landcover: ['landcover'],
-    landuse: ['landuse', 'park'],
-    places: ['place'],
-    pois: ['poi'],
-    roads: ['transportation', 'transportation_name'],
-    water: ['water', 'waterway', 'water_name']
-  }
+// Tile themes are named after Protomaps source layers. OpenMapTiles
+// (OpenFreeMap) splits some of them across several source layers.
+var OPENMAPTILES_THEMES = {
+  boundaries: ['boundary'],
+  buildings: ['building'],
+  earth: [], // OpenMapTiles draws land as the background
+  landcover: ['landcover'],
+  landuse: ['landuse', 'park'],
+  places: ['place'],
+  pois: ['poi'],
+  roads: ['transportation', 'transportation_name'],
+  water: ['water', 'waterway', 'water_name']
 };
 
-// @names value of layers= (array of strings)
-// Returns [{name, type, theme}] for each Overture type to fetch; layers are
-// named after the requested names
-export function resolveOvertureLayers(names) {
-  if (!names || names.length === 0) {
-    stop('Use layers= to choose the Overture data to fetch.', getOvertureNamesHelp());
-  }
-  return uniq(names).map(function(name) {
-    var type = SCHEMAS.overture[name] ? SCHEMAS.overture[name][0] : name;
-    if (!OVERTURE_TYPES[type]) {
-      stop('Unknown Overture layer:', name + '.', getOvertureNamesHelp());
+function getOvertureTable() {
+  var rows = [['THEME', 'LAYERS']];
+  Object.keys(OVERTURE_THEMES).forEach(function(theme) {
+    rows.push([theme, OVERTURE_THEMES[theme].join(', ')]);
+  });
+  return rows;
+}
+
+export function getOvertureHelp() {
+  return ['Overture Maps', '', ...getOvertureTable(), '',
+    'Use themes= for entire themes or layers= for individual layers. The two options can be combined.',
+    '', 'Examples:',
+    '  -fetch overture themes=buildings',
+    '  -fetch overture layers=land,water',
+    '  -fetch overture themes=divisions layers=segment'];
+}
+
+// layers= selects individual Overture types. Expand themes= first and
+// fetch each type once, even when it was also requested by name.
+export function resolveOvertureLayers(types, themes) {
+  var available = Object.keys(OVERTURE_THEMES);
+  var selected = [];
+  (themes || []).forEach(function(theme) {
+    if (!available.includes(theme)) {
+      stop('Unknown Overture theme:', theme + '.\n\n' + formatColumns(getOvertureTable()));
     }
-    return {name: name, type: type, theme: OVERTURE_TYPES[type]};
-  }).filter(function(layer, i, arr) {
-    // e.g. layers=roads,segment
-    return arr.findIndex(function(o) { return o.type == layer.type; }) == i;
+    selected.push(...OVERTURE_THEMES[theme]);
+  });
+  selected = uniq(selected.concat(types || []));
+  return selected.map(function(type) {
+    var theme = available.find(function(name) { return OVERTURE_THEMES[name].includes(type); });
+    if (!theme) stop('Unknown Overture layer:', type + '.\n\n' + formatColumns(getOvertureTable()));
+    return {type: type, theme: theme};
   });
 }
 
-function getOvertureNamesHelp() {
-  return 'Available layers: ' + SHARED_LAYER_NAMES.join(', ') + ', or Overture types: ' +
-    Object.keys(OVERTURE_TYPES).join(', ');
+export function getTileThemeNames(schema) {
+  return Object.keys(OPENMAPTILES_THEMES).filter(function(name) {
+    return schema == 'protomaps' || schema == 'openmaptiles' && OPENMAPTILES_THEMES[name].length > 0;
+  });
 }
 
-// The tile layers to keep, or null to keep them all
-// @names value of layers=, or null
-// @schema 'protomaps', 'openmaptiles' or null for tiles of an unknown schema,
-//   whose layers are only selected by their own names
-// Returns {tileLayers, requested}: tileLayers are the names of the tile layers
-//   to keep; requested is [{name, tileLayers}] for each name in layers=
-export function getTileLayerFilter(names, schema) {
-  var filter = {tileLayers: [], requested: []};
-  if (!names || names.length === 0) return null;
-  uniq(names).forEach(function(name) {
-    var mapped = SCHEMAS[schema] && SCHEMAS[schema][name] || [name];
-    if (mapped.length === 0) {
-      stop('These tiles have no', name, 'layer (the ' + schema + ' schema has no such data)');
+// layers= always selects literal source-layer names, even when a theme
+// has the same name. Keep each theme grouped for missing-data messages.
+export function getTileLayerFilter(layers, themes, schema) {
+  var requested = [], tileLayers = [];
+  if (!layers && !themes) return null;
+  var available = getTileThemeNames(schema);
+  uniq(themes || []).forEach(function(name) {
+    if (!available.length) {
+      stop('This tile source has no known themes. Use layers= to select source layers');
     }
-    filter.requested.push({name: name, tileLayers: mapped});
-    mapped.forEach(function(tileLayer) {
-      if (!filter.tileLayers.includes(tileLayer)) filter.tileLayers.push(tileLayer);
-    });
+    if (!available.includes(name)) {
+      stop('Unknown theme for ' + schema + ':', name + '.', 'Available themes:', available.join(', '));
+    }
+    var mapped = schema == 'protomaps' ? [name] : OPENMAPTILES_THEMES[name];
+    requested.push({name: name, tileLayers: mapped});
+    tileLayers.push(...mapped);
   });
-  return filter;
+  uniq(layers || []).forEach(function(name) {
+    if (tileLayers.includes(name)) return;
+    requested.push({name: name, tileLayers: [name]});
+    tileLayers.push(name);
+  });
+  return requested.length ? {tileLayers: tileLayers, requested: requested} : null;
 }
 
 // Stops if the tiles have none of the requested layers, and reports the

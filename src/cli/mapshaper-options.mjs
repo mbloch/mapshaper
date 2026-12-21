@@ -623,8 +623,12 @@ export function getOptionParser() {
       DEFAULT: true,
       describe: 'name of a data source (elevation: tilezen, mapterhorn, copernicus, 3dep, 3dep-1m; imagery: bluemarble, blackmarble, usgs, naip, naip-cir, sentinel2, landsat, eox; vector: protomaps, openfreemap, overture), URL template of a tile service, URL or path of a PMTiles archive of vector tiles, or URL of a MapLibre style; "sources" lists the sources'
     })
+    .option('themes', {
+      describe: '(vector) groups of source layers. protomaps and openfreemap: boundaries, buildings, earth (protomaps only), landcover, landuse, places, pois, roads, water. Run -fetch overture to list Overture themes and layers',
+      type: 'strings'
+    })
     .option('layers', {
-      describe: '(vector) data to fetch (required for overture): boundaries, buildings, earth, landcover, landuse, places, pois, roads, water, or the layer names of the source (e.g. Overture types like division_area)',
+      describe: '(vector) source layer names or Overture types (e.g. segment, division_area). Can be combined with themes=',
       type: 'strings'
     })
     .option('fields', {
@@ -632,6 +636,10 @@ export function getOptionParser() {
     })
     .option('style', {
       describe: '(vector) style of a basemap. protomaps: light (default), dark, white, black, grayscale; openfreemap: liberty (default), bright, positron, dark, fiord; none: unstyled layers'
+    })
+    .option('compact', {
+      describe: '(vector) combine adjacent basemap style layers by category and geometry type, keeping style IDs in style_layer',
+      type: 'flag'
     })
     .option('lang', {
       describe: '(protomaps, overture) language of names, as a code like en, fr or ja (protomaps default: en; overture default: the local name)'
@@ -675,7 +683,7 @@ export function getOptionParser() {
       type: 'integer'
     })
     .option('name', {
-      describe: 'name of the new layer (default is the source name, or for a URL, elevation or imagery); vector tiles make a layer for each style layer'
+      describe: '(raster) name of the new layer (default is the source name, or for a URL, elevation or imagery)'
     })
     .option('target', targetOpt);
 

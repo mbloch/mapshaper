@@ -178,6 +178,7 @@ async function exportLayer(lyr, opts) {
     active: !!(lyr.active || lyr == opts.active_layer) // lyr.active: deprecated
   };
   if (lyr.frame_hidden) obj.frame_hidden = true;
+  if (lyr.batch_field) obj.batch_field = lyr.batch_field;
   return obj;
 }
 

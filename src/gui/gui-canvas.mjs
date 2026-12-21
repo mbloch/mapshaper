@@ -392,7 +392,7 @@ export function DisplayCanvas() {
 
   // Optimized to draw paths in same-style batches (faster Canvas drawing)
   _self.drawStyledPaths = function(shapes, arcs, style, filter) {
-    var styleIndex = {};
+    var styleIndex;
     var batchSize = 100;
     var lineScale = getScaledLineScale(_ext, style);
     var startPath = getPathStart(_ext, lineScale);
@@ -409,15 +409,22 @@ export function DisplayCanvas() {
     try {
       // Overlays copy the layer's style too, and have no casings either
       if (style.hasCasings && !style.overlay) drawCasings();
-      drawShapes();
+      // Compact basemaps still draw in separate passes (e.g. casings
+      // before roads). Overlay shape indexes don't match the full layer.
+      if (style.forEachStyleRun && !style.overlay) {
+        style.forEachStyleRun(drawShapes);
+      } else {
+        drawShapes(0, shapes.length);
+      }
     } finally {
       if (layerGlow) endLayerGlow(layerGlow);
     }
     if (layerGlow) compositeLayerGlow(layerGlow);
 
-    function drawShapes() {
+    function drawShapes(start, end) {
       var glowPencil = null;
-      for (var i=0; i<shapes.length; i++) {
+      styleIndex = {};
+      for (var i=start; i<end; i++) {
         shp = shapes[i];
         if (!shp || filter && !filter(i)) continue;
         if (styler) {

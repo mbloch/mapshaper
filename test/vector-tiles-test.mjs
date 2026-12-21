@@ -11,6 +11,7 @@ import { stitchVectorTiles, clipPathToTile, getAttributeKey } from '../src/fetch
 import { applyMapLibreStyle, compileProperty, parseFontName, placeLabels, getColor, styleLayerIsVisible,
   getVariableOffset, getRadialOffset, wrapLabelText } from '../src/fetch/mapshaper-maplibre-style.mjs';
 import { getDisplayZoom, chooseVectorTileZoom, getAttributeFilter, styleHasIcons } from '../src/fetch/mapshaper-vector-tile-fetch.mjs';
+import { compactBasemapLayers } from '../src/fetch/mapshaper-compact-basemap.mjs';
 import { getSpriteSources, getSpriteFileUrl, findSpriteImage, cropImage } from '../src/fetch/mapshaper-sprites.mjs';
 import { isPMTilesPath, resolveFetchSource } from '../src/fetch/mapshaper-fetch-sources.mjs';
 import { resolveUrl, chooseVectorSource, getSourceStyleLayers, decompressTile } from '../src/fetch/mapshaper-style-sources.mjs';
@@ -502,6 +503,45 @@ describe('vector tiles (-fetch protomaps)', function () {
         name: 'Town', pop: 10, 'label-text': 'TOWN', 'font-size': 14, 'font-weight': 500,
         'font-family': 'Noto Sans,sans-serif', fill: '#333333', 'halo-color': '#ffffff', 'halo-width': 1, 'label-pos': 'c'
       }]);
+    })
+  })
+
+  describe('compact basemaps', function () {
+    it('splits at intervening categories and geometry changes, not at changes of source layer', function () {
+      var styles = [
+        ['park', 'fill', 'park'],
+        ['wood', 'fill', 'landcover'],
+        ['river', 'line', 'waterway'],
+        ['lake', 'fill', 'water'],
+        ['sand', 'fill', 'landcover'],
+        ['road_area', 'fill', 'transportation'],
+        ['casing', 'line', 'transportation'],
+        ['road', 'line', 'transportation'],
+        ['country', 'line', 'boundary'],
+        ['bridge', 'line', 'transportation'],
+        ['lake_name', 'symbol', 'water_name'],
+        ['shield', 'symbol', 'transportation_name'],
+        ['cafe', 'symbol', 'poi'],
+        ['city', 'symbol', 'place']
+      ].map(function(a) { return {id: a[0], type: a[1], 'source-layer': a[2]}; });
+      var layers = styles.map(function(s, i) {
+        var geom = {fill: 'polygon', line: 'polyline', symbol: 'point'}[s.type];
+        return {name: s.id, geometry_type: geom, shapes: [[[i]]], data: new internal.DataTable([{id: i}])};
+      });
+      var out = compactBasemapLayers(layers, styles);
+      assert.deepEqual(out.map(lyr => lyr.name), ['land_1', 'waterways', 'water', 'land_2',
+        'transportation_1', 'transportation_2', 'boundaries', 'transportation_bridges', 'labels', 'pois', 'places']);
+      assert.deepEqual(out.flatMap(lyr => lyr.shapes), layers.flatMap(lyr => lyr.shapes));
+      assert.deepEqual(out.flatMap(lyr => lyr.data.getRecords()), styles.map((s, i) => ({id: i, style_layer: s.id})));
+    })
+
+    it('requires styled vector tiles', function () {
+      ['tilezen', 'overture'].forEach(function(source) {
+        assert.throws(() => resolveFetchSource({source, compact: true}), /compact is/);
+      });
+      ['protomaps', 'openfreemap'].forEach(function(source) {
+        assert.throws(() => resolveFetchSource({source, compact: true, style: 'none'}), /compact requires a style/);
+      });
     })
   })
 
@@ -1196,6 +1236,18 @@ describe('vector tiles (-fetch protomaps)', function () {
       assert(findCatalogLayer(catalog, 'roads_highway'));
       assert.equal(label.data.getRecords()[0]['label-text'], 'TESTLAND');
       assert(!('name:fr' in label.data.getRecords()[0]));
+      assert(!label.data.fieldExists('style_layer'));
+    })
+
+    it('compact groups Protomaps output after source filtering and label placement', async function () {
+      var file = makeArchive({name: 'Protomaps Basemap'});
+      var catalog = await runCommands(FRAME + '-fetch ' + file + ' compact themes=places layers=roads');
+      var rec = findCatalogLayer(catalog, 'places').data.getRecordAt(0);
+      assert.equal(rec.style_layer, 'places_country');
+      assert.equal(rec['label-text'], 'TESTLAND');
+      assert(findCatalogLayer(catalog, 'transportation').data.getRecords().some(r => r.style_layer == 'roads_highway'));
+      assert(!findCatalogLayer(catalog, 'land'));
+      await assert.rejects(runCommands(FRAME + '-fetch ' + makeArchive({name: 'Test'}) + ' compact'), /compact requires a style/);
     })
 
     it('lang= sets the language of labels', async function () {
@@ -1268,6 +1320,30 @@ describe('vector tiles (-fetch protomaps)', function () {
       var archive = tmpFile('basemap.pmtiles', writePMTiles(makeBasemapTiles(), {name: 'Test'}));
       var style = tmpFile('style.json', JSON.stringify(makeStyle({type: 'vector', url: 'pmtiles://' + archive})));
       checkStyledLayers(await runCommands(FRAME + '-fetch ' + style));
+    })
+
+    it('compact preserves the background, road drawing order and optional style fields in SVG', async function () {
+      var archive = tmpFile('basemap.pmtiles', writePMTiles(makeBasemapTiles(), {name: 'Test'}));
+      var style = makeStyle({type: 'vector', url: 'pmtiles://' + archive});
+      style.layers.splice(2, 0, {id: 'outline', type: 'line', source: 'basemap', 'source-layer': 'roads',
+        paint: {'line-color': '#111111', 'line-width': 5}});
+      style.layers[3].paint['line-dasharray'] = [3, 2];
+      var file = tmpFile('style.json', JSON.stringify(style));
+      var catalog = await runCommands(FRAME + '-fetch ' + file + ' compact');
+      var roads = findCatalogLayer(catalog, 'transportation');
+      var dataset = catalog.getLayers().find(o => o.layer == roads).dataset;
+      var land = findCatalogLayer(catalog, 'land');
+      assert.deepEqual(land.data.getRecords().map(r => r.style_layer), ['bg', 'land']);
+      assert(roads.data.fieldExists('stroke-dasharray'));
+      var paths = internal.exportLayerForSVG(roads, dataset, {}).children;
+      assert.deepEqual(paths.map(p => p.properties.stroke), ['#111111', '#ff0000']);
+      assert.equal(paths[0].properties['stroke-dasharray'], undefined);
+      assert.equal(paths[1].properties['stroke-dasharray'], '3 2');
+      var packed = await internal.exportPackedDatasets([dataset], {});
+      var restored = (await internal.unpackSessionData(packed[0].content)).datasets[0];
+      var saved = findLayer(restored, 'transportation');
+      assert.equal(saved.batch_field, 'style_layer');
+      assert.deepEqual(saved.data.getRecords().map(r => r.style_layer), ['outline', 'highways']);
     })
 
     it('a style URL draws the tiles listed in its TileJSON, which may be gzipped', async function () {

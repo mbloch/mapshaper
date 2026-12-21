@@ -19,7 +19,6 @@ import { getRequestInit } from './mapshaper-style-sources';
 import { explodeDissolvedLayer, getAttributeKey } from './mapshaper-vector-tile-stitch';
 import { clipToExtent } from './mapshaper-vector-tile-fetch';
 import { loadScript } from './mapshaper-vector-style-libs';
-import { resolveOvertureLayers } from './mapshaper-fetch-layers';
 import { endProgress, message, progress, stop, warn } from '../utils/mapshaper-logging';
 import { stopIfInterrupted } from '../utils/mapshaper-interrupt';
 import { getProgressMeter } from '../utils/mapshaper-progress-meter';
@@ -133,10 +132,10 @@ var MERGED_FEATURES = {
 // @extent see getFetchExtent()
 // @lonLatBbox lon-lat bounds of the extent
 // Returns a dataset in the extent's coordinate system, with a layer for each
-// name in layers= (or one for each geometry type)
+// selected Overture type (or one for each geometry type)
 export async function fetchOvertureDataset(source, extent, lonLatBbox, opts, signal) {
-  var layers = resolveOvertureLayers(opts.layers);
-  var fields = getFieldsOption(opts.fields);
+  var layers = source.layers;
+  var fields = opts.fields || null;
   var bbox = padLonLatBBox(lonLatBbox);
   var boxes = splitAtAntimeridian(bbox);
   var libs = await loadParquetLibs();
@@ -166,23 +165,23 @@ export async function fetchOvertureDataset(source, extent, lonLatBbox, opts, sig
   dataset = convertOvertureLayers(layers, extent, bbox, fields, opts);
   missing = layers.filter(function(layer) {
     return !dataset || !dataset.layers.some(function(lyr) {
-      return getLayerType(lyr.name, layers) == layer.type;
+      return getLayerType(lyr.name) == layer.type;
     });
   });
   notes = await Promise.all(missing.map(function(layer) {
     if (layer.type == 'division_boundary') {
       return getMissingBoundariesNote(layer, release, splitAtAntimeridian(lonLatBbox), libs, signal);
     }
-    return layer.covering && layer.covering.length > 0 ? null : 'No ' + layer.name + ' features were found in this area';
+    return layer.covering && layer.covering.length > 0 ? null : 'No ' + layer.type + ' features were found in this area';
   }));
   layers.forEach(function(layer) {
     var n = layer.covering ? layer.covering.length : 0;
     var names = n > 0 ? formatDivisionNames(layer.covering) : '';
     if (n > 0 && missing.includes(layer)) {
-      notes.unshift('This area is inside ' + names + '. The ' + layer.name +
+      notes.unshift('This area is inside ' + names + '. The ' + layer.type +
         ' polygons of these divisions cover the whole area, so they were left out');
     } else if (n > 0) {
-      notes.unshift('Left out ' + n + ' ' + layer.name + ' polygon' + (n == 1 ? '' : 's') +
+      notes.unshift('Left out ' + n + ' ' + layer.type + ' polygon' + (n == 1 ? '' : 's') +
         ' covering the whole area: ' + names);
     }
   });
@@ -199,7 +198,7 @@ export async function fetchOvertureDataset(source, extent, lonLatBbox, opts, sig
 // area inside a county has none. The note names the divisions that contain
 // the area, if there are division points (e.g. cities) in the area.
 async function getMissingBoundariesNote(layer, release, boxes, libs, signal) {
-  var divisions = {name: 'divisions', type: 'division', theme: 'divisions', columns: ['hierarchies']};
+  var divisions = {type: 'division', theme: 'divisions', columns: ['hierarchies']};
   var reads, names;
   divisions.files = await findOvertureFiles(release, divisions, boxes, signal);
   reads = await planReads([divisions], null, boxes, libs, signal);
@@ -233,7 +232,7 @@ export function getEnclosingDivisionNames(rows) {
 }
 
 // Converts rows of Overture data to layers in the extent's coordinate system
-// @layers [{name, type, rows}] (see resolveOvertureLayers())
+// @layers [{type, theme, rows}] (see resolveOvertureLayers())
 // @bbox lon-lat bounds of the area
 // @fields 'all', or null for the common fields
 // Returns a dataset, or null if no features are in the area
@@ -243,7 +242,7 @@ export function convertOvertureLayers(layers, extent, bbox, fields, opts) {
   if (!dataset) return null;
   // features are joined before clipping, which divides them at the edges
   if (fields != 'all') {
-    mergeOvertureFeatures(dataset, layers);
+    mergeOvertureFeatures(dataset);
   }
   if (!crsHaveSameTransform(wgs84, extent.crsInfo.crs)) {
     // large features (e.g. countries, oceans) are clipped before projecting
@@ -252,8 +251,8 @@ export function convertOvertureLayers(layers, extent, bbox, fields, opts) {
   }
   clipToExtent(dataset, extent.bbox);
   dataset.layers = dataset.layers.filter(function(lyr) {
-    var layer = layers.find(function(o) { return o.type == getLayerType(lyr.name, layers); });
-    if (layer.type == 'division_area' && lyr.geometry_type == 'polygon') {
+    if (getLayerType(lyr.name) == 'division_area' && lyr.geometry_type == 'polygon') {
+      var layer = layers.find(function(o) { return o.type == 'division_area'; });
       layer.covering = removeCoveringPolygons(lyr, dataset.arcs, extent.bbox);
     }
     return lyr.shapes.length > 0;
@@ -306,14 +305,6 @@ function getRecordName(rec) {
   var names = rec.names ? JSON.parse(rec.names) : null;
   return rec.name_en || rec.name ||
     names && (names.common && names.common.en || names.primary) || null;
-}
-
-function getFieldsOption(str) {
-  if (!str) return null;
-  if (str != 'all') {
-    stop('Unsupported fields= value:', str + '. Use fields=all to keep all of Overture\'s attributes');
-  }
-  return str;
 }
 
 function padLonLatBBox(bbox) {
@@ -597,7 +588,7 @@ function importOvertureRows(rows, layer, fields, opts) {
   });
   if (layers.length === 0) return null;
   layers.forEach(function(lyr) {
-    lyr.name = layers.length > 1 ? layer.name + '-' + getTypeSuffix(lyr.geometry_type) : layer.name;
+    lyr.name = layers.length > 1 ? layer.type + '-' + getTypeSuffix(lyr.geometry_type) : layer.type;
   });
   dataset.layers = layers;
   return dataset;
@@ -607,14 +598,9 @@ function getTypeSuffix(type) {
   return type == 'point' ? 'points' : type == 'polyline' ? 'lines' : 'polygons';
 }
 
-// The Overture type of an output layer (named after a layer in layers=,
-// possibly with a suffix for its geometry type)
-function getLayerType(name, layers) {
-  var layer = layers.find(function(layer) {
-    return name == layer.name || /^-(points|lines|polygons)$/.test(name.slice(layer.name.length)) &&
-      name.indexOf(layer.name) === 0;
-  });
-  return layer ? layer.type : null;
+// Output names are native Overture types, optionally with a geometry suffix.
+function getLayerType(name) {
+  return name.replace(/-(points|lines|polygons)$/, '');
 }
 
 export function getCoreFieldsFunction(type, opts) {
@@ -698,9 +684,9 @@ function getSegmentFlag(flag) {
 
 // Intersection cuts can replace the shapes of every path layer. Do this
 // once, before taking any subsets, so none retain obsolete arc ids.
-function mergeOvertureFeatures(dataset, layers) {
+function mergeOvertureFeatures(dataset) {
   var tests = dataset.layers.map(function(lyr) {
-    return MERGED_FEATURES[getLayerType(lyr.name, layers)];
+    return MERGED_FEATURES[getLayerType(lyr.name)];
   });
   var needsCuts = dataset.layers.some(function(lyr, i) {
     var test = tests[i], count = 0;

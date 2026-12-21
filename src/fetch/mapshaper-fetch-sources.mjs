@@ -1,7 +1,7 @@
 import { stop } from '../utils/mapshaper-logging';
 import { validateTileEncoding } from './mapshaper-elevation-decoding';
 import { applyPlanetaryComputerYear } from './mapshaper-planetary-computer';
-import { SHARED_LAYER_NAMES } from './mapshaper-fetch-layers';
+import { getTileThemeNames, resolveOvertureLayers } from './mapshaper-fetch-layers';
 
 // Source presets for -fetch. A preset is a named bundle of adapter options;
 // options given on the command line override the preset's. A preset with
@@ -252,7 +252,7 @@ var PRESETS = {
     resolution: 'OpenStreetMap, updated weekly',
     terms: 'attribution required (ODbL)',
     adapter: 'pmtiles',
-    // layer names for layers= (see mapshaper-fetch-layers.mjs)
+    // source layers for themes= (see mapshaper-fetch-layers.mjs)
     schema: 'protomaps',
     // Mapshaper's copy of a recent Protomaps daily build (Protomaps asks apps
     // not to read its builds directly); latest.json names the current file
@@ -276,7 +276,7 @@ var PRESETS = {
     info: 'https://openfreemap.org/'
   },
   overture: {
-    description: 'Overture Maps: unstyled GeoParquet data of the latest release, chosen with layers=',
+    description: 'Overture Maps: unstyled GeoParquet data. Run -fetch overture to list themes and layers',
     title: 'Overture Maps',
     coverage: 'World',
     resolution: 'OpenStreetMap and other sources, updated monthly',
@@ -369,6 +369,9 @@ export function getFetchSourceList() {
       if (getPresetKind(preset) != group[1]) return;
       lines.push([name, preset.description || preset.title]);
       lines.push(['', getPresetDetails(preset).join('; ')]);
+      if (preset.schema) {
+        lines.push(['', 'themes= ' + getTileThemeNames(preset.schema).join(', ')]);
+      }
     });
   });
   lines.push('', 'Use -fetch <name>, a URL template with {z}, {x} and {y}, the URL or path of a .pmtiles file,',
@@ -408,9 +411,7 @@ function getPresetDetails(preset) {
   if (preset.min_zoom > 0) {
     details.push('zoom ' + preset.min_zoom + ' and up');
   }
-  if (preset.adapter == 'overture') {
-    details.push('layers= ' + SHARED_LAYER_NAMES.join(', ') + ' or an Overture type');
-  } else if (preset.adapter == 'pmtiles') {
+  if (preset.adapter == 'pmtiles') {
     details.push('style= ' + PROTOMAPS_STYLES.concat('none').join(', ') + ' (default: light)');
   } else if (preset.styles) {
     details.push('style= ' + preset.styles.concat('none').join(', ') + ' (default: ' + preset.styles[0] + ')');
@@ -460,7 +461,7 @@ export function resolveFetchSource(opts) {
   if (isVectorSource(source)) {
     return resolveVectorSource(source, opts);
   }
-  ['style', 'lang', 'layers', 'fields', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
+  ['style', 'lang', 'themes', 'layers', 'fields', 'compact', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
     if (opts[name]) stop(formatOptionName(name) + ' is only available for vector data');
   });
   if (source.adapter == 'planetary-computer') {
@@ -493,20 +494,27 @@ function resolveVectorSource(source, opts) {
     if (opts[name]) stop(name.replace('_', '-') + '= is not available for vector data');
   });
   if (source.adapter == 'overture') {
-    ['style', 'zoom', 'max_tiles', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
+    ['style', 'zoom', 'max_tiles', 'compact', 'allow_overlaps', 'latin_labels'].forEach(function(name) {
       if (opts[name]) stop(formatOptionName(name) + ' is not available for Overture data, which is unstyled');
     });
+    if (opts.fields && opts.fields != 'all') {
+      stop('Unsupported fields= value:', opts.fields + '. Use fields=all to keep all of Overture\'s attributes');
+    }
+    source.layers = resolveOvertureLayers(opts.layers, opts.themes);
     return source;
   }
   if (opts.fields) {
     stop('fields= is only available for Overture data');
+  }
+  if (opts.compact && String(opts.style).toLowerCase() == 'none') {
+    stop('compact requires a style');
   }
   return source.adapter == 'style' ? resolveStyleSource(source, opts) : source;
 }
 
 // max_tiles -> max-tiles=; allow_overlaps -> allow-overlaps (a flag)
 function formatOptionName(name) {
-  var flag = name == 'allow_overlaps' || name == 'latin_labels';
+  var flag = name == 'allow_overlaps' || name == 'latin_labels' || name == 'compact';
   return name.replace('_', '-') + (flag ? '' : '=');
 }
 

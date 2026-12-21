@@ -226,6 +226,8 @@ describe('mapshaper-fetch.mjs', function () {
       assert(rowIndex('naip') > imagery);
       assert(rowIndex('naip') < vector);
       assert(rowIndex('protomaps') > vector);
+      assert(text.includes('Run -fetch overture'));
+      assert(!text.includes('division_boundary'));
       assert(!/undefined|\{year\}|\{season\}/.test(text));
       assert(/Conterminous United States, 0\.3-1 m; year= 2010 and later \(default: newest\); zoom 11 and up; public domain/.test(text));
       assert(/year= 2012, 2016 \(default: 2016\)/.test(text));
@@ -240,6 +242,33 @@ describe('mapshaper-fetch.mjs', function () {
       } finally {
         stub.restore();
       }
+    })
+
+    it('-fetch overture lists themes and layers without a frame or download', async function () {
+      var stub = stubFetch(function() { return null; });
+      var restore = internal.getLoggingSetter();
+      var output = [];
+      internal.setLoggingFunctions(function(msg) { output.push(String(msg)); }, assert.fail, assert.fail, assert.fail);
+      try {
+        var catalog = await runCommands('-fetch overture');
+        var text = output.join('\n');
+        assert.match(text, /THEME +LAYERS/);
+        assert.match(text, /divisions +division, division_area, division_boundary/);
+        assert.match(text, /-fetch overture themes=divisions layers=segment/);
+        assert.equal(catalog.getLayers().length, 0);
+        assert.equal(stub.urls.length, 0);
+      } finally {
+        restore();
+        stub.restore();
+      }
+    })
+
+    it('reports invalid Overture selections with the table before requiring an extent', async function () {
+      await assert.rejects(runCommands('-fetch overture themes=roads'),
+        /Unknown Overture theme: roads[\s\S]*transportation +connector, segment/);
+      await assert.rejects(runCommands('-fetch overture layers=buildings'),
+        /Unknown Overture layer: buildings[\s\S]*buildings +building, building_part/);
+      await assert.rejects(runCommands('-fetch overture layers=land'), /Unable to determine the area/);
     })
 
     it('Planetary Computer year= errors', function () {

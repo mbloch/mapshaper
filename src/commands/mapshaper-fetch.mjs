@@ -35,6 +35,7 @@ import {
   parseTilezenSourcesHeader,
   resolveFetchSource
 } from '../fetch/mapshaper-fetch-sources';
+import { getOvertureHelp } from '../fetch/mapshaper-fetch-layers';
 import { fetchTileMosaic } from '../fetch/mapshaper-tile-fetch';
 import { fetchVectorTileDataset } from '../fetch/mapshaper-vector-tile-fetch';
 import { fetchOvertureDataset } from '../fetch/mapshaper-overture';
@@ -61,18 +62,18 @@ var METERS_PER_DEGREE = 6371008.8 * Math.PI / 180;
 
 // Fetches data for the target frame and returns a new dataset; the caller
 // adds it to the catalog (see addFetchedDataset()).
-// "-fetch sources" lists the presets and returns null
+// "-fetch sources" and "-fetch overture" print help and return null.
 // @signal optional AbortSignal that stops the fetch (see mapshaper-interrupt.mjs)
 cmd.fetch = async function(catalog, targets, opts, signal) {
   if (String(opts.source).toLowerCase() == 'sources') {
-    if (runningInBrowser()) {
-      message({type: 'mapshaper-console-help', lines: getFetchSourceList()});
-    } else {
-      print(formatFetchSourceList(getFetchSourceList()));
-    }
+    printFetchHelp(getFetchSourceList());
     return null;
   }
   var source = resolveFetchSource(opts);
+  if (source.adapter == 'overture' && source.layers.length === 0) {
+    printFetchHelp(getOvertureHelp());
+    return null;
+  }
   var vector = isVectorSource(source);
   var extent = getFetchExtent(catalog, targets, opts, vector);
   var dataset = vector ?
@@ -80,6 +81,14 @@ cmd.fetch = async function(catalog, targets, opts, signal) {
     await fetchTileDataset(source, extent, opts, signal);
   return {dataset: dataset, extent: extent};
 };
+
+function printFetchHelp(lines) {
+  if (runningInBrowser()) {
+    message({type: 'mapshaper-console-help', lines: lines});
+  } else {
+    print(formatFetchSourceList(lines));
+  }
+}
 
 // The area, coordinate system and resolution to fetch: from the target's
 // frame, else from the target layers, else from bbox=.

@@ -3,6 +3,7 @@ import { chooseVectorSource, getSourceStyleLayers, loadStyleDocument, openArchiv
   openStyleSource } from './mapshaper-style-sources';
 import { stitchVectorTiles } from './mapshaper-vector-tile-stitch';
 import { applyMapLibreStyle, styleLayerIsVisible } from './mapshaper-maplibre-style';
+import { compactBasemapLayers } from './mapshaper-compact-basemap';
 import { loadVectorStyleLibs } from './mapshaper-vector-style-libs';
 import { loadSprite } from './mapshaper-sprites';
 import { CONCURRENCY, runWithConcurrency } from './mapshaper-tile-fetch';
@@ -48,7 +49,8 @@ export async function fetchVectorTileDataset(source, extent, lonLatBbox, opts, s
     tiles = await openArchiveSource(source.url, signal);
   }
   try {
-    filter = getTileLayerFilter(opts.layers, source.schema || (isProtomapsBasemap(tiles.metadata) ? 'protomaps' : null));
+    filter = getTileLayerFilter(opts.layers, opts.themes,
+      source.schema || (isProtomapsBasemap(tiles.metadata) ? 'protomaps' : null));
     if (style) {
       stylePromise = source.unstyled ? null :
         loadStyleLayers(style, getSourceStyleLayers(style, sourceId, zoom), source.url, zoom, opts, signal);
@@ -100,6 +102,7 @@ async function fetchStyledTiles(tiles, stylePromise, filter, source, extent, lon
       keepAttribute: getAttributeFilter(opts.lang || DEFAULT_LANG),
       sprite: style.sprite
     });
+    if (opts.compact) dataset.layers = compactBasemapLayers(dataset.layers, style.layers);
   }
   // remove arcs that are no longer used (e.g. outside the extent)
   if (dataset.arcs) dissolveArcs(dataset);
@@ -141,6 +144,9 @@ function getStyleName(source, opts, metadata) {
   }
   if (opts.latin_labels && name == 'none') {
     stop('latin-labels requires a style');
+  }
+  if (opts.compact && name == 'none') {
+    stop('compact requires a style');
   }
   return name;
 }

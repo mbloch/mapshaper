@@ -149,7 +149,11 @@ export function getCanvasDisplayStyle(lyr) {
     for (var j=0; j<fields.length; j++) {
       fname = fields[j];
       val = rec && rec[fname];
-      if (val == 'none') {
+      // MSX stores missing values in mixed style columns as null. Clear
+      // the reused property: canvas opacity tests treat null as zero.
+      if (val === null) {
+        val = undefined;
+      } else if (val == 'none') {
         val = 'transparent'; // canvas equivalent of CSS 'none'
       }
       // convert svg property name to mapshaper style equivalent
@@ -169,6 +173,23 @@ export function getCanvasDisplayStyle(lyr) {
     }
   };
   var style = {styler: styler, type: 'styled'};
+  if (lyr.batch_field && lyr.data.fieldExists(lyr.batch_field)) {
+    // Read the current records, not offsets saved at import: filtering,
+    // sorting and editing can all change where a style layer starts.
+    style.forEachStyleRun = function(cb) {
+      var field = lyr.batch_field;
+      var start = 0, value, next;
+      for (var i = 0; i < records.length; i++) {
+        next = records[i] && records[i][field];
+        if (i > 0 && next !== value) {
+          cb(start, i);
+          start = i;
+        }
+        value = next;
+      }
+      if (start < records.length) cb(start, records.length);
+    };
+  }
   if (hasGlows) {
     style.layerOuterGlow = layerOuterGlow;
     // How far past its shapes the layer draws, which is how far outside the
