@@ -1,3 +1,10 @@
+v0.8.25
+* -fetch `themes=` selects groups of layers from Overture, Protomaps and OpenFreeMap. Run `-fetch overture` to list Overture themes and layers.
+* Breaking change: -fetch `layers=` now accepts only native layer names. For example, use `-fetch overture layers=segment` instead of `layers=roads`.
+* -fetch `compact` combines adjacent basemap layers by category and geometry type, preserving drawing order and keeping the original style IDs in `style_layer`.
+* Fixed an “out-of-range chain id” error when joining Overture land and ocean polygons.
+* [web] Fixed features with missing opacity values becoming invisible after reopening an MSX file.
+
 v0.8.24
 * -fetch imports vector basemaps for the area of a map frame: `protomaps` and `openfreemap` presets, PMTiles archives and MapLibre style URLs. Tiles are joined into whole features and styled with the basemap's style (fills, lines, labels, path labels and icons), or imported unstyled with `style=none`. Overlapping labels are left out unless `allow-overlaps` is used.
 * -fetch `overture` downloads Overture Maps data (buildings, roads, places, boundaries and other types) from Overture's GeoParquet files, reading only the parts that cover the area.
