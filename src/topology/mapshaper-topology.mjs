@@ -166,7 +166,8 @@ export function buildPathTopology(nn, xx, yy, zz) {
   }
 
   function addSplitEdge(start1, end1, start2, end2) {
-    var arcId = index.findDuplicateArc(xx, yy, start1, end2, nextPoint, prevPoint);
+    var arcId = index.findDuplicateArc(xx, yy, start1, end2,
+      end1 - start1 + end2 - start2 + 2, nextPoint, prevPoint);
     if (arcId === null) {
       // Coordinates for a split (wrap-around) edge don't form a contiguous
       // slice of xx/yy, so we build a standalone buffer and hand it to the
@@ -181,7 +182,8 @@ export function buildPathTopology(nn, xx, yy, zz) {
 
   function addEdge(start, end) {
     // search for a matching edge that has already been generated
-    var arcId = index.findDuplicateArc(xx, yy, start, end, nextPoint, prevPoint);
+    var arcId = index.findDuplicateArc(xx, yy, start, end, end - start + 1,
+      nextPoint, prevPoint);
     if (arcId === null) {
       arcId = index.addArc(xx, yy, start, end, zz);
     }
@@ -205,10 +207,11 @@ export function buildPathTopology(nn, xx, yy, zz) {
     }
 
     for (var i=startId; i<endId; i++) {
-      arcId = index.findDuplicateArc(xx, yy, i, i, nextPoint, prevPoint);
+      arcId = index.findDuplicateArc(xx, yy, i, i, nn[pathId], nextPoint, prevPoint);
       if (arcId !== null) return arcId;
     }
-    error("Unmatched ring; id:", pathId, "len:", nn[pathId]);
+    // The other path goes around the same ring a different number of times
+    return index.addArc(xx, yy, startId, endId, zz);
   }
 }
 
@@ -314,9 +317,13 @@ function replaceArcIds(src, replacements) {
 
   function replaceArcsInShape(shape, replacements) {
     if (!shape) return null;
-    return shape.map(function(path) {
+    // remove paths that only contain collapsed arcs
+    var paths = shape.map(function(path) {
       return replaceArcsInPath(path, replacements);
+    }).filter(function(path) {
+      return path.length > 0;
     });
+    return paths.length > 0 ? paths : null;
   }
 
   function replaceArcsInPath(path, replacements) {

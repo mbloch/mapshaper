@@ -737,7 +737,10 @@ problems were not caused by the geodesic gap patches.
   grid for each range of scales; with one grid, Antarctica made a buffer of the
   world's countries 7x slower.
 
-Not fixed: overlapping output from `fill-gaps` in rare cases. Long lat-long edges (around 100 km) with a small radius can be
+Topological and fill-gaps output only overlaps where the source polygons overlap.
+Use `-clean` first to remove these overlaps.
+
+Not fixed: long lat-long edges (around 100 km) with a small radius can be
 off by several percent of the radius.
 
 ## Validation procedure

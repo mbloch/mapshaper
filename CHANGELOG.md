@@ -5,6 +5,8 @@ v0.8.26
 * Fixed many -buffer errors, including missing or extra areas when polygons are shrunk, and incorrect results for lines that double back, polygons with overlapping or adjoining parts, and shapes that cross the antimeridian.
 * Fixed -buffer `fill-gaps` removing some islands and small polygons.
 * -buffer `topological` and `fill-gaps` now divide the area outside a shared corner evenly between the two polygons, and measure distances more accurately at high latitudes.
+* Fixed undetected shared borders and "Topology error" when importing data with coordinates of -0 (e.g. after rounding with `precision=` near the equator or prime meridian).
+* Fixed a ring that is traced twice being confused with a normal copy of the same ring, and polygons that collapse after -snap keeping an empty part.
 
 v0.8.25
 * -fetch `themes=` selects groups of layers from Overture, Protomaps and OpenFreeMap. Run `-fetch overture` to list Overture themes and layers.

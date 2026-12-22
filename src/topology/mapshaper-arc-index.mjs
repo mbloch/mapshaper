@@ -46,20 +46,21 @@ export function ArcIndex(pointCount) {
   // in the opposite direction. (This program uses the convention of CW for
   // space-enclosing rings, CCW for holes, so coincident boundaries should
   // contain the same points in reverse sequence.)
+  // len: number of points in the arc
   //
-  this.findDuplicateArc = function(xx, yy, start, end, getNext, getPrev) {
-    var arcId = findArcNeighbor(xx, yy, start, end, getNext);
+  this.findDuplicateArc = function(xx, yy, start, end, len, getNext, getPrev) {
+    var arcId = findArcNeighbor(xx, yy, start, end, len, getNext);
     if (arcId === null) {
       // Look for forward match (abnormal topology, but we accept it because
       // in-the-wild Shapefiles sometimes have duplicate paths).
-      arcId = findArcNeighbor(xx, yy, end, start, getPrev);
+      arcId = findArcNeighbor(xx, yy, end, start, len, getPrev);
     } else {
       arcId = ~arcId;
     }
     return arcId;
   };
 
-  function findArcNeighbor(xx, yy, start, end, getNext) {
+  function findArcNeighbor(xx, yy, start, end, len, getNext) {
     var next = getNext(start),
         key = hash(xx[start], yy[start]),
         arcId = hashTable[key],
@@ -67,9 +68,11 @@ export function ArcIndex(pointCount) {
     while (arcId != -1) {
       sx = arcSrcXX[arcId]; sy = arcSrcYY[arcId];
       s = arcStart[arcId];  e = arcEnd[arcId];
-      // Check endpoints and one segment. A more rigorous match would compare
-      // every segment, but that's slower and this is sufficient in practice.
-      if (sx[s] === xx[end] && sx[e] === xx[start] && sx[e - 1] === xx[next] &&
+      // Checking the endpoints and one segment is enough to identify an arc that
+      // runs between two nodes, because all paths that share its interior vertices
+      // follow the same route. The length is needed for telling apart a ring and
+      // a path that goes around the same ring twice.
+      if (e - s + 1 === len && sx[s] === xx[end] && sx[e] === xx[start] && sx[e - 1] === xx[next] &&
           sy[s] === yy[end] && sy[e] === yy[start] && sy[e - 1] === yy[next]) {
         return arcId;
       }
