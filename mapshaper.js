@@ -2531,7 +2531,7 @@
     return count;
   }
 
-  function getPathBounds$1(points) {
+  function getPathBounds$2(points) {
     var bounds = new Bounds();
     for (var i=0, n=points.length; i<n; i++) {
       bounds.mergePoint(points[i][0], points[i][1]);
@@ -2565,7 +2565,7 @@
     countVerticesInPath: countVerticesInPath,
     getAvgPathXY: getAvgPathXY,
     getMaxPath: getMaxPath,
-    getPathBounds: getPathBounds$1,
+    getPathBounds: getPathBounds$2,
     getPointToPathDistance: getPointToPathDistance,
     getPointToPathInfo: getPointToPathInfo,
     getPointToShapeDistance: getPointToShapeDistance,
@@ -2960,9 +2960,10 @@
     message(utils.format("Snapped %s point%s", snapCount, utils.pluralSuffix(snapCount)));
   }
 
-  function snapCoordsByInterval(arcs, snapDist) {
+  // ids: (optional) ids of the vertices to snap (default is all vertices)
+  function snapCoordsByInterval(arcs, snapDist, idsArg) {
     if (snapDist > 0 === false) return 0;
-    var ids = getCoordinateIds(arcs);
+    var ids = idsArg || getCoordinateIds(arcs);
     return snapCoordsInternal(ids, arcs, snapDist);
   }
 
@@ -3294,15 +3295,13 @@
 
   function findCrossIntersection_fast(ax, ay, bx, by, cx, cy, dx, dy) {
     var den = determinant2D(bx - ax, by - ay, dx - cx, dy - cy);
-    var m = orient2D$1(cx, cy, dx, dy, ax, ay) / den;
+    var m;
+    // Collinear and near-collinear segments have already been detected as touches.
+    // (A larger threshold would reject valid intersections between tiny segments;
+    // the size of the determinant depends on segment length and coordinate units.)
+    if (den === 0) return null;
+    m = orient2D$1(cx, cy, dx, dy, ax, ay) / den;
     var p = [ax + m * (bx - ax), ay + m * (by - ay)];
-    if (Math.abs(den) < 1e-25) {
-      // changed from 1e-18 to 1e-25 (see geom ex1)
-      // assume that collinear and near-collinear segment intersections have been
-      // accounted for already.
-      // TODO: is this really true?
-      return null;
-    }
     return p;
   }
 
@@ -3701,7 +3700,7 @@
     });
   }
 
-  function getPathBounds(shapes, arcs) {
+  function getPathBounds$1(shapes, arcs) {
     var bounds = new Bounds();
     forEachArcId(shapes, function(id) {
       arcs.mergeArcBounds(id, bounds);
@@ -3901,7 +3900,7 @@
     getAvgSegment: getAvgSegment,
     getAvgSegment2: getAvgSegment2,
     getDirectedArcPresenceTest: getDirectedArcPresenceTest,
-    getPathBounds: getPathBounds,
+    getPathBounds: getPathBounds$1,
     getPathMetadata: getPathMetadata,
     quantizeArcs: quantizeArcs,
     reversePath: reversePath,
@@ -9127,7 +9126,7 @@
     if (lyr.geometry_type == 'point') {
       bounds = getPointBounds$1(lyr.shapes);
     } else if (lyr.geometry_type == 'polygon' || lyr.geometry_type == 'polyline') {
-      bounds = getPathBounds(lyr.shapes, arcs);
+      bounds = getPathBounds$1(lyr.shapes, arcs);
     } else if (layerHasRaster(lyr)) {
       bounds = getRasterLayerBounds(lyr);
     } else ;
@@ -15805,6 +15804,7 @@
   }
 
   // Get function to Hash an x, y point to a non-negative integer
+  // (adding 0 converts -0 to 0; they are equal, so they need to have the same hash)
   function getXYHash(size) {
     var buf = new ArrayBuffer(16),
         floats = new Float64Array(buf),
@@ -15816,8 +15816,8 @@
 
     return function(x, y) {
       var u = uints, h;
-      floats[0] = x;
-      floats[1] = y;
+      floats[0] = x + 0;
+      floats[1] = y + 0;
       h = u[0] ^ u[1];
       h = h << 5 ^ h >> 7 ^ u[2] ^ u[3];
       return (h & 0x7fffffff) % lim;
@@ -15869,20 +15869,21 @@
     // in the opposite direction. (This program uses the convention of CW for
     // space-enclosing rings, CCW for holes, so coincident boundaries should
     // contain the same points in reverse sequence.)
+    // len: number of points in the arc
     //
-    this.findDuplicateArc = function(xx, yy, start, end, getNext, getPrev) {
-      var arcId = findArcNeighbor(xx, yy, start, end, getNext);
+    this.findDuplicateArc = function(xx, yy, start, end, len, getNext, getPrev) {
+      var arcId = findArcNeighbor(xx, yy, start, end, len, getNext);
       if (arcId === null) {
         // Look for forward match (abnormal topology, but we accept it because
         // in-the-wild Shapefiles sometimes have duplicate paths).
-        arcId = findArcNeighbor(xx, yy, end, start, getPrev);
+        arcId = findArcNeighbor(xx, yy, end, start, len, getPrev);
       } else {
         arcId = ~arcId;
       }
       return arcId;
     };
 
-    function findArcNeighbor(xx, yy, start, end, getNext) {
+    function findArcNeighbor(xx, yy, start, end, len, getNext) {
       var next = getNext(start),
           key = hash(xx[start], yy[start]),
           arcId = hashTable[key],
@@ -15890,9 +15891,11 @@
       while (arcId != -1) {
         sx = arcSrcXX[arcId]; sy = arcSrcYY[arcId];
         s = arcStart[arcId];  e = arcEnd[arcId];
-        // Check endpoints and one segment. A more rigorous match would compare
-        // every segment, but that's slower and this is sufficient in practice.
-        if (sx[s] === xx[end] && sx[e] === xx[start] && sx[e - 1] === xx[next] &&
+        // Checking the endpoints and one segment is enough to identify an arc that
+        // runs between two nodes, because all paths that share its interior vertices
+        // follow the same route. The length is needed for telling apart a ring and
+        // a path that goes around the same ring twice.
+        if (e - s + 1 === len && sx[s] === xx[end] && sx[e] === xx[start] && sx[e - 1] === xx[next] &&
             sy[s] === yy[end] && sy[e] === yy[start] && sy[e - 1] === yy[next]) {
           return arcId;
         }
@@ -16500,7 +16503,8 @@
     }
 
     function addSplitEdge(start1, end1, start2, end2) {
-      var arcId = index.findDuplicateArc(xx, yy, start1, end2, nextPoint, prevPoint);
+      var arcId = index.findDuplicateArc(xx, yy, start1, end2,
+        end1 - start1 + end2 - start2 + 2, nextPoint, prevPoint);
       if (arcId === null) {
         // Coordinates for a split (wrap-around) edge don't form a contiguous
         // slice of xx/yy, so we build a standalone buffer and hand it to the
@@ -16515,7 +16519,8 @@
 
     function addEdge(start, end) {
       // search for a matching edge that has already been generated
-      var arcId = index.findDuplicateArc(xx, yy, start, end, nextPoint, prevPoint);
+      var arcId = index.findDuplicateArc(xx, yy, start, end, end - start + 1,
+        nextPoint, prevPoint);
       if (arcId === null) {
         arcId = index.addArc(xx, yy, start, end, zz);
       }
@@ -16539,10 +16544,11 @@
       }
 
       for (var i=startId; i<endId; i++) {
-        arcId = index.findDuplicateArc(xx, yy, i, i, nextPoint, prevPoint);
+        arcId = index.findDuplicateArc(xx, yy, i, i, nn[pathId], nextPoint, prevPoint);
         if (arcId !== null) return arcId;
       }
-      error("Unmatched ring; id:", pathId, "len:", nn[pathId]);
+      // The other path goes around the same ring a different number of times
+      return index.addArc(xx, yy, startId, endId, zz);
     }
   }
 
@@ -16648,9 +16654,13 @@
 
     function replaceArcsInShape(shape, replacements) {
       if (!shape) return null;
-      return shape.map(function(path) {
+      // remove paths that only contain collapsed arcs
+      var paths = shape.map(function(path) {
         return replaceArcsInPath(path, replacements);
+      }).filter(function(path) {
+        return path.length > 0;
       });
+      return paths.length > 0 ? paths : null;
     }
 
     function replaceArcsInPath(path, replacements) {
@@ -20704,7 +20714,7 @@
   // PathIndex supports several kinds of spatial query on a layer of polyline or polygon shapes
   function PathIndex(shapes, arcs) {
     var boundsQuery = getBoundsSearchFunction(getRingData(shapes, arcs));
-    var totalArea = getPathBounds(shapes, arcs).area();
+    var totalArea = getPathBounds$1(shapes, arcs).area();
 
     function getRingData(shapes, arcs) {
       var arr = [];
@@ -21862,9 +21872,11 @@
 
   // opts.arcFilter (optional): function(arcId) returning false for arcs to skip,
   //   e.g. arcs that no layer uses (see getUsedArcTest())
+  // opts.segments (optional): array of vertex ids [a0, a1, b0, b1, ...] of the
+  //   segments to test (default is all segments)
   function findSegmentIntersections(arcs, optArg) {
     var opts = utils.extend({}, optArg),
-        forEachSegment = getSegmentIterator(arcs, opts.arcFilter),
+        forEachSegment = getSegmentIterator(arcs, opts.arcFilter, opts.segments),
         bounds = arcs.getBounds();
         // TODO: handle spherical bounds
         !arcs.isPlanar() &&
@@ -21950,7 +21962,15 @@
     return deduped;
   }
 
-  function getSegmentIterator(arcs, arcFilter) {
+  function getSegmentIterator(arcs, arcFilter, segments) {
+    if (segments) {
+      return function(cb) {
+        var data = arcs.getVertexData();
+        for (var i=0, n=segments.length; i<n; i+=2) {
+          cb(segments[i], segments[i+1], data.xx, data.yy);
+        }
+      };
+    }
     if (!arcFilter) {
       return function(cb) {
         arcs.forEachSegment(cb);
@@ -25966,6 +25986,151 @@
     splitPathByIds: splitPathByIds
   });
 
+  // Index of the areas around newly inserted cut points. After the first pass of
+  // snapping and cutting, new intersections can only occur next to these points,
+  // so later passes can skip the rest of the dataset.
+  //
+  // This is a conservative test: some unaffected vertices and segments may be
+  // included, which is harmless.
+  //
+  // @points: array of {x, y} cut points
+  // @snapDist: vertices this close to a cut point are also included
+  //
+  function CutRegionIndex(points, arcs, snapDist) {
+    // Use small cells for finding the vertices at cut points, and cells the size
+    // of a typical segment for finding nearby segments.
+    var cutCells = new HashedGrid(snapDist * 16, arcs.getPointCount());
+
+    points.forEach(function(p) {
+      cutCells.addSegment(p.x, p.y, p.x, p.y, snapDist);
+    });
+
+    // Returns ids of vertices that might snap to a cut point
+    this.getVertexIds = function() {
+      var data = arcs.getVertexData();
+      var ids = [];
+      for (var i=0, n=data.xx.length; i<n; i++) {
+        if (cutCells.hasPoint(data.xx[i], data.yy[i])) ids.push(i);
+      }
+      return ids;
+    };
+
+    // Returns the vertex ids [a0, a1, b0, b1, ...] of segments that might intersect
+    // one of the segments that connect to a cut point (including the connected segments)
+    // Assumes that arcs are not simplified
+    // @vertexIds: ids of vertices near cut points, after snapping
+    this.getSegments = function(vertexIds) {
+      var data = arcs.getVertexData(), xx = data.xx, yy = data.yy;
+      var segCells = new HashedGrid(Math.max(getTypicalSegmentSize(arcs), snapDist * 16), arcs.getPointCount());
+      var segments = [];
+      var arcStarts = new Uint8Array(xx.length + 1);
+      var i, n;
+      for (i=0, n=data.nn.length; i<n; i++) {
+        arcStarts[data.ii[i]] = 1;
+      }
+      arcStarts[xx.length] = 1;
+      vertexIds.forEach(function(i) {
+        if (!arcStarts[i]) segCells.addSegment(xx[i-1], yy[i-1], xx[i], yy[i], snapDist);
+        if (!arcStarts[i+1]) segCells.addSegment(xx[i], yy[i], xx[i+1], yy[i+1], snapDist);
+      });
+      for (i=1, n=xx.length; i<n; i++) {
+        if (!arcStarts[i] && segCells.testSegment(xx[i-1], yy[i-1], xx[i], yy[i])) {
+          segments.push(i-1, i);
+        }
+      }
+      return segments;
+    };
+  }
+
+  // Estimate average segment size from a sample
+  function getTypicalSegmentSize(arcs) {
+    var data = arcs.getVertexData();
+    var arcCount = data.nn.length;
+    var step = Math.ceil(arcCount / 5000);
+    var sum = 0, count = 0;
+    for (var i=0; i<arcCount; i+=step) {
+      for (var j=data.ii[i], end=j + Math.min(data.nn[i], 20) - 1; j<end; j++) {
+        sum += Math.abs(data.xx[j+1] - data.xx[j]) + Math.abs(data.yy[j+1] - data.yy[j]);
+        count++;
+      }
+    }
+    return count > 0 ? sum / count : 0;
+  }
+
+  // Grid cells are stored in a Bloom filter (a bit array with two hashes per cell)
+  function HashedGrid(cellSize, itemCount) {
+    var bitCount = Math.min(Math.max(Math.ceil(Math.log2(itemCount * 16)), 10), 26);
+    var mask = (1 << bitCount) - 1;
+    var bits = new Uint32Array((mask + 1) >>> 5);
+
+    this.hasPoint = function(x, y) {
+      return hasCell(Math.floor(x / cellSize), Math.floor(y / cellSize));
+    };
+
+    // Add the cells that are within @pad distance of a segment
+    this.addSegment = function(x1, y1, x2, y2, pad) {
+      visitCells(x1, y1, x2, y2, pad, addCell);
+    };
+
+    // Returns true if any part of a segment might be in one of the added cells
+    this.testSegment = function(x1, y1, x2, y2) {
+      var c = Math.floor(x1 / cellSize), r = Math.floor(y1 / cellSize);
+      if (hasCell(c, r)) return true;
+      if (c === Math.floor(x2 / cellSize) && r === Math.floor(y2 / cellSize)) return false;
+      var size = (Math.abs(x2 - x1) + Math.abs(y2 - y1)) / cellSize;
+      if (size > 100) return true; // not worth testing
+      return visitCells(x1, y1, x2, y2, 0, hasCell);
+    };
+
+    function addCell(c, r) {
+      var h1 = hash(c, r, 73856093, 19349663);
+      var h2 = hash(c, r, 83492791, 49979687);
+      bits[h1 >>> 5] |= 1 << (h1 & 31);
+      bits[h2 >>> 5] |= 1 << (h2 & 31);
+      return false;
+    }
+
+    function hasCell(c, r) {
+      var h = hash(c, r, 73856093, 19349663);
+      if ((bits[h >>> 5] >>> (h & 31) & 1) === 0) return false;
+      h = hash(c, r, 83492791, 49979687);
+      return (bits[h >>> 5] >>> (h & 31) & 1) === 1;
+    }
+
+    // Visit the cells along a segment, one row at a time
+    // Stops and returns true if the callback returns true
+    function visitCells(x1, y1, x2, y2, pad, cb) {
+      if (y1 > y2) return visitCells(x2, y2, x1, y1, pad, cb);
+      var r1 = Math.floor((y1 - pad) / cellSize);
+      var r2 = Math.floor((y2 + pad) / cellSize);
+      var xmin = Math.min(x1, x2), xmax = Math.max(x1, x2);
+      var k = r2 - r1 > 1 ? (x2 - x1) / (y2 - y1) : 0;
+      // extra padding is for rounding errors
+      var pad2 = pad + (r2 - r1 > 1 ? cellSize * 0.01 : 0);
+      var a = xmin, b = xmax, xa, xb, c, c2;
+      for (var r=r1; r<=r2; r++) {
+        if (r2 - r1 > 1) {
+          // x-range of the segment within this row
+          xa = x1 + (r * cellSize - pad - y1) * k;
+          xb = x1 + ((r + 1) * cellSize + pad - y1) * k;
+          a = Math.max(xmin, Math.min(xa, xb));
+          b = Math.min(xmax, Math.max(xa, xb));
+        }
+        c2 = Math.floor((b + pad2) / cellSize);
+        for (c = Math.floor((a - pad2) / cellSize); c <= c2; c++) {
+          if (cb(c, r)) return true;
+        }
+      }
+      return false;
+    }
+
+    function hash(c, r, k1, k2) {
+      var h = Math.imul(c | 0, k1) ^ Math.imul(r | 0, k2);
+      h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+      return (h ^ (h >>> 13)) & mask;
+    }
+  }
+
   // Functions for dividing polygons and polygons at points where arc-segments intersect
 
   // TODO:
@@ -25973,6 +26138,13 @@
   //    Improve efficiency (e.g. only update ArcCollection once)
   //    Remove junk arcs (collapsed and duplicate arcs) instead of just removing
   //       references to them
+
+  // Ratio of the snapping distance to the tolerance for detecting vertices that
+  // touch a segment. This must be larger than sqrt(2). If the two distances are the
+  // same, three vertices can be too far apart to snap together, while each one
+  // touches the segment between the other two. Then every cut creates new touches,
+  // and the number of vertices doubles with each pass in snapAndCut().
+  var SNAP_RATIO = 1.5;
 
   // Divide a collection of arcs at points where segments intersect
   // and re-index the paths of all the layers that reference the arc collection.
@@ -26000,7 +26172,7 @@
     if (opts.snap_interval) {
       snapDist = convertIntervalParam(opts.snap_interval, getDatasetCRS(dataset));
     } else if (!opts.no_snap && arcBounds.hasBounds()) {
-      snapDist = getHighPrecisionSnapInterval(arcBounds.toArray());
+      snapDist = getHighPrecisionSnapInterval(arcBounds.toArray()) * SNAP_RATIO;
     } else {
       snapDist = 0;
     }
@@ -26046,7 +26218,7 @@
   function snapAndCut(dataset, snapDist) {
     profileStart('snapAndCut');
     var arcs = dataset.arcs;
-    var cutOpts = snapDist > 0 ? {tolerance: snapDist} : {tolerance: 0};
+    var cutOpts = {tolerance: snapDist > 0 ? snapDist / SNAP_RATIO : 0};
 
     // Probe for intersections before any modification. If the input has none,
     // only the snap can change anything: cutPathsAtIntersections inserts cut
@@ -26082,48 +26254,43 @@
     }
 
     var coordsHaveChanged = preSnapCount > 0;
-    var snapCount = preSnapCount, dupeCount, cutCount;
-    var maxLoops = 4, loopCount = 0;
-    // After pass 1, snap & dedup can be skipped IF pass 1 snap moved nothing:
-    // cuts inserted exact intersection coordinates that match either an existing
-    // vertex (handled by formatIntersectingSegment) or a fresh point. The only
-    // way a fresh cut point could need re-snapping is if it falls within snap
-    // interval of a third (unrelated) vertex by coincidence; in clean data that
-    // didn't happen on pass 1 either, so we skip the redundant O(V log V) sort.
-    var skipFollowupSnap;
+    var snapCount, dupeCount, cutCount, cutPoints, regions, vertexIds;
+    // Two or three passes are typical
+    var maxLoops = snapDist > 0 ? 10 : 1, loopCount = 0;
 
+    // Inserting a cut point bends a segment slightly, because the coordinates of
+    // the point are rounded. This can create new crossings with nearby segments,
+    // so we repeat until there is nothing left to cut. An undetected crossing can
+    // cause the pathfinder to lose entire rings.
     do {
       loopCount++;
-      cutCount = 0;
-      skipFollowupSnap = loopCount > 1 && snapCount === 0;
+      // After the first pass, only process the areas around the new cut points
+      regions = loopCount > 1 ? new CutRegionIndex(cutPoints, arcs, snapDist) : null;
+      vertexIds = regions ? regions.getVertexIds() : null;
       if (loopCount == 1 && preSnapCount > 0) {
-        dupeCount = arcs.dedupCoords();
-      } else if (!skipFollowupSnap) {
+        snapCount = preSnapCount;
+      } else {
         profileStart('snap');
-        snapCount = snapCoordsByInterval(arcs, snapDist);
+        snapCount = snapCoordsByInterval(arcs, snapDist, vertexIds);
         profileEnd('snap');
+      }
+      dupeCount = 0;
+      if (loopCount == 1 || snapCount > 0) {
         profileStart('dedupCoords');
         dupeCount = arcs.dedupCoords();
         profileEnd('dedupCoords');
-      } else {
-        snapCount = 0;
-        dupeCount = 0;
+        if (regions) vertexIds = regions.getVertexIds(); // dedup changes the ids
       }
-      if (snapCount > 0 || cutCount > 0 || loopCount == 1) {
-        profileStart('cutPathsAtIntersections');
-        cutCount = cutPathsAtIntersections(dataset, cutOpts);
-        profileEnd('cutPathsAtIntersections');
-      }
+      cutPoints = [];
+      cutOpts.cutPoints = cutPoints;
+      cutOpts.segments = regions ? regions.getSegments(vertexIds) : null;
+      profileStart('cutPathsAtIntersections');
+      cutCount = cutPathsAtIntersections(dataset, cutOpts);
+      profileEnd('cutPathsAtIntersections');
       coordsHaveChanged |= (snapCount + dupeCount + cutCount) > 0;
-      debug("[snapAndCut] pass:", loopCount, "snaps:", snapCount, "dupes:", dupeCount, "cuts:", cutCount, skipFollowupSnap ? "(skipped snap)" : "");
+      debug("[snapAndCut] pass:", loopCount, "snaps:", snapCount, "dupes:", dupeCount, "cuts:", cutCount);
     } while (loopCount < maxLoops && cutCount > 0);
     profileEnd('snapAndCut');
-
-    // should this be added?
-    // if (cutCount > 0 && loopCount == maxLoops) {
-    //   snapCount = snapCoordsByInterval(arcs, snapDist);
-    //   arcs.dedupCoords(); // need to do this here?
-    // }
 
     return coordsHaveChanged;
   }
@@ -26181,10 +26348,14 @@
 
   // Divides a collection of arcs at points where arc paths cross each other
   // Returns array for remapping arc ids
+  // opts.cutPoints (optional): array for receiving the points where arcs were cut
   function divideArcs(arcs, opts) {
     profileStart('findClippingPoints');
     var points = findClippingPoints(arcs, opts);
     profileEnd('findClippingPoints');
+    if (opts && opts.cutPoints) {
+      points.forEach(function(p) { opts.cutPoints.push(p); });
+    }
     // TODO: avoid the following if no points need to be added
     profileStart('insertCutPoints');
     var map = insertCutPoints(points, arcs);
@@ -26681,6 +26852,249 @@
     getHoleDivider: getHoleDivider
   });
 
+  // Returns a function for removing overlaps and self-intersections from the rings
+  // of a single polygon shape. The interior of the polygon is the area where the
+  // winding number of the input rings is greater than zero (CW rings count as +1,
+  // holes as -1).
+  //
+  // The function returns an object:
+  //   simple: rings that do not touch themselves or any other ring in the shape
+  //     (they can be nested inside other rings)
+  //   untangled: non-overlapping rings that replace all the other rings
+  //
+  // Assumes that the arcs have been divided where they intersect
+  // (see addIntersectionCuts()).
+  //
+  function getRingUntangler(nodes) {
+    var arcs = nodes.arcs;
+    var getNodeId = getNodeIdFunction(nodes);
+    // most recent visitor of each node: ringOffset + (index of ring in shape)
+    var nodeVisits = new Float64Array(arcs.size() * 2);
+    var ringOffset = 1;
+
+    return function(shp) {
+      var tangled = findTangledRings(shp);
+      var simple = [];
+      forEachShapePart(shp, function(ids, i) {
+        if (!tangled || !tangled[i]) simple.push(ids);
+      });
+      return {
+        simple: simple,
+        untangled: tangled ? untangleRings(shp, tangled, nodes) : []
+      };
+    };
+
+    // Identify rings that touch themselves or another ring in the same shape.
+    // Other rings are simple (they can be nested, but not overlapping).
+    // Returns an array of flags or null if there are no tangled rings
+    function findTangledRings(shp) {
+      var flags = null;
+      for (var i=0; i<shp.length; i++) {
+        for (var j=0, ids=shp[i] || []; j<ids.length; j++) {
+          var node = getNodeId(ids[j]);
+          var visitor = nodeVisits[node] - ringOffset;
+          if (visitor >= 0) {
+            flags = flags || [];
+            flags[visitor] = flags[i] = true;
+          }
+          nodeVisits[node] = ringOffset + i;
+        }
+      }
+      ringOffset += shp.length;
+      return flags;
+    }
+  }
+
+  // Returns a function for getting a numerical id of the node at the end of an arc
+  function getNodeIdFunction(nodes) {
+    var index = new Uint32Array(nodes.arcs.size() * 2); // 0: not initialized
+    function toIdx(arcId) {
+      return arcId < 0 ? ~arcId * 2 : arcId * 2 + 1;
+    }
+    return function(arcId) {
+      var i = toIdx(arcId);
+      if (index[i] === 0) {
+        index[i] = i + 1;
+        nodes.forEachConnectedArc(arcId, function(id) {
+          index[toIdx(id)] = i + 1;
+        });
+      }
+      return index[i] - 1;
+    };
+  }
+
+  // Convert rings that touch, overlap or self-intersect to non-overlapping rings.
+  // The interior of the polygon is on the right side of every output arc.
+  //
+  // Winding numbers are found by walking from face to face across the arcs of the
+  // shape. This works for slivers and other tiny loops, which often have the
+  // wrong orientation, and are too small for reliable point-in-polygon tests.
+  //
+  function untangleRings(shp, tangled, nodes) {
+    var arcs = nodes.arcs;
+    var counts = new Map(); // net number of times each arc is used (fwd - rev)
+    var faceIndex = new Map(); // directed arc id -> face on the right side
+    var faces = [];
+    var groups = [];
+    var output = [];
+    var used = new Set();
+    var ringBounds = [];
+
+    shp.forEach(function(ids, i) {
+      if (!tangled[i]) return;
+      ids.forEach(function(id) {
+        var absId = absArcId(id);
+        counts.set(absId, (counts.get(absId) || 0) + (id < 0 ? -1 : 1));
+      });
+    });
+    // Arcs that are used equally in both directions have the same winding number
+    // on both sides
+    counts.forEach(function(n, id) {
+      if (n === 0) counts.delete(id);
+    });
+
+    counts.forEach(function(n, id) {
+      addFace(id);
+      addFace(~id);
+    });
+    faces.forEach(function(face) {
+      if (face.group === null) groups.push(getFaceGroup(face));
+    });
+    groups.forEach(function(group) {
+      var base = groups.length > 1 || shp.length > 1 ? getExternalWinding(group) : 0;
+      var offs = base - group.outerFace.winding;
+      group.faces.forEach(function(face) {
+        face.winding += offs;
+      });
+    });
+    // Use arc id order, so the output does not depend on where the rings start
+    Array.from(counts.keys()).sort(function(a, b) { return a - b; }).forEach(function(id) {
+      addOutputRing(id);
+      addOutputRing(~id);
+    });
+    return output;
+
+    function traceRing(startId, filter, cb) {
+      var id = startId, nextId;
+      var limit = counts.size * 2;
+      do {
+        cb(id);
+        nextId = ~getRightmostArc(id, nodes, filter);
+        if (nextId == ~id || --limit < 0) {
+          debug('Defective path in untangleRings()');
+          return false;
+        }
+        id = nextId;
+      } while (id != startId);
+      return true;
+    }
+
+    function isUsedArc(id) {
+      return counts.has(absArcId(id));
+    }
+
+    function addFace(startId) {
+      if (faceIndex.has(startId)) return;
+      var face = {ids: [], winding: 0, group: null};
+      faces.push(face);
+      traceRing(startId, isUsedArc, function(id) {
+        face.ids.push(id);
+        faceIndex.set(id, face);
+      });
+    }
+
+    // Get a group of connected faces, with winding numbers relative to the first face
+    function getFaceGroup(firstFace) {
+      var group = {faces: [firstFace], outerFace: null, bounds: null};
+      var minArea = Infinity;
+      firstFace.group = group;
+      for (var i=0; i<group.faces.length; i++) {
+        var face = group.faces[i];
+        // The outer face is CCW and its area is equal to all the others combined
+        var area = geom.getPlanarPathArea(face.ids, arcs);
+        if (area < minArea) {
+          minArea = area;
+          group.outerFace = face;
+        }
+        for (var j=0; j<face.ids.length; j++) {
+          var id = face.ids[j];
+          var face2 = faceIndex.get(~id);
+          if (face2.group) continue;
+          face2.group = group;
+          face2.winding = face.winding - getCount(id);
+          group.faces.push(face2);
+        }
+      }
+      return group;
+    }
+
+    function getCount(id) {
+      return id < 0 ? -counts.get(~id) : counts.get(id);
+    }
+
+    // Get winding number at the location of a group of faces, relative to
+    // rings that are not connected to it.
+    function getExternalWinding(group) {
+      var p = arcs.getVertex(group.outerFace.ids[0], 0);
+      var winding = 0;
+      shp.forEach(function(ids, i) {
+        if (tangled[i]) return;
+        if (!ringBounds[i]) ringBounds[i] = arcs.getSimpleShapeBounds(ids);
+        if (!ringBounds[i].containsPoint(p.x, p.y)) return;
+        ids.forEach(function(id) {
+          winding += getArcWinding(p.x, p.y, absArcId(id), arcs) * (id < 0 ? -1 : 1);
+        });
+      });
+      groups.forEach(function(group2) {
+        if (group2 == group) return;
+        // the outer face contains each outer arc once and other arcs twice or not at all
+        if (!group2.bounds) group2.bounds = arcs.getSimpleShapeBounds(group2.outerFace.ids);
+        if (!group2.bounds.containsPoint(p.x, p.y)) return;
+        group2.faces.forEach(function(face) {
+          face.ids.forEach(function(id) {
+            if (id >= 0) winding += getArcWinding(p.x, p.y, id, arcs) * counts.get(id);
+          });
+        });
+      });
+      return winding;
+    }
+
+    function isBoundaryArc(id) {
+      return isUsedArc(id) && faceIndex.get(id).winding > 0 && faceIndex.get(~id).winding <= 0;
+    }
+
+    function isOutwardBoundaryArc(id) {
+      return isBoundaryArc(~id);
+    }
+
+    function addOutputRing(startId) {
+      var ids = [];
+      if (used.has(startId) || !isBoundaryArc(startId)) return;
+      var ok = traceRing(startId, isOutwardBoundaryArc, function(id) {
+        ids.push(id);
+        used.add(id);
+      });
+      if (ok) output.push(ids);
+    }
+  }
+
+  // Get the contribution of one arc to the winding number of a point that is
+  // not on the arc (CW is positive)
+  function getArcWinding(x, y, absId, arcs) {
+    var winding = 0;
+    arcs.forEachArcSegment(absId, function(i, j, xx, yy) {
+      var up = yy[i] <= y && yy[j] > y;
+      var down = yy[i] > y && yy[j] <= y;
+      if (!up && !down) return;
+      if (xx[i] < x && xx[j] < x) return;
+      var side = xx[i] > x && xx[j] > x ? (up ? 1 : -1) :
+        orient2D_robust(xx[i], yy[i], xx[j], yy[j], x, y);
+      if (up && side > 0) winding--;
+      if (down && side < 0) winding++;
+    });
+    return winding;
+  }
+
   // Associate mosaic tiles with shapes (i.e. identify the groups of tiles that
   //   belong to each shape)
   //
@@ -26697,7 +27111,8 @@
     // growing tilesInShape without bound until Array#push threw "Invalid array
     // length" (a ~4M-tile mosaic accumulated billions of duplicate entries).
     var shapeTileIndex = new IdTestIndex(mosaic.length);
-    var divide = getHoleDivider(nodes);
+    var divide = opts.no_holes ? getHoleDivider(nodes) : null;
+    var untangle = divide ? null : getRingUntangler(nodes);
     // temp vars
     var currHoles; // arc ids of all holes in shape
     var currRingBbox;
@@ -26719,14 +27134,9 @@
         // reverse-wound pockets would block the traversal of every other
         // ring, cutting tiles out of areas those rings legitimately cover.
         (shp || []).forEach(function(part) {
-          cw = [];
-          ccw = [];
-          currHoles = [];
-          divide([part], cw, ccw);
-          ccw.forEach(procShapeHole);
-          holeIndex.setIds(currHoles);
-          cw.forEach(procShapeRing);
+          procShape([part]);
           holeIndex.clear();
+          currHoles = [];
         });
       } else if (opts.no_holes) {
         divide(shp, cw, ccw);
@@ -26734,13 +27144,7 @@
         // cw = cw.concat(ccw);
         cw.forEach(procShapeRing);
       } else {
-        // divide shape into rings and holes (splits self-intersecting rings)
-        // TODO: rewrite divide() -- it is a performance bottleneck and can convert
-        //   space-filling areas into ccw holes
-        divide(shp, cw, ccw);
-        ccw.forEach(procShapeHole);
-        holeIndex.setIds(currHoles);
-        cw.forEach(procShapeRing);
+        procShape(shp || []);
       }
       retn = tilesInShape;
       // reset tmp vars, etc
@@ -26749,6 +27153,31 @@
       currHoles = null;
       return retn;
     };
+
+    function procShape(shp) {
+      var parts = untangle(shp);
+      var cw = [];
+      parts.simple.forEach(function(ids) {
+        var area = geom.getPlanarPathArea(ids, arcs);
+        if (area > 0) cw.push(ids);
+        if (area < 0) procShapeHole(ids);
+      });
+      if (parts.untangled.length > 0) {
+        // Every ring needs to block traversal: untangled rings can be holes inside
+        // the simple rings, and traversal can start from the edge of these holes.
+        parts.untangled.forEach(procShapeHole);
+        cw.forEach(procShapeHole);
+      }
+      holeIndex.setIds(currHoles);
+      cw.forEach(procShapeRing);
+      // The polygon interior is on the right side of all untangled rings, including
+      // holes, so there's no need to separate them (tiny holes may have an
+      // incorrect area).
+      parts.untangled.forEach(function(ids) {
+        // traversal starts from the last arc; reversing makes it start from the first
+        procShapeRing(ids.slice().reverse());
+      });
+    }
 
     function procShapeHole(path) {
       currHoles = currHoles ? currHoles.concat(path) : path;
@@ -34162,7 +34591,7 @@
   }
 
   // Returns GeoJSON MultiPolygon coords
-  function getRingCoords(d) {
+  function getRingCoords$1(d) {
     var radii = parseRings(d.radii || '2');
     var coords = [];
     var solidCenter = utils.isOdd(radii.length);
@@ -76119,952 +76548,6 @@ ${css.join('\n')}
     return [ax + t * abx, ay + t * aby];
   }
 
-  // Assembles buffer rings from path vertices and offset ("buffer") vertices.
-  // A ring runs backwards along the original path, then forwards along the
-  // offset polyline, enclosing the buffered area between them.
-  //
-  // Each vertex carries a source position (the index of the source-path segment
-  // it derives from), tracked parallel to the coordinates. Path-side vertices get
-  // NaN: loop removal uses these positions to gate which self-crossings it
-  // collapses, and a NaN position marks geometry (the source-path edge, caps)
-  // that a collapsible overshoot pocket must never span.
-  function BufferBuilder() {
-    var self = {};
-    var buffer, path, bufferPos, pathPos, bufferTags, pathTags;
-
-    init();
-
-    function init() {
-      buffer = [];
-      path = [];
-      bufferPos = [];
-      pathPos = [];
-      // Parallel reversed-arc ("dip") tags: 1 marks a vertex emitted as part of a
-      // reversed concave-join arc (a pure self-overlap construction artifact) so
-      // the coverage-based loop remover can key on provenance. Path-side vertices
-      // (the source-path edge) and untagged callers default to 0.
-      bufferTags = [];
-      pathTags = [];
-    }
-
-    self.size = function() {
-      return path.length + buffer.length;
-    };
-
-    self.addPathVertex = function(p) {
-      path.push(p);
-      pathPos.push(NaN);
-      pathTags.push(0);
-    };
-
-    self.addBufferVertices = function(arr, pos, tag) {
-      for (var i=0; i<arr.length; i++) {
-        self.addBufferVertex(arr[i], pos, tag);
-      }
-    };
-
-    self.addBufferVertex = function(p, pos, tag) {
-      var prevP = buffer[buffer.length - 1];
-      if (prevP && pointsAreSame(prevP, p)) {
-        return;
-      }
-      buffer.push(p);
-      bufferPos.push(pos === undefined ? NaN : pos);
-      bufferTags.push(tag ? 1 : 0);
-    };
-
-    // Returns {ring, srcPos, dipTags}: ring is the closed coordinate ring (first
-    // point repeated as last); srcPos and dipTags are parallel arrays (source
-    // position and reversed-arc tag).
-    // @allowDegenerate: return null instead of erroring when the ring collapsed
-    // to fewer than 3 points (an offset loop whose source ring shrank away, e.g.
-    // a hole smaller than the buffer radius) -- a normal outcome, not a bug.
-    self.done = function(allowDegenerate) {
-      var ring = path.slice().reverse().concat(buffer);
-      var srcPos = pathPos.slice().reverse().concat(bufferPos);
-      var dipTags = pathTags.slice().reverse().concat(bufferTags);
-      if (ring.length < 3) {
-        if (allowDegenerate) {
-          init();
-          return null;
-        }
-        error('Defective buffer ring:', ring);
-      }
-      ring.push(ring[0].concat());
-      srcPos.push(srcPos[0]);
-      dipTags.push(dipTags[0]);
-      init();
-      return {ring: ring, srcPos: srcPos, dipTags: dipTags};
-    };
-
-    return self;
-  }
-
-  function pointsAreSame(a, b) {
-    return a[0] === b[0] && a[1] === b[1];
-  }
-
-  // Chunk size for the per-ring source segment index used by wedgeIsExposed().
-  var WEDGE_SEGMENT_CHUNK_SIZE = 48;
-
-  // Build a flat segment index for a source path vertex list (one ring). Each chunk
-  // stores up to WEDGE_SEGMENT_CHUNK_SIZE consecutive segments with a bounding box
-  // so probeIsExposed() can skip segments far from the probe.
-  function buildVertsSegmentIndex(verts, chunkSize) {
-    chunkSize = chunkSize || WEDGE_SEGMENT_CHUNK_SIZE;
-    var coords = [];
-    var chunks = [];
-    var n = verts.length;
-    if (n < 2) return {coords: coords, chunks: chunks};
-    var inChunk = 0;
-    var chunkSegStart = 0;
-    var start = 0;
-    var xmin = 0, ymin = 0, xmax = 0, ymax = 0;
-    var ax, ay, bx, by, i;
-    for (i = 0; i < n - 1; i++) {
-      ax = verts[i][0];
-      ay = verts[i][1];
-      bx = verts[i + 1][0];
-      by = verts[i + 1][1];
-      if (inChunk === 0) {
-        chunkSegStart = i;
-        start = coords.length / 4;
-        xmin = Math.min(ax, bx);
-        xmax = Math.max(ax, bx);
-        ymin = Math.min(ay, by);
-        ymax = Math.max(ay, by);
-      } else {
-        if (ax < xmin) xmin = ax; else if (ax > xmax) xmax = ax;
-        if (bx < xmin) xmin = bx; else if (bx > xmax) xmax = bx;
-        if (ay < ymin) ymin = ay; else if (ay > ymax) ymax = ay;
-        if (by < ymin) ymin = by; else if (by > ymax) ymax = by;
-      }
-      coords.push(ax, ay, bx, by);
-      inChunk++;
-      if (inChunk === chunkSize) {
-        chunks.push({
-          start: start,
-          end: coords.length / 4,
-          segStart: chunkSegStart,
-          segEnd: i + 1,
-          xmin: xmin, ymin: ymin, xmax: xmax, ymax: ymax
-        });
-        inChunk = 0;
-      }
-    }
-    if (inChunk > 0) {
-      chunks.push({
-        start: start,
-        end: coords.length / 4,
-        segStart: chunkSegStart,
-        segEnd: n - 1,
-        xmin: xmin, ymin: ymin, xmax: xmax, ymax: ymax
-      });
-    }
-    return {coords: coords, chunks: chunks};
-  }
-
-  // True if any point of the round-join wedge at a fan-apart concave bend is NOT
-  // covered by another source segment. Probes the concave-bridge arc plus the two
-  // offset tips; tips alone miss bends whose tips are covered but whose arc flank
-  // is still exposed (see idaho 150km regression).
-  function wedgeIsExposed(index, skipA, skipB, vx, vy, arc, tipA, tipB) {
-    var i;
-    if (probeIsExposed(index, skipA, skipB, vx, vy, tipA) ||
-        probeIsExposed(index, skipA, skipB, vx, vy, tipB)) {
-      return true;
-    }
-    for (i = 0; i < arc.length; i++) {
-      if (probeIsExposed(index, skipA, skipB, vx, vy, arc[i])) return true;
-    }
-    return false;
-  }
-
-  function probeIsExposed(index, skipA, skipB, vx, vy, p) {
-    var r = distance2D$1(vx, vy, p[0], p[1]);
-    if (!(r > 0)) return false;
-    var r2 = r * r * 0.98 * 0.98;
-    var px = p[0], py = p[1];
-    var chunks = index.chunks;
-    var coords = index.coords;
-    var c, chunk, s, o, d;
-    for (c = 0; c < chunks.length; c++) {
-      chunk = chunks[c];
-      if (chunkBoxDistSq(px, py, chunk) >= r2) continue;
-      for (s = chunk.segStart; s < chunk.segEnd; s++) {
-        if (s === skipA || s === skipB) continue;
-        o = (chunk.start + (s - chunk.segStart)) * 4;
-        d = pointSegDistSq2(px, py, coords[o], coords[o + 1], coords[o + 2], coords[o + 3]);
-        if (d < r2) return false;
-      }
-    }
-    return true;
-  }
-
-  function chunkBoxDistSq(px, py, chunk) {
-    var dx = px < chunk.xmin ? chunk.xmin - px : (px > chunk.xmax ? px - chunk.xmax : 0);
-    var dy = py < chunk.ymin ? chunk.ymin - py : (py > chunk.ymax ? py - chunk.ymax : 0);
-    return dx * dx + dy * dy;
-  }
-
-  function getJoinAngle(direction1, direction2) {
-    var delta = direction2 - direction1;
-    if (delta > 180) delta -= 360;
-    if (delta < -180) delta += 360;
-    return delta;
-  }
-
-  // Ring-step distance from each vertex to the nearest concave vertex, in O(n).
-  function minDistToConcaveOnRing(concave, n) {
-    var dist = new Array(n);
-    var d, i, j;
-    for (j = 0; j < n; j++) dist[j] = n;
-    d = n;
-    for (i = 0; i < 2 * n; i++) {
-      j = i % n;
-      if (concave[j]) d = 0;
-      else d++;
-      if (d < dist[j]) dist[j] = d;
-    }
-    d = n;
-    for (i = 2 * n - 1; i >= 0; i--) {
-      j = i % n;
-      if (concave[j]) d = 0;
-      else d++;
-      if (d < dist[j]) dist[j] = d;
-    }
-    return dist;
-  }
-
-  // Pick the index of the edge (vk -> vk+1) whose midpoint makes the best offset
-  // seam: an edge with two convex endpoints that lies as far as possible (in ring
-  // steps) from any concave corner, breaking ties toward the longest such edge.
-  function chooseSeamEdge(verts) {
-    var n = verts.length - 1; // distinct vertices
-    if (n < 3) return 0;
-    var concave = [];
-    var anyConcave = false;
-    var bPrev = bearingDegrees2D(verts[n - 1][0], verts[n - 1][1], verts[0][0], verts[0][1]);
-    var i, ni, b, ja;
-    for (i = 0; i < n; i++) {
-      ni = (i + 1) % n;
-      b = bearingDegrees2D(verts[i][0], verts[i][1], verts[ni][0], verts[ni][1]);
-      ja = getJoinAngle(bPrev, b);
-      concave[i] = ja < 0;
-      if (concave[i]) anyConcave = true;
-      bPrev = b;
-    }
-    if (!anyConcave) return 0;
-    var minDist = minDistToConcaveOnRing(concave, n);
-    var bestK = -1, bestScore = -1, bestLen = -1;
-    var fallbackK = 0, fallbackLen = -1;
-    var k, len, score, a, c;
-    for (k = 0; k < n; k++) {
-      a = verts[k];
-      c = verts[(k + 1) % n];
-      len = Math.abs(a[0] - c[0]) + Math.abs(a[1] - c[1]);
-      if (len > fallbackLen) { fallbackLen = len; fallbackK = k; }
-      if (concave[k] || concave[(k + 1) % n]) continue;
-      score = Math.min(minDist[k], minDist[(k + 1) % n]);
-      if (score > bestScore || (score === bestScore && len > bestLen)) {
-        bestScore = score; bestLen = len; bestK = k;
-      }
-    }
-    return bestK >= 0 ? bestK : fallbackK;
-  }
-
-  // Removes small self-overlap "fold-back" loops from a constructed two-sided
-  // buffer outline ring before it is handed to the dissolve.
-  //
-  // When a line is buffered by a radius larger than the local radius of curvature
-  // of the path, the offset on the concave side of a shallow undulation crosses
-  // itself, leaving a small loop. These loops are pure self-overlap: the region
-  // they enclose is already inside the buffer, so the dissolve fills them and the
-  // final boundary runs straight through the crossing point. Collapsing each loop
-  // to its crossing point up front removes segments and self-intersections the
-  // dissolve would otherwise have to process, with no change to the dissolved
-  // area beyond the buffer's own error tolerance.
-  //
-  // The hard part is telling a pure self-overlap (safe to collapse) from a
-  // genuine buffer hole (a winding-0 pocket the dissolve must keep open). Pocket
-  // orientation looks tempting but is NOT a reliable signal: a real hole can wind
-  // either with or against the outer boundary depending on how the outline
-  // threads through the crossing, and overlaps occur in both orientations too.
-  // The segment gap is no help either -- a coarse self-crossing line can form a
-  // real hole spanning only a handful of segments.
-  //
-  // The reliable signal is on the *source path*. A hole exists only where the
-  // path winds far enough to enclose a region the offset cannot cover (a large
-  // cumulative turn between the two crossing offsets); a mere overshoot of a
-  // shallow concavity spans a small turn. So a crossing is collapsed only when
-  // the source span feeding it turns by less than `maxTurn` degrees, regardless
-  // of pocket orientation; otherwise it is left for the dissolve.
-
-  // Look-ahead window: how many ring segments ahead to test for a crossing. The
-  // turn gate (not the window) is the safety criterion in removeBufferRingLoops;
-  // in the dip+coverage iterative path it only bounds cost (O(n * window)).
-  var BUFFER_LOOP_WINDOW = 30;
-
-  // Max source-path turn (degrees) a collapsible loop may span. Below this the
-  // path is too straight to have enclosed an uncovered region, so the crossing is
-  // a covered overshoot; above it the loop may be a real buffer hole and is left
-  // for the dissolve.
-  var BUFFER_LOOP_MAX_TURN = 150;
-
-  // Dip-tag iterative remover: a candidate collapse is allowed only if the region
-  // it drops stays covered by the rest of the outline (collapseKeepsAreaCovered).
-  // That per-collapse winding sweep is O(spanLen * ringLen), so it is skipped when
-  // the dropped loop's own area is below this threshold -- such a loop cannot
-  // create a clip larger than the threshold, so nothing "big" is missed. In ring
-  // units (m^2 for planar; web-Mercator m^2 for lat/lng, whose scale factor >= 1
-  // keeps this an upper bound on the real area, so latitude never hides a big clip).
-  var BUFFER_LOOP_CHECK_MIN_AREA = 3e4;
-
-  // Hole-fill guard (dip+coverage path). A collapse is also refused if it would
-  // swallow a winding-0 region (a real buffer hole or an open outer-wall notch)
-  // larger than this fraction of the buffer disk (pi*dist^2, passed as fillFloor =
-  // dist^2 * this). A genuine hole is a fixed fraction of the disk (the line wound
-  // far enough to leave a region the radius can't reach), while a self-overlap fold
-  // only pinches off a sliver orders of magnitude smaller relative to the radius --
-  // so a disk-relative floor separates them with a wide margin where an absolute
-  // area threshold does not (a 10km fold sliver and a 650m real hole have similar
-  // absolute areas). Leans low (toward preserving holes): a false veto only leaves
-  // a self-overlap for the dissolve, while a false pass deletes a real hole.
-  var BUFFER_LOOP_FILL_AREA_FRAC = 5e-4;
-
-  // ring: closed ring (first point repeated as last) of [x, y] points.
-  // srcPos (optional): source-vertex position parallel to ring; NaN for points
-  //   (caps) with no single source segment.
-  // turnPrefix (optional): cumulative absolute source turn indexed by vertex.
-  // When srcPos+turnPrefix are supplied the source-turn gate is applied to every
-  // pocket; without them every self-crossing pocket within the window is
-  // collapsed (used in unit tests).
-  function removeBufferRingLoops(ring, maxGap, srcPos, turnPrefix, maxTurn) {
-    if (!ring || ring.length < 6) return ring;
-    if (maxTurn === undefined) maxTurn = BUFFER_LOOP_MAX_TURN;
-    var gated = !!(srcPos && turnPrefix);
-    var n = ring.length - 1; // distinct points (the last repeats the first)
-    // Compact retained points into `out` instead of splicing collapsed spans out
-    // of one array. A collapse drops a span by advancing `nextRingIndex`, so the
-    // ring tail is never shifted.
-    var out = [ring[0]];
-    var outPos = gated ? [srcPos[0]] : null;
-    var segmentEnd = ring[1];
-    var segmentEndPos = gated ? srcPos[1] : 0;
-    var nextRingIndex = 2; // first ring vertex after segmentEnd
-
-    while (true) {
-      var anchor = out[out.length - 1];
-      var anchorPos = gated ? outPos[outPos.length - 1] : 0;
-      var ax = anchor[0], ay = anchor[1];
-      var bx = segmentEnd[0], by = segmentEnd[1];
-      var lastScanIndex = Math.min(nextRingIndex + maxGap - 2, n - 2);
-      var crossing = null;
-      var crossingEndIndex = 0;
-
-      for (var scanIndex = nextRingIndex; scanIndex <= lastScanIndex; scanIndex++) {
-        var c = ring[scanIndex], d = ring[scanIndex + 1];
-        var hit = segHit(ax, ay, bx, by, c[0], c[1], d[0], d[1]);
-        if (!hit) continue;
-        // Collapse only covered overshoots (small source turn). A larger source
-        // turn means the span may enclose a real buffer hole, which must be left
-        // for the dissolve -- whatever the pocket's winding orientation.
-        var spanTurn = gated ? getSpanTurn(anchorPos, segmentEndPos, srcPos,
-          nextRingIndex, scanIndex + 1, turnPrefix) : null;
-        if (gated && spanTurn >= maxTurn) {
-          continue;
-        }
-        crossing = hit;
-        crossingEndIndex = scanIndex + 1;
-        break;
-      }
-
-      if (crossing) {
-        // Replace the collapsed span with the crossing. Keep the same anchor and
-        // rescan because the new segment may cross another nearby segment.
-        segmentEnd = crossing;
-        if (gated) segmentEndPos = anchorPos;
-        nextRingIndex = crossingEndIndex;
-        continue;
-      }
-
-      out.push(segmentEnd); // safe: anchor -> segmentEnd found no collapsible loop
-      if (gated) outPos.push(segmentEndPos);
-      if (nextRingIndex > n - 1) break; // no vertex left to become segmentEnd
-      segmentEnd = ring[nextRingIndex];
-      if (gated) segmentEndPos = srcPos[nextRingIndex];
-      nextRingIndex++;
-    }
-    if (out.length < 4) return ring; // collapsed away; keep original
-    out.push(out[0].concat());
-    return out;
-  }
-
-  // Signed area (x2) of the sub-loop X -> segmentEnd -> ring[lo..hi] -> X.
-  function loopAreaSign(xx, xy, segEndX, segEndY, ring, lo, hi) {
-    var s = (xx * segEndY - segEndX * xy);
-    var px = segEndX, py = segEndY;
-    for (var k = lo; k <= hi; k++) {
-      var q = ring[k];
-      s += px * q[1] - q[0] * py;
-      px = q[0]; py = q[1];
-    }
-    s += px * xy - xx * py;
-    return s; // >0 CCW, <0 CW
-  }
-  function ringSignedArea(ring) {
-    var s = 0;
-    for (var i = 0; i < ring.length - 1; i++) {
-      s += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
-    }
-    return s;
-  }
-
-  // Absolute source turn spanned by a crossing candidate. The span covers the
-  // anchor position `apos`, its successor `bpos`, and ring positions srcPos[lo..hi].
-  // A pocket touching a cap (NaN position) is never treated as a covered overshoot.
-  function getSpanTurn(apos, bpos, srcPos, lo, hi, turnPrefix) {
-    if (apos !== apos || bpos !== bpos) return Infinity; // NaN cap
-    var posLo = apos < bpos ? apos : bpos;
-    var posHi = apos > bpos ? apos : bpos;
-    for (var k = lo; k <= hi; k++) {
-      var p = srcPos[k];
-      if (p !== p) return Infinity; // NaN
-      if (p < posLo) posLo = p;
-      if (p > posHi) posHi = p;
-    }
-    return turnPrefix[posHi] - turnPrefix[posLo];
-  }
-
-  // Multi-pass collapse. Iterating lets the collapse of tight inner overshoot
-  // loops shorten the spans of the loops that wrap them, so a wrapper whose span
-  // was too long (or too-large-turn, on the gated paths) on one pass can become
-  // collapsible on the next -- the multi-pass "peel simple interior loops first"
-  // idea. With dipTags supplied (clean-outline rings; the tags act as a flag,
-  // see below) each candidate is decided by the exact coverage check plus the
-  // opposite-wound hole guard; otherwise the source-turn or geometric turn gate
-  // applies (maxTurn; caps' 180-degree arcs exceed it and are never collapsed).
-  // @fillFloor (coverage path): max winding-0 area a collapse may swallow; a
-  // collapse filling a larger hole/notch is refused (see BUFFER_LOOP_FILL_AREA_FRAC).
-  // Callers pass dist^2 * BUFFER_LOOP_FILL_AREA_FRAC; defaults to the uncovered
-  // floor when omitted (unit tests without a buffer distance).
-  function removeBufferRingLoopsIterative(ring, maxGap, srcPos, turnPrefix, maxTurn, dipTags, maxPasses, fillFloor) {
-    if (!ring || ring.length < 6) return ring;
-    if (maxTurn === undefined) maxTurn = BUFFER_LOOP_MAX_TURN;
-    if (!(maxPasses >= 1)) maxPasses = 12;
-    if (!(fillFloor >= 0)) fillFloor = BUFFER_LOOP_CHECK_MIN_AREA;
-    // dipTags acts purely as a flag here: a ring built by the clean-outline
-    // construction opts into the coverage-checked path. The per-vertex tag
-    // values are not consulted (the tag-excluded turn gate was removed in favor
-    // of the exact coverage check), so the tags are not threaded through passes.
-    var coverage = !!dipTags;
-    // Neighborhood clip budget, shared by all passes over this ring: each
-    // accepted collapse's uncovered (clipped) area accumulates in a coarse
-    // grid, and an accept that would push any touched cell past the per-collapse
-    // floor is refused instead. Individually sub-floor clips are the design's
-    // tolerance, but several of them can land in the SAME neighborhood (dense
-    // fold clusters -- routine with coarse bridge geometry, theoretically
-    // possible with overlapping same-pass collapses) and compound into a
-    // floor-scale dent; the budget bounds the damage per neighborhood to the
-    // same floor that bounds it per collapse.
-    // Cell size scales with the buffer radius (recovered from the disk-relative
-    // fillFloor) so a neighborhood is radius-scale at any latitude/units; clip
-    // attribution is O(1) per accept (center cell), so a dent straddling a cell
-    // edge is bounded by 2x the floor rather than 1x.
-    var budgetCell = Math.max(1000, Math.sqrt(fillFloor / BUFFER_LOOP_FILL_AREA_FRAC));
-    var clipBudget = coverage ? {map: new Map(), cell: budgetCell} : null;
-    var work = ring, workPos = null;
-    for (var pass = 0; pass < maxPasses; pass++) {
-      var res = collapseRingLoopsPass(work, maxGap, workPos, turnPrefix, maxTurn,
-        coverage, fillFloor, clipBudget);
-      if (res.ring.length === work.length) return res.ring; // stable
-      work = res.ring; workPos = res.srcPos;
-    }
-    return work;
-  }
-
-  // One greedy forward-collapse pass (mirrors removeBufferRingLoops' compaction).
-  // The span gate is, in order of preference:
-  //   - the reliable source-path turn (getSpanTurn) when srcPos+turnPrefix given;
-  //   - else the exact coverage check when `coverage` is set (clean-outline rings);
-  //   - else the ring's cumulative turn with a geometric cusp threshold.
-  // Returns {ring, srcPos} so the caller can iterate.
-  function collapseRingLoopsPass(ring, maxGap, srcPos, turnPrefix, maxTurn, coverage, fillFloor, clipBudget) {
-    var gated = !!(srcPos && turnPrefix);
-    var n = ring.length - 1;
-    // The coverage path defers entirely to the exact coverage check, so it needs
-    // neither a turn gate nor a cumulative-turn prefix; the other two paths
-    // (source-turn, geometric) have no coverage check and keep the turn gate.
-    var ringTurn = (!gated && !coverage) ? ringAbsTurnPrefix(ring) : null;
-    // The y-band edge index and the parent orientation are built lazily, on the
-    // first candidate that survives to the coverage check: most rings (and most
-    // passes) never get that far, and both are O(ring length) to compute.
-    var covIndex = null;
-    var parentCCW = false, parentKnown = false;
-    var out = [ring[0]];
-    var outPos = gated ? [srcPos[0]] : null;
-    var segmentEnd = ring[1];
-    var segmentEndPos = gated ? srcPos[1] : 0;
-    var nextRingIndex = 2;
-    while (true) {
-      var anchor = out[out.length - 1];
-      var anchorPos = gated ? outPos[outPos.length - 1] : 0;
-      var ax = anchor[0], ay = anchor[1], bx = segmentEnd[0], by = segmentEnd[1];
-      var lastScanIndex = Math.min(nextRingIndex + maxGap - 2, n - 2);
-      var crossing = null, crossingEndIndex = 0;
-      for (var s = nextRingIndex; s <= lastScanIndex; s++) {
-        var c = ring[s], d = ring[s + 1];
-        var hit = segHit(ax, ay, bx, by, c[0], c[1], d[0], d[1]);
-        if (!hit) continue;
-        if (coverage) {
-          // Opposite-wound hole protection. The coverage check only guards against
-          // UNCOVERING area, so it cannot catch a collapse that FILLS a real
-          // winding-0 hole (filling adds coverage), and its area pre-filter treats
-          // any sub-floor loop as safe to drop. A dropped sub-loop wound OPPOSITE
-          // to the parent ring bounds such a hole, so refuse the collapse outright
-          // -- this keeps real holes (annulus interiors, self-crossing-line
-          // pockets) the coverage check alone misses, at the cost of only an
-          // O(span) signed-area test on the crossings the collapse actually
-          // evaluates. A same-wound overshoot fold that happens to WRAP a hole is
-          // caught instead by the fill guard in the coverage check.
-          if (!parentKnown) {
-            parentCCW = ringSignedArea(ring) >= 0;
-            parentKnown = true;
-          }
-          if ((loopAreaSign(hit[0], hit[1], bx, by, ring, nextRingIndex, s) >= 0) !== parentCCW) {
-            continue;
-          }
-          // No turn gate on the coverage path: the exact coverage check is the
-          // arbiter. It measures how much of the dropped region would become
-          // uncovered and refuses collapses that would clip a significant lobe
-          // (see docs/development/buffer-line-notes.md), catching real lobes and
-          // end caps that a cheap turn/area/winding signal cannot separate from
-          // safe folds. The turn gate was both leaving valid interior loops
-          // uncollapsed (tight hairpins whose source turn exceeds the cap) and
-          // slowing the pipeline by deferring their removal to the dissolve.
-          if (!covIndex) covIndex = buildEdgeYIndex(ring, n);
-          if (!collapseKeepsAreaCovered(ring, n, hit, segmentEnd, nextRingIndex, s, covIndex, fillFloor, clipBudget)) {
-            continue; // dropping this loop would uncover or fill real area -- leave it
-          }
-        } else {
-          // Source-turn / geometric paths: no coverage check, so gate on cumulative
-          // turn (caps and large real bends exceed maxTurn and are never collapsed).
-          var spanTurn = gated ?
-            getSpanTurn(anchorPos, segmentEndPos, srcPos, nextRingIndex, s + 1, turnPrefix) :
-            (ringTurn[s] - ringTurn[nextRingIndex - 1]);
-          if (spanTurn >= maxTurn) continue;
-        }
-        crossing = hit;
-        crossingEndIndex = s + 1;
-        break;
-      }
-      if (crossing) {
-        segmentEnd = crossing;
-        if (gated) segmentEndPos = anchorPos;
-        nextRingIndex = crossingEndIndex;
-        continue;
-      }
-      out.push(segmentEnd);
-      if (gated) outPos.push(segmentEndPos);
-      if (nextRingIndex > n - 1) break;
-      segmentEnd = ring[nextRingIndex];
-      if (gated) segmentEndPos = srcPos[nextRingIndex];
-      nextRingIndex++;
-    }
-    if (out.length < 4) return {ring: ring, srcPos: srcPos}; // collapsed away; keep original
-    out.push(out[0].concat());
-    if (gated) outPos.push(outPos[0]);
-    return {ring: out, srcPos: gated ? outPos : null};
-  }
-
-  // Cumulative absolute turn (degrees) indexed by ring vertex, EXCLUDING fold
-  // cusps. prefix[k] = sum of |turn| at ring vertices 1..k-1, skipping the
-  // near-180-degree cusps where the offset doubles back on itself (an artifact of
-  // the self-crossing offset, with no corresponding source bend). A normal offset
-  // join's turn equals its source bend angle, so the remaining sum reconstructs
-  // the source stretch's cumulative turn -- the loop-removal signal -- without
-  // source provenance. Only the provenance-free geometric path uses this (the
-  // clean-outline rings use the exact coverage check instead); the purely
-  // geometric cusp threshold can over-collapse real sharp bends (e.g. a fjord
-  // mouth), which is one reason the coverage check replaced it as the default.
-  var CUSP_TURN = 135;
-  function ringAbsTurnPrefix(ring) {
-    var n = ring.length - 1;
-    var prefix = new Float64Array(n + 1);
-    var RAD = 180 / Math.PI;
-    for (var k = 1; k < n; k++) {
-      var a = ring[k - 1], b = ring[k], c = ring[k + 1];
-      var e1x = b[0] - a[0], e1y = b[1] - a[1];
-      var e2x = c[0] - b[0], e2y = c[1] - b[1];
-      var cross = e1x * e2y - e1y * e2x;
-      var dot = e1x * e2x + e1y * e2y;
-      var ang = Math.abs(Math.atan2(cross, dot)) * RAD;
-      prefix[k] = prefix[k - 1] + (ang > CUSP_TURN ? 0 : ang);
-    }
-    prefix[n] = prefix[n - 1];
-    return prefix;
-  }
-
-  // Fast strict-interior segment crossing; returns [x, y] or null. Buffer join
-  // vertices are approximation geometry, so the float test is adequate here (a
-  // robust BigInt confirmation was measured to change nothing, since any residual
-  // imprecision is resolved by the dissolve downstream).
-  function segHit(ax, ay, bx, by, cx, cy, dx, dy) {
-    if (ax < cx && ax < dx && bx < cx && bx < dx ||
-        ax > cx && ax > dx && bx > cx && bx > dx ||
-        ay < cy && ay < dy && by < cy && by < dy ||
-        ay > cy && ay > dy && by > cy && by > dy) return null;
-    var abx = bx - ax, aby = by - ay, cdx = dx - cx, cdy = dy - cy;
-    var den = abx * cdy - aby * cdx;
-    if (den === 0) return null;
-    var acx = cx - ax, acy = cy - ay;
-    var t = (acx * cdy - acy * cdx) / den;
-    var u = (acx * aby - acy * abx) / den;
-    if (t <= 1e-9 || t >= 1 - 1e-9 || u <= 1e-9 || u >= 1 - 1e-9) return null;
-    return [ax + t * abx, ay + t * aby];
-  }
-
-  // Exact per-collapse coverage test. A collapse drops the loop
-  // L = [X, b, ring[nextRingIndex..s], X] and replaces anchor->b..c->d with
-  // anchor->X->d; it is area-neutral iff the dropped region stays covered by the
-  // rest of the outline. The dropped span is mostly reversed-arc "dip" folds
-  // (double-covered self-overlap, safe to drop), but it may also swallow a genuine
-  // offset lobe (single-covered real boundary). We measure exactly how much of the
-  // dropped region would become UNCOVERED and refuse the collapse when that exceeds
-  // a "big clip" threshold; small residual clips are left for the dissolve.
-  //
-  // Coverage is decided by winding against the stable pass-input ring (not the
-  // mid-pass output), so it is independent of collapse order: a point in the loop
-  // is still covered afterward iff windingFullRing(point) - windingLoop(point) != 0.
-  // For a two-sided line outline the main body always covers the buffer interior,
-  // so a fold has |winding| >= 2 (body + fold) and survives losing one layer, while
-  // real boundary has |winding| == 1 and drops to 0. The uncovered area is
-  // integrated with a horizontal scanline (below) rather than point-sampled, so an
-  // interior uncovered pocket cannot be missed.
-  //
-  // An area pre-filter keeps this off the hot path: a loop whose own area is below
-  // the threshold cannot produce a clip above it, so only large loops are swept.
-  // The threshold is in ring units; under web Mercator the scale factor is >= 1
-  // everywhere, so it is an upper bound on the real m^2 area and no genuinely large
-  // clip is skipped regardless of latitude.
-  function collapseKeepsAreaCovered(ring, n, X, b, nextRingIndex, s, index, fillFloor, clipBudget) {
-    // Area pre-filter keeps the scanline off the hot path: a loop can neither clip
-    // nor fill more than its own (absolute winding) area, so it is safe to skip
-    // whenever the loop is below BOTH thresholds; collapseUncoveredArea guards the
-    // self-crossing case where the net shoelace under-reports that area. (Filling
-    // a winding-0 region never reaches the uncovered floor, so the fill floor must
-    // join the skip test -- otherwise small folds that could fill a small hole
-    // would be skipped, or every collapse would be scanned.)
-    var floor = fillFloor < BUFFER_LOOP_CHECK_MIN_AREA ? fillFloor : BUFFER_LOOP_CHECK_MIN_AREA;
-    var u = collapseUncoveredArea(ring, n, X, b, nextRingIndex, s, index, floor);
-    if (u < 0) return true; // loop below both floors -- too small to clip or fill
-    // Reject if the collapse would clip a real lobe (uncovered) OR swallow a real
-    // hole/notch (filled). The uncovered floor is an absolute "big clip" bound; the
-    // fill floor scales with the buffer disk (dist^2) because a real hole's area is
-    // a fixed fraction of the disk while a fold sliver is orders of magnitude
-    // smaller relative to the radius (see BUFFER_LOOP_FILL_AREA_FRAC).
-    if (!(u < BUFFER_LOOP_CHECK_MIN_AREA && _lastFillArea < fillFloor)) return false;
-    // Neighborhood budget (see removeBufferRingLoopsIterative): a sub-floor clip
-    // is only accepted while its neighborhood's accumulated clips stay under the
-    // floor. Zero-clip collapses (the common case) skip this entirely.
-    if (u > 0 && clipBudget) {
-      // Key on the clipped region's own centroid (accumulated by the sweep):
-      // overlapping clips from different collapses then share a cell even when
-      // their loops' bboxes differ by kilometers. Two dents straddling a cell
-      // edge can still each spend a budget, so the worst-case neighborhood dent
-      // is 2x the per-collapse floor.
-      var cell = clipBudget.cell;
-      var key = Math.floor(_lastClipX / cell) + ':' + Math.floor(_lastClipY / cell);
-      var spent = clipBudget.map.get(key) || 0;
-      if (spent + u >= BUFFER_LOOP_CHECK_MIN_AREA) return false;
-      clipBudget.map.set(key, spent + u);
-    }
-    return true;
-  }
-
-  // Returns the area of the dropped region a collapse would leave uncovered, or -1
-  // when the loop is provably too small to matter (scanline skipped). See
-  // collapseKeepsAreaCovered for the winding rationale.
-  //
-  // The skip must not trust the net shoelace area alone: a SELF-CROSSING span
-  // (figure-eight) has lobes of opposite winding whose signed areas cancel, so a
-  // near-zero net can hide winding regions far above the floor. |net| bounds the
-  // regions only for a simple loop; the bbox bounds them always. So the scanline
-  // is skipped when the bbox is under the floor, or when the net is under the
-  // floor AND the loop has no self-crossing (O(span^2) pairwise test, span <=
-  // maxGap+2 edges -- run only in the suspicious small-net/large-bbox band).
-  function collapseUncoveredArea(ring, n, X, b, nextRingIndex, s, index, floor) {
-    var i, loopLen = s - nextRingIndex + 3; // X, b, ring[next..s]
-    // Loop area (shoelace over X, b, ring[next..s]) and bounding box.
-    var area2 = 0, px = X[0], py = X[1];
-    var minx = X[0], maxx = X[0], miny = X[1], maxy = X[1];
-    var qx = b[0], qy = b[1];
-    if (qx < minx) minx = qx; else if (qx > maxx) maxx = qx;
-    if (qy < miny) miny = qy; else if (qy > maxy) maxy = qy;
-    area2 += px * qy - qx * py; px = qx; py = qy;
-    for (i = nextRingIndex; i <= s; i++) {
-      qx = ring[i][0]; qy = ring[i][1];
-      area2 += px * qy - qx * py; px = qx; py = qy;
-      if (qx < minx) minx = qx; else if (qx > maxx) maxx = qx;
-      if (qy < miny) miny = qy; else if (qy > maxy) maxy = qy;
-    }
-    area2 += px * X[1] - X[0] * py;
-    var smallNet = Math.abs(area2) / 2 < floor;
-    if (smallNet && (maxx - minx) * (maxy - miny) < floor) return -1;
-    var scr = coverageScratch(n + loopLen);
-    var lx0 = scr.lx0, ly0 = scr.ly0, lx1 = scr.lx1, ly1 = scr.ly1;
-    // Loop edges (X->b, b->ring[next..s], ring[s]->X), built before the band
-    // collection so the self-cross test can run first.
-    var lc = 0;
-    lx0[lc] = X[0]; ly0[lc] = X[1]; lx1[lc] = b[0]; ly1[lc] = b[1]; lc++;
-    lx0[lc] = b[0]; ly0[lc] = b[1]; lx1[lc] = ring[nextRingIndex][0]; ly1[lc] = ring[nextRingIndex][1]; lc++;
-    for (i = nextRingIndex; i < s; i++) {
-      lx0[lc] = ring[i][0]; ly0[lc] = ring[i][1]; lx1[lc] = ring[i + 1][0]; ly1[lc] = ring[i + 1][1]; lc++;
-    }
-    lx0[lc] = ring[s][0]; ly0[lc] = ring[s][1]; lx1[lc] = X[0]; ly1[lc] = X[1]; lc++;
-    if (smallNet && !loopEdgesCross(lx0, ly0, lx1, ly1, lc)) return -1; // simple: |net| == area
-    // Collect the ring edges whose y-range meets the loop's band (the only ones
-    // that can cross any scanline); reuse module scratch to avoid per-call garbage.
-    var band = scr.band, le = 0;
-    var gen = ++index.gen, stamp = index.stamp, start = index.start, edges = index.edges;
-    var kb, klo = index.binOf(miny), khi = index.binOf(maxy);
-    for (kb = klo; kb <= khi; kb++) {
-      for (var p = start[kb]; p < start[kb + 1]; p++) {
-        var ei = edges[p];
-        if (stamp[ei] === gen) continue;
-        stamp[ei] = gen;
-        var ay = ring[ei][1], by = ring[ei + 1][1];
-        if (ay < miny && by < miny || ay > maxy && by > maxy) continue;
-        if (ring[ei][0] > maxx && ring[ei + 1][0] > maxx) continue; // entirely right of loop
-        band[le++] = ei;
-      }
-    }
-    return loopUncoveredArea(ring, band, le, lx0, ly0, lx1, ly1, lc, minx, maxx, miny, maxy, scr);
-  }
-
-  // True if any two non-adjacent loop edges cross (strict interior). Adjacent
-  // edges share an endpoint and cannot strictly cross, so they are skipped.
-  function loopEdgesCross(lx0, ly0, lx1, ly1, lc) {
-    for (var i = 0; i < lc - 1; i++) {
-      for (var j = i + 2; j < lc; j++) {
-        if (i === 0 && j === lc - 1) continue; // adjacent via closure at X
-        if (segHit(lx0[i], ly0[i], lx1[i], ly1[i], lx0[j], ly0[j], lx1[j], ly1[j])) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  // y-band index of ring edges: bins the ring's y-range so a scanline query at
-  // [miny, maxy] returns only edges reaching that band instead of scanning all n.
-  // start[k]..start[k+1] are indices into `edges` for bin k; `stamp`/`gen` dedup an
-  // edge that spans several bins during a single query.
-  function buildEdgeYIndex(ring, n) {
-    var yMin = Infinity, yMax = -Infinity, i;
-    for (i = 0; i < n; i++) { var y = ring[i][1]; if (y < yMin) yMin = y; if (y > yMax) yMax = y; }
-    var B = n < 32 ? 1 : Math.min(4096, Math.max(16, n >> 2));
-    var binH = (yMax - yMin) / B || 1;
-    var binOf = function (y) { var k = ((y - yMin) / binH) | 0; return k < 0 ? 0 : (k >= B ? B - 1 : k); };
-    var start = new Int32Array(B + 1);
-    for (i = 0; i < n; i++) {
-      var ya = ring[i][1], yb = ring[i + 1][1];
-      var lo = binOf(ya < yb ? ya : yb), hi = binOf(ya < yb ? yb : ya);
-      for (var k = lo; k <= hi; k++) start[k + 1]++;
-    }
-    for (i = 0; i < B; i++) start[i + 1] += start[i];
-    var edges = new Int32Array(start[B]);
-    var cur = start.slice(0, B);
-    for (i = 0; i < n; i++) {
-      var a2 = ring[i][1], b2 = ring[i + 1][1];
-      var lo2 = binOf(a2 < b2 ? a2 : b2), hi2 = binOf(a2 < b2 ? b2 : a2);
-      for (var k2 = lo2; k2 <= hi2; k2++) edges[cur[k2]++] = i;
-    }
-    return { binOf: binOf, start: start, edges: edges, stamp: new Int32Array(n), gen: 0 };
-  }
-
-  var _covScratch = null;
-  function coverageScratch(cap) {
-    if (!_covScratch || _covScratch.cap < cap) {
-      _covScratch = {
-        cap: cap,
-        lx0: new Float64Array(cap), ly0: new Float64Array(cap),
-        lx1: new Float64Array(cap), ly1: new Float64Array(cap),
-        band: new Int32Array(cap),
-        xs: new Float64Array(cap), df: new Int8Array(cap),
-        dl: new Int8Array(cap), order: new Int32Array(cap)
-      };
-    }
-    return _covScratch;
-  }
-
-  // Sweep the removed loop L and measure two area quantities the collapse would
-  // change, both integrated with horizontal scanlines across L's bounding box (at
-  // each scanline the winding of the full ring and of the loop are step functions
-  // of x, reconstructed from the sorted edge crossings). For a point inside L
-  // (windingLoop != 0), the winding after the collapse is windingFull - windingLoop:
-  //   - UNCOVERED: was covered (windingFull == windingLoop, so it drops to 0). This
-  //     is the "big clip" a collapse of a real single-covered lobe would make.
-  //   - FILLED: was a winding-0 hole/exterior (windingFull == 0, so it flips to
-  //     covered). This is a real buffer hole (or an open outer-wall notch) the
-  //     collapse would swallow -- undetectable by the uncovered measure alone,
-  //     since filling adds coverage rather than removing it.
-  // Returns the uncovered area and writes the filled area to _lastFillArea.
-  // `band` lists the indices of ring edges that can reach the loop's y-band.
-  var _lastFillArea = 0;
-  var _lastClipX = 0, _lastClipY = 0;
-  function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, miny, maxy, scr) {
-    var h = maxy - miny;
-    _lastFillArea = 0;
-    if (h <= 0 || maxx <= minx) return 0;
-    // Known limitation: rows are uniform with a hard cap, so dy scales with the
-    // loop's bbox height and a region thinner than dy in y can fall between row
-    // midpoints unmeasured (only reachable via a loop whose bbox is much taller
-    // than the region -- not observed outside synthetic data). A designed fix
-    // (vertex-guided rows) was implemented, measured at 4-8% of buffer build
-    // time, and reverted; see "Scanline row starvation" in
-    // docs/development/buffer-line-notes.md to re-add it if it is ever needed.
-    var target = Math.sqrt(BUFFER_LOOP_CHECK_MIN_AREA) / 4;
-    var rows = Math.round(h / (target > 0 ? target : h));
-    if (rows < 8) rows = 8; else if (rows > 40) rows = 40;
-    var dy = h / rows;
-    var xs = scr.xs, df = scr.df, dl = scr.dl, order = scr.order;
-    var total = 0, fill = 0, momX = 0, momY = 0, r, k, i;
-    for (r = 0; r < rows; r++) {
-      var y = miny + (r + 0.5) * dy;
-      // Winding just left of the loop's x-range (base), plus the crossings that
-      // fall inside [minx, maxx] (only these need sorting). Crossings right of the
-      // loop are irrelevant to intervals within the range and are dropped.
-      var baseWf = 0, baseWl = 0, m = 0;
-      for (k = 0; k < be; k++) {
-        i = band[k];
-        var y1 = ring[i][1], y2 = ring[i + 1][1];
-        if ((y1 <= y) === (y2 <= y)) continue;
-        var x = ring[i][0] + (y - y1) / (y2 - y1) * (ring[i + 1][0] - ring[i][0]);
-        var sgnF = y2 > y1 ? 1 : -1;
-        if (x <= minx) baseWf += sgnF;
-        else if (x < maxx) { xs[m] = x; df[m] = sgnF; dl[m] = 0; order[m] = m; m++; }
-      }
-      for (i = 0; i < le; i++) {
-        var ya = ly0[i], yb = ly1[i];
-        if ((ya <= y) === (yb <= y)) continue;
-        var xl = lx0[i] + (y - ya) / (yb - ya) * (lx1[i] - lx0[i]);
-        var sl = yb > ya ? 1 : -1;
-        if (xl <= minx) { baseWl += sl; }
-        else if (xl < maxx) { xs[m] = xl; df[m] = 0; dl[m] = sl; order[m] = m; m++; }
-      }
-      sortByX(order, xs, m);
-      var wf = baseWf, wl = baseWl, prevx = minx;
-      for (i = 0; i < m; i++) {
-        var o = order[i], xk = xs[o];
-        if (wl !== 0 && xk > prevx) {
-          if (wf - wl === 0) {
-            total += xk - prevx;
-            momX += (xk + prevx) / 2 * (xk - prevx); momY += y * (xk - prevx);
-          }
-          else if (wf === 0) fill += xk - prevx;
-        }
-        wf += df[o]; wl += dl[o]; prevx = xk;
-      }
-      if (wl !== 0 && maxx > prevx) {
-        if (wf - wl === 0) {
-          total += maxx - prevx;
-          momX += (maxx + prevx) / 2 * (maxx - prevx); momY += y * (maxx - prevx);
-        }
-        else if (wf === 0) fill += maxx - prevx;
-      }
-    }
-    _lastFillArea = fill * dy;
-    if (total > 0) { _lastClipX = momX / total; _lastClipY = momY / total; }
-    return total * dy;
-  }
-
-  // Insertion sort of index array `order[0..m)` by xs[order[k]] ascending. m is
-  // small per scanline (edges straddling the row), so this beats a comparator sort.
-  function sortByX(order, xs, m) {
-    for (var i = 1; i < m; i++) {
-      var oi = order[i], xi = xs[oi], j = i - 1;
-      while (j >= 0 && xs[order[j]] > xi) { order[j + 1] = order[j]; j--; }
-      order[j + 1] = oi;
-    }
-  }
-
-  var DouglasPeucker = {};
-
-  DouglasPeucker.metricSq3D = geom.pointSegDistSq3D;
-  DouglasPeucker.metricSq = geom.pointSegDistSq;
-
-  // @dest array to contain point removal thresholds
-  // @xx, @yy arrays of x, y coords of a path
-  // @zz (optional) array of z coords for spherical simplification
-  //
-  DouglasPeucker.calcArcData = function(dest, xx, yy, zz) {
-    var len = dest.length,
-        useZ = !!zz;
-
-    dest[0] = dest[len-1] = Infinity;
-    if (len > 2) {
-      procSegment(0, len-1, 1, Number.MAX_VALUE);
-    }
-
-    function procSegment(startIdx, endIdx, depth, distSqPrev) {
-      // get endpoint coords
-      var ax = xx[startIdx],
-          ay = yy[startIdx],
-          cx = xx[endIdx],
-          cy = yy[endIdx],
-          az, cz;
-      if (useZ) {
-        az = zz[startIdx];
-        cz = zz[endIdx];
-      }
-
-      var maxDistSq = 0,
-          maxIdx = 0,
-          distSqLeft = 0,
-          distSqRight = 0,
-          distSq;
-
-      for (var i=startIdx+1; i<endIdx; i++) {
-        if (useZ) {
-          distSq = DouglasPeucker.metricSq3D(xx[i], yy[i], zz[i], ax, ay, az, cx, cy, cz);
-        } else {
-          distSq = DouglasPeucker.metricSq(xx[i], yy[i], ax, ay, cx, cy);
-        }
-
-        if (distSq >= maxDistSq) {
-          maxDistSq = distSq;
-          maxIdx = i;
-        }
-      }
-
-      // Case -- threshold of parent segment is less than threshold of curr segment
-      // Curr max point is assigned parent's threshold, so parent is not removed
-      // before child as simplification is increased.
-      //
-      if (distSqPrev < maxDistSq) {
-        maxDistSq = distSqPrev;
-      }
-
-      if (maxIdx - startIdx > 1) {
-        distSqLeft = procSegment(startIdx, maxIdx, depth+1, maxDistSq);
-      }
-      if (endIdx - maxIdx > 1) {
-        distSqRight = procSegment(maxIdx, endIdx, depth+1, maxDistSq);
-      }
-
-      // Case -- max point of curr segment is highest-threshold point of an island polygon
-      // Give point the same threshold as the next-highest point, to prevent
-      // a 3-vertex degenerate ring.
-      if (depth == 1 && ax == cx && ay == cy) {
-        maxDistSq = Math.max(distSqLeft, distSqRight);
-      }
-
-      dest[maxIdx] =  Math.sqrt(maxDistSq);
-      return maxDistSq;
-    }
-  };
-
   // Utility functions for GeoJSON-style lat-long [x,y] coordinates and arrays of coords
 
   var e = 1e-10;
@@ -77384,6 +76867,1362 @@ ${css.join('\n')}
     if (dx2 === 0) return p2[1];
     return (dx2 * p1[1] + dx1 * p2[1]) / (dx1 + dx2);
   }
+
+  // The polygon buffer functions assume that the edge of a polygon is the same as
+  // its rings. This isn't true if rings cross themselves or each other, or if one
+  // part of a polygon is inside another part.
+  //
+  // Returns a {layer, dataset} object in which these polygons have been replaced by
+  // equivalent polygons with ordinary rings (the same shapes that -dissolve would
+  // make), or null if no repairs are needed. The original data is not modified.
+  //
+  // opts.topological: keep the arcs of repaired polygons connected to the arcs of
+  //   their neighbors.
+  // distanceFn: function for getting the buffer distance of a shape
+  //
+  function getRepairedBufferSource(lyr, dataset, opts, distanceFn) {
+    if (!dataset.arcs || !lyr.shapes) return null;
+    profileStart('buffer:repairSource');
+    // Unwrapping would disconnect a polygon from its neighbors
+    var unwrapped = opts.topological || opts.fill_gaps || opts.polar ? null :
+      getUnwrappedSource(lyr, dataset, distanceFn);
+    var ids, retn;
+    if (unwrapped) {
+      lyr = unwrapped.layer;
+      dataset = unwrapped.dataset;
+    }
+    ids = findPolygonsNeedingRepair(lyr, dataset);
+    if (unwrapped) {
+      // these may contain parts that need to be joined together
+      ids = utils.uniq(ids.concat(unwrapped.ids));
+    }
+    retn = ids.length > 0 ? repairPolygons(ids, lyr, dataset, opts) : null;
+    profileEnd('buffer:repairSource');
+    return retn;
+  }
+
+  // Convert polygons that extend across the antimeridian to continuous coordinates
+  // (with longitudes that may be larger than 180). There are two kinds:
+  // * Polygons with segments that jump from one side of the map to the other.
+  // * Polygons that have been divided at the antimeridian. If these are shrunk, the
+  //   dividing line should not be treated as an edge.
+  // Polygons that contain a pole or wrap around the world are not changed.
+  //
+  // Returns null if there are no polygons to convert
+  function getUnwrappedSource(lyr, dataset, distanceFn) {
+    var arcs = dataset.arcs;
+    var ids = [], features = [];
+    if (!isLatLngCRS(getDatasetCRS(dataset)) || arcs.getBounds().width() <= 180) {
+      return null;
+    }
+    lyr.shapes.forEach(function(shp, i) {
+      var dist = shp && arcs.getMultiShapeBounds(shp).width() > 180 ? distanceFn(i) : 0;
+      var rings = dist ? unwrapRings(shp, arcs, dist < 0) : null;
+      if (!rings) return;
+      ids.push(i);
+      features.push({
+        type: 'Feature',
+        properties: null,
+        // (importing the rings as polygons would reverse the direction of holes)
+        geometry: {type: 'MultiLineString', coordinates: rings}
+      });
+    });
+    if (ids.length === 0) return null;
+    var tmp = importGeoJSON({type: 'FeatureCollection', features: features}, {});
+    return Object.assign({ids: ids}, replaceShapes(ids, tmp.layers[0].shapes, tmp, lyr, dataset));
+  }
+
+  // Returns an array of rings or null if the shape does not need to be changed
+  function unwrapRings(shp, arcs, shrinking) {
+    var crosses = false, touchesEast = false, touchesWest = false;
+    var skip = false;
+    var rings = shp.map(function(ids) {
+      var ring = getRingCoords(ids, arcs);
+      var xmin = Infinity, xmax = -Infinity;
+      var ringCrosses = countCrosses(ring) > 0;
+      var offs = 0;
+      if (ringCrosses) {
+        crosses = true;
+        ring = unwrapRing(ring, getPlanarPathArea(ids, arcs) > 0);
+      }
+      if (!ring) {
+        skip = true;
+        return null;
+      }
+      ring.forEach(function(p, i) {
+        xmin = Math.min(xmin, p[0]);
+        xmax = Math.max(xmax, p[0]);
+        if (i === 0 || ring[i-1][0] != p[0]) return;
+        if (p[0] == 180) touchesEast = true;
+        if (p[0] == -180) touchesWest = true;
+      });
+      if (ringCrosses) {
+        offs = (xmin + xmax) / 2 < 0 ? 360 : 0;
+      } else if (xmax <= 0) {
+        offs = 360;
+      } else if (xmin < 0) {
+        skip = true;
+      }
+      return offs ? ring.map(function(p) { return [p[0] + offs, p[1]]; }) : ring;
+    });
+    return !skip && (crosses || shrinking && touchesEast && touchesWest) ? rings : null;
+  }
+
+  // Returns null if the ring encloses a pole or is as wide as the world
+  function unwrapRing(ring, isOuter) {
+    var offs = 0, xmin = Infinity, xmax = -Infinity;
+    var ring2 = ring.map(function(p, i) {
+      var dx = i > 0 ? p[0] - ring[i-1][0] : 0;
+      if (dx > 180) offs -= 360;
+      if (dx < -180) offs += 360;
+      xmin = Math.min(xmin, p[0] + offs);
+      xmax = Math.max(xmax, p[0] + offs);
+      return [p[0] + offs, p[1]];
+    });
+    if (offs !== 0 || xmax - xmin >= 350) return null;
+    // Rings are oriented on import based on their original coordinates
+    if (getPlanarPathArea2(ring2) > 0 != isOuter) ring2.reverse();
+    return ring2;
+  }
+
+  function getRingCoords(ids, arcs) {
+    var iter = arcs.getShapeIter(ids);
+    var coords = [];
+    while (iter.hasNext()) coords.push([iter.x, iter.y]);
+    return coords;
+  }
+
+  // Returns a copy of a layer and its dataset in which some of the shapes have been
+  // replaced by shapes from another dataset
+  function replaceShapes(ids, shapes, dataset2, lyr, dataset) {
+    var merged = mergeDatasets([copyDataset({
+      info: dataset.info,
+      arcs: dataset.arcs,
+      layers: [{geometry_type: 'polygon', shapes: lyr.shapes}]
+    }), {
+      info: dataset.info,
+      arcs: dataset2.arcs,
+      layers: [{geometry_type: 'polygon', shapes: shapes}]
+    }]);
+    var shapes2 = merged.layers[0].shapes;
+    ids.forEach(function(id, i) {
+      shapes2[id] = merged.layers[1].shapes[i];
+    });
+    merged.layers = [Object.assign({}, lyr, {shapes: shapes2})];
+    merged.info = Object.assign({}, dataset.info);
+    // An undefined CRS gets detected from the coordinates, which doesn't work if
+    // longitudes are out of range
+    setDatasetCrsInfo(merged, getDatasetCrsInfo(dataset));
+    return {layer: merged.layers[0], dataset: merged};
+  }
+
+  function repairPolygons(ids, lyr, dataset, opts) {
+    var selected = new Set(ids);
+    var tmp = copyDataset({
+      info: dataset.info,
+      arcs: dataset.arcs,
+      layers: [{
+        geometry_type: 'polygon',
+        shapes: lyr.shapes.map(function(shp, i) {
+          return opts.topological || selected.has(i) ? shp : null;
+        })
+      }]
+    });
+    var tmpLyr = tmp.layers[0];
+    // (edges that were joined together by unwrapping are not shared yet)
+    addIntersectionCuts(tmp, {rebuild_topology: true});
+    dissolvePolygonGroups2(ids.map(function(id) { return [id]; }), tmpLyr, tmp,
+      {allow_overlaps: true, quiet: true}).forEach(function(shp, i) {
+      tmpLyr.shapes[ids[i]] = shp;
+    });
+    if (!opts.topological) {
+      return replaceShapes(ids, ids.map(function(id) { return tmpLyr.shapes[id]; }),
+        tmp, lyr, dataset);
+    }
+    tmp.layers = [Object.assign({}, lyr, {shapes: tmpLyr.shapes})];
+    tmp.info = dataset.info;
+    return {layer: tmp.layers[0], dataset: tmp};
+  }
+
+  // Returns an array of shape ids
+  function findPolygonsNeedingRepair(lyr, dataset) {
+    var arcs = dataset.arcs;
+    var flags = new Uint8Array(lyr.shapes.length);
+    var ids = [];
+    var iter = new ShapeIter(arcs);
+    var arcUsers = new Int32Array(arcs.size());
+    flagSelfIntersectingShapes(flags, lyr.shapes, arcs);
+    lyr.shapes.forEach(function(shp, i) {
+      if (flags[i] || shp && (shapeHasRepeatedArc(shp, i) || shapeHasSpike(shp, iter) ||
+          shapeHasNestingError(divideRingsAtRepeatedNodes(shp, arcs), arcs))) {
+        ids.push(i);
+      }
+    });
+    if (ids.length > 0 && isLatLngCRS(getDatasetCRS(dataset))) {
+      // Ordinary x, y geometry doesn't work if a polygon crosses the antimeridian
+      ids = ids.filter(function(id) {
+        return !shapeCrossesAntimeridian(lyr.shapes[id], arcs);
+      });
+    }
+    return ids;
+
+    // This happens if two parts of a polygon share an edge
+    function shapeHasRepeatedArc(shp, shpId) {
+      var found = false;
+      forEachArcId(shp, function(arcId) {
+        var absId = absArcId(arcId);
+        if (arcUsers[absId] == shpId + 1) found = true;
+        arcUsers[absId] = shpId + 1;
+      });
+      return found;
+    }
+  }
+
+  function flagSelfIntersectingShapes(flags, shapes, arcs) {
+    var intersections = findSegmentIntersections(arcs, {
+      arcFilter: getArcPresenceTest(shapes, arcs)
+    });
+    if (intersections.length === 0) return;
+    var ii = arcs.getVertexData().ii;
+    var shapesByArc = new Map();
+    var pairs = intersections.map(function(o) {
+      var pair = [findArcIdFromVertexId(o.a[0], ii), findArcIdFromVertexId(o.b[0], ii)];
+      shapesByArc.set(pair[0], []);
+      shapesByArc.set(pair[1], []);
+      return pair;
+    });
+    shapes.forEach(function(shp, shpId) {
+      if (!shp) return;
+      forEachArcId(shp, function(arcId) {
+        var arr = shapesByArc.get(absArcId(arcId));
+        if (arr) arr.push(shpId);
+      });
+    });
+    // Different shapes are allowed to intersect
+    pairs.forEach(function(pair) {
+      var shapes2 = shapesByArc.get(pair[1]);
+      shapesByArc.get(pair[0]).forEach(function(shpId) {
+        if (shapes2.includes(shpId)) flags[shpId] = 1;
+      });
+    });
+  }
+
+  // Test if any of the rings of a shape doubles back on itself at a vertex.
+  // (This is not detected as an intersection.)
+  function shapeHasSpike(shp, iter) {
+    return shp.some(function(ids) {
+      var ax, ay, bx, by, x1, y1;
+      var n = 0;
+      iter.init(ids);
+      while (iter.hasNext()) {
+        if (n > 0 && iter.x === bx && iter.y === by) continue;
+        if (n > 1 && isSpike(ax, ay, bx, by, iter.x, iter.y)) return true;
+        if (n == 1) {
+          x1 = iter.x;
+          y1 = iter.y;
+        }
+        ax = bx;
+        ay = by;
+        bx = iter.x;
+        by = iter.y;
+        n++;
+      }
+      // the first and last vertices are the same
+      return n > 2 && isSpike(ax, ay, bx, by, x1, y1);
+    });
+  }
+
+  // Test if segments ab and bc are collinear and have opposite directions
+  function isSpike(ax, ay, bx, by, cx, cy) {
+    var abx = bx - ax, aby = by - ay, bcx = cx - bx, bcy = cy - by;
+    var dot = abx * bcx + aby * bcy;
+    return dot < 0 && Math.abs(abx * bcy - aby * bcx) < -dot * 1e-9;
+  }
+
+  // Test if any of the rings of a shape is directly inside another ring of the same
+  // type, or if a hole is not inside any ring.
+  // (Assumes that the rings do not cross.)
+  function shapeHasNestingError(shp, arcs) {
+    if (shp.length < 2) return false;
+    var index = new PathIndex(shp.map(function(ids) { return [ids]; }), arcs);
+    var areas = shp.map(function(ids) { return getPlanarPathArea(ids, arcs); });
+    return shp.some(function(ids, i) {
+      var parentId = index.findSmallestEnclosingPolygon(ids);
+      return areas[i] > 0 && parentId > -1 && areas[parentId] > 0 ||
+        areas[i] < 0 && (parentId == -1 || areas[parentId] < 0);
+    });
+  }
+
+  // Convert rings that touch themselves at a vertex into several simple rings
+  function divideRingsAtRepeatedNodes(shp, arcs) {
+    return shp.reduce(function(memo, ids) {
+      if (ids.length == 1) {
+        memo.push(ids);
+        return memo;
+      }
+      var path = [], keys = [], index = new Map();
+      ids.forEach(function(id) {
+        var p = arcs.getVertex(id, 0);
+        var key = p.x + ',' + p.y;
+        if (index.has(key)) {
+          var i = index.get(key);
+          memo.push(path.splice(i));
+          keys.splice(i).forEach(function(k) { index.delete(k); });
+        }
+        index.set(key, path.length);
+        keys.push(key);
+        path.push(id);
+      });
+      memo.push(path);
+      return memo;
+    }, []);
+  }
+
+  function shapeCrossesAntimeridian(shp, arcs) {
+    var found = false;
+    forEachArcId(shp, function(arcId) {
+      arcs.forEachArcSegment(arcId, function(i, j, xx) {
+        if (Math.abs(xx[i] - xx[j]) > 180) found = true;
+      });
+    });
+    return found;
+  }
+
+  // Assembles buffer rings from path vertices and offset ("buffer") vertices.
+  // A ring runs backwards along the original path, then forwards along the
+  // offset polyline, enclosing the buffered area between them.
+  //
+  // Each vertex carries a source position (the index of the source-path segment
+  // it derives from), tracked parallel to the coordinates. Path-side vertices get
+  // NaN: loop removal uses these positions to gate which self-crossings it
+  // collapses, and a NaN position marks geometry (the source-path edge, caps)
+  // that a collapsible overshoot pocket must never span.
+  function BufferBuilder() {
+    var self = {};
+    var buffer, path, bufferPos, pathPos, bufferTags, pathTags;
+
+    init();
+
+    function init() {
+      buffer = [];
+      path = [];
+      bufferPos = [];
+      pathPos = [];
+      // Parallel reversed-arc ("dip") tags: 1 marks a vertex emitted as part of a
+      // reversed concave-join arc (a pure self-overlap construction artifact) so
+      // the coverage-based loop remover can key on provenance. Path-side vertices
+      // (the source-path edge) and untagged callers default to 0.
+      bufferTags = [];
+      pathTags = [];
+    }
+
+    self.size = function() {
+      return path.length + buffer.length;
+    };
+
+    self.addPathVertex = function(p) {
+      path.push(p);
+      pathPos.push(NaN);
+      pathTags.push(0);
+    };
+
+    self.addBufferVertices = function(arr, pos, tag) {
+      for (var i=0; i<arr.length; i++) {
+        self.addBufferVertex(arr[i], pos, tag);
+      }
+    };
+
+    self.addBufferVertex = function(p, pos, tag) {
+      var prevP = buffer[buffer.length - 1];
+      if (prevP && pointsAreSame(prevP, p)) {
+        return;
+      }
+      buffer.push(p);
+      bufferPos.push(pos === undefined ? NaN : pos);
+      bufferTags.push(tag ? 1 : 0);
+    };
+
+    // Returns {ring, srcPos, dipTags}: ring is the closed coordinate ring (first
+    // point repeated as last); srcPos and dipTags are parallel arrays (source
+    // position and reversed-arc tag).
+    // @allowDegenerate: return null instead of erroring when the ring collapsed
+    // to fewer than 3 points (an offset loop whose source ring shrank away, e.g.
+    // a hole smaller than the buffer radius) -- a normal outcome, not a bug.
+    self.done = function(allowDegenerate) {
+      var ring = path.slice().reverse().concat(buffer);
+      var srcPos = pathPos.slice().reverse().concat(bufferPos);
+      var dipTags = pathTags.slice().reverse().concat(bufferTags);
+      if (ring.length < 3) {
+        if (allowDegenerate) {
+          init();
+          return null;
+        }
+        error('Defective buffer ring:', ring);
+      }
+      ring.push(ring[0].concat());
+      srcPos.push(srcPos[0]);
+      dipTags.push(dipTags[0]);
+      init();
+      return {ring: ring, srcPos: srcPos, dipTags: dipTags};
+    };
+
+    return self;
+  }
+
+  function pointsAreSame(a, b) {
+    return a[0] === b[0] && a[1] === b[1];
+  }
+
+  // Chunk size for the per-ring source segment index used by wedgeIsExposed().
+  var WEDGE_SEGMENT_CHUNK_SIZE = 48;
+
+  // Build a flat segment index for a source path vertex list (one ring). Each chunk
+  // stores up to WEDGE_SEGMENT_CHUNK_SIZE consecutive segments with a bounding box
+  // so probeIsExposed() can skip segments far from the probe.
+  function buildVertsSegmentIndex(verts, chunkSize) {
+    chunkSize = chunkSize || WEDGE_SEGMENT_CHUNK_SIZE;
+    var coords = [];
+    var chunks = [];
+    var n = verts.length;
+    if (n < 2) return {coords: coords, chunks: chunks};
+    var inChunk = 0;
+    var chunkSegStart = 0;
+    var start = 0;
+    var xmin = 0, ymin = 0, xmax = 0, ymax = 0;
+    var ax, ay, bx, by, i;
+    for (i = 0; i < n - 1; i++) {
+      ax = verts[i][0];
+      ay = verts[i][1];
+      bx = verts[i + 1][0];
+      by = verts[i + 1][1];
+      if (inChunk === 0) {
+        chunkSegStart = i;
+        start = coords.length / 4;
+        xmin = Math.min(ax, bx);
+        xmax = Math.max(ax, bx);
+        ymin = Math.min(ay, by);
+        ymax = Math.max(ay, by);
+      } else {
+        if (ax < xmin) xmin = ax; else if (ax > xmax) xmax = ax;
+        if (bx < xmin) xmin = bx; else if (bx > xmax) xmax = bx;
+        if (ay < ymin) ymin = ay; else if (ay > ymax) ymax = ay;
+        if (by < ymin) ymin = by; else if (by > ymax) ymax = by;
+      }
+      coords.push(ax, ay, bx, by);
+      inChunk++;
+      if (inChunk === chunkSize) {
+        chunks.push({
+          start: start,
+          end: coords.length / 4,
+          segStart: chunkSegStart,
+          segEnd: i + 1,
+          xmin: xmin, ymin: ymin, xmax: xmax, ymax: ymax
+        });
+        inChunk = 0;
+      }
+    }
+    if (inChunk > 0) {
+      chunks.push({
+        start: start,
+        end: coords.length / 4,
+        segStart: chunkSegStart,
+        segEnd: n - 1,
+        xmin: xmin, ymin: ymin, xmax: xmax, ymax: ymax
+      });
+    }
+    return {coords: coords, chunks: chunks};
+  }
+
+  // True if any point of the round-join wedge at a fan-apart concave bend is NOT
+  // covered by another source segment. Probes the concave-bridge arc plus the two
+  // offset tips; tips alone miss bends whose tips are covered but whose arc flank
+  // is still exposed (see idaho 150km regression).
+  function wedgeIsExposed(index, skipA, skipB, vx, vy, arc, tipA, tipB) {
+    var i;
+    if (probeIsExposed(index, skipA, skipB, vx, vy, tipA) ||
+        probeIsExposed(index, skipA, skipB, vx, vy, tipB)) {
+      return true;
+    }
+    for (i = 0; i < arc.length; i++) {
+      if (probeIsExposed(index, skipA, skipB, vx, vy, arc[i])) return true;
+    }
+    return false;
+  }
+
+  function probeIsExposed(index, skipA, skipB, vx, vy, p) {
+    var r = distance2D$1(vx, vy, p[0], p[1]);
+    if (!(r > 0)) return false;
+    var r2 = r * r * 0.98 * 0.98;
+    var px = p[0], py = p[1];
+    var chunks = index.chunks;
+    var coords = index.coords;
+    var c, chunk, s, o, d;
+    for (c = 0; c < chunks.length; c++) {
+      chunk = chunks[c];
+      if (chunkBoxDistSq(px, py, chunk) >= r2) continue;
+      for (s = chunk.segStart; s < chunk.segEnd; s++) {
+        if (s === skipA || s === skipB) continue;
+        o = (chunk.start + (s - chunk.segStart)) * 4;
+        d = pointSegDistSq2(px, py, coords[o], coords[o + 1], coords[o + 2], coords[o + 3]);
+        if (d < r2) return false;
+      }
+    }
+    return true;
+  }
+
+  function chunkBoxDistSq(px, py, chunk) {
+    var dx = px < chunk.xmin ? chunk.xmin - px : (px > chunk.xmax ? px - chunk.xmax : 0);
+    var dy = py < chunk.ymin ? chunk.ymin - py : (py > chunk.ymax ? py - chunk.ymax : 0);
+    return dx * dx + dy * dy;
+  }
+
+  function getJoinAngle(direction1, direction2) {
+    var delta = direction2 - direction1;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    return delta;
+  }
+
+  // Ring-step distance from each vertex to the nearest concave vertex, in O(n).
+  function minDistToConcaveOnRing(concave, n) {
+    var dist = new Array(n);
+    var d, i, j;
+    for (j = 0; j < n; j++) dist[j] = n;
+    d = n;
+    for (i = 0; i < 2 * n; i++) {
+      j = i % n;
+      if (concave[j]) d = 0;
+      else d++;
+      if (d < dist[j]) dist[j] = d;
+    }
+    d = n;
+    for (i = 2 * n - 1; i >= 0; i--) {
+      j = i % n;
+      if (concave[j]) d = 0;
+      else d++;
+      if (d < dist[j]) dist[j] = d;
+    }
+    return dist;
+  }
+
+  // Pick the index of the edge (vk -> vk+1) whose midpoint makes the best offset
+  // seam: an edge with two convex endpoints that lies as far as possible (in ring
+  // steps) from any concave corner, breaking ties toward the longest such edge.
+  function chooseSeamEdge(verts) {
+    var n = verts.length - 1; // distinct vertices
+    if (n < 3) return 0;
+    var concave = [];
+    var anyConcave = false;
+    var bPrev = bearingDegrees2D(verts[n - 1][0], verts[n - 1][1], verts[0][0], verts[0][1]);
+    var i, ni, b, ja;
+    for (i = 0; i < n; i++) {
+      ni = (i + 1) % n;
+      b = bearingDegrees2D(verts[i][0], verts[i][1], verts[ni][0], verts[ni][1]);
+      ja = getJoinAngle(bPrev, b);
+      concave[i] = ja < 0;
+      if (concave[i]) anyConcave = true;
+      bPrev = b;
+    }
+    if (!anyConcave) return 0;
+    var minDist = minDistToConcaveOnRing(concave, n);
+    var bestK = -1, bestScore = -1, bestLen = -1;
+    var fallbackK = 0, fallbackLen = -1;
+    var k, len, score, a, c;
+    for (k = 0; k < n; k++) {
+      a = verts[k];
+      c = verts[(k + 1) % n];
+      len = Math.abs(a[0] - c[0]) + Math.abs(a[1] - c[1]);
+      if (len > fallbackLen) { fallbackLen = len; fallbackK = k; }
+      if (concave[k] || concave[(k + 1) % n]) continue;
+      score = Math.min(minDist[k], minDist[(k + 1) % n]);
+      if (score > bestScore || (score === bestScore && len > bestLen)) {
+        bestScore = score; bestLen = len; bestK = k;
+      }
+    }
+    return bestK >= 0 ? bestK : fallbackK;
+  }
+
+  // Removes small self-overlap "fold-back" loops from a constructed two-sided
+  // buffer outline ring before it is handed to the dissolve.
+  //
+  // When a line is buffered by a radius larger than the local radius of curvature
+  // of the path, the offset on the concave side of a shallow undulation crosses
+  // itself, leaving a small loop. These loops are pure self-overlap: the region
+  // they enclose is already inside the buffer, so the dissolve fills them and the
+  // final boundary runs straight through the crossing point. Collapsing each loop
+  // to its crossing point up front removes segments and self-intersections the
+  // dissolve would otherwise have to process, with no change to the dissolved
+  // area beyond the buffer's own error tolerance.
+  //
+  // The hard part is telling a pure self-overlap (safe to collapse) from a
+  // genuine buffer hole (a winding-0 pocket the dissolve must keep open). Pocket
+  // orientation looks tempting but is NOT a reliable signal: a real hole can wind
+  // either with or against the outer boundary depending on how the outline
+  // threads through the crossing, and overlaps occur in both orientations too.
+  // The segment gap is no help either -- a coarse self-crossing line can form a
+  // real hole spanning only a handful of segments.
+  //
+  // The reliable signal is on the *source path*. A hole exists only where the
+  // path winds far enough to enclose a region the offset cannot cover (a large
+  // cumulative turn between the two crossing offsets); a mere overshoot of a
+  // shallow concavity spans a small turn. So a crossing is collapsed only when
+  // the source span feeding it turns by less than `maxTurn` degrees, regardless
+  // of pocket orientation; otherwise it is left for the dissolve.
+
+  // Look-ahead window: how many ring segments ahead to test for a crossing. The
+  // turn gate (not the window) is the safety criterion in removeBufferRingLoops;
+  // in the dip+coverage iterative path it only bounds cost (O(n * window)).
+  var BUFFER_LOOP_WINDOW = 30;
+
+  // Max source-path turn (degrees) a collapsible loop may span. Below this the
+  // path is too straight to have enclosed an uncovered region, so the crossing is
+  // a covered overshoot; above it the loop may be a real buffer hole and is left
+  // for the dissolve.
+  var BUFFER_LOOP_MAX_TURN = 150;
+
+  // Dip-tag iterative remover: a candidate collapse is allowed only if the region
+  // it drops stays covered by the rest of the outline (collapseKeepsAreaCovered).
+  // That per-collapse winding sweep is O(spanLen * ringLen), so it is skipped when
+  // the dropped loop's own area is below this threshold -- such a loop cannot
+  // create a clip larger than the threshold, so nothing "big" is missed. In ring
+  // units (m^2 for planar; web-Mercator m^2 for lat/lng, whose scale factor >= 1
+  // keeps this an upper bound on the real area, so latitude never hides a big clip).
+  var BUFFER_LOOP_CHECK_MIN_AREA = 3e4;
+
+  // The limit above is an absolute area, so it is only small relative to large
+  // buffers (3e4 m^2 is larger than a 90m buffer disk, and would let a collapse
+  // remove an entire end cap). The limit is also capped at this fraction of dist^2.
+  var BUFFER_LOOP_CLIP_AREA_FRAC = 5e-4;
+
+  // Hole-fill guard (dip+coverage path). A collapse is also refused if it would
+  // swallow a winding-0 region (a real buffer hole or an open outer-wall notch)
+  // larger than this fraction of the buffer disk (pi*dist^2, passed as fillFloor =
+  // dist^2 * this). A genuine hole is a fixed fraction of the disk (the line wound
+  // far enough to leave a region the radius can't reach), while a self-overlap fold
+  // only pinches off a sliver orders of magnitude smaller relative to the radius --
+  // so a disk-relative floor separates them with a wide margin where an absolute
+  // area threshold does not (a 10km fold sliver and a 650m real hole have similar
+  // absolute areas). Leans low (toward preserving holes): a false veto only leaves
+  // a self-overlap for the dissolve, while a false pass deletes a real hole.
+  var BUFFER_LOOP_FILL_AREA_FRAC = 5e-4;
+
+  // ring: closed ring (first point repeated as last) of [x, y] points.
+  // srcPos (optional): source-vertex position parallel to ring; NaN for points
+  //   (caps) with no single source segment.
+  // turnPrefix (optional): cumulative absolute source turn indexed by vertex.
+  // When srcPos+turnPrefix are supplied the source-turn gate is applied to every
+  // pocket; without them every self-crossing pocket within the window is
+  // collapsed (used in unit tests).
+  function removeBufferRingLoops(ring, maxGap, srcPos, turnPrefix, maxTurn) {
+    if (!ring || ring.length < 6) return ring;
+    if (maxTurn === undefined) maxTurn = BUFFER_LOOP_MAX_TURN;
+    var gated = !!(srcPos && turnPrefix);
+    var n = ring.length - 1; // distinct points (the last repeats the first)
+    // Compact retained points into `out` instead of splicing collapsed spans out
+    // of one array. A collapse drops a span by advancing `nextRingIndex`, so the
+    // ring tail is never shifted.
+    var out = [ring[0]];
+    var outPos = gated ? [srcPos[0]] : null;
+    var segmentEnd = ring[1];
+    var segmentEndPos = gated ? srcPos[1] : 0;
+    var nextRingIndex = 2; // first ring vertex after segmentEnd
+
+    while (true) {
+      var anchor = out[out.length - 1];
+      var anchorPos = gated ? outPos[outPos.length - 1] : 0;
+      var ax = anchor[0], ay = anchor[1];
+      var bx = segmentEnd[0], by = segmentEnd[1];
+      var lastScanIndex = Math.min(nextRingIndex + maxGap - 2, n - 2);
+      var crossing = null;
+      var crossingEndIndex = 0;
+
+      for (var scanIndex = nextRingIndex; scanIndex <= lastScanIndex; scanIndex++) {
+        var c = ring[scanIndex], d = ring[scanIndex + 1];
+        var hit = segHit(ax, ay, bx, by, c[0], c[1], d[0], d[1]);
+        if (!hit) continue;
+        // Collapse only covered overshoots (small source turn). A larger source
+        // turn means the span may enclose a real buffer hole, which must be left
+        // for the dissolve -- whatever the pocket's winding orientation.
+        var spanTurn = gated ? getSpanTurn(anchorPos, segmentEndPos, srcPos,
+          nextRingIndex, scanIndex + 1, turnPrefix) : null;
+        if (gated && spanTurn >= maxTurn) {
+          continue;
+        }
+        crossing = hit;
+        crossingEndIndex = scanIndex + 1;
+        break;
+      }
+
+      if (crossing) {
+        // Replace the collapsed span with the crossing. Keep the same anchor and
+        // rescan because the new segment may cross another nearby segment.
+        segmentEnd = crossing;
+        if (gated) segmentEndPos = anchorPos;
+        nextRingIndex = crossingEndIndex;
+        continue;
+      }
+
+      out.push(segmentEnd); // safe: anchor -> segmentEnd found no collapsible loop
+      if (gated) outPos.push(segmentEndPos);
+      if (nextRingIndex > n - 1) break; // no vertex left to become segmentEnd
+      segmentEnd = ring[nextRingIndex];
+      if (gated) segmentEndPos = srcPos[nextRingIndex];
+      nextRingIndex++;
+    }
+    if (out.length < 4) return ring; // collapsed away; keep original
+    out.push(out[0].concat());
+    return out;
+  }
+
+  // Signed area (x2) of the sub-loop X -> segmentEnd -> ring[lo..hi] -> X.
+  function loopAreaSign(xx, xy, segEndX, segEndY, ring, lo, hi) {
+    var s = (xx * segEndY - segEndX * xy);
+    var px = segEndX, py = segEndY;
+    for (var k = lo; k <= hi; k++) {
+      var q = ring[k];
+      s += px * q[1] - q[0] * py;
+      px = q[0]; py = q[1];
+    }
+    s += px * xy - xx * py;
+    return s; // >0 CCW, <0 CW
+  }
+  function ringSignedArea(ring) {
+    var s = 0;
+    for (var i = 0; i < ring.length - 1; i++) {
+      s += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+    }
+    return s;
+  }
+
+  // Absolute source turn spanned by a crossing candidate. The span covers the
+  // anchor position `apos`, its successor `bpos`, and ring positions srcPos[lo..hi].
+  // A pocket touching a cap (NaN position) is never treated as a covered overshoot.
+  function getSpanTurn(apos, bpos, srcPos, lo, hi, turnPrefix) {
+    if (apos !== apos || bpos !== bpos) return Infinity; // NaN cap
+    var posLo = apos < bpos ? apos : bpos;
+    var posHi = apos > bpos ? apos : bpos;
+    for (var k = lo; k <= hi; k++) {
+      var p = srcPos[k];
+      if (p !== p) return Infinity; // NaN
+      if (p < posLo) posLo = p;
+      if (p > posHi) posHi = p;
+    }
+    return turnPrefix[posHi] - turnPrefix[posLo];
+  }
+
+  // Multi-pass collapse. Iterating lets the collapse of tight inner overshoot
+  // loops shorten the spans of the loops that wrap them, so a wrapper whose span
+  // was too long (or too-large-turn, on the gated paths) on one pass can become
+  // collapsible on the next -- the multi-pass "peel simple interior loops first"
+  // idea. With dipTags supplied (clean-outline rings; the tags act as a flag,
+  // see below) each candidate is decided by the exact coverage check plus the
+  // opposite-wound hole guard; otherwise the source-turn or geometric turn gate
+  // applies (maxTurn; caps' 180-degree arcs exceed it and are never collapsed).
+  // @fillFloor (coverage path): max winding-0 area a collapse may swallow; a
+  // collapse filling a larger hole/notch is refused (see BUFFER_LOOP_FILL_AREA_FRAC).
+  // Callers pass dist^2 * BUFFER_LOOP_FILL_AREA_FRAC; defaults to the uncovered
+  // floor when omitted (unit tests without a buffer distance).
+  function removeBufferRingLoopsIterative(ring, maxGap, srcPos, turnPrefix, maxTurn, dipTags, maxPasses, fillFloor) {
+    if (!ring || ring.length < 6) return ring;
+    if (maxTurn === undefined) maxTurn = BUFFER_LOOP_MAX_TURN;
+    if (!(maxPasses >= 1)) maxPasses = 12;
+    if (!(fillFloor >= 0)) fillFloor = BUFFER_LOOP_CHECK_MIN_AREA;
+    var clipFloor = Math.min(BUFFER_LOOP_CHECK_MIN_AREA,
+      fillFloor / BUFFER_LOOP_FILL_AREA_FRAC * BUFFER_LOOP_CLIP_AREA_FRAC);
+    // dipTags acts purely as a flag here: a ring built by the clean-outline
+    // construction opts into the coverage-checked path. The per-vertex tag
+    // values are not consulted (the tag-excluded turn gate was removed in favor
+    // of the exact coverage check), so the tags are not threaded through passes.
+    var coverage = !!dipTags;
+    // Neighborhood clip budget, shared by all passes over this ring: each
+    // accepted collapse's uncovered (clipped) area accumulates in a coarse
+    // grid, and an accept that would push any touched cell past the per-collapse
+    // floor is refused instead. Individually sub-floor clips are the design's
+    // tolerance, but several of them can land in the SAME neighborhood (dense
+    // fold clusters -- routine with coarse bridge geometry, theoretically
+    // possible with overlapping same-pass collapses) and compound into a
+    // floor-scale dent; the budget bounds the damage per neighborhood to the
+    // same floor that bounds it per collapse.
+    // Cell size scales with the buffer radius (recovered from the disk-relative
+    // fillFloor) so a neighborhood is radius-scale at any latitude/units; clip
+    // attribution is O(1) per accept (center cell), so a dent straddling a cell
+    // edge is bounded by 2x the floor rather than 1x.
+    var budgetCell = Math.sqrt(fillFloor / BUFFER_LOOP_FILL_AREA_FRAC) || 1;
+    var clipBudget = coverage ? {map: new Map(), cell: budgetCell, floor: clipFloor} : null;
+    var work = ring, workPos = null;
+    for (var pass = 0; pass < maxPasses; pass++) {
+      var res = collapseRingLoopsPass(work, maxGap, workPos, turnPrefix, maxTurn,
+        coverage, fillFloor, clipBudget);
+      if (res.ring.length === work.length) return res.ring; // stable
+      work = res.ring; workPos = res.srcPos;
+    }
+    return work;
+  }
+
+  // One greedy forward-collapse pass (mirrors removeBufferRingLoops' compaction).
+  // The span gate is, in order of preference:
+  //   - the reliable source-path turn (getSpanTurn) when srcPos+turnPrefix given;
+  //   - else the exact coverage check when `coverage` is set (clean-outline rings);
+  //   - else the ring's cumulative turn with a geometric cusp threshold.
+  // Returns {ring, srcPos} so the caller can iterate.
+  function collapseRingLoopsPass(ring, maxGap, srcPos, turnPrefix, maxTurn, coverage, fillFloor, clipBudget) {
+    var gated = !!(srcPos && turnPrefix);
+    var n = ring.length - 1;
+    // The coverage path defers entirely to the exact coverage check, so it needs
+    // neither a turn gate nor a cumulative-turn prefix; the other two paths
+    // (source-turn, geometric) have no coverage check and keep the turn gate.
+    var ringTurn = (!gated && !coverage) ? ringAbsTurnPrefix(ring) : null;
+    // The y-band edge index and the parent orientation are built lazily, on the
+    // first candidate that survives to the coverage check: most rings (and most
+    // passes) never get that far, and both are O(ring length) to compute.
+    var covIndex = null;
+    var parentCCW = false, parentKnown = false;
+    var out = [ring[0]];
+    var outPos = gated ? [srcPos[0]] : null;
+    var segmentEnd = ring[1];
+    var segmentEndPos = gated ? srcPos[1] : 0;
+    var nextRingIndex = 2;
+    while (true) {
+      var anchor = out[out.length - 1];
+      var anchorPos = gated ? outPos[outPos.length - 1] : 0;
+      var ax = anchor[0], ay = anchor[1], bx = segmentEnd[0], by = segmentEnd[1];
+      var lastScanIndex = Math.min(nextRingIndex + maxGap - 2, n - 2);
+      var crossing = null, crossingEndIndex = 0;
+      for (var s = nextRingIndex; s <= lastScanIndex; s++) {
+        var c = ring[s], d = ring[s + 1];
+        var hit = segHit(ax, ay, bx, by, c[0], c[1], d[0], d[1]);
+        if (!hit) continue;
+        if (coverage) {
+          // Opposite-wound hole protection. The coverage check only guards against
+          // UNCOVERING area, so it cannot catch a collapse that FILLS a real
+          // winding-0 hole (filling adds coverage), and its area pre-filter treats
+          // any sub-floor loop as safe to drop. A dropped sub-loop wound OPPOSITE
+          // to the parent ring bounds such a hole, so refuse the collapse outright
+          // -- this keeps real holes (annulus interiors, self-crossing-line
+          // pockets) the coverage check alone misses, at the cost of only an
+          // O(span) signed-area test on the crossings the collapse actually
+          // evaluates. A same-wound overshoot fold that happens to WRAP a hole is
+          // caught instead by the fill guard in the coverage check.
+          if (!parentKnown) {
+            parentCCW = ringSignedArea(ring) >= 0;
+            parentKnown = true;
+          }
+          if ((loopAreaSign(hit[0], hit[1], bx, by, ring, nextRingIndex, s) >= 0) !== parentCCW) {
+            continue;
+          }
+          // No turn gate on the coverage path: the exact coverage check is the
+          // arbiter. It measures how much of the dropped region would become
+          // uncovered and refuses collapses that would clip a significant lobe
+          // (see docs/development/buffer-line-notes.md), catching real lobes and
+          // end caps that a cheap turn/area/winding signal cannot separate from
+          // safe folds. The turn gate was both leaving valid interior loops
+          // uncollapsed (tight hairpins whose source turn exceeds the cap) and
+          // slowing the pipeline by deferring their removal to the dissolve.
+          if (!covIndex) covIndex = buildEdgeYIndex(ring, n);
+          if (!collapseKeepsAreaCovered(ring, n, hit, segmentEnd, nextRingIndex, s, covIndex, fillFloor, clipBudget)) {
+            continue; // dropping this loop would uncover or fill real area -- leave it
+          }
+        } else {
+          // Source-turn / geometric paths: no coverage check, so gate on cumulative
+          // turn (caps and large real bends exceed maxTurn and are never collapsed).
+          var spanTurn = gated ?
+            getSpanTurn(anchorPos, segmentEndPos, srcPos, nextRingIndex, s + 1, turnPrefix) :
+            (ringTurn[s] - ringTurn[nextRingIndex - 1]);
+          if (spanTurn >= maxTurn) continue;
+        }
+        crossing = hit;
+        crossingEndIndex = s + 1;
+        break;
+      }
+      if (crossing) {
+        segmentEnd = crossing;
+        if (gated) segmentEndPos = anchorPos;
+        nextRingIndex = crossingEndIndex;
+        continue;
+      }
+      out.push(segmentEnd);
+      if (gated) outPos.push(segmentEndPos);
+      if (nextRingIndex > n - 1) break;
+      segmentEnd = ring[nextRingIndex];
+      if (gated) segmentEndPos = srcPos[nextRingIndex];
+      nextRingIndex++;
+    }
+    if (out.length < 4) return {ring: ring, srcPos: srcPos}; // collapsed away; keep original
+    out.push(out[0].concat());
+    if (gated) outPos.push(outPos[0]);
+    return {ring: out, srcPos: gated ? outPos : null};
+  }
+
+  // Cumulative absolute turn (degrees) indexed by ring vertex, EXCLUDING fold
+  // cusps. prefix[k] = sum of |turn| at ring vertices 1..k-1, skipping the
+  // near-180-degree cusps where the offset doubles back on itself (an artifact of
+  // the self-crossing offset, with no corresponding source bend). A normal offset
+  // join's turn equals its source bend angle, so the remaining sum reconstructs
+  // the source stretch's cumulative turn -- the loop-removal signal -- without
+  // source provenance. Only the provenance-free geometric path uses this (the
+  // clean-outline rings use the exact coverage check instead); the purely
+  // geometric cusp threshold can over-collapse real sharp bends (e.g. a fjord
+  // mouth), which is one reason the coverage check replaced it as the default.
+  var CUSP_TURN = 135;
+  function ringAbsTurnPrefix(ring) {
+    var n = ring.length - 1;
+    var prefix = new Float64Array(n + 1);
+    var RAD = 180 / Math.PI;
+    for (var k = 1; k < n; k++) {
+      var a = ring[k - 1], b = ring[k], c = ring[k + 1];
+      var e1x = b[0] - a[0], e1y = b[1] - a[1];
+      var e2x = c[0] - b[0], e2y = c[1] - b[1];
+      var cross = e1x * e2y - e1y * e2x;
+      var dot = e1x * e2x + e1y * e2y;
+      var ang = Math.abs(Math.atan2(cross, dot)) * RAD;
+      prefix[k] = prefix[k - 1] + (ang > CUSP_TURN ? 0 : ang);
+    }
+    prefix[n] = prefix[n - 1];
+    return prefix;
+  }
+
+  // Fast strict-interior segment crossing; returns [x, y] or null. Buffer join
+  // vertices are approximation geometry, so the float test is adequate here (a
+  // robust BigInt confirmation was measured to change nothing, since any residual
+  // imprecision is resolved by the dissolve downstream).
+  function segHit(ax, ay, bx, by, cx, cy, dx, dy) {
+    if (ax < cx && ax < dx && bx < cx && bx < dx ||
+        ax > cx && ax > dx && bx > cx && bx > dx ||
+        ay < cy && ay < dy && by < cy && by < dy ||
+        ay > cy && ay > dy && by > cy && by > dy) return null;
+    var abx = bx - ax, aby = by - ay, cdx = dx - cx, cdy = dy - cy;
+    var den = abx * cdy - aby * cdx;
+    if (den === 0) return null;
+    var acx = cx - ax, acy = cy - ay;
+    var t = (acx * cdy - acy * cdx) / den;
+    var u = (acx * aby - acy * abx) / den;
+    if (t <= 1e-9 || t >= 1 - 1e-9 || u <= 1e-9 || u >= 1 - 1e-9) return null;
+    return [ax + t * abx, ay + t * aby];
+  }
+
+  // Exact per-collapse coverage test. A collapse drops the loop
+  // L = [X, b, ring[nextRingIndex..s], X] and replaces anchor->b..c->d with
+  // anchor->X->d; it is area-neutral iff the dropped region stays covered by the
+  // rest of the outline. The dropped span is mostly reversed-arc "dip" folds
+  // (double-covered self-overlap, safe to drop), but it may also swallow a genuine
+  // offset lobe (single-covered real boundary). We measure exactly how much of the
+  // dropped region would become UNCOVERED and refuse the collapse when that exceeds
+  // a "big clip" threshold; small residual clips are left for the dissolve.
+  //
+  // Coverage is decided by winding against the stable pass-input ring (not the
+  // mid-pass output), so it is independent of collapse order: a point in the loop
+  // is still covered afterward iff windingFullRing(point) - windingLoop(point) != 0.
+  // For a two-sided line outline the main body always covers the buffer interior,
+  // so a fold has |winding| >= 2 (body + fold) and survives losing one layer, while
+  // real boundary has |winding| == 1 and drops to 0. The uncovered area is
+  // integrated with a horizontal scanline (below) rather than point-sampled, so an
+  // interior uncovered pocket cannot be missed.
+  //
+  // An area pre-filter keeps this off the hot path: a loop whose own area is below
+  // the threshold cannot produce a clip above it, so only large loops are swept.
+  // The threshold is in ring units; under web Mercator the scale factor is >= 1
+  // everywhere, so it is an upper bound on the real m^2 area and no genuinely large
+  // clip is skipped regardless of latitude.
+  function collapseKeepsAreaCovered(ring, n, X, b, nextRingIndex, s, index, fillFloor, clipBudget) {
+    // Area pre-filter keeps the scanline off the hot path: a loop can neither clip
+    // nor fill more than its own (absolute winding) area, so it is safe to skip
+    // whenever the loop is below BOTH thresholds; collapseUncoveredArea guards the
+    // self-crossing case where the net shoelace under-reports that area. (Filling
+    // a winding-0 region never reaches the uncovered floor, so the fill floor must
+    // join the skip test -- otherwise small folds that could fill a small hole
+    // would be skipped, or every collapse would be scanned.)
+    var clipFloor = clipBudget.floor;
+    var floor = Math.min(fillFloor, clipFloor);
+    var u = collapseUncoveredArea(ring, n, X, b, nextRingIndex, s, index, floor);
+    if (u < 0) return true; // loop below both floors -- too small to clip or fill
+    // Reject if the collapse would clip a real lobe (uncovered) OR swallow a real
+    // hole/notch (filled). The uncovered floor is an absolute "big clip" bound; the
+    // fill floor scales with the buffer disk (dist^2) because a real hole's area is
+    // a fixed fraction of the disk while a fold sliver is orders of magnitude
+    // smaller relative to the radius (see BUFFER_LOOP_FILL_AREA_FRAC).
+    if (!(u < clipFloor && _lastFillArea < fillFloor)) return false;
+    // Neighborhood budget (see removeBufferRingLoopsIterative): a sub-floor clip
+    // is only accepted while its neighborhood's accumulated clips stay under the
+    // floor. Zero-clip collapses (the common case) skip this entirely.
+    if (u > 0) {
+      // Key on the clipped region's own centroid (accumulated by the sweep):
+      // overlapping clips from different collapses then share a cell even when
+      // their loops' bboxes differ by kilometers. Two dents straddling a cell
+      // edge can still each spend a budget, so the worst-case neighborhood dent
+      // is 2x the per-collapse floor.
+      var cell = clipBudget.cell;
+      var key = Math.floor(_lastClipX / cell) + ':' + Math.floor(_lastClipY / cell);
+      var spent = clipBudget.map.get(key) || 0;
+      if (spent + u >= clipFloor) return false;
+      clipBudget.map.set(key, spent + u);
+    }
+    index.removed.push(copyLastLoop());
+    return true;
+  }
+
+  // Remember the most recently measured loop
+  function copyLastLoop() {
+    var o = _lastLoop, scr = _covScratch;
+    return {
+      x0: scr.lx0.slice(0, o.count), y0: scr.ly0.slice(0, o.count),
+      x1: scr.lx1.slice(0, o.count), y1: scr.ly1.slice(0, o.count),
+      minx: o.minx, maxx: o.maxx, miny: o.miny, maxy: o.maxy
+    };
+  }
+
+  // Returns the area of the dropped region a collapse would leave uncovered, or -1
+  // when the loop is provably too small to matter (scanline skipped). See
+  // collapseKeepsAreaCovered for the winding rationale.
+  //
+  // The skip must not trust the net shoelace area alone: a SELF-CROSSING span
+  // (figure-eight) has lobes of opposite winding whose signed areas cancel, so a
+  // near-zero net can hide winding regions far above the floor. |net| bounds the
+  // regions only for a simple loop; the bbox bounds them always. So the scanline
+  // is skipped when the bbox is under the floor, or when the net is under the
+  // floor AND the loop has no self-crossing (O(span^2) pairwise test, span <=
+  // maxGap+2 edges -- run only in the suspicious small-net/large-bbox band).
+  function collapseUncoveredArea(ring, n, X, b, nextRingIndex, s, index, floor) {
+    var i, loopLen = s - nextRingIndex + 3; // X, b, ring[next..s]
+    // Loop area (shoelace over X, b, ring[next..s]) and bounding box.
+    var area2 = 0, px = X[0], py = X[1];
+    var minx = X[0], maxx = X[0], miny = X[1], maxy = X[1];
+    var qx = b[0], qy = b[1];
+    if (qx < minx) minx = qx; else if (qx > maxx) maxx = qx;
+    if (qy < miny) miny = qy; else if (qy > maxy) maxy = qy;
+    area2 += px * qy - qx * py; px = qx; py = qy;
+    for (i = nextRingIndex; i <= s; i++) {
+      qx = ring[i][0]; qy = ring[i][1];
+      area2 += px * qy - qx * py; px = qx; py = qy;
+      if (qx < minx) minx = qx; else if (qx > maxx) maxx = qx;
+      if (qy < miny) miny = qy; else if (qy > maxy) maxy = qy;
+    }
+    area2 += px * X[1] - X[0] * py;
+    var smallNet = Math.abs(area2) / 2 < floor;
+    if (smallNet && (maxx - minx) * (maxy - miny) < floor) return -1;
+    var scr = coverageScratch(n + loopLen);
+    var lx0 = scr.lx0, ly0 = scr.ly0, lx1 = scr.lx1, ly1 = scr.ly1;
+    // Loop edges (X->b, b->ring[next..s], ring[s]->X), built before the band
+    // collection so the self-cross test can run first.
+    var lc = 0;
+    lx0[lc] = X[0]; ly0[lc] = X[1]; lx1[lc] = b[0]; ly1[lc] = b[1]; lc++;
+    lx0[lc] = b[0]; ly0[lc] = b[1]; lx1[lc] = ring[nextRingIndex][0]; ly1[lc] = ring[nextRingIndex][1]; lc++;
+    for (i = nextRingIndex; i < s; i++) {
+      lx0[lc] = ring[i][0]; ly0[lc] = ring[i][1]; lx1[lc] = ring[i + 1][0]; ly1[lc] = ring[i + 1][1]; lc++;
+    }
+    lx0[lc] = ring[s][0]; ly0[lc] = ring[s][1]; lx1[lc] = X[0]; ly1[lc] = X[1]; lc++;
+    if (smallNet && !loopEdgesCross(lx0, ly0, lx1, ly1, lc)) return -1; // simple: |net| == area
+    // Collect the ring edges whose y-range meets the loop's band (the only ones
+    // that can cross any scanline); reuse module scratch to avoid per-call garbage.
+    var band = scr.band, le = 0;
+    var gen = ++index.gen, stamp = index.stamp, start = index.start, edges = index.edges;
+    var kb, klo = index.binOf(miny), khi = index.binOf(maxy);
+    for (kb = klo; kb <= khi; kb++) {
+      for (var p = start[kb]; p < start[kb + 1]; p++) {
+        var ei = edges[p];
+        if (stamp[ei] === gen) continue;
+        stamp[ei] = gen;
+        var ay = ring[ei][1], by = ring[ei + 1][1];
+        if (ay < miny && by < miny || ay > maxy && by > maxy) continue;
+        if (ring[ei][0] > maxx && ring[ei + 1][0] > maxx) continue; // entirely right of loop
+        band[le++] = ei;
+      }
+    }
+    var u = loopUncoveredArea(ring, band, le, lx0, ly0, lx1, ly1, lc, minx, maxx, miny, maxy, scr, floor, index);
+    _lastLoop.count = lc;
+    _lastLoop.minx = minx;
+    _lastLoop.maxx = maxx;
+    _lastLoop.miny = miny;
+    _lastLoop.maxy = maxy;
+    return u;
+  }
+
+  // True if any two non-adjacent loop edges cross (strict interior). Adjacent
+  // edges share an endpoint and cannot strictly cross, so they are skipped.
+  function loopEdgesCross(lx0, ly0, lx1, ly1, lc) {
+    for (var i = 0; i < lc - 1; i++) {
+      for (var j = i + 2; j < lc; j++) {
+        if (i === 0 && j === lc - 1) continue; // adjacent via closure at X
+        if (segHit(lx0[i], ly0[i], lx1[i], ly1[i], lx0[j], ly0[j], lx1[j], ly1[j])) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // y-band index of ring edges: bins the ring's y-range so a scanline query at
+  // [miny, maxy] returns only edges reaching that band instead of scanning all n.
+  // start[k]..start[k+1] are indices into `edges` for bin k; `stamp`/`gen` dedup an
+  // edge that spans several bins during a single query.
+  function buildEdgeYIndex(ring, n) {
+    var yMin = Infinity, yMax = -Infinity, i;
+    for (i = 0; i < n; i++) { var y = ring[i][1]; if (y < yMin) yMin = y; if (y > yMax) yMax = y; }
+    var B = n < 32 ? 1 : Math.min(4096, Math.max(16, n >> 2));
+    var binH = (yMax - yMin) / B || 1;
+    var binOf = function (y) { var k = ((y - yMin) / binH) | 0; return k < 0 ? 0 : (k >= B ? B - 1 : k); };
+    var start = new Int32Array(B + 1);
+    for (i = 0; i < n; i++) {
+      var ya = ring[i][1], yb = ring[i + 1][1];
+      var lo = binOf(ya < yb ? ya : yb), hi = binOf(ya < yb ? yb : ya);
+      for (var k = lo; k <= hi; k++) start[k + 1]++;
+    }
+    for (i = 0; i < B; i++) start[i + 1] += start[i];
+    var edges = new Int32Array(start[B]);
+    var cur = start.slice(0, B);
+    for (i = 0; i < n; i++) {
+      var a2 = ring[i][1], b2 = ring[i + 1][1];
+      var lo2 = binOf(a2 < b2 ? a2 : b2), hi2 = binOf(a2 < b2 ? b2 : a2);
+      for (var k2 = lo2; k2 <= hi2; k2++) edges[cur[k2]++] = i;
+    }
+    return { binOf: binOf, start: start, edges: edges, stamp: new Int32Array(n), gen: 0,
+      // sign of the winding number of the area covered by the ring
+      coverSign: ringSignedArea(ring) > 0 ? -1 : 1,
+      // loops that have already been removed from the ring in the current pass
+      removed: [] };
+  }
+
+  var _covScratch = null;
+  var _lastLoop = {count: 0, minx: 0, maxx: 0, miny: 0, maxy: 0};
+  function coverageScratch(cap) {
+    if (!_covScratch || _covScratch.cap < cap) {
+      _covScratch = {
+        cap: cap,
+        lx0: new Float64Array(cap), ly0: new Float64Array(cap),
+        lx1: new Float64Array(cap), ly1: new Float64Array(cap),
+        band: new Int32Array(cap),
+        xs: new Float64Array(cap), df: new Int8Array(cap),
+        dl: new Int8Array(cap), order: new Int32Array(cap)
+      };
+    }
+    return _covScratch;
+  }
+
+  // Sweep the removed loop L and measure two area quantities the collapse would
+  // change, both integrated with horizontal scanlines across L's bounding box (at
+  // each scanline the winding of the full ring and of the loop are step functions
+  // of x, reconstructed from the sorted edge crossings). For a point inside L
+  // (windingLoop != 0), the winding after the collapse is windingFull - windingLoop:
+  // (The dissolve only keeps areas where the winding number has the same sign as the
+  // ring as a whole, so areas with a winding number of the opposite sign are
+  // uncovered.)
+  //   - UNCOVERED: was covered and would become uncovered. This is the "big clip" a
+  //     collapse of a real single-covered lobe would make.
+  //   - FILLED: was a hole/exterior and would become covered. This is a real buffer hole (or an open outer-wall notch) the
+  //     collapse would swallow -- undetectable by the uncovered measure alone,
+  //     since filling adds coverage rather than removing it.
+  // Returns the uncovered area and writes the filled area to _lastFillArea.
+  // `band` lists the indices of ring edges that can reach the loop's y-band.
+  var _lastFillArea = 0;
+  var _lastClipX = 0, _lastClipY = 0;
+  function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, miny, maxy, scr, floor, index) {
+    var coverSign = index.coverSign;
+    var h = maxy - miny;
+    _lastFillArea = 0;
+    if (h <= 0 || maxx <= minx) return 0;
+    // Known limitation: rows are uniform with a hard cap, so dy scales with the
+    // loop's bbox height and a region thinner than dy in y can fall between row
+    // midpoints unmeasured (only reachable via a loop whose bbox is much taller
+    // than the region -- not observed outside synthetic data). A designed fix
+    // (vertex-guided rows) was implemented, measured at 4-8% of buffer build
+    // time, and reverted; see "Scanline row starvation" in
+    // docs/development/buffer-line-notes.md to re-add it if it is ever needed.
+    var target = Math.sqrt(floor) / 4;
+    var rows = Math.round(h / (target > 0 ? target : h));
+    if (rows < 8) rows = 8; else if (rows > MAX_COVERAGE_ROWS) rows = MAX_COVERAGE_ROWS;
+    var dy = h / rows;
+    var xs = scr.xs, df = scr.df, dl = scr.dl, order = scr.order;
+    var total = 0, fill = 0, momX = 0, momY = 0, r, i, before, after;
+    // Find the edges that cross each scanline (visiting each edge once is much
+    // faster than testing every edge against every scanline).
+    var rc = _rowCrossings;
+    rc.count = 0;
+    for (r = 0; r < rows; r++) {
+      rc.first[r] = -1;
+      rc.baseFull[r] = rc.baseLoop[r] = 0;
+    }
+    for (i = 0; i < be; i++) {
+      var e = band[i], p1 = ring[e], p2 = ring[e + 1];
+      addRowCrossings(rc, p1[0], p1[1], p2[0], p2[1], false, minx, maxx, miny, dy, rows);
+    }
+    for (i = 0; i < le; i++) {
+      addRowCrossings(rc, lx0[i], ly0[i], lx1[i], ly1[i], true, minx, maxx, miny, dy, rows);
+    }
+    // Subtract loops that have already been removed. (Two loops can cover the same
+    // area, e.g. where a path doubles back on itself. One of them has to be kept.)
+    for (i = 0; i < index.removed.length; i++) {
+      var o2 = index.removed[i];
+      if (o2.minx >= maxx || o2.maxx <= minx || o2.miny >= maxy || o2.maxy <= miny) continue;
+      for (var j = 0, n2 = o2.x0.length; j < n2; j++) {
+        var y0 = o2.y0[j], y1 = o2.y1[j];
+        if (y0 < miny && y1 < miny || y0 > maxy && y1 > maxy ||
+            o2.x0[j] >= maxx && o2.x1[j] >= maxx) continue;
+        addRowCrossings(rc, o2.x1[j], y1, o2.x0[j], y0, false, minx, maxx, miny, dy, rows);
+      }
+    }
+    for (r = 0; r < rows; r++) {
+      var y = miny + (r + 0.5) * dy;
+      // Winding just left of the loop's x-range (base), plus the crossings that
+      // fall inside [minx, maxx] (only these need sorting). Crossings right of the
+      // loop are irrelevant to intervals within the range and are dropped.
+      var baseWf = rc.baseFull[r], baseWl = rc.baseLoop[r], m = 0;
+      for (i = rc.first[r]; i != -1; i = rc.next[i]) {
+        xs[m] = rc.xs[i]; df[m] = rc.df[i]; dl[m] = rc.dl[i]; order[m] = m; m++;
+      }
+      sortByX(order, xs, m);
+      var wf = baseWf, wl = baseWl, prevx = minx;
+      for (i = 0; i < m; i++) {
+        var o = order[i], xk = xs[o];
+        if (wl !== 0 && xk > prevx) {
+          before = wf * coverSign > 0;
+          after = (wf - wl) * coverSign > 0;
+          if (before && !after) {
+            total += xk - prevx;
+            momX += (xk + prevx) / 2 * (xk - prevx); momY += y * (xk - prevx);
+          }
+          else if (after && !before) fill += xk - prevx;
+        }
+        wf += df[o]; wl += dl[o]; prevx = xk;
+      }
+      if (wl !== 0 && maxx > prevx) {
+        before = wf * coverSign > 0;
+        after = (wf - wl) * coverSign > 0;
+        if (before && !after) {
+          total += maxx - prevx;
+          momX += (maxx + prevx) / 2 * (maxx - prevx); momY += y * (maxx - prevx);
+        }
+        else if (after && !before) fill += maxx - prevx;
+      }
+    }
+    _lastFillArea = fill * dy;
+    if (total > 0) { _lastClipX = momX / total; _lastClipY = momY / total; }
+    return total * dy;
+  }
+
+  // Reusable storage for the scanline crossings of one loop: a linked list of
+  // crossings for each row (in the order that they were added).
+  var MAX_COVERAGE_ROWS = 40;
+  var _rowCrossings = {
+    count: 0,
+    first: new Int32Array(MAX_COVERAGE_ROWS),
+    last: new Int32Array(MAX_COVERAGE_ROWS),
+    baseFull: new Int32Array(MAX_COVERAGE_ROWS), // winding number at the left edge
+    baseLoop: new Int32Array(MAX_COVERAGE_ROWS),
+    xs: [], df: [], dl: [], next: []
+  };
+
+  function addRowCrossings(rc, x1, y1, x2, y2, isLoop, minx, maxx, miny, dy, rows) {
+    var up = y2 > y1;
+    // Pad the range of rows by one, to allow for rounding; the exact test is below
+    var r0 = Math.floor(((up ? y1 : y2) - miny) / dy - 0.5) - 1;
+    var r1 = Math.ceil(((up ? y2 : y1) - miny) / dy - 0.5) + 1;
+    if (r0 < 0) r0 = 0;
+    if (r1 > rows - 1) r1 = rows - 1;
+    for (var r = r0; r <= r1; r++) {
+      var y = miny + (r + 0.5) * dy;
+      if ((y1 <= y) === (y2 <= y)) continue;
+      var x = x1 + (y - y1) / (y2 - y1) * (x2 - x1);
+      var sign = up ? 1 : -1;
+      if (x <= minx) {
+        if (isLoop) rc.baseLoop[r] += sign;
+        else rc.baseFull[r] += sign;
+      } else if (x < maxx) {
+        var id = rc.count++;
+        rc.xs[id] = x;
+        rc.df[id] = isLoop ? 0 : sign;
+        rc.dl[id] = isLoop ? sign : 0;
+        rc.next[id] = -1;
+        if (rc.first[r] == -1) rc.first[r] = id;
+        else rc.next[rc.last[r]] = id;
+        rc.last[r] = id;
+      }
+    }
+  }
+
+  // Insertion sort of index array `order[0..m)` by xs[order[k]] ascending. m is
+  // small per scanline (edges straddling the row), so this beats a comparator sort.
+  function sortByX(order, xs, m) {
+    for (var i = 1; i < m; i++) {
+      var oi = order[i], xi = xs[oi], j = i - 1;
+      while (j >= 0 && xs[order[j]] > xi) { order[j + 1] = order[j]; j--; }
+      order[j + 1] = oi;
+    }
+  }
+
+  var DouglasPeucker = {};
+
+  DouglasPeucker.metricSq3D = geom.pointSegDistSq3D;
+  DouglasPeucker.metricSq = geom.pointSegDistSq;
+
+  // @dest array to contain point removal thresholds
+  // @xx, @yy arrays of x, y coords of a path
+  // @zz (optional) array of z coords for spherical simplification
+  //
+  DouglasPeucker.calcArcData = function(dest, xx, yy, zz) {
+    var len = dest.length,
+        useZ = !!zz;
+
+    dest[0] = dest[len-1] = Infinity;
+    if (len > 2) {
+      procSegment(0, len-1, 1, Number.MAX_VALUE);
+    }
+
+    function procSegment(startIdx, endIdx, depth, distSqPrev) {
+      // get endpoint coords
+      var ax = xx[startIdx],
+          ay = yy[startIdx],
+          cx = xx[endIdx],
+          cy = yy[endIdx],
+          az, cz;
+      if (useZ) {
+        az = zz[startIdx];
+        cz = zz[endIdx];
+      }
+
+      var maxDistSq = 0,
+          maxIdx = 0,
+          distSqLeft = 0,
+          distSqRight = 0,
+          distSq;
+
+      for (var i=startIdx+1; i<endIdx; i++) {
+        if (useZ) {
+          distSq = DouglasPeucker.metricSq3D(xx[i], yy[i], zz[i], ax, ay, az, cx, cy, cz);
+        } else {
+          distSq = DouglasPeucker.metricSq(xx[i], yy[i], ax, ay, cx, cy);
+        }
+
+        if (distSq >= maxDistSq) {
+          maxDistSq = distSq;
+          maxIdx = i;
+        }
+      }
+
+      // Case -- threshold of parent segment is less than threshold of curr segment
+      // Curr max point is assigned parent's threshold, so parent is not removed
+      // before child as simplification is increased.
+      //
+      if (distSqPrev < maxDistSq) {
+        maxDistSq = distSqPrev;
+      }
+
+      if (maxIdx - startIdx > 1) {
+        distSqLeft = procSegment(startIdx, maxIdx, depth+1, maxDistSq);
+      }
+      if (endIdx - maxIdx > 1) {
+        distSqRight = procSegment(maxIdx, endIdx, depth+1, maxDistSq);
+      }
+
+      // Case -- max point of curr segment is highest-threshold point of an island polygon
+      // Give point the same threshold as the next-highest point, to prevent
+      // a 3-vertex degenerate ring.
+      if (depth == 1 && ax == cx && ay == cy) {
+        maxDistSq = Math.max(distSqLeft, distSqRight);
+      }
+
+      dest[maxIdx] =  Math.sqrt(maxDistSq);
+      return maxDistSq;
+    }
+  };
 
   var R = WGS84.SEMIMAJOR_AXIS;
   var D2R = Math.PI / 180;
@@ -77833,6 +78672,12 @@ ${css.join('\n')}
       var verts = pathSideVerts;
       if (simplifyIntervalFn) {
         verts = presimplifyPathVerts(verts, simplifyIntervalFn(dist));
+        if (opts.outline && verts != pathSideVerts && !pathIsOpen(verts) &&
+            getTurningNumber(verts) != getTurningNumber(pathSideVerts)) {
+          // Simplification has made the ring cross itself (e.g. at a thin spike or
+          // a narrow neck), so part of it would be offset to the wrong side.
+          verts = pathSideVerts;
+        }
       }
       // A closed two-sided line ring too narrow to enclose a hole has the same
       // buffer as its filled interior, so grow it outward like a polygon ring.
@@ -78592,6 +79437,28 @@ ${css.join('\n')}
 
     // Open a closed ring at its first vertex: nudge the corner into two points
     // straddling it along the incoming and outgoing edges (sub-tolerance gap).
+    // Get the number of full turns made by a closed ring: 1 or -1 for a simple ring.
+    // (Counts the times that the direction of the path rotates past the x axis)
+    // Returns NaN if the ring doubles back on itself.
+    function getTurningNumber(verts) {
+      var n = verts.length - 1;
+      var dx = verts[n][0] - verts[n - 1][0];
+      var dy = verts[n][1] - verts[n - 1][1];
+      var turns = 0, dx2, dy2, cross;
+      for (var i = 1; i <= n; i++) {
+        dx2 = verts[i][0] - verts[i - 1][0];
+        dy2 = verts[i][1] - verts[i - 1][1];
+        if (dx2 === 0 && dy2 === 0) continue;
+        cross = dx * dy2 - dy * dx2;
+        if (cross === 0 && dx * dx2 + dy * dy2 < 0) return NaN;
+        if (dy < 0 && dy2 >= 0 && cross > 0) turns++;
+        if (dy >= 0 && dy2 < 0 && cross < 0) turns--;
+        dx = dx2;
+        dy = dy2;
+      }
+      return turns;
+    }
+
     function openClosedRingWithMicroGap(verts) {
       var gap = 1e-6;
       var n = verts.length;
@@ -78622,7 +79489,9 @@ ${css.join('\n')}
       if (delta > 180) {
         delta -= 360;
       }
-      if (delta < -180) {
+      // A path that doubles back on itself is treated as a convex bend, so the tip
+      // gets a round join (the angle can be off by a rounding error)
+      if (delta < -180 + 1e-9) {
         delta += 360;
       }
       return delta;
@@ -79136,7 +80005,9 @@ ${css.join('\n')}
       var result = makePolylineBufferPerFeature(lyr, dataset,
         Object.assign({}, opts, {winding_fill: true, remove_lobes: false,
           no_loop_removal: true}));
-      if (spherical) splitAntimeridianBufferDataset(result);
+      if (spherical && splitAntimeridianBufferDataset(result)) {
+        dissolveBufferDataset2(result, {winding_fill: true});
+      }
       timeEnd$1('buffer');
       return result;
     }
@@ -79151,8 +80022,8 @@ ${css.join('\n')}
     } else {
       dataset2 = makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical);
     }
-    if (spherical) {
-      splitAntimeridianBufferDataset(dataset2);
+    if (spherical && splitAntimeridianBufferDataset(dataset2) && !debug) {
+      dissolveBufferDataset2(dataset2, {winding_fill: true});
     }
     timeEnd$1('buffer');
     return dataset2;
@@ -79612,11 +80483,13 @@ ${css.join('\n')}
   function holeIsBufferArtifact(points, sourceSegments, distance, intervalPct, sagPct, spherical) {
     var keepTol = 1 - intervalPct - 0.001; // interior at/above this = real hole
     var boundaryTol = 1 - intervalPct - sagPct - 0.001;
+    var projDist = getLocalBufferDistance(points[0], distance, spherical);
     var probes = getHoleInteriorProbes(points);
     var i, p, dNorm;
-    for (i = 0; i < probes.length; i++) {
-      dNorm = getNormalizedSourceDistance(probes[i], sourceSegments, distance, spherical);
-      if (dNorm >= keepTol) return false; // evidence of a real hole
+    if (probes.concat(getHoleEdgeProbes(points, projDist)).some(function(p) {
+      return getNormalizedSourceDistance(p, sourceSegments, distance, spherical) >= keepTol;
+    })) {
+      return false; // evidence of a real hole
     }
     var step = Math.max(1, Math.floor(points.length / 200));
     var minNorm = Infinity, maxNorm = -Infinity;
@@ -79651,6 +80524,8 @@ ${css.join('\n')}
   function holeIsOneSidedArtifact(points, sourceParts, distance, sideOpts, intervalPct, sagPct, spherical) {
     var probes = getHoleInteriorProbes(points);
     var i, p;
+    probes = probes.concat(getHoleEdgeProbes(points,
+      getLocalBufferDistance(points[0], distance, spherical)));
     for (i = 0; i < probes.length; i++) {
       if (!pointIsCoveredBySource(probes[i], sourceParts, distance, sideOpts,
           intervalPct, sagPct, spherical)) {
@@ -79802,14 +80677,14 @@ ${css.join('\n')}
   // Returns up to 12 points inside the ring, made by nudging edge midpoints
   // inward by roughly half the ring's local thickness and verifying them
   // with a point-in-ring test.
-  function getHoleInteriorProbes(points) {
-    var area = getRingArea$1(points);
-    var perim = getRingPerimeter(points);
-    var nudge = perim > 0 ? area / perim : 0;
+  // @maxNudge: (optional) limit on how far to nudge
+  function getHoleInteriorProbes(points, maxNudge) {
+    var nudge = getHoleProbeNudge(points);
     var probes = [];
     var step = Math.max(1, Math.floor((points.length - 1) / 12));
     var i, a, b, mx, my, ex, ey, len, px, py;
     if (!(nudge > 0)) return probes;
+    if (maxNudge < nudge) nudge = maxNudge;
     for (i = 0; i < points.length - 1 && probes.length < 12; i += step) {
       a = points[i];
       b = points[i + 1];
@@ -79831,6 +80706,25 @@ ${css.join('\n')}
       }
     }
     return probes;
+  }
+
+  function getHoleProbeNudge(points) {
+    var perim = getRingPerimeter(points);
+    return perim > 0 ? getRingArea$1(points) / perim : 0;
+  }
+
+  // Fractions of the buffer distance
+  var HOLE_EDGE_PROBE_DEPTHS = [0.15, 0.03];
+
+  // Probes close to the edge of a hole. A hole can contain other parts of the same
+  // buffer (e.g. the buffer of an island in a lake), and if one of these fills most
+  // of the hole, then all of the ordinary interior probes can land on it.
+  function getHoleEdgeProbes(points, projDist) {
+    var nudge = getHoleProbeNudge(points);
+    return HOLE_EDGE_PROBE_DEPTHS.reduce(function(memo, k) {
+      return k * projDist < nudge ?
+        memo.concat(getHoleInteriorProbes(points, k * projDist)) : memo;
+    }, []);
   }
 
   function getNormalizedSourceDistance(p, sourceSegments, distance, spherical) {
@@ -79882,15 +80776,37 @@ ${css.join('\n')}
     var segments = [];
     (shape || []).forEach(function(part) {
       var prev = null;
-      var p;
+      var offs = 0; // for keeping x coordinates continuous across the antimeridian
+      var start = segments.length;
+      var crosses = false;
+      var x, prevX, p;
       iter.init(part);
       while (iter.hasNext()) {
-        p = projectBufferPoint(iter.x, iter.y, spherical);
+        x = iter.x;
+        if (spherical && prev && Math.abs(x - prevX) > 180) {
+          offs += x > prevX ? -360 : 360;
+          crosses = true;
+        }
+        p = projectBufferPoint(x + offs, iter.y, spherical);
         if (prev) segments.push([prev, p]);
         prev = p;
+        prevX = x;
+      }
+      if (crosses) {
+        // the buffer may be on either side of the map
+        addShiftedSegments(segments, start, projectBufferPoint(360, 0, spherical)[0]);
       }
     });
     return indexSourceSegments(segments);
+  }
+
+  function addShiftedSegments(segments, start, dx) {
+    var end = segments.length;
+    [-dx, dx].forEach(function(offs) {
+      for (var i = start; i < end; i++) {
+        segments.push(segments[i].map(function(p) { return [p[0] + offs, p[1]]; }));
+      }
+    });
   }
 
   // Consecutive source segments are spatially coherent (they trace a path), so
@@ -80073,16 +80989,23 @@ ${css.join('\n')}
     };
   }
 
+  // Convert buffer geometry that extends past the antimeridian to the standard
+  // longitude range.
+  // Returns true if any polygons may have been divided. The parts of a divided
+  // polygon can overlap other parts of the same shape.
   function splitAntimeridianBufferDataset(dataset) {
     var lyr = dataset.layers[0];
     var bounds;
-    if (!lyr || lyr.geometry_type != 'polygon' || !dataset.arcs) return;
+    if (!lyr || lyr.geometry_type != 'polygon' || !dataset.arcs) return false;
     bounds = getLayerBounds(lyr, dataset.arcs);
-    if (bounds.xmin >= -180 && bounds.xmax <= 180) return;
+    if (bounds.xmin >= -180 && bounds.xmax <= 180) return false;
     var editor = new DatasetEditor(dataset);
     dataset.layers.forEach(function(lyr2) {
       if (lyr2.geometry_type == 'polygon') {
-        editor.editLayer(lyr2, splitAntimeridianRing);
+        lyr2.shapes = lyr2.shapes.map(function(shape) {
+          return groupCrossingRings(shape, dataset.arcs);
+        });
+        editor.editLayer(lyr2, getAntimeridianRingSplitter());
       } else if (lyr2.geometry_type == 'point') {
         editor.editLayer(lyr2, wrapPointCoords);
       } else {
@@ -80090,11 +81013,43 @@ ${css.join('\n')}
       }
     });
     editor.done();
+    return true;
   }
 
-  function splitAntimeridianRing(ring) {
-    ring = wrapRingLongitudes(ring);
-    return countCrosses(ring) > 0 ? removePolygonCrosses([ring]) : [ring];
+  // Sort the rings of a shape so that holes come after the ring that contains them
+  function groupCrossingRings(shape, arcs) {
+    if (!shape || shape.length < 2) return shape;
+    return groupPolygonRings(exportPathData(shape, arcs, 'polygon').pathData, arcs)
+      .reduce(function(memo, group) {
+        group.forEach(function(path) { memo.push(path.ids); });
+        return memo;
+      }, []);
+  }
+
+  // Returns a DatasetEditor callback.
+  // A ring and its holes have to be divided together: a hole that crosses the
+  // antimeridian doesn't make sense as a separate polygon.
+  function getAntimeridianRingSplitter() {
+    var group = [];
+    return function(ring, i, shape) {
+      var isHole = getPlanarPathArea2(ring) < 0;
+      var retn = [];
+      if (i === 0) group = [];
+      if (group.length > 0 && !isHole) {
+        retn = splitRingGroup(group);
+        group = [];
+      }
+      group.push(wrapRingLongitudes(ring));
+      if (i == shape.length - 1) {
+        retn = retn.concat(splitRingGroup(group));
+      }
+      return retn;
+    };
+  }
+
+  function splitRingGroup(rings) {
+    return rings.some(function(ring) { return countCrosses(ring) > 0; }) ?
+      removePolygonCrosses(rings) : rings;
   }
 
   function wrapPointCoords(p) {
@@ -81695,6 +82650,9 @@ ${css.join('\n')}
   // caller converts from meters via getCoordinateDistance), used both as the
   // densification scale and as the proximity prune (two sites can only be jointly
   // contested if they are within the sum of their features' radii).
+  // @getScale (optional): returns the scale of the coordinate space at a given y
+  // coordinate, if the scale is not constant (i.e. Mercator). Buffer distances are
+  // multiplied by the local scale.
 
   // Baseline cap used to derive the spacing floor totalLen/MAX_SITES. On small
   // inputs this floor sits well below the buffer distance and adaptive sampling
@@ -81757,7 +82715,7 @@ ${css.join('\n')}
   function buildInterFeatureMedialLines(shapes, coordDistances, arcs, opts) {
     opts = opts || {};
     profileStart('medial:collectSites');
-    var sites = collectSites(shapes, coordDistances, arcs);
+    var sites = collectSites(shapes, coordDistances, arcs, opts.getScale);
     profileEnd('medial:collectSites');
     if (!sites || sites.coords.length < 3) return null;
     if (profileEnabled()) {
@@ -81806,7 +82764,7 @@ ${css.join('\n')}
     // the remaining outer endpoints; it opts out of this blanket extension.
     if (extendDist > 0 && !opts.no_extend) {
       chains = chains.map(function(chain) {
-        return extendChainEndpoints(chain, extendDist);
+        return extendChainEndpoints(chain, extendDist, sites.grid);
       });
     }
     return {
@@ -81819,13 +82777,13 @@ ${css.join('\n')}
   // terminal segment (so the cut-line pokes out of the contested tile at each end
   // and nodes against the enclosing boundary). Zero-length terminal segments and
   // chains shorter than 2 points are left unchanged.
-  function extendChainEndpoints(chain, len) {
+  function extendChainEndpoints(chain, len, ctx) {
     if (!chain || chain.length < 2) return chain;
     var out = chain.concat();
-    var head = projectPast(out[0], out[1], len);
+    var head = projectPast(out[0], out[1], len * scaleAt(ctx, out[0][1]));
     if (head) out.unshift(head);
     var n = out.length;
-    var tail = projectPast(out[n - 1], out[n - 2], len);
+    var tail = projectPast(out[n - 1], out[n - 2], len * scaleAt(ctx, out[n - 1][1]));
     if (tail) out.push(tail);
     return out;
   }
@@ -81851,8 +82809,8 @@ ${css.join('\n')}
   // span a ribbon's concave bends: their circumcenters are wild and the medial
   // computation discards their segments, so showing them would just add spurious
   // spans. Returns null when nothing bridges two features.
-  function buildInterFeatureDelaunay(shapes, coordDistances, arcs) {
-    var sites = collectSites(shapes, coordDistances, arcs);
+  function buildInterFeatureDelaunay(shapes, coordDistances, arcs, getScale) {
+    var sites = collectSites(shapes, coordDistances, arcs, getScale);
     if (!sites || sites.coords.length < 3) return null;
     var coords = sites.coords;
     var owner = sites.owner;
@@ -81861,9 +82819,9 @@ ${css.join('\n')}
     for (var i = 0; i < triangles.length; i += 3) {
       var ia = triangles[i], ib = triangles[i + 1], ic = triangles[i + 2];
       var reach = Math.max(
-        bridgingReach(ia, ib, coords, owner, coordDistances),
-        bridgingReach(ib, ic, coords, owner, coordDistances),
-        bridgingReach(ic, ia, coords, owner, coordDistances));
+        bridgingReach(ia, ib, coords, owner, coordDistances, sites.grid),
+        bridgingReach(ib, ic, coords, owner, coordDistances, sites.grid),
+        bridgingReach(ic, ia, coords, owner, coordDistances, sites.grid));
       if (reach <= 0) continue; // no contested edge
       var a = coords[ia], b = coords[ib], c = coords[ic];
       var cc = circumcenter(a, b, c);
@@ -81885,11 +82843,12 @@ ${css.join('\n')}
   // different features and close enough for their buffers to overlap -- the same
   // test computeMedialSegments uses to decide whether an edge's bisector is a
   // contested medial edge. Returns 0 when the edge does not bridge features.
-  function bridgingReach(i, j, coords, owner, coordDistances) {
+  function bridgingReach(i, j, coords, owner, coordDistances, ctx) {
     if (owner[i] === owner[j]) return 0;
     var dx = coords[i][0] - coords[j][0];
     var dy = coords[i][1] - coords[j][1];
-    var reach = coordDistances[owner[i]] + coordDistances[owner[j]];
+    var reach = (coordDistances[owner[i]] + coordDistances[owner[j]]) *
+      scaleAt(ctx, coords[i][1]);
     return Math.sqrt(dx * dx + dy * dy) <= reach ? reach : 0;
   }
 
@@ -82010,6 +82969,7 @@ ${css.join('\n')}
   // the grid is absent.
   function clearanceAt(grid, x, y) {
     if (!grid) return Infinity;
+    grid = gridAt(grid, y);
     var seg = grid.seg;
     var cx = grid.colOf(x), cy = grid.rowOf(y), best = Infinity;
     for (var gx = cx - 1; gx <= cx + 1; gx++) {
@@ -82091,6 +83051,7 @@ ${css.join('\n')}
   }
 
   function insideAnyPolygon(ctx, p) {
+    ctx = gridAt(ctx, p[1]);
     var near = nearestSegment(ctx, p[0], p[1], -1);
     return near.id !== -1 && insideOwnerPolygon(ctx.seg, near.id, p[0], p[1]);
   }
@@ -82099,6 +83060,7 @@ ${css.join('\n')}
   // a valid centerline point or only one feature is in range.
   var footA = [0, 0], footB = [0, 0]; // scratch, not retained
   function recenteredVertex(ctx, p) {
+    ctx = gridAt(ctx, p[1]);
     var near = nearestSegment(ctx, p[0], p[1], -1);
     if (near.id === -1) return p;
     var far = nearestSegment(ctx, p[0], p[1], ctx.seg.feat[near.id]);
@@ -82243,7 +83205,7 @@ ${css.join('\n')}
   // the banks; where features are far apart the spacing relaxes to the buffer
   // distance. The local gap width is measured directly to the candidate boundary
   // segments (computeVertexGaps), driving the densification in a single pass.
-  function collectSites(shapes, coordDistances, arcs) {
+  function collectSites(shapes, coordDistances, arcs, getScale) {
     if (!arcs) return null;
     var paths = collectCandidateArcPaths(shapes, coordDistances, arcs);
     if (paths.length < 2) return null;
@@ -82273,7 +83235,8 @@ ${css.join('\n')}
     // proportionally finer than wide ones; on sparse inputs it stays 1 (fully
     // adaptive). The per-vertex gap is computed directly from the boundary geometry
     // in a single pass, then we densify once.
-    var grid = buildSegmentGrid$1(verts, coordDistances);
+    var grid = getScale ? getBandedGrid(verts, coordDistances, getScale) :
+      buildSegmentGrid$1(verts, coordDistances);
     var gaps = computeVertexGaps(grid, verts, coordDistances);
     // No contested channel anywhere: every vertex is either out of reach of every
     // other feature (open coast) or within the touching threshold of one (where the
@@ -82298,6 +83261,71 @@ ${css.join('\n')}
     return kept;
   }
 
+  // Ratio of the largest to the smallest scale within a band (see getBandedGrid)
+  var BAND_SCALE_RATIO = 1.5;
+
+  // Get a set of segment grids for a coordinate space with a variable scale. In
+  // Mercator coordinates, a buffer of a given size is much larger near the poles
+  // than at the equator. The cells of a grid are as large as the largest buffer, so
+  // with a single grid, one polygon at a high latitude would make all queries slow.
+  // Instead, there is a separate grid for each range of scales. Grids are created
+  // when they are first used.
+  function getBandedGrid(verts, coordDistances, getScale) {
+    var bands = new Map();
+    return {
+      getScale: getScale,
+      gridAt: function(y) {
+        var i = Math.floor(Math.log(getScale(y)) / Math.log(BAND_SCALE_RATIO));
+        var id = y < 0 ? -1 - i : i;
+        if (!bands.has(id)) bands.set(id, buildBandGrid(y < 0, i));
+        return bands.get(id);
+      }
+    };
+
+    function buildBandGrid(south, i) {
+      var scale = Math.pow(BAND_SCALE_RATIO, i + 1);
+      var distances = coordDistances.map(function(d) { return d * scale; });
+      // Queries use a window of 3x3 cells; segments that are farther than two buffer
+      // distances from the band are never needed.
+      var margin = 2 * distances.reduce(function(memo, d) { return Math.max(memo, d); }, 0);
+      var paths = [];
+      verts.paths.forEach(function(path) {
+        var pts = path.points;
+        var start = -1;
+        for (var j = 1; j <= pts.length; j++) {
+          var included = j < pts.length && segmentInBand(pts[j - 1][1], pts[j][1]);
+          if (included && start == -1) start = j - 1;
+          if (!included && start > -1) {
+            paths.push({owner: path.owner, forward: path.forward, points: pts.slice(start, j)});
+            start = -1;
+          }
+        }
+      });
+      return buildSegmentGrid$1({paths: paths}, distances);
+
+      function segmentInBand(y1, y2) {
+        var lo = Math.min(y1, y2) - margin;
+        var hi = Math.max(y1, y2) + margin;
+        if (south) {
+          var tmp = lo;
+          lo = -hi;
+          hi = -tmp;
+        }
+        // (the scale increases with distance from y=0)
+        return hi >= 0 && getScale(hi) >= Math.pow(BAND_SCALE_RATIO, i) &&
+          (lo <= 0 || getScale(lo) <= scale);
+      }
+    }
+  }
+
+  function gridAt(ctx, y) {
+    return ctx.gridAt ? ctx.gridAt(y) : ctx;
+  }
+
+  function scaleAt(ctx, y) {
+    return ctx && ctx.getScale ? ctx.getScale(y) : 1;
+  }
+
   // Bucket every boundary segment into a uniform grid so the nearest cross-feature
   // segment to an arbitrary point can be found by probing its 3x3 cell
   // neighborhood. The cell is at least the maximum reach (sum of the two largest
@@ -82313,12 +83341,13 @@ ${css.join('\n')}
     }
     var reach = 2 * maxDist; // upper bound on any pair's reach
     if (!(reach > 0)) return null;
-    var xmin = Infinity, ymin = Infinity, ymax = -Infinity;
+    var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
     var totalLen = 0;
     paths.forEach(function(path) {
       var pts = path.points;
       for (var i = 0; i < pts.length; i++) {
         if (pts[i][0] < xmin) xmin = pts[i][0];
+        if (pts[i][0] > xmax) xmax = pts[i][0];
         if (pts[i][1] < ymin) ymin = pts[i][1];
         if (pts[i][1] > ymax) ymax = pts[i][1];
         if (i > 0) {
@@ -82337,8 +83366,17 @@ ${css.join('\n')}
     // (col, row) into a collision-free integer key.
     var rowSpan = Math.floor((ymax - ymin) / cell) + 3;
     function cellKey(cx, cy) { return (cx + 1) * rowSpan + (cy + 1); }
-    function colOf(x) { return Math.floor((x - xmin) / cell); }
-    function rowOf(y) { return Math.floor((y - ymin) / cell); }
+    // Points outside the grid are moved to just outside the edge, because the center
+    // of an almost flat triangle can be so far away that adding 1 to the index of its
+    // cell has no effect (which caused an infinite loop).
+    var maxCol = Math.floor((xmax - xmin) / cell) + 2;
+    var maxRow = Math.floor((ymax - ymin) / cell) + 2;
+    function colOf(x) {
+      return Math.max(-2, Math.min(maxCol, Math.floor((x - xmin) / cell)));
+    }
+    function rowOf(y) {
+      return Math.max(-2, Math.min(maxRow, Math.floor((y - ymin) / cell)));
+    }
     var seg = {x0: [], y0: [], x1: [], y1: [], feat: [], reach: [], side: []};
     var grid = new Map();
 
@@ -82418,6 +83456,7 @@ ${css.join('\n')}
   // floored at the reach), while the tree search does not grow that way but pays
   // fixed costs on every call.
   function gapAtPoint(ctx, x, y, feat, reachF) {
+    ctx = gridAt(ctx, y);
     var n = collectWindow(ctx, x, y);
     if (ctx.index && windowSize > WINDOW_SCAN_LIMIT) {
       return treeGapAtPoint(ctx, x, y, feat, reachF);
@@ -82543,7 +83582,8 @@ ${css.join('\n')}
         var feat = path.owner;
         var reachF = coordDistances[feat];
         for (var k = 0; k < vids.length; k++) {
-          var g = gapAtPoint(ctx, pts[k][0], pts[k][1], feat, reachF);
+          var g = gapAtPoint(ctx, pts[k][0], pts[k][1], feat,
+            reachF * scaleAt(ctx, pts[k][1]));
           if (g < gaps[vids[k]]) gaps[vids[k]] = g;
         }
       });
@@ -82578,6 +83618,7 @@ ${css.join('\n')}
   // probing the 3x3 grid-cell neighborhood (cell == max reach, so any segment
   // within a single feature's radius is in the window). Infinity if none.
   function pointFeatureDistSq(ctx, x, y, feat) {
+    ctx = gridAt(ctx, y);
     var seg = ctx.seg, grid = ctx.grid;
     var cx = ctx.colOf(x), cy = ctx.rowOf(y);
     var best = Infinity;
@@ -82614,7 +83655,7 @@ ${css.join('\n')}
     var coords = sites.coords, owner = sites.owner, origin = sites.origin;
     for (var i = 0; i < coords.length; i++) {
       var feat = owner[i];
-      var reach = coordDistances[feat];
+      var reach = coordDistances[feat] * scaleAt(ctx, coords[i][1]);
       var g = gapAtPoint(ctx, coords[i][0], coords[i][1], feat, reach);
       if (isFinite(g) && g > reach * TOUCHING_GAP_FRACTION) {
         result.coords.push(coords[i]);
@@ -82659,7 +83700,7 @@ ${css.join('\n')}
       if (m < 2) return;
       var vids = [];
       for (var i = 0; i < m; i++) vids.push(count++);
-      layout.push({owner: path.owner, points: points, vids: vids});
+      layout.push({owner: path.owner, points: points, vids: vids, forward: path.forward});
     });
     return {paths: layout, count: count};
   }
@@ -82723,7 +83764,9 @@ ${css.join('\n')}
         origin.push(path.vids[k]);
         if (k + 1 >= m) continue; // open path: no segment past the last vertex
         var b = path.points[k + 1];
-        var s = segmentSpacing(path, k, gaps, maxSpacing, spacingFloor, coarsen, ctx);
+        var scale = scaleAt(ctx, a[1]);
+        var s = segmentSpacing(path, k, gaps, maxSpacing * scale, spacingFloor * scale,
+          coarsen, ctx);
         var dx = b[0] - a[0], dy = b[1] - a[1];
         var len = Math.sqrt(dx * dx + dy * dy);
         // s == Infinity for open-coast segments (see spacingFromGap): skip
@@ -82773,8 +83816,10 @@ ${css.join('\n')}
       var maxSpacing = coordDistances[path.owner];
       var m = path.vids.length;
       for (var k = 0; k + 1 < m; k++) {
-        var s = segmentSpacing(path, k, gaps, maxSpacing, spacingFloor, coarsen, ctx);
         var a = path.points[k];
+        var scale = scaleAt(ctx, a[1]);
+        var s = segmentSpacing(path, k, gaps, maxSpacing * scale, spacingFloor * scale,
+          coarsen, ctx);
         var b = path.points[k + 1];
         var dx = b[0] - a[0], dy = b[1] - a[1];
         var len = Math.sqrt(dx * dx + dy * dy);
@@ -82845,7 +83890,8 @@ ${css.join('\n')}
       var dx = coords[p][0] - coords[q][0];
       var dy = coords[p][1] - coords[q][1];
       var siteDist = Math.sqrt(dx * dx + dy * dy);
-      var rp = coordDistances[fp], rq = coordDistances[fq];
+      var scale = scaleAt(ctx, coords[p][1]);
+      var rp = coordDistances[fp] * scale, rq = coordDistances[fq] * scale;
       var reach = rp + rq;
       var t1 = triangleOfEdge(e);
       var c1 = verts[t1];
@@ -82928,6 +83974,212 @@ ${css.join('\n')}
     return [ux, uy];
   }
 
+  // Where the shared border of two polygons reaches the outside, the two buffers
+  // overlap in the area around the end of the border. The functions in this file
+  // make lines for dividing these areas. Each line starts at the shared corner and
+  // follows the points that are equally far from both polygons until it leaves the
+  // overlap.
+  //
+  // (The medial lines in mapshaper-buffer-voronoi.mjs divide gaps between polygons.
+  // They don't reach shared corners, where the width of the gap is 0.)
+
+  // Step size of a line, as a fraction of the buffer distance. Steps are smaller
+  // close to the polygons, where the line may need to turn more sharply.
+  var MIN_STEP = 0.005;
+  var MAX_STEP = 0.1;
+  var MAX_STEPS = 200;
+  var BISECTIONS = 10;
+  var SEGMENTS_PER_CHUNK = 32;
+
+  // coordDistances: buffer distance of each shape, in the units of the arcs
+  // getScale: function for getting the scale at a y coordinate (see
+  //   buildInterFeatureMedialLines())
+  // Returns an array of lines (arrays of [x, y] points)
+  function getSharedCornerCuts(shapes, coordDistances, arcs, getScale) {
+    var paths = collectCandidateArcPaths(shapes, coordDistances, arcs);
+    var corners = findSharedCorners(paths);
+    var index, lines;
+    if (corners.length === 0) return [];
+    index = getSegmentIndex(paths);
+    lines = corners.map(function(corner) {
+      var dist = Math.min(coordDistances[corner.ownerA], coordDistances[corner.ownerB]);
+      return traceCornerCut(corner, dist, index, getScale);
+    });
+    return lines.filter(function(line) { return line.length > 1; });
+  }
+
+  // Find the points where one unshared edge of a polygon ends and an unshared edge
+  // of a different polygon begins.
+  // paths: unshared parts of polygon boundaries (see collectCandidateArcPaths())
+  function findSharedCorners(paths) {
+    var index = new Map();
+    var corners = [];
+    paths.forEach(function(path) {
+      var pts = path.points;
+      var n = pts.length;
+      addPathEnd(pts[0], pts[1], path.owner, path.forward);
+      addPathEnd(pts[n - 1], pts[n - 2], path.owner, !path.forward);
+    });
+    index.forEach(function(ends) {
+      // Skipping points where several polygons touch at a vertex
+      if (ends.length != 2) return;
+      var a = ends[0].outgoing ? ends[0] : ends[1];
+      var b = ends[0].outgoing ? ends[1] : ends[0];
+      if (!a.outgoing || b.outgoing || a.owner == b.owner) return;
+      // Polygons are to the right of their edges, so the outside is reached by
+      // turning counterclockwise from a's edge to b's edge
+      var turn = b.angle - a.angle;
+      if (turn <= 0) turn += 2 * Math.PI;
+      corners.push({
+        point: a.point,
+        ownerA: a.owner,
+        ownerB: b.owner,
+        angle: a.angle + turn / 2
+      });
+    });
+    return corners;
+
+    // outgoing: the polygon's boundary leads away from the point
+    function addPathEnd(p, p2, owner, outgoing) {
+      var key = p[0] + ',' + p[1];
+      var end = {
+        point: p,
+        owner: owner,
+        outgoing: outgoing,
+        angle: Math.atan2(p2[1] - p[1], p2[0] - p[0])
+      };
+      if (index.has(key)) {
+        index.get(key).push(end);
+      } else {
+        index.set(key, [end]);
+      }
+    }
+  }
+
+  function traceCornerCut(corner, coordDist, index, getScale) {
+    var p = corner.point;
+    var angle = corner.angle;
+    var line = [p];
+    var length = 0, dist = 0, bufferDist, searchDist, i, step, segsA, segsB;
+    for (i = 0; i < MAX_STEPS; i++) {
+      bufferDist = coordDist * (getScale ? getScale(p[1]) : 1);
+      if (dist > bufferDist * 1.1) break;
+      if (!segsA || Math.abs(p[0] - segsA.x) + Math.abs(p[1] - segsA.y) > bufferDist) {
+        searchDist = bufferDist * 2.5;
+        segsA = index.search(p, searchDist, corner.ownerA);
+        segsB = index.search(p, searchDist, corner.ownerB);
+      }
+      step = Math.max(dist * 0.5, length * 0.1, bufferDist * MIN_STEP);
+      step = Math.min(step, bufferDist * MAX_STEP);
+      angle = getNextAngle(p, angle, step, getNearbySegments(p, step, segsA),
+        getNearbySegments(p, step, segsB));
+      p = movePoint(p, angle, step);
+      length += step;
+      line.push(p);
+      dist = Math.min(getDistance(p, segsA.coords), getDistance(p, segsB.coords));
+    }
+    return line;
+  }
+
+  // Find the direction in which a step of a given size leads to a point that is
+  // equally far from polygon A (on the right) and polygon B (on the left).
+  function getNextAngle(p, angle, step, segsA, segsB) {
+    var maxTurn = Math.PI * 0.6;
+    var lo = angle - maxTurn, hi = angle + maxTurn;
+    var mid = angle;
+    // Any direction may be ok if the shared corner is the nearest part of both
+    // polygons. In this case, the line continues in the same direction.
+    var minDiff = step * 1e-6;
+    var diff = getDiff(angle);
+    if (Math.abs(diff) < minDiff || getDiff(lo) >= 0 || getDiff(hi) <= 0) return angle;
+    for (var i = 0; i < BISECTIONS && Math.abs(diff) >= minDiff; i++) {
+      if (diff < 0) lo = mid;
+      else hi = mid;
+      mid = (lo + hi) / 2;
+      diff = getDiff(mid);
+    }
+    return mid;
+
+    function getDiff(angle) {
+      var p2 = movePoint(p, angle, step);
+      return getDistance(p2, segsA) - getDistance(p2, segsB);
+    }
+  }
+
+  function movePoint(p, angle, dist) {
+    return [p[0] + Math.cos(angle) * dist, p[1] + Math.sin(angle) * dist];
+  }
+
+  function getDistance(p, coords) {
+    var min = Infinity, d2;
+    for (var i = 0; i < coords.length; i += 4) {
+      d2 = pointSegDistSq2(p[0], p[1], coords[i], coords[i + 1], coords[i + 2], coords[i + 3]);
+      if (d2 < min) min = d2;
+    }
+    return Math.sqrt(min);
+  }
+
+  // Get the segments that could be the nearest one after moving one step from p
+  function getNearbySegments(p, step, segs) {
+    var coords = segs.coords;
+    var maxDist = getDistance(p, coords) + step * 2.01;
+    var maxDist2 = maxDist * maxDist;
+    var nearby = [];
+    for (var i = 0; i < coords.length; i += 4) {
+      if (pointSegDistSq2(p[0], p[1], coords[i], coords[i + 1], coords[i + 2],
+          coords[i + 3]) <= maxDist2) {
+        nearby.push(coords[i], coords[i + 1], coords[i + 2], coords[i + 3]);
+      }
+    }
+    return nearby;
+  }
+
+  // Index for finding the segments of a polygon that are near a point
+  function getSegmentIndex(paths) {
+    var chunks = [];
+    var index;
+    paths.forEach(function(path) {
+      for (var i = 0; i < path.points.length - 1; i += SEGMENTS_PER_CHUNK) {
+        chunks.push({
+          owner: path.owner,
+          points: path.points.slice(i, i + SEGMENTS_PER_CHUNK + 1)
+        });
+      }
+    });
+    index = new Flatbush(chunks.length);
+    chunks.forEach(function(chunk) {
+      var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
+      chunk.points.forEach(function(p) {
+        if (p[0] < xmin) xmin = p[0];
+        if (p[0] > xmax) xmax = p[0];
+        if (p[1] < ymin) ymin = p[1];
+        if (p[1] > ymax) ymax = p[1];
+      });
+      index.add(xmin, ymin, xmax, ymax);
+    });
+    index.finish();
+
+    return {
+      search: function(p, dist, owner) {
+        var x = p[0], y = p[1];
+        var coords = [];
+        index.search(x - dist, y - dist, x + dist, y + dist, function(i) {
+          return chunks[i].owner == owner;
+        }).forEach(function(i) {
+          var pts = chunks[i].points, a, b;
+          for (var j = 1; j < pts.length; j++) {
+            a = pts[j - 1];
+            b = pts[j];
+            if (Math.max(a[0], b[0]) < x - dist || Math.min(a[0], b[0]) > x + dist ||
+                Math.max(a[1], b[1]) < y - dist || Math.min(a[1], b[1]) > y + dist) continue;
+            coords.push(a[0], a[1], b[0], b[1]);
+          }
+        });
+        return {x: x, y: y, coords: coords};
+      }
+    };
+  }
+
   // Remove small-area polygon rings (very simple implementation of sliver removal)
   // TODO: more sophisticated sliver detection (e.g. could consider ratio of area to perimeter)
   // TODO: consider merging slivers into adjacent polygons to prevent gaps from forming
@@ -82970,7 +84222,8 @@ ${css.join('\n')}
     return removed;
   }
 
-  function filterClipSlivers(lyr, clipLyr, arcs) {
+  // keepRing: (optional) function for identifying rings that should not be removed
+  function filterClipSlivers(lyr, clipLyr, arcs, keepRing) {
     var threshold = getDefaultSliverThreshold(lyr, arcs);
     // message('Using variable sliver threshold (based on ' + (threshold / 1e6) + ' sqkm)');
     var ringTest = getSliverTest(arcs, threshold, 1);
@@ -82988,7 +84241,8 @@ ${css.join('\n')}
       }
       // filter paths that contain arcs from both original and clip/erase layers
       //   and are small
-      if (newArcs > 0 && prevArcs > 0 && ringTest(path)) {
+      if (newArcs > 0 && prevArcs > 0 && ringTest(path) &&
+          !(keepRing && keepRing(path, arcs))) {
         removed++;
         return null;
       }
@@ -83040,39 +84294,28 @@ ${css.join('\n')}
     clipPolylines: clipPolylines
   });
 
-  // TODO: to prevent invalid holes,
-  // could erase the holes from the space-enclosing rings.
-  function appendHolesToRings(cw, ccw) {
-    for (var i=0, n=ccw.length; i<n; i++) {
-      cw.push(ccw[i]);
-    }
-    return cw;
-  }
-
+  // Returns a function for removing overlaps and self-intersections from a single
+  // polygon shape (see getRingUntangler()).
+  //
   function getPolygonDissolver(nodes, spherical) {
-    spherical = spherical && !nodes.arcs.isPlanar();
-    var flags = new Uint8Array(nodes.arcs.size());
-    var divide = getHoleDivider(nodes, spherical);
-    var pathfind = getRingIntersector(nodes, flags);
+    var arcs = nodes.arcs;
+    var getArea = geom.getPlanarPathArea;
+    var untangle = getRingUntangler(nodes);
 
     return function(shp) {
+      var cw = [], ccw = [], parts, rings;
       if (!shp) return null;
-      var cw = [],
-          ccw = [];
-
-      divide(shp, cw, ccw);
-      cw = pathfind(cw, 'flatten');
-      ccw.forEach(reversePath);
-      ccw = pathfind(ccw, 'flatten');
-      ccw.forEach(reversePath);
-      var shp2 = appendHolesToRings(cw, ccw);
-      var dissolved = pathfind(shp2, 'dissolve');
-
-      if (dissolved.length > 1) {
-        dissolved = fixNestingErrors(dissolved, nodes.arcs);
+      parts = untangle(shp);
+      parts.simple.concat(parts.untangled).forEach(function(ids) {
+        var area = getArea(ids, arcs);
+        if (area > 0) cw.push(ids);
+        if (area < 0) ccw.push(ids);
+      });
+      rings = cw.concat(ccw);
+      if (rings.length > 1) {
+        rings = fixNestingErrors(rings, arcs);
       }
-
-      return dissolved.length > 0 ? dissolved : null;
+      return rings.length > 0 ? rings : null;
     };
   }
 
@@ -83513,6 +84756,8 @@ ${css.join('\n')}
       profileEnd('clipLayers');
       return result;
     }
+    // (e.g. a source with only null geometry has no geometry type)
+    requirePolygonLayer(clipDataset.layers[0], "Requires a polygon clipping layer");
     // Merging the clip source into the target and cutting intersections builds a
     // throwaway combined arc collection. With a GUI undo transaction active,
     // addIntersectionCuts() would otherwise capture a full coordinate copy of the
@@ -83661,7 +84906,7 @@ ${css.join('\n')}
 
     // Remove sliver polygons
     if (opts.remove_slivers && outputLyr.geometry_type == 'polygon') {
-      sliverCount = filterClipSlivers(outputLyr, clipLyr, arcs);
+      sliverCount = filterClipSlivers(outputLyr, clipLyr, arcs, opts.keep_ring);
     }
 
     // Remove null shapes (likely removed by clipping/erasing, although possibly already present)
@@ -83836,6 +85081,10 @@ ${css.join('\n')}
   // label point. The bounded pole search avoids centroid2's second pass.
   var BUFFER_INNER_POINT_OPTS = {method: 'pole'};
 
+  // Finding the owner of a tile only requires a point that is well inside the tile.
+  // Limiting the number of probes because thin slivers may need thousands.
+  var TILE_ANCHOR_OPTS = {method: 'pole', precision_fraction: 0.1, probe_limit: 200};
+
   function makePolygonBuffer(lyr, dataset, opts) {
     var spherical = isLatLngCRS(getDatasetCRS(dataset));
     if (spherical && sourceHasCollapsingBandEdge(lyr, dataset)) {
@@ -83864,6 +85113,15 @@ ${css.join('\n')}
         opts = Object.assign({}, opts, {polar: true});
       }
     }
+    var repaired = getRepairedBufferSource(lyr, dataset,
+      spherical && polygonBufferNeedsPolarMode(lyr, dataset, opts) ?
+        Object.assign({polar: true}, opts) : opts,
+      getBufferDistanceFunction(lyr, dataset, opts));
+    if (repaired) {
+      lyr = repaired.layer;
+      dataset = repaired.dataset;
+    }
+    dataset = matchArcsToCRS(dataset, spherical);
     // debug-mosaic is implemented only for line buffers; for polygons it has no
     // handling and would leak into the per-shape dissolve and corrupt output, so
     // drop it and warn rather than silently mislead.
@@ -83983,6 +85241,17 @@ ${css.join('\n')}
     return dataset2;
   }
 
+  // arcs.isPlanar() guesses the type of coordinates from their range. This is wrong
+  // for lat-long data that extends past 180 degrees and for projected data that is
+  // close to the origin.
+  // (The original dataset is not modified.)
+  function matchArcsToCRS(dataset, spherical) {
+    if (!dataset.arcs || dataset.arcs.isPlanar() == !spherical) return dataset;
+    var arcs = Object.create(dataset.arcs);
+    arcs.isPlanar = function() { return !spherical; };
+    return Object.assign({}, dataset, {arcs: arcs});
+  }
+
   // True for clean-outline polygon grow and topological (not band-method or debug).
   function useOutlineGrowArtifactFilter(opts) {
     return !opts.band_method && !bufferOutputIsDebug(opts);
@@ -84037,11 +85306,10 @@ ${css.join('\n')}
   // - The clean-outline construction is the default for ordinary polygon grow
   //   (outer rings offset to a single self-contained loop; far fewer rings and
   //   self-intersections into the winding dissolve than the band ribbon).
-  // - The band-method escape hatch keeps the band-ribbon construction; the
-  //   topological pipeline uses the same clean-outline grow (with shared-arc path
-  //   splitting) unless band-method is set.
-  // - Negative buffers and hole shrink fall back to the band erode inside the
-  //   outline path itself.
+  // - Negative buffers, shrinking holes and polygons with islands inside holes use a
+  //   two-sided line buffer of the polygon's boundary (see getBoundaryBandFunction).
+  //   The topological pipeline does the same with the unshared parts of the boundary.
+  // - The band-method escape hatch keeps the older band-ribbon construction.
   // Shared by makePolygonBuffer and makePolarPolygonBuffer so the polar option is
   // a true no-op on non-polar shapes (same construction as the plain buffer).
   function buildPolygonBufferOutput(lyr, dataset, opts) {
@@ -84183,7 +85451,7 @@ ${css.join('\n')}
     // ones open) so the clip below fills them too.
     var keepRadius = getCoordinateDistance(
       parseConstantBufferDistance(fillRadius, getDatasetCRS(dataset)) || 0,
-      closing.arcs);
+      dataset.arcs);
     fillNarrowMaskHoles(closing, keepRadius);
     // Additive mask. The closing defines the correct fill EXTENT, but its
     // dilate/erode round trip reshapes the whole outer boundary (round joins on
@@ -84205,10 +85473,24 @@ ${css.join('\n')}
     // remove_slivers: the dilation-vs-mask clip can carve thin slivers along the
     // medial partition; clip's own sliver filter drops rings that mix dilation and
     // mask arcs and fail a compactness-weighted area test, leaving the substantial
-    // fill regions intact.
+    // fill regions intact. The test is based on average segment length, so it can
+    // also match small source polygons; keep_ring protects them.
     clipLayersInPlace(dilated.layers, fillMask, dilated, 'clip',
-      {no_cleanup: true, no_warn: true, remove_slivers: true});
+      {no_cleanup: true, no_warn: true, remove_slivers: true,
+        keep_ring: getSourceLandTest(lyr, dataset)});
     return dilated;
+  }
+
+  // Returns a function for testing if the middle of a ring is inside a source polygon
+  function getSourceLandTest(lyr, dataset) {
+    var index = null;
+    return function(ring, arcs) {
+      var p = getPlanarPathArea(ring, arcs) > 0 ?
+        findAnchorPoint([ring], arcs, BUFFER_INNER_POINT_OPTS) : null;
+      if (!p) return false;
+      if (!index) index = new PathIndex(lyr.shapes.filter(Boolean), dataset.arcs);
+      return index.findEnclosingShape([p.x, p.y]) > -1;
+    };
   }
 
   // Remove interior rings (holes) of the closing mask whose largest inscribed
@@ -84303,13 +85585,14 @@ ${css.join('\n')}
     // gap fills = closing - land, on a throwaway copy so the closing stays intact.
     var notchDataset = copyDataset(closing);
     clipLayersInPlace(notchDataset.layers,
-      {layers: [sourceLyr], arcs: sourceDataset.arcs}, notchDataset, 'erase',
+      {layers: [sourceLyr], arcs: sourceDataset.arcs, info: sourceDataset.info},
+      notchDataset, 'erase',
       {no_cleanup: true, no_warn: true});
     var notchLyr = notchDataset.layers[0];
     if (!notchLyr || !notchDataset.arcs) return null;
     var mouthMeters = parseConstantBufferDistance(
       fillGapsRadiusStr(parseFillGaps(opts), 1), getDatasetCRS(sourceDataset)) || 0;
-    var mouthCoord = getCoordinateDistance(mouthMeters, closing.arcs);
+    var mouthCoord = getCoordinateDistance(mouthMeters, sourceDataset.arcs);
     // a fill edge lies on the coastline when its midpoint sits on the source
     // boundary; the bridge is offset into open water by the inlet depth. Tolerance
     // is a small fraction of the mouth radius (above floating-point noise on shared
@@ -84376,6 +85659,7 @@ ${css.join('\n')}
     if (geometries.length === 0) return null;
     var mask = importGeoJSON({type: 'GeometryCollection', geometries: geometries},
       {type: 'polygon'});
+    setDatasetCrsInfo(mask, getDatasetCrsInfo(sourceDataset));
     // Node the land and the fills together and dissolve into one coverage region.
     // buildTopology + addIntersectionCuts split the shared coastline at the gap
     // mouths so the abutting land and fill rings share those vertices; the dissolve
@@ -84720,17 +86004,16 @@ ${css.join('\n')}
   // Drives the same per-ring makers the real construction uses, so the view shows
   // exactly what is built and 'no-loop-removal' has a visible effect (loop removal
   // runs inside the maker -- see buildOneSidedRings). Positive grow uses the
-  // clean-outline maker by default (the band maker under band-method); holes are
-  // eroded with the band maker reversed to outer orientation (matching
-  // makeOutlineBufferGeometry); negative (erode) buffers offset every ring inward
-  // with the band maker.
+  // clean-outline maker by default (the band maker under band-method); holes and
+  // negative buffers use the two-sided boundary maker (see getBoundaryBandFunction),
+  // or an inward offset under band-method.
   function makePolygonDebugOffsetGeoJSON(lyr, dataset, opts) {
     var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
     var useOutline = !opts.band_method;
     var leftOpts = useOutline ? Object.assign({}, opts, {outline: true}) : opts;
     var leftMaker = getPolygonRingBufferMaker(dataset, leftOpts, 'left');
-    var rightMaker = getPolygonRingBufferMaker(dataset,
-      Object.assign({}, opts, {outline: false}), 'right');
+    var rightMaker = useOutline ? getBoundaryBufferMaker(dataset, opts) :
+      getPolygonRingBufferMaker(dataset, Object.assign({}, opts, {outline: false}), 'right');
     var geometries = lyr.shapes.map(function(shape, i) {
       var distance = distanceFn(i);
       if (!distance || !shape) return null;
@@ -84766,9 +86049,8 @@ ${css.join('\n')}
   // offset is fragile (its elbow insets self-cross on concave holes and invert on
   // over-shrink, and mapshaper's winding flood can't tell a collapsed contour from
   // a valid one because it normalizes orientation), so holes are shrunk with the
-  // proven band-ribbon erode and then carved out of the grown outer (see
-  // makeOutlineBufferGeometry). Negative (erode) buffers fall back to the band
-  // construction entirely.
+  // same method as negative buffers (see getErodedPolygonGeometry) and then carved
+  // out of the grown outer (see makeOutlineBufferGeometry).
   function makeOutlinePolygonBufferGeoJSON(lyr, dataset, opts) {
     var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
     var hasPositiveDistance = false;
@@ -84777,36 +86059,24 @@ ${css.join('\n')}
     // default polygon-grow path, so it must not depend on a command-line flag).
     var outlineOpts = Object.assign({}, opts, {outline: true});
     var outerMaker = getPolygonRingBufferMaker(dataset, outlineOpts, 'left');
-    // Band maker for negative buffers and for shrinking holes.
-    var bandOpts = Object.assign({}, opts, {outline: false});
-    var bandRightMaker = getPolygonRingBufferMaker(dataset, bandOpts, 'right');
-    // Left winding-fill maker for the nested-fill fallback (see below).
-    var bandLeftMaker = getPolygonRingBufferMaker(dataset, bandOpts, 'left');
+    var getBand = getBoundaryBandFunction(dataset, opts);
     var holeEroder = function(holeShape, dist) {
-      return makeNegativePolygonBufferGeometry(holeShape, dist, dataset, bandOpts,
-        bandRightMaker);
+      return getErodedPolygonGeometry(holeShape, dist, dataset.arcs, getBand);
     };
     var geometries = lyr.shapes.map(function(shape, i) {
       var distance = distanceFn(i);
       if (!distance || !shape) return null;
       if (distance < 0) {
         hasNegativeDistance = true;
-        return makeNegativePolygonBufferGeometry(shape, -distance, dataset,
-          bandOpts, bandRightMaker);
+        return getErodedPolygonGeometry(shape, -distance, dataset.arcs, getBand);
       }
       hasPositiveDistance = true;
       var geom;
       if (shapeHasFillInsideHole(shape, dataset.arcs)) {
         // The clean-outline construction grows ALL of a shape's outer rings into
         // one solid fill before carving holes (makeOutlineBufferGeometry), which
-        // absorbs a fill nested inside a hole: the nested fill's offset loop just
-        // adds winding to the surrounding solid, and the later hole carve removes
-        // the region where it lived. The winding-fill construction instead groups
-        // rings by containment and buffers each group independently, so the nested
-        // fill is grown on its own and survives. It is slower, so use it only for
-        // the rare shapes that actually nest a fill inside a hole.
-        geom = makePositivePolygonBufferGeometry(shape, distance, dataset, opts,
-          bandLeftMaker);
+        // absorbs a fill nested inside a hole.
+        geom = getDilatedPolygonGeometry(shape, distance, dataset.arcs, getBand);
       } else {
         geom = makeOutlineBufferGeometry(shape, dataset.arcs, distance, opts,
           outerMaker, holeEroder);
@@ -84827,6 +86097,91 @@ ${css.join('\n')}
       },
       dissolveAfterSplit: hasPositiveDistance && !hasNegativeDistance
     };
+  }
+
+  function getBoundaryBufferMaker(dataset, opts) {
+    return getPolylineBufferMaker(dataset, Object.assign({}, opts, {
+      geometry_type: 'polyline',
+      left: false,
+      right: false,
+      outline: false,
+      winding_fill: false,
+      clean_outline_winding: false
+    }));
+  }
+
+  // Returns a function for getting the area within a given distance of a polygon's
+  // boundary: a two-sided line buffer of the polygon's rings.
+  function getBoundaryBandFunction(dataset, opts) {
+    var spherical = isLatLngCRS(getDatasetCRS(dataset));
+    var maker = getBoundaryBufferMaker(dataset, opts);
+    var dissolveOpts = getOutlineBufferDissolveOpts(opts);
+    var simplifyFn = getBufferSimplifyFunction(dataset, opts);
+    var quadSegs = opts.quad_segs >= 2 ? opts.quad_segs : 8;
+    var sagPct = 1 - Math.cos(Math.PI / 4 / quadSegs);
+
+    // Returns {shape, arcs} or null
+    return function(shape, distance) {
+      var retn = maker(shape, distance);
+      var feats = (Array.isArray(retn) ? retn : [retn]).filter(Boolean);
+      if (feats.length === 0) return null;
+      var band = importGeoJSON({type: 'FeatureCollection', features: feats},
+        {type: 'polygon'});
+      if (!band.arcs) return null;
+      dissolveBufferDataset2(band, dissolveOpts);
+      var intervalPct = simplifyFn ? simplifyFn(distance) / distance : 0;
+      var bandShape = filterOutlineArtifactHolesFromShape(band.layers[0].shapes[0],
+        band.arcs, shape, dataset.arcs, distance, intervalPct, sagPct, false, null,
+        spherical, null);
+      return bandShape ? {shape: bandShape, arcs: band.arcs} : null;
+    };
+  }
+
+  // Shrink a polygon. The result is the part of the polygon that is outside the
+  // band around its boundary, so its rings are the edges of the band that fall
+  // inside the polygon.
+  function getErodedPolygonGeometry(shape, distance, arcs, getBand) {
+    var coords = [];
+    getPolygonRingGroupShapes(shape, arcs).forEach(function(groupShape) {
+      if (polygonIsTooNarrowToErode(groupShape, distance, arcs)) return;
+      var band = getBand(groupShape, distance);
+      if (!band) return;
+      var rings = splitBandRings(band, groupShape, arcs).inside.map(reversePath);
+      coords = coords.concat(getPolygonMultiPolygonCoords(rings, band.arcs));
+    });
+    return coords.length > 0 ? {type: 'MultiPolygon', coordinates: coords} : null;
+  }
+
+  // Quick test for small polygons that disappear completely when they are shrunk
+  function polygonIsTooNarrowToErode(shape, distance, arcs) {
+    var bounds = arcs.getMultiShapeBounds(shape);
+    var width = bounds.width();
+    if (!arcs.isPlanar()) {
+      width *= bounds.ymin < 0 && bounds.ymax > 0 ? 1 :
+        Math.cos(Math.min(Math.abs(bounds.ymin), Math.abs(bounds.ymax)) / R2D$9);
+    }
+    return Math.min(width, bounds.height()) < getCoordinateDistance(distance, arcs) * 2;
+  }
+
+  // Grow a polygon. The rings of the result are the edges of the band around the
+  // polygon's boundary that fall outside the polygon.
+  function getDilatedPolygonGeometry(shape, distance, arcs, getBand) {
+    var band = getBand(shape, distance);
+    if (!band) return null;
+    var rings = splitBandRings(band, shape, arcs).outside;
+    return rings.length > 0 ? getPolygonGeometry(rings, band.arcs) : null;
+  }
+
+  // Each edge of the band is entirely inside or outside the source polygon, at
+  // about the buffer distance from its boundary, so one point is enough to tell.
+  function splitBandRings(band, shape, arcs) {
+    var index = new PathIndex([shape], arcs);
+    var inside = [], outside = [];
+    band.shape.forEach(function(ring) {
+      var p = band.arcs.getVertex(ring[0], 0);
+      (index.pointIsEnclosed([p.x, p.y]) ? inside : outside).push(ring);
+    });
+    return {inside: inside, outside: outside};
   }
 
   // True if the shape has a fill (positive-area ring) nested directly inside a
@@ -84872,10 +86227,10 @@ ${css.join('\n')}
       getBufferMultiPolygonCoords(rings.outer, distance, outerMaker) : [];
     if (outerLoops.length === 0) return null;
     // Resolve the outer offset loops' self-overlaps into clean grown polygons.
-    var coords = dissolveOffsetRingsToCoords(outerLoops, opts, true);
+    var coords = dissolveOffsetRingsToCoords(outerLoops, opts);
     if (coords.length === 0) return null;
     if (rings.holes.length > 0) {
-      // Shrink the holes (an inward offset) with the band erode: treat each hole
+      // Shrink the holes (an inward offset): treat each hole
       // as a polygon to erode by reversing it to outer (CCW) orientation, then
       // carve the eroded regions out of the grown outer.
       var holeShape = rings.holes.map(reversePath);
@@ -84886,42 +86241,6 @@ ${css.join('\n')}
     }
     if (coords.length === 0) return null;
     return {type: 'MultiPolygon', coordinates: coords};
-  }
-
-  // Clean-outline grow for one topological feature: offset each shared-arc path
-  // chain (see getPolygonBufferPathData), grow outers with the outline maker,
-  // shrink holes with the band erode, then union -- same hole semantics as
-  // makeOutlineBufferGeometry but with inter-feature path splitting preserved.
-  //
-  // A chain is classified as outer (grow) vs hole (shrink) by the signed area of
-  // the CLOSED SOURCE RING it was split from, not by the chain's own area: an
-  // unshared-boundary chain is an OPEN fragment (e.g. a state's international or
-  // coastline segment between two shared interior borders), whose planar signed
-  // area has an arbitrary sign and would misclassify a real outer boundary as a
-  // hole -- eroding it inward instead of growing it (Ohio's Lake Erie coast, New
-  // Mexico's Mexico border).
-  function makeTopologicalOutlineBufferCoords(shape, arcs, distance, uniqueArcTest,
-      opts, outerMaker, holeEroder) {
-    var outer = [];
-    var holes = [];
-    (shape || []).forEach(function(ring) {
-      var target = getPlanarPathArea(ring, arcs) < 0 ? holes : outer;
-      var chains = uniqueArcTest ? splitPathAtSharedArcs(ring, uniqueArcTest) :
-        [ring.concat()];
-      chains.forEach(function(chain) { target.push(chain); });
-    });
-    var outerLoops = outer.length > 0 ?
-      getBufferMultiPolygonCoords(outer, distance, outerMaker) : [];
-    if (outerLoops.length === 0) return [];
-    var coords = dissolveOffsetRingsToCoords(outerLoops, opts, true);
-    if (coords.length === 0) return [];
-    if (holes.length > 0) {
-      var holeGeom = holeEroder(holes.map(reversePath), distance);
-      if (holeGeom && holeGeom.coordinates.length > 0) {
-        coords = subtractHolesFromOuter(coords, holeGeom.coordinates);
-      }
-    }
-    return coords;
   }
 
   // Carve clean shrunk-hole regions out of clean grown-outer polygons. Both arrive
@@ -85276,24 +86595,10 @@ ${css.join('\n')}
     var hasPositiveDistance = false;
     var hasNegativeDistance = false;
     if (useTopologicalMode) {
-      // The topological pipeline selects mosaic tiles by source membership
-      // (boundary flood), which cannot resolve self-overlapping offset rings.
-      // Each feature's offset is pre-dissolved into a clean polygon before it
-      // enters the shared mosaic. By default this uses the same clean-outline grow
-      // as ordinary polygon buffers (gap-patch, loop removal); band-method keeps
-      // the older band ribbon.
-      var topoLeftOpts = opts.band_method ? opts :
-        Object.assign({}, opts, {outline: true});
-      var outerMaker = getPolygonRingBufferMaker(dataset, topoLeftOpts, 'left');
-      var bandOpts = Object.assign({}, opts, {outline: false});
-      var bandLeftMaker = getPolygonRingBufferMaker(dataset, bandOpts, 'left');
-      var bandRightMaker = getPolygonRingBufferMaker(dataset, bandOpts, 'right');
-      var holeEroder = function(holeShape, dist) {
-        return makeNegativePolygonBufferGeometry(holeShape, dist, dataset, bandOpts,
-          bandRightMaker);
-      };
       return makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
-        uniqueArcTest, outerMaker, holeEroder, bandLeftMaker);
+        uniqueArcTest, getBoundaryBandFunction(dataset, opts),
+        getPolygonRingBufferMaker(dataset, Object.assign({}, opts, {outline: false}),
+          'left'));
     }
     // Closed source rings are offset with the winding-fill construction: one
     // self-overlapping ring per source ring (its overshoot loops resolved by the
@@ -85399,7 +86704,7 @@ ${css.join('\n')}
   }
 
   function makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
-      uniqueArcTest, outerMaker, holeEroder, bandFallbackMaker) {
+      uniqueArcTest, getBand, bandMaker) {
     var shapes = lyr.shapes || [];
     var distances = [];
     var sourceIds = [];
@@ -85423,22 +86728,17 @@ ${css.join('\n')}
     profileStart('topo:offsets');
     shapes.forEach(function(shape, i) {
       var distance = distances[i];
-      var bufferCoords;
+      var bufferCoords, band;
       if (!distance || !shape) return;
       hasPositiveDistance = true;
-      if (!opts.band_method && opts.clean_outline_winding &&
-          !shapeHasFillInsideHole(shape, dataset.arcs)) {
-        bufferCoords = makeTopologicalOutlineBufferCoords(shape, dataset.arcs,
-          distance, uniqueArcTest, opts, outerMaker, holeEroder);
+      var paths = getPolygonBufferPathData(shape, uniqueArcTest).paths;
+      if (opts.band_method) {
+        bufferCoords = getBufferMultiPolygonCoords(paths, distance, bandMaker);
       } else {
-        var pathData = getPolygonBufferPathData(shape, uniqueArcTest);
-        var maker = bandFallbackMaker || outerMaker;
-        bufferCoords = getBufferMultiPolygonCoords(pathData.paths, distance, maker);
-        // Resolve winding-fill band rings' self-overlaps (the mosaic's boundary-
-        // flood membership cannot). band-method feeds bands directly.
-        if (!opts.band_method) {
-          bufferCoords = dissolveOffsetRingsToCoords(bufferCoords, opts);
-        }
+        // The buffer only needs to cover the area near the unshared parts of the
+        // polygon's boundary, because the source polygon is added later.
+        band = paths.length > 0 ? getBand(paths, distance) : null;
+        bufferCoords = band ? getPolygonMultiPolygonCoords(band.shape, band.arcs) : [];
       }
       if (bufferCoords.length > 0) {
         bufferIds[i] = tmpGeometries.length;
@@ -85476,7 +86776,8 @@ ${css.join('\n')}
     // contested tiles are subdivided along the equidistant boundary before the
     // tiles are assigned (see assignment by nearest source below).
     profileStart('topo:medial');
-    var dataset = injectMedialCutLines(tmpDataset, shapes, distances, sourceArcs,
+    var space = getPartitionSpace(sourceArcs);
+    var dataset = injectMedialCutLines(tmpDataset, shapes, distances, space,
       medialSmooth);
     profileEnd('topo:medial');
     var tmpLyr = dataset.layers.filter(function(l) {
@@ -85492,7 +86793,7 @@ ${css.join('\n')}
     var sourceIdIndex = getIdLookup(sourceIds);
     var bufferIdIndex = getIdToFeatureIdLookup(bufferIds);
     var sourceAreas = getSourceShapeAreas(shapes, sourceArcs);
-    var ownerCtx = createTileOwnerContext(shapes, sourceArcs, sourceAreas,
+    var ownerCtx = createTileOwnerContext(shapes, space, sourceAreas,
       mosaicIndex.nodes.arcs);
     profileStart('topo:assignTiles');
     var result = shapes.map(function(shape, i) {
@@ -85514,22 +86815,79 @@ ${css.join('\n')}
   }
 
   // Build the working dataset for the topological mosaic: the source/buffer
-  // polygons plus a polyline layer of inter-feature Voronoi cut-lines (so the
-  // contested tiles split along the equidistant boundary). Returns @tmpDataset
+  // polygons plus a polyline layer of inter-feature Voronoi cut-lines and lines that
+  // start at shared corners (so the contested tiles split along the equidistant
+  // boundary). Returns @tmpDataset
   // unchanged when there are no contested edges (no overlap between features).
-  function injectMedialCutLines(tmpDataset, shapes, distances, arcs, medialSmooth) {
-    var coordDistances = distances.map(function(d) {
-      return d > 0 ? getCoordinateDistance(d, arcs) : 0;
-    });
-    var medial = buildInterFeatureMedialLines(shapes, coordDistances, arcs,
-      {smooth: !!medialSmooth});
-    if (!medial) return tmpDataset;
+  function injectMedialCutLines(tmpDataset, shapes, distances, space, medialSmooth) {
+    var lines = getPartitionLines(shapes, distances, space, medialSmooth);
+    if (!lines) return tmpDataset;
     var lineDataset = importGeoJSON({
       type: 'GeometryCollection',
-      geometries: [medial]
+      geometries: [lines]
     }, {});
     if (!lineDataset.arcs) return tmpDataset;
     return mergeDatasets([tmpDataset, lineDataset]);
+  }
+
+  // Get lines for dividing the overlaps between buffers: medial lines for dividing
+  // gaps between polygons and lines that start at the end of a shared border.
+  // Returns a MultiLineString in source coordinates or null
+  function getPartitionLines(shapes, distances, space, medialSmooth) {
+    var coordDistances = space.getCoordDistances(distances);
+    var medial = buildInterFeatureMedialLines(shapes, coordDistances, space.arcs,
+      {smooth: !!medialSmooth, getScale: space.getScale});
+    var lines = (medial ? medial.coordinates : []).concat(
+      getSharedCornerCuts(shapes, coordDistances, space.arcs, space.getScale));
+    return lines.length === 0 ? null : {
+      type: 'MultiLineString',
+      coordinates: lines.map(function(line) { return line.map(space.unproject); })
+    };
+  }
+
+  // The Mercator projection becomes infinite at the poles
+  var MAX_PARTITION_LATITUDE = 89;
+
+  // Get a coordinate space for finding the nearest polygon to a point.
+  // Lat-long coordinates are converted to Mercator (in degrees), because the size of
+  // a degree of longitude depends on the latitude. Mercator has the same scale in
+  // all directions at any given point.
+  function getPartitionSpace(arcs) {
+    // Convert buffer distances in meters to coordinate units (at the equator, in the
+    // case of Mercator)
+    function getCoordDistances(distances) {
+      return distances.map(function(d) {
+        return d > 0 ? getCoordinateDistance(d, arcs) : 0;
+      });
+    }
+    if (arcs.isPlanar()) {
+      return {
+        arcs: arcs,
+        getCoordDistances: getCoordDistances,
+        project: function(p) { return p; },
+        unproject: function(p) { return p; },
+        getScale: null // constant scale
+      };
+    }
+    var maxScale = 1 / Math.cos(MAX_PARTITION_LATITUDE / R2D$9);
+    var arcs2 = arcs.getCopy();
+    arcs2.transformPoints(function(x, y) { return project([x, y]); });
+    return {
+      arcs: arcs2,
+      getCoordDistances: getCoordDistances,
+      project: project,
+      unproject: function(p) {
+        return [p[0], Math.atan(Math.sinh(p[1] / R2D$9)) * R2D$9];
+      },
+      getScale: function(y) {
+        return Math.min(Math.cosh(y / R2D$9), maxScale);
+      }
+    };
+
+    function project(p) {
+      var lat = Math.max(Math.min(p[1], MAX_PARTITION_LATITUDE), -MAX_PARTITION_LATITUDE);
+      return [p[0], Math.asinh(Math.tan(lat / R2D$9)) * R2D$9];
+    }
   }
 
   // Whether to smooth the constructed medial cut-lines (Gaussian low-pass, see
@@ -85549,34 +86907,28 @@ ${css.join('\n')}
     return false;
   }
 
-  // Per-feature buffer distances for the debug builders below, in meters and in
-  // source-coordinate units (matching what the topological pipeline computes).
+  // Per-feature buffer distances (in meters) for the debug builders below
   function getMedialDebugDistances(lyr, dataset, opts) {
-    var shapes = lyr.shapes || [];
     var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
-    var distances = shapes.map(function(shape, i) {
+    return (lyr.shapes || []).map(function(shape, i) {
       var d = shape ? distanceFn(i) : 0;
       return d > 0 ? d : 0;
     });
-    var coordDistances = distances.map(function(d) {
-      return d > 0 ? getCoordinateDistance(d, dataset.arcs) : 0;
-    });
-    return {shapes: shapes, distances: distances, coordDistances: coordDistances};
   }
 
   // Build a polyline dataset of the inter-feature medial-axis (Voronoi) cut-lines
   // for the -buffer debug-voronoi option (topological only). These are the same
   // lines injected into the mosaic to partition contested space, after the
-  // post-construction Gaussian smoothing.
+  // post-construction Gaussian smoothing. Includes the lines at shared corners.
   function makeVoronoiDebugDataset(lyr, dataset, opts) {
     if (!opts.topological) {
       warn('debug-voronoi has no effect without the topological option; ignoring');
       return importGeoJSON({type: 'GeometryCollection', geometries: []}, {});
     }
-    var d = getMedialDebugDistances(lyr, dataset, opts);
-    var medial = buildInterFeatureMedialLines(d.shapes, d.coordDistances, dataset.arcs,
-      {smooth: medialSmoothingEnabled(opts, d.distances)});
-    var geometries = medial ? [medial] : [];
+    var distances = getMedialDebugDistances(lyr, dataset, opts);
+    var lines = getPartitionLines(lyr.shapes || [], distances,
+      getPartitionSpace(dataset.arcs), medialSmoothingEnabled(opts, distances));
+    var geometries = lines ? [lines] : [];
     return importGeoJSON({type: 'GeometryCollection', geometries: geometries}, {});
   }
 
@@ -85588,8 +86940,16 @@ ${css.join('\n')}
       warn('debug-delaunay has no effect without the topological option; ignoring');
       return importGeoJSON({type: 'GeometryCollection', geometries: []}, {type: 'polygon'});
     }
-    var d = getMedialDebugDistances(lyr, dataset, opts);
-    var tris = buildInterFeatureDelaunay(d.shapes, d.coordDistances, dataset.arcs);
+    var shapes = lyr.shapes || [];
+    var space = getPartitionSpace(dataset.arcs);
+    var distances = getMedialDebugDistances(lyr, dataset, opts);
+    var tris = buildInterFeatureDelaunay(shapes,
+      space.getCoordDistances(distances), space.arcs, space.getScale);
+    if (tris) {
+      tris.geometries.forEach(function(geom) {
+        geom.coordinates[0] = geom.coordinates[0].map(space.unproject);
+      });
+    }
     // tris is a GeometryCollection of one Polygon per triangle; import it directly
     // so each triangle is its own feature (selectable/inspectable).
     return importGeoJSON(tris || {type: 'GeometryCollection', geometries: []},
@@ -85613,10 +86973,11 @@ ${css.join('\n')}
   // Per-mosaic context for nearest-source tile ownership. Source-shape segment
   // indexes and tile representative points are built lazily and cached, since
   // only a fraction of tiles are contested.
-  function createTileOwnerContext(shapes, sourceArcs, sourceAreas, mosaicArcs) {
+  // space: coordinate space for measuring distances (see getPartitionSpace)
+  function createTileOwnerContext(shapes, space, sourceAreas, mosaicArcs) {
     return {
       shapes: shapes,
-      sourceArcs: sourceArcs,
+      space: space,
       sourceAreas: sourceAreas,
       mosaicArcs: mosaicArcs,
       sourceIndexCache: [],
@@ -85660,12 +87021,13 @@ ${css.join('\n')}
     if (candidates.length === 1) return candidates[0];
     var p = getTileAnchorPoint(tileId, mosaicIndex, ownerCtx);
     if (!p) return pickLargestAreaFeature(candidates, ownerCtx.sourceAreas);
+    p = ownerCtx.space.project([p.x, p.y]);
     var ownerId = -1;
     var bestDist = Infinity;
     var bestArea = -Infinity;
     for (var i = 0; i < candidates.length; i++) {
       var featureId = candidates[i];
-      var dist = getPointToSourceDistance(p.x, p.y, featureId, ownerCtx);
+      var dist = getPointToSourceDistance(p[0], p[1], featureId, ownerCtx);
       var area = ownerCtx.sourceAreas[featureId];
       var tol = bestDist === Infinity ? 0 :
         OWNER_DIST_EPS * Math.max(1, Math.abs(bestDist), Math.abs(dist));
@@ -85703,7 +87065,7 @@ ${css.join('\n')}
   function getTileAnchorPoint(tileId, mosaicIndex, ownerCtx) {
     if (tileId in ownerCtx.anchorCache) return ownerCtx.anchorCache[tileId];
     var tile = mosaicIndex.mosaic[tileId];
-    var p = findAnchorPoint(tile, ownerCtx.mosaicArcs, BUFFER_INNER_POINT_OPTS) ||
+    var p = findAnchorPoint(tile, ownerCtx.mosaicArcs, TILE_ANCHOR_OPTS) ||
       getPathCentroid(tile[0], ownerCtx.mosaicArcs) || null;
     ownerCtx.anchorCache[tileId] = p;
     return p;
@@ -85715,7 +87077,7 @@ ${css.join('\n')}
     var index = ownerCtx.sourceIndexCache[featureId];
     if (!index) {
       index = ownerCtx.sourceIndexCache[featureId] =
-        buildShapeSegmentIndex(ownerCtx.shapes[featureId], ownerCtx.sourceArcs);
+        buildShapeSegmentIndex(ownerCtx.shapes[featureId], ownerCtx.space.arcs);
     }
     return getPointToIndexedShapeDistance(x, y, index);
   }
@@ -86193,9 +87555,7 @@ ${css.join('\n')}
     if (!coords || coords.length === 0) return [];
     var dataset = getBufferDataset(coords);
     if (!dataset.arcs) return [];
-    var dissolveOpts = outlineDissolve ?
-      getOutlineBufferDissolveOpts(opts) :
-      Object.assign({}, opts, {winding_fill: true});
+    var dissolveOpts = getOutlineBufferDissolveOpts(opts) ;
     dissolveBufferDataset2(dataset, dissolveOpts);
     var lyr = dataset.layers[0];
     var shape = lyr.shapes && lyr.shapes[0];
@@ -88400,12 +89760,23 @@ ${css.join('\n')}
       return makePointBuffer(lyr, dataset, opts);
     }
     if (lyr.geometry_type == 'polyline') {
-      return makePolylineBuffer(lyr, dataset, opts);
+      return makePolylineBufferWithTopology(lyr, dataset, opts);
     }
     if (lyr.geometry_type == 'polygon') {
       return makePolygonBuffer(lyr, dataset, opts);
     }
     stop$1("Unsupported geometry type");
+  }
+
+  // Line buffers are made one feature at a time, so their shared vertices need to
+  // be detected. Without this, a subsequent -dissolve2 or -clean could miss
+  // overlapping buffers that touch at vertices without any segments crossing.
+  function makePolylineBufferWithTopology(lyr, dataset, opts) {
+    var dataset2 = makePolylineBuffer(lyr, dataset, opts);
+    if (!opts.debug_offset && !opts.debug_mosaic) {
+      buildTopology(dataset2);
+    }
+    return dataset2;
   }
 
   // Build a geodesic buffer for a projected dataset by reusing the spherical
@@ -121966,70 +123337,109 @@ ${css.join('\n')}
   // Remove line-segment intersections introduced by simplification by rolling
   // back simplification along intersecting segments.
   //
-  // Limitation of this method: it can't remove intersections that are present
-  // in the original dataset.
-  // TODO: don't roll back simplification for unrepairable intersections.
+  // This method can't remove intersections that are present in the original
+  // dataset. If the unsimplified versions of two intersecting segments also
+  // intersect, simplification is not rolled back. (Simplification can move an
+  // original intersection onto an adjacent segment. This kind of intersection is
+  // not recognized as original until some vertices have been restored.)
   //
   // arcFilter (optional): returns false for arcs to leave out, see
   //   findSegmentIntersections()
   function postSimplifyRepair(arcs, arcFilter) {
     var intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter}),
-        unfixable = repairIntersections(arcs, intersections, arcFilter),
-        countPre = intersections.length,
-        countPost = unfixable.length,
-        countFixed = countPre > countPost ? countPre - countPost : 0,
-        msg;
-    if (countPre > 0) {
-      msg = utils.format("Repaired %'i intersection%s", countFixed,
-          utils.pluralSuffix(countFixed));
-      if (countPost > 0) {
-        msg += utils.format("; %'i intersection%s could not be repaired", countPost,
-            utils.pluralSuffix(countPost));
-      }
-      message(msg);
+        remaining = repairIntersections(arcs, intersections, arcFilter);
+    if (intersections.length > 0) {
+      message(getRepairMessage(intersections.length, remaining.length));
     }
+  }
+
+  // (exported for testing)
+  function getRepairMessage(countPre, countPost) {
+    var countFixed = countPre - countPost,
+        parts = [];
+    if (countFixed > 0) {
+      parts.push(utils.format("Repaired %'i intersection%s", countFixed,
+          utils.pluralSuffix(countFixed)));
+    }
+    if (countPost > 0) {
+      parts.push(utils.format("%'i pre-existing intersection%s remain%s", countPost,
+          utils.pluralSuffix(countPost), countPost == 1 ? 's' : ''));
+    }
+    return parts.join('; ');
   }
 
   // @intersections (Array) Output from findSegmentIntersections()
   // Returns array of unresolved intersections, or empty array if none.
   // (export for GUI)
   function repairIntersections(arcs, intersections, arcFilter) {
-    while (unwindIntersections(arcs, intersections) > 0) {
+    var tolerance = getIntersectionTolerance(arcs);
+    while (unwindIntersections(arcs, intersections, tolerance) > 0) {
       intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter});
     }
     return intersections;
   }
 
-  function unwindIntersections(arcs, intersections) {
+  // Test if repairIntersections() would be able to roll back any simplification
+  // (export for GUI)
+  // The GUI finds intersections using a smaller tolerance, which can include some
+  // that repairIntersections() doesn't detect, so each one is redetected here.
+  function intersectionsAreRepairable(arcs, intersections) {
+    var data = arcs.getVertexData(),
+        zlim = arcs.getRetainedInterval(),
+        tolerance = getIntersectionTolerance(arcs);
+    return intersections.some(function(o) {
+      var target = getUnwindTarget(o, zlim, data.zz);
+      return target !== null &&
+        !originalPathsIntersect(o, data.xx, data.yy, tolerance) &&
+        redetectIntersectionTargets(target, zlim, data, tolerance).length > 0;
+    });
+  }
+
+  // Same as the default tolerance of findSegmentIntersections(), so that all the
+  // intersection tests agree
+  function getIntersectionTolerance(arcs) {
+    return getHighPrecisionSnapInterval(arcs.getBounds().toArray());
+  }
+
+  function unwindIntersections(arcs, intersections, tolerance) {
     var data = arcs.getVertexData(),
         zlim = arcs.getRetainedInterval(),
         changes = 0,
-        loops = 0,
-        replacements, queue, target, i;
+        queue, target, targets, best, i;
 
     // create a queue of unwind targets
-    queue = getUnwindTargets(intersections, zlim, data.zz);
+    // (if the original paths of a target don't intersect, neither do the original
+    // paths of any targets derived from it, so this test isn't repeated below)
+    queue = getUnwindTargets(intersections, zlim, data.zz).filter(function(o) {
+      return !originalPathsIntersect(o, data.xx, data.yy, tolerance);
+    });
     utils.sortOn(queue, 'z', true);
 
     while (queue.length > 0) {
       target = queue.pop();
       // redetect unwind target, in case a previous unwind operation has changed things
-      // TODO: don't redetect if target couldn't have been affected
-      replacements = redetectIntersectionTarget(target, zlim, data.xx, data.yy, data.zz);
-      if (replacements.length == 1) {
-        replacements = unwindIntersection(replacements[0], zlim, data.zz);
+      targets = redetectIntersectionTargets(target, zlim, data, tolerance);
+      if (targets.length === 0) continue;
+      best = targets[0];
+      for (i=1; i<targets.length; i++) {
+        if (targets[i].z > best.z) best = targets[i];
+      }
+      // if the best target now has a lower threshold, return it to the queue
+      if (best.z >= target.z) {
+        targets.splice(targets.indexOf(best), 1);
+        targets = targets.concat(unwindIntersection(best, zlim, data.zz));
         changes++;
       }
-
-      for (i=0; i<replacements.length; i++) {
-        insertUnwindTarget(queue, replacements[i]);
+      for (i=0; i<targets.length; i++) {
+        insertUnwindTarget(queue, targets[i]);
       }
     }
-    if (++loops > 500000) {
-      verbose("Caught an infinite loop at intersection:", target);
-      return 0;
-    }
     return changes;
+  }
+
+  // Test if the unsimplified versions of two intersecting segments also intersect.
+  function originalPathsIntersect(o, xx, yy, tolerance) {
+    return findPathIntersections(o.a, o.b, xx, yy, null, 0, tolerance).length > 0;
   }
 
   function getUnwindTargets(intersections, zlim, zz) {
@@ -122050,37 +123460,22 @@ ${css.join('\n')}
   //   z: threshold value of one or more points along [a] to be re-added
   function getUnwindTarget(o, zlim, zz) {
     var ai = findNextRemovableVertex(zz, zlim, o.a[0], o.a[1]),
-        bi = findNextRemovableVertex(zz, zlim, o.b[0], o.b[1]),
-        targ;
-    if (ai == -1 && bi == -1) {
-      targ = null;
-    } else if (bi == -1 || ai != -1 && zz[ai] > zz[bi]) {
-      targ = {
-        a: o.a,
-        b: o.b,
-        z: zz[ai]
-      };
-    } else {
-      targ = {
-        a: o.b,
-        b: o.a,
-        z: zz[bi]
-      };
-    }
-    return targ;
+        bi = findNextRemovableVertex(zz, zlim, o.b[0], o.b[1]);
+    if (ai == -1 && bi == -1) return null;
+    return bi == -1 || ai != -1 && zz[ai] > zz[bi] ?
+      {a: o.a, b: o.b, z: zz[ai]} :
+      {a: o.b, b: o.a, z: zz[bi]};
   }
 
   // Insert an intersection into sorted position
   function insertUnwindTarget(arr, obj) {
-    var ins = arr.length;
-    while (ins > 0) {
-      if (arr[ins-1].z <= obj.z) {
-        break;
-      }
-      arr[ins] = arr[ins-1];
-      ins--;
+    var lo = 0, hi = arr.length, mid;
+    while (lo < hi) {
+      mid = (lo + hi) >> 1;
+      if (arr[mid].z <= obj.z) lo = mid + 1;
+      else hi = mid;
     }
-    arr[ins] = obj;
+    arr.splice(lo, 0, obj);
   }
 
   // Partition one of two intersecting segments by setting the removal threshold
@@ -122106,46 +123501,60 @@ ${css.join('\n')}
     return replacements;
   }
 
-  function redetectIntersectionTarget(targ, zlim, xx, yy, zz) {
-    var segIds = getIntersectionCandidates(targ, zlim, xx, yy, zz);
-    var intersections = intersectSegments(segIds, xx, yy);
-    return getUnwindTargets(intersections, zlim, zz);
+  function redetectIntersectionTargets(targ, zlim, data, tolerance) {
+    var intersections = findPathIntersections(targ.a, targ.b, data.xx, data.yy, data.zz, zlim, tolerance);
+    return getUnwindTargets(intersections, zlim, data.zz);
   }
 
-  function getIntersectionCandidates(o, zlim, xx, yy, zz) {
-    var segIds = getSegmentVertices(o.a, zlim, xx, yy, zz);
-    segIds = segIds.concat(getSegmentVertices(o.b, zlim, xx, yy, zz));
-    return segIds;
+  // Find intersections between two sections of path (but not self-intersections)
+  // a, b: [first id, last id] (both ids are the same if a vertex touches a segment)
+  // zz: (optional) skip vertices with thresholds below @zlim
+  function findPathIntersections(a, b, xx, yy, zz, zlim, tolerance) {
+    var bboxA = getPathBounds(a, xx, yy, tolerance),
+        bboxB = getPathBounds(b, xx, yy, tolerance),
+        ids = getPathSegments(a, bboxB, xx, yy, zz, zlim),
+        ids2 = getPathSegments(b, bboxA, xx, yy, zz, zlim);
+    if (ids.length === 0 || ids2.length === 0) return [];
+    return intersectSegments(ids.concat(ids2), xx, yy, {tolerance: tolerance}).filter(function(o) {
+      return inPath(o.a, a) && inPath(o.b, b) || inPath(o.a, b) && inPath(o.b, a);
+    });
   }
 
-  // Get all segments defined by two endpoints and the vertices between
-  // them that are at or above the current simplification threshold.
-  // TODO: test intersections with identical start + end ids
-  function getSegmentVertices(seg, zlim, xx, yy, zz) {
-    var start, end, prev, ids = [];
-    if (seg[0] <= seg[1]) {
-      start = seg[0];
-      end = seg[1];
-    } else {
-      start = seg[1];
-      end = seg[0];
+  function inPath(seg, path) {
+    return seg[0] >= path[0] && seg[1] <= path[1];
+  }
+
+  function getPathBounds(path, xx, yy, pad) {
+    var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
+    for (var i=path[0]; i<=path[1]; i++) {
+      if (xx[i] < xmin) xmin = xx[i];
+      if (xx[i] > xmax) xmax = xx[i];
+      if (yy[i] < ymin) ymin = yy[i];
+      if (yy[i] > ymax) ymax = yy[i];
     }
-    prev = start;
-    for (var i=start+1; i<=end; i++) {
-      if (zz[i] >= zlim) {
-        if (xx[prev] < xx[i]) {
-          ids.push(prev, i);
-        } else {
-          ids.push(i, prev);
-        }
-        prev = i;
+    return [xmin - pad, ymin - pad, xmax + pad, ymax + pad];
+  }
+
+  // Get ids of the segments in a section of path that overlap a bounding box
+  function getPathSegments(path, bbox, xx, yy, zz, zlim) {
+    var prev = path[0], ids = [];
+    if (path[0] == path[1]) return [prev, prev];
+    for (var i=path[0]+1; i<=path[1]; i++) {
+      if (zz && zz[i] < zlim) continue;
+      if (Math.max(xx[prev], xx[i]) >= bbox[0] && Math.min(xx[prev], xx[i]) <= bbox[2] &&
+          Math.max(yy[prev], yy[i]) >= bbox[1] && Math.min(yy[prev], yy[i]) <= bbox[3]) {
+        if (xx[prev] < xx[i]) ids.push(prev, i);
+        else ids.push(i, prev);
       }
+      prev = i;
     }
     return ids;
   }
 
   var PostSimplifyRepair = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    getRepairMessage: getRepairMessage,
+    intersectionsAreRepairable: intersectionsAreRepairable,
     postSimplifyRepair: postSimplifyRepair,
     repairIntersections: repairIntersections
   });
@@ -123263,7 +124672,7 @@ ${css.join('\n')}
       } else if (d.type == 'arrow') {
         coords = getFilledArrowCoords(d);
       } else if (d.type == 'ring') {
-        coords = getRingCoords(d);
+        coords = getRingCoords$1(d);
         geojsonType = 'MultiPolygon';
       } else if (d.type == 'star') {
         coords = getStarCoords(d);
@@ -124707,7 +126116,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.25";
+  var version = "0.8.26";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.

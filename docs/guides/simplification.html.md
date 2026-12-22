@@ -73,7 +73,7 @@ By default, Mapshaper simplifies lat/long coordinates on the surface of a sphere
 
 ## Avoiding self-intersections
 
-Heavy simplification can pull adjacent polygon edges across each other, producing self-intersections. The `-simplify` command detects and tries to remove intersections automatically by rolling back simplification where the intersections occur. In the web UI, you can enable "detect line intersections" on the Display panel to show intersections as red dots. In this mode, you will see a button for repairing intersections caused by simplification.
+Heavy simplification can pull adjacent polygon edges across each other, producing self-intersections. The `-simplify` command detects and tries to remove intersections automatically by rolling back simplification where the intersections occur. Intersections that were already present in the original data are left alone. In the web UI, you can enable "detect line intersections" on the Display panel to show intersections as red dots. In this mode, you will see a button for repairing intersections caused by simplification.
 
 The [`-clean`](/docs/reference.html.md#-clean) command will also remove intersections:
 

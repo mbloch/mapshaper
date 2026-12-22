@@ -1271,7 +1271,7 @@ $ mapshaper data.json \
 <p><code>variable</code>  Apply a variable amount of simplification to the paths in a polygon or polygon layer. This flag changes the <code>interval=</code>, <code>percentage=</code> and <code>resolution=</code> options to accept JavaScript expressions instead of literal values. See <a href="/docs/guides/expressions.html">JavaScript expressions</a> for the available context.</p>
 <p><code>planar</code>  By default, mapshaper simplifies decimal degree coordinates in 3D space (using geocentric x,y,z coordinates). The <code>planar</code> option treats lng,lat coordinates as x,y coordinates on a Cartesian plane.</p>
 <p><code>keep-shapes</code>   Prevent polygon features from disappearing at high simplification. For multipart features, mapshaper preserves the part with the largest original bounding box.</p>
-<p><code>no-repair</code>	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until either the intersection disappears or there are no more points to add. This option disables intersection repair.</p>
+<p><code>no-repair</code>	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. Intersections that were present before simplification are not affected. This option disables intersection repair.</p>
 <p><code>stats</code>  Display summary statistics relating to the geometry of simplified paths.</p>
 <p><strong>Examples</strong></p>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Simplify counties.shp using the default algorithm,</span>

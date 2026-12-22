@@ -1818,7 +1818,7 @@ When working with multiple polygon and polyline layers, the `-simplify` command 
 
 `keep-shapes`   Prevent polygon features from disappearing at high simplification. For multipart features, mapshaper preserves the part with the largest original bounding box.
 
-`no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until either the intersection disappears or there are no more points to add. This option disables intersection repair.
+`no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. Intersections that were present before simplification are not affected. This option disables intersection repair.
 
 `stats`  Display summary statistics relating to the geometry of simplified paths.
 
