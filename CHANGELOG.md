@@ -1,14 +1,9 @@
 v0.8.26
-* Fixed several bugs that could cause -clip, -erase and -dissolve to lose polygons or return incorrect shapes, typically when boundaries are almost but not exactly aligned, or contain tiny loops or spikes.
-* Fixed -dissolve and -clean filling in small areas outside a polygon where its boundary folds over itself. This also affected -clip and -erase if the clipping layer contained this kind of polygon.
-* -clip and -erase now show a clear error message if the clipping layer has no usable polygon geometry.
-* Fixed many -buffer errors, including missing or extra areas when polygons are shrunk, and incorrect results for lines that double back, polygons with overlapping or adjoining parts, and shapes that cross the antimeridian.
-* Fixed -buffer `fill-gaps` removing some islands and small polygons.
+* Fixed several bugs that could cause -clip, -erase and -dissolve to lose polygons or return incorrect shapes.
+* Fixed many -buffer errors, including incorrect results for polygons with overlapping or adjoining parts and shapes that cross the antimeridian.
 * -buffer `topological` and `fill-gaps` now divide the area outside a shared corner evenly between the two polygons, and measure distances more accurately at high latitudes.
-* Fixed undetected shared borders and "Topology error" when importing data with coordinates of -0 (e.g. after rounding with `precision=` near the equator or prime meridian).
-* Fixed a ring that is traced twice being confused with a normal copy of the same ring, and polygons that collapse after -snap keeping an empty part.
-* Intersection repair after -simplify no longer restores vertices around intersections that were present before simplification, and now fixes places where a vertex touches another line.
-* [web] The Repair button is hidden if none of the displayed intersections were caused by simplification.
+* Fixed several rare topology bugs.
+* Intersection repair after -simplify no longer tries to remove intersections that were present before simplification.
 
 v0.8.25
 * -fetch `themes=` selects groups of layers from Overture, Protomaps and OpenFreeMap. Run `-fetch overture` to list Overture themes and layers.

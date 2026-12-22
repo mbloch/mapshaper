@@ -9,6 +9,19 @@ import { importGeoJSON } from '../src/geojson/geojson-import.mjs';
 
 describe('mapshaper-buffer.js', function () {
 
+  it('overlapping buffers of consecutive collinear lines can be dissolved by the next command', async function () {
+    // these buffers touch at vertices, but their segments don't cross
+    var input = {type: 'GeometryCollection', geometries: [
+      {type: 'LineString', coordinates: [[20, 21], [20, 20]]},
+      {type: 'LineString', coordinates: [[20, 20], [20, 18.8]]}
+    ]};
+    var out = await api.applyCommands('-i a.json -buffer 10km -dissolve2 -o out.json', {'a.json': input});
+    var geoms = JSON.parse(out['out.json']).geometries;
+    assert.equal(geoms.length, 1);
+    assert.equal(geoms[0].type, 'Polygon');
+    assert.equal(geoms[0].coordinates.length, 1);
+  });
+
   describe('undo capture', function () {
     // Buffering builds a throwaway dataset (offset geometry, intersection cuts,
     // dissolve, topology rebuild) that never enters the catalog, then merges it

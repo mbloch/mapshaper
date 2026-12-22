@@ -21,6 +21,7 @@ import {
   noteDatasetWillChange,
   noteLayerWillChange
 } from '../undo/mapshaper-undo-tracking';
+import { buildTopology } from '../topology/mapshaper-topology';
 import { stop } from '../utils/mapshaper-logging';
 import cmd from '../mapshaper-cmd';
 
@@ -112,12 +113,23 @@ function buildBufferDataset(lyr, dataset, opts) {
     return makePointBuffer(lyr, dataset, opts);
   }
   if (lyr.geometry_type == 'polyline') {
-    return makePolylineBuffer(lyr, dataset, opts);
+    return makePolylineBufferWithTopology(lyr, dataset, opts);
   }
   if (lyr.geometry_type == 'polygon') {
     return makePolygonBuffer(lyr, dataset, opts);
   }
   stop("Unsupported geometry type");
+}
+
+// Line buffers are made one feature at a time, so their shared vertices need to
+// be detected. Without this, a subsequent -dissolve2 or -clean could miss
+// overlapping buffers that touch at vertices without any segments crossing.
+function makePolylineBufferWithTopology(lyr, dataset, opts) {
+  var dataset2 = makePolylineBuffer(lyr, dataset, opts);
+  if (!opts.debug_offset && !opts.debug_mosaic) {
+    buildTopology(dataset2);
+  }
+  return dataset2;
 }
 
 // Build a geodesic buffer for a projected dataset by reusing the spherical
