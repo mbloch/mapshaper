@@ -1,3 +1,7 @@
+v0.8.26
+* Fixed several bugs that could cause -clip, -erase and -dissolve to lose polygons or return incorrect shapes, typically when boundaries are almost but not exactly aligned, or contain tiny loops or spikes.
+* -clip and -erase now show a clear error message if the clipping layer has no usable polygon geometry.
+
 v0.8.25
 * -fetch `themes=` selects groups of layers from Overture, Protomaps and OpenFreeMap. Run `-fetch overture` to list Overture themes and layers.
 * Breaking change: -fetch `layers=` now accepts only native layer names. For example, use `-fetch overture layers=segment` instead of `layers=roads`.

@@ -44,9 +44,10 @@ export function snapCoords(arcs, threshold) {
   message(utils.format("Snapped %s point%s", snapCount, utils.pluralSuffix(snapCount)));
 }
 
-export function snapCoordsByInterval(arcs, snapDist) {
+// ids: (optional) ids of the vertices to snap (default is all vertices)
+export function snapCoordsByInterval(arcs, snapDist, idsArg) {
   if (snapDist > 0 === false) return 0;
-  var ids = getCoordinateIds(arcs);
+  var ids = idsArg || getCoordinateIds(arcs);
   return snapCoordsInternal(ids, arcs, snapDist);
 }
 

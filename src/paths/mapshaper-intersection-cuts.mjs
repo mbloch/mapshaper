@@ -10,6 +10,7 @@ import { cleanShapes } from '../paths/mapshaper-path-repair-utils';
 import { buildTopology } from '../topology/mapshaper-topology';
 import { editShapes } from '../paths/mapshaper-shape-utils';
 import { findSegmentIntersections } from '../paths/mapshaper-segment-intersection';
+import { CutRegionIndex } from '../paths/mapshaper-cut-regions';
 import { cleanArcReferences, deleteUnusedArcs } from './mapshaper-arc-clean';
 import geom from '../geom/mapshaper-geom';
 import {
@@ -26,6 +27,13 @@ import {
 //    Improve efficiency (e.g. only update ArcCollection once)
 //    Remove junk arcs (collapsed and duplicate arcs) instead of just removing
 //       references to them
+
+// Ratio of the snapping distance to the tolerance for detecting vertices that
+// touch a segment. This must be larger than sqrt(2). If the two distances are the
+// same, three vertices can be too far apart to snap together, while each one
+// touches the segment between the other two. Then every cut creates new touches,
+// and the number of vertices doubles with each pass in snapAndCut().
+var SNAP_RATIO = 1.5;
 
 // Divide a collection of arcs at points where segments intersect
 // and re-index the paths of all the layers that reference the arc collection.
@@ -53,7 +61,7 @@ export function addIntersectionCuts(dataset, _opts) {
   if (opts.snap_interval) {
     snapDist = convertIntervalParam(opts.snap_interval, getDatasetCRS(dataset));
   } else if (!opts.no_snap && arcBounds.hasBounds()) {
-    snapDist = getHighPrecisionSnapInterval(arcBounds.toArray());
+    snapDist = getHighPrecisionSnapInterval(arcBounds.toArray()) * SNAP_RATIO;
   } else {
     snapDist = 0;
   }
@@ -99,7 +107,7 @@ export function addIntersectionCuts(dataset, _opts) {
 function snapAndCut(dataset, snapDist) {
   profileStart('snapAndCut');
   var arcs = dataset.arcs;
-  var cutOpts = snapDist > 0 ? {tolerance: snapDist} : {tolerance: 0};
+  var cutOpts = {tolerance: snapDist > 0 ? snapDist / SNAP_RATIO : 0};
 
   // Probe for intersections before any modification. If the input has none,
   // only the snap can change anything: cutPathsAtIntersections inserts cut
@@ -135,48 +143,43 @@ function snapAndCut(dataset, snapDist) {
   }
 
   var coordsHaveChanged = preSnapCount > 0;
-  var snapCount = preSnapCount, dupeCount, cutCount;
-  var maxLoops = 4, loopCount = 0;
-  // After pass 1, snap & dedup can be skipped IF pass 1 snap moved nothing:
-  // cuts inserted exact intersection coordinates that match either an existing
-  // vertex (handled by formatIntersectingSegment) or a fresh point. The only
-  // way a fresh cut point could need re-snapping is if it falls within snap
-  // interval of a third (unrelated) vertex by coincidence; in clean data that
-  // didn't happen on pass 1 either, so we skip the redundant O(V log V) sort.
-  var skipFollowupSnap;
+  var snapCount, dupeCount, cutCount, cutPoints, regions, vertexIds;
+  // Two or three passes are typical
+  var maxLoops = snapDist > 0 ? 10 : 1, loopCount = 0;
 
+  // Inserting a cut point bends a segment slightly, because the coordinates of
+  // the point are rounded. This can create new crossings with nearby segments,
+  // so we repeat until there is nothing left to cut. An undetected crossing can
+  // cause the pathfinder to lose entire rings.
   do {
     loopCount++;
-    cutCount = 0;
-    skipFollowupSnap = loopCount > 1 && snapCount === 0;
+    // After the first pass, only process the areas around the new cut points
+    regions = loopCount > 1 ? new CutRegionIndex(cutPoints, arcs, snapDist) : null;
+    vertexIds = regions ? regions.getVertexIds() : null;
     if (loopCount == 1 && preSnapCount > 0) {
-      dupeCount = arcs.dedupCoords();
-    } else if (!skipFollowupSnap) {
+      snapCount = preSnapCount;
+    } else {
       profileStart('snap');
-      snapCount = snapCoordsByInterval(arcs, snapDist);
+      snapCount = snapCoordsByInterval(arcs, snapDist, vertexIds);
       profileEnd('snap');
+    }
+    dupeCount = 0;
+    if (loopCount == 1 || snapCount > 0) {
       profileStart('dedupCoords');
       dupeCount = arcs.dedupCoords();
       profileEnd('dedupCoords');
-    } else {
-      snapCount = 0;
-      dupeCount = 0;
+      if (regions) vertexIds = regions.getVertexIds(); // dedup changes the ids
     }
-    if (snapCount > 0 || cutCount > 0 || loopCount == 1) {
-      profileStart('cutPathsAtIntersections');
-      cutCount = cutPathsAtIntersections(dataset, cutOpts);
-      profileEnd('cutPathsAtIntersections');
-    }
+    cutPoints = [];
+    cutOpts.cutPoints = cutPoints;
+    cutOpts.segments = regions ? regions.getSegments(vertexIds) : null;
+    profileStart('cutPathsAtIntersections');
+    cutCount = cutPathsAtIntersections(dataset, cutOpts);
+    profileEnd('cutPathsAtIntersections');
     coordsHaveChanged |= (snapCount + dupeCount + cutCount) > 0;
-    debug("[snapAndCut] pass:", loopCount, "snaps:", snapCount, "dupes:", dupeCount, "cuts:", cutCount, skipFollowupSnap ? "(skipped snap)" : "");
+    debug("[snapAndCut] pass:", loopCount, "snaps:", snapCount, "dupes:", dupeCount, "cuts:", cutCount);
   } while (loopCount < maxLoops && cutCount > 0);
   profileEnd('snapAndCut');
-
-  // should this be added?
-  // if (cutCount > 0 && loopCount == maxLoops) {
-  //   snapCount = snapCoordsByInterval(arcs, snapDist);
-  //   arcs.dedupCoords(); // need to do this here?
-  // }
 
   return coordsHaveChanged;
 }
@@ -234,10 +237,14 @@ export function remapDividedArcs(dataset, map) {
 
 // Divides a collection of arcs at points where arc paths cross each other
 // Returns array for remapping arc ids
+// opts.cutPoints (optional): array for receiving the points where arcs were cut
 export function divideArcs(arcs, opts) {
   profileStart('findClippingPoints');
   var points = findClippingPoints(arcs, opts);
   profileEnd('findClippingPoints');
+  if (opts && opts.cutPoints) {
+    points.forEach(function(p) { opts.cutPoints.push(p); });
+  }
   // TODO: avoid the following if no points need to be added
   profileStart('insertCutPoints');
   var map = insertCutPoints(points, arcs);

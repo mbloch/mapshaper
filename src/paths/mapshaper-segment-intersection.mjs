@@ -53,9 +53,11 @@ function getUint32Array(count) {
 
 // opts.arcFilter (optional): function(arcId) returning false for arcs to skip,
 //   e.g. arcs that no layer uses (see getUsedArcTest())
+// opts.segments (optional): array of vertex ids [a0, a1, b0, b1, ...] of the
+//   segments to test (default is all segments)
 export function findSegmentIntersections(arcs, optArg) {
   var opts = utils.extend({}, optArg),
-      forEachSegment = getSegmentIterator(arcs, opts.arcFilter),
+      forEachSegment = getSegmentIterator(arcs, opts.arcFilter, opts.segments),
       bounds = arcs.getBounds(),
       // TODO: handle spherical bounds
       spherical = !arcs.isPlanar() &&
@@ -141,7 +143,15 @@ export function findSegmentIntersections(arcs, optArg) {
   return deduped;
 }
 
-function getSegmentIterator(arcs, arcFilter) {
+function getSegmentIterator(arcs, arcFilter, segments) {
+  if (segments) {
+    return function(cb) {
+      var data = arcs.getVertexData();
+      for (var i=0, n=segments.length; i<n; i+=2) {
+        cb(segments[i], segments[i+1], data.xx, data.yy);
+      }
+    };
+  }
   if (!arcFilter) {
     return function(cb) {
       arcs.forEachSegment(cb);

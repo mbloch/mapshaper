@@ -107,15 +107,13 @@ function findCrossIntersection(ax, ay, bx, by, cx, cy, dx, dy, eps) {
 
 function findCrossIntersection_fast(ax, ay, bx, by, cx, cy, dx, dy) {
   var den = determinant2D(bx - ax, by - ay, dx - cx, dy - cy);
-  var m = orient2D(cx, cy, dx, dy, ax, ay) / den;
+  var m;
+  // Collinear and near-collinear segments have already been detected as touches.
+  // (A larger threshold would reject valid intersections between tiny segments;
+  // the size of the determinant depends on segment length and coordinate units.)
+  if (den === 0) return null;
+  m = orient2D(cx, cy, dx, dy, ax, ay) / den;
   var p = [ax + m * (bx - ax), ay + m * (by - ay)];
-  if (Math.abs(den) < 1e-25) {
-    // changed from 1e-18 to 1e-25 (see geom ex1)
-    // assume that collinear and near-collinear segment intersections have been
-    // accounted for already.
-    // TODO: is this really true?
-    return null;
-  }
   return p;
 }
 

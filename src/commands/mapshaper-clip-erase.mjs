@@ -87,6 +87,8 @@ export function clipLayers(targetLayers, clipSrc, targetDataset, type, opts) {
     profileEnd('clipLayers');
     return result;
   }
+  // (e.g. a source with only null geometry has no geometry type)
+  requirePolygonLayer(clipDataset.layers[0], "Requires a polygon clipping layer");
   // Merging the clip source into the target and cutting intersections builds a
   // throwaway combined arc collection. With a GUI undo transaction active,
   // addIntersectionCuts() would otherwise capture a full coordinate copy of the
