@@ -21,7 +21,7 @@ export function PolygonTiler(mosaic, arcTileIndex, nodes, opts) {
   // growing tilesInShape without bound until Array#push threw "Invalid array
   // length" (a ~4M-tile mosaic accumulated billions of duplicate entries).
   var shapeTileIndex = new IdTestIndex(mosaic.length, true);
-  var divide = opts.per_part_holes || opts.no_holes ? getHoleDivider(nodes) : null;
+  var divide = opts.no_holes ? getHoleDivider(nodes) : null;
   var untangle = divide ? null : getRingUntangler(nodes);
   // temp vars
   var currHoles; // arc ids of all holes in shape
@@ -46,14 +46,9 @@ export function PolygonTiler(mosaic, arcTileIndex, nodes, opts) {
       // reverse-wound pockets would block the traversal of every other
       // ring, cutting tiles out of areas those rings legitimately cover.
       (shp || []).forEach(function(part) {
-        cw = [];
-        ccw = [];
-        currHoles = [];
-        divide([part], cw, ccw);
-        ccw.forEach(procShapeHole);
-        holeIndex.setIds(currHoles);
-        cw.forEach(procShapeRing);
+        procShape([part]);
         holeIndex.clear();
+        currHoles = [];
       });
     } else if (opts.no_holes) {
       divide(shp, cw, ccw);

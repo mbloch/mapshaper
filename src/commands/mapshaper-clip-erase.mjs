@@ -237,7 +237,7 @@ function clipLayerByLayer(targetLyr, clipLyr, nodes, type, opts) {
 
   // Remove sliver polygons
   if (opts.remove_slivers && outputLyr.geometry_type == 'polygon') {
-    sliverCount = filterClipSlivers(outputLyr, clipLyr, arcs);
+    sliverCount = filterClipSlivers(outputLyr, clipLyr, arcs, opts.keep_ring);
   }
 
   // Remove null shapes (likely removed by clipping/erasing, although possibly already present)

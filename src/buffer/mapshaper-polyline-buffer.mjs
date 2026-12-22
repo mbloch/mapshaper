@@ -9,7 +9,9 @@ import { getLayerBounds } from '../dataset/mapshaper-layer-utils';
 import { DatasetEditor } from '../dataset/mapshaper-dataset-editor';
 import { importGeoJSON } from '../geojson/geojson-import';
 import { countCrosses, removePolygonCrosses } from '../geom/mapshaper-antimeridian-cuts';
-import { getPlanarPathArea } from '../geom/mapshaper-polygon-geom';
+import { getPlanarPathArea, getPlanarPathArea2 } from '../geom/mapshaper-polygon-geom';
+import { exportPathData } from '../paths/mapshaper-path-export';
+import { groupPolygonRings } from '../polygons/mapshaper-ring-nesting';
 import { R, D2R } from '../geom/mapshaper-basic-geom';
 import { ShapeIter } from '../paths/mapshaper-shape-iter';
 import { DataTable } from '../datatable/mapshaper-data-table';
@@ -48,7 +50,9 @@ export function makePolylineBuffer(lyr, dataset, opts) {
     var result = makePolylineBufferPerFeature(lyr, dataset,
       Object.assign({}, opts, {winding_fill: true, remove_lobes: false,
         no_loop_removal: true}));
-    if (spherical) splitAntimeridianBufferDataset(result);
+    if (spherical && splitAntimeridianBufferDataset(result)) {
+      dissolveBufferDataset2(result, {winding_fill: true});
+    }
     timeEnd('buffer');
     return result;
   }
@@ -63,8 +67,8 @@ export function makePolylineBuffer(lyr, dataset, opts) {
   } else {
     dataset2 = makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical);
   }
-  if (spherical) {
-    splitAntimeridianBufferDataset(dataset2);
+  if (spherical && splitAntimeridianBufferDataset(dataset2) && !debug) {
+    dissolveBufferDataset2(dataset2, {winding_fill: true});
   }
   timeEnd('buffer');
   return dataset2;
@@ -524,13 +528,13 @@ export function filterOutlineArtifactHolesFromShape(bufShape, bufArcs, srcShape,
 function holeIsBufferArtifact(points, sourceSegments, distance, intervalPct, sagPct, spherical) {
   var keepTol = 1 - intervalPct - 0.001; // interior at/above this = real hole
   var boundaryTol = 1 - intervalPct - sagPct - 0.001;
+  var projDist = getLocalBufferDistance(points[0], distance, spherical);
   var probes = getHoleInteriorProbes(points);
   var i, p, dNorm;
-  var probeMax = -Infinity;
-  for (i = 0; i < probes.length; i++) {
-    dNorm = getNormalizedSourceDistance(probes[i], sourceSegments, distance, spherical);
-    if (dNorm >= keepTol) return false; // evidence of a real hole
-    if (dNorm > probeMax) probeMax = dNorm;
+  if (probes.concat(getHoleEdgeProbes(points, projDist)).some(function(p) {
+    return getNormalizedSourceDistance(p, sourceSegments, distance, spherical) >= keepTol;
+  })) {
+    return false; // evidence of a real hole
   }
   var step = Math.max(1, Math.floor(points.length / 200));
   var minNorm = Infinity, maxNorm = -Infinity;
@@ -565,6 +569,8 @@ function holeIsBufferArtifact(points, sourceSegments, distance, intervalPct, sag
 function holeIsOneSidedArtifact(points, sourceParts, distance, sideOpts, intervalPct, sagPct, spherical) {
   var probes = getHoleInteriorProbes(points);
   var i, p;
+  probes = probes.concat(getHoleEdgeProbes(points,
+    getLocalBufferDistance(points[0], distance, spherical)));
   for (i = 0; i < probes.length; i++) {
     if (!pointIsCoveredBySource(probes[i], sourceParts, distance, sideOpts,
         intervalPct, sagPct, spherical)) {
@@ -716,14 +722,14 @@ function getSourcePathParts(shape, arcs, spherical) {
 // Returns up to 12 points inside the ring, made by nudging edge midpoints
 // inward by roughly half the ring's local thickness and verifying them
 // with a point-in-ring test.
-function getHoleInteriorProbes(points) {
-  var area = getRingArea(points);
-  var perim = getRingPerimeter(points);
-  var nudge = perim > 0 ? area / perim : 0;
+// @maxNudge: (optional) limit on how far to nudge
+function getHoleInteriorProbes(points, maxNudge) {
+  var nudge = getHoleProbeNudge(points);
   var probes = [];
   var step = Math.max(1, Math.floor((points.length - 1) / 12));
   var i, a, b, mx, my, ex, ey, len, px, py;
   if (!(nudge > 0)) return probes;
+  if (maxNudge < nudge) nudge = maxNudge;
   for (i = 0; i < points.length - 1 && probes.length < 12; i += step) {
     a = points[i];
     b = points[i + 1];
@@ -745,6 +751,25 @@ function getHoleInteriorProbes(points) {
     }
   }
   return probes;
+}
+
+function getHoleProbeNudge(points) {
+  var perim = getRingPerimeter(points);
+  return perim > 0 ? getRingArea(points) / perim : 0;
+}
+
+// Fractions of the buffer distance
+var HOLE_EDGE_PROBE_DEPTHS = [0.15, 0.03];
+
+// Probes close to the edge of a hole. A hole can contain other parts of the same
+// buffer (e.g. the buffer of an island in a lake), and if one of these fills most
+// of the hole, then all of the ordinary interior probes can land on it.
+function getHoleEdgeProbes(points, projDist) {
+  var nudge = getHoleProbeNudge(points);
+  return HOLE_EDGE_PROBE_DEPTHS.reduce(function(memo, k) {
+    return k * projDist < nudge ?
+      memo.concat(getHoleInteriorProbes(points, k * projDist)) : memo;
+  }, []);
 }
 
 function getNormalizedSourceDistance(p, sourceSegments, distance, spherical) {
@@ -796,15 +821,37 @@ function getSourceSegments(shape, arcs, spherical) {
   var segments = [];
   (shape || []).forEach(function(part) {
     var prev = null;
-    var p;
+    var offs = 0; // for keeping x coordinates continuous across the antimeridian
+    var start = segments.length;
+    var crosses = false;
+    var x, prevX, p;
     iter.init(part);
     while (iter.hasNext()) {
-      p = projectBufferPoint(iter.x, iter.y, spherical);
+      x = iter.x;
+      if (spherical && prev && Math.abs(x - prevX) > 180) {
+        offs += x > prevX ? -360 : 360;
+        crosses = true;
+      }
+      p = projectBufferPoint(x + offs, iter.y, spherical);
       if (prev) segments.push([prev, p]);
       prev = p;
+      prevX = x;
+    }
+    if (crosses) {
+      // the buffer may be on either side of the map
+      addShiftedSegments(segments, start, projectBufferPoint(360, 0, spherical)[0]);
     }
   });
   return indexSourceSegments(segments);
+}
+
+function addShiftedSegments(segments, start, dx) {
+  var end = segments.length;
+  [-dx, dx].forEach(function(offs) {
+    for (var i = start; i < end; i++) {
+      segments.push(segments[i].map(function(p) { return [p[0] + offs, p[1]]; }));
+    }
+  });
 }
 
 // Consecutive source segments are spatially coherent (they trace a path), so
@@ -987,16 +1034,23 @@ function getBufferGeoJSON(arr) {
   };
 }
 
+// Convert buffer geometry that extends past the antimeridian to the standard
+// longitude range.
+// Returns true if any polygons may have been divided. The parts of a divided
+// polygon can overlap other parts of the same shape.
 export function splitAntimeridianBufferDataset(dataset) {
   var lyr = dataset.layers[0];
   var bounds;
-  if (!lyr || lyr.geometry_type != 'polygon' || !dataset.arcs) return;
+  if (!lyr || lyr.geometry_type != 'polygon' || !dataset.arcs) return false;
   bounds = getLayerBounds(lyr, dataset.arcs);
-  if (bounds.xmin >= -180 && bounds.xmax <= 180) return;
+  if (bounds.xmin >= -180 && bounds.xmax <= 180) return false;
   var editor = new DatasetEditor(dataset);
   dataset.layers.forEach(function(lyr2) {
     if (lyr2.geometry_type == 'polygon') {
-      editor.editLayer(lyr2, splitAntimeridianRing);
+      lyr2.shapes = lyr2.shapes.map(function(shape) {
+        return groupCrossingRings(shape, dataset.arcs);
+      });
+      editor.editLayer(lyr2, getAntimeridianRingSplitter());
     } else if (lyr2.geometry_type == 'point') {
       editor.editLayer(lyr2, wrapPointCoords);
     } else {
@@ -1004,11 +1058,43 @@ export function splitAntimeridianBufferDataset(dataset) {
     }
   });
   editor.done();
+  return true;
 }
 
-function splitAntimeridianRing(ring) {
-  ring = wrapRingLongitudes(ring);
-  return countCrosses(ring) > 0 ? removePolygonCrosses([ring]) : [ring];
+// Sort the rings of a shape so that holes come after the ring that contains them
+function groupCrossingRings(shape, arcs) {
+  if (!shape || shape.length < 2) return shape;
+  return groupPolygonRings(exportPathData(shape, arcs, 'polygon').pathData, arcs)
+    .reduce(function(memo, group) {
+      group.forEach(function(path) { memo.push(path.ids); });
+      return memo;
+    }, []);
+}
+
+// Returns a DatasetEditor callback.
+// A ring and its holes have to be divided together: a hole that crosses the
+// antimeridian doesn't make sense as a separate polygon.
+function getAntimeridianRingSplitter() {
+  var group = [];
+  return function(ring, i, shape) {
+    var isHole = getPlanarPathArea2(ring) < 0;
+    var retn = [];
+    if (i === 0) group = [];
+    if (group.length > 0 && !isHole) {
+      retn = splitRingGroup(group);
+      group = [];
+    }
+    group.push(wrapRingLongitudes(ring));
+    if (i == shape.length - 1) {
+      retn = retn.concat(splitRingGroup(group));
+    }
+    return retn;
+  };
+}
+
+function splitRingGroup(rings) {
+  return rings.some(function(ring) { return countCrosses(ring) > 0; }) ?
+    removePolygonCrosses(rings) : rings;
 }
 
 function wrapPointCoords(p) {

@@ -51,7 +51,8 @@ function filterSlivers(lyr, dataset, optsArg) {
   return removed;
 }
 
-export function filterClipSlivers(lyr, clipLyr, arcs) {
+// keepRing: (optional) function for identifying rings that should not be removed
+export function filterClipSlivers(lyr, clipLyr, arcs, keepRing) {
   var threshold = getDefaultSliverThreshold(lyr, arcs);
   // message('Using variable sliver threshold (based on ' + (threshold / 1e6) + ' sqkm)');
   var ringTest = getSliverTest(arcs, threshold, 1);
@@ -69,7 +70,8 @@ export function filterClipSlivers(lyr, clipLyr, arcs) {
     }
     // filter paths that contain arcs from both original and clip/erase layers
     //   and are small
-    if (newArcs > 0 && prevArcs > 0 && ringTest(path)) {
+    if (newArcs > 0 && prevArcs > 0 && ringTest(path) &&
+        !(keepRing && keepRing(path, arcs))) {
       removed++;
       return null;
     }

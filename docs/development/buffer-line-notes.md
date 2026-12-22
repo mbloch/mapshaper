@@ -100,7 +100,8 @@ overlapping pieces of one union; the reverse-wound pockets that the hole
 divider extracts from one self-intersecting ring must not block the tile
 flood of every OTHER ring (they used to, stranding covered tiles). The
 polygon-buffer pipeline keeps shape-wide hole semantics: its shapes mix
-buffer rings with REAL polygon holes.
+buffer rings with REAL polygon holes. (2026-12: each ring is now divided
+separately, because dividing them all together had the same effect.)
 
 ## Two-sided outline: self-overlap loop removal (pre-dissolve)
 
@@ -123,7 +124,7 @@ Code: `src/buffer/mapshaper-buffer-loop-removal.mjs`.
   (0 self-intersections on the NE/SD border fixture vs 4 for the removed
   crossing-direction method, 98 for the source-turn gate) while staying
   area-exact on dense meshes and keeping real holes.
-- **Band-method winding-fill** (negative / one-sided polygon grow only): still
+- **Band-method winding-fill** (only with the undocumented `band-method` option): still
   uses `removeBufferRingLoops` with the source-turn gate (`srcPos`/`turnPrefix`).
   That path is separate from clean-outline loop removal.
 - **Opt out:** `-no-loop-removal` skips pre-dissolve collapse entirely.
@@ -692,6 +693,40 @@ classifying each tile by its own nearest-foot side rather than by connectivity.
   patch step has to merge the band quads back into the shared-arc topology
   (a second, localized dissolve), trading the stabber's complexity for
   topology-merge complexity rather than removing it. Not pursued.
+
+## Polygon buffers and source repair (2026-12)
+
+Randomized tests compared buffers to a brute-force distance calculation. The
+problems were not caused by the geodesic gap patches.
+
+- **Shrinking polygons, shrinking holes, and growing polygons that have islands
+  inside holes** now use a two-sided line buffer of the polygon's rings
+  (`getBoundaryBandFunction`). Edges of this band that are inside the source,
+  reversed, are the shrunken polygon. Edges outside the source are the grown
+  polygon. The earlier inward offset (now only used by `band-method`) kept parts
+  that should have vanished and lost parts of polygons with several rings.
+- **Topological** buffers use the band around the unshared boundary.
+- Simple grown polygons still use the one-sided clean outline, which is faster.
+- **Source repair** (`mapshaper-buffer-source.mjs`): polygons that cross
+  themselves, double back, share edges between parts or have overlapping or
+  misnested rings are dissolved first. The methods above assume that a polygon's
+  rings are its edges.
+- **Antimeridian**: polygons that cross it, or that were divided there and are being
+  shrunk, are converted to continuous longitudes (up to 540) before
+  buffering. A ring that crosses the antimeridian has to be divided together with
+  its holes, and the divided parts dissolved. `arcs.isPlanar()` guesses from the
+  coordinate range, so `matchArcsToCRS()` overrides it.
+- **Loop removal**: the clip limit scales with the square of the radius (the old
+  30,000 m^2 limit clipped the caps of small buffers). Coverage uses the sign of
+  the winding number, like the dissolve. Loops that were already removed in a pass
+  don't count as coverage. Otherwise, two copies of a doubled-back line's tip
+  could each be removed because the other one covered it.
+- **Hole filter**: a ring-shaped hole with an island in it needs probes near its
+  edges. Probes in the middle can all land in the island.
+
+Not fixed: topological buffers don't divide the ground next to a shared corner
+exactly by distance. Long lat-long edges (around 100 km) with a small radius can be
+off by several percent of the radius.
 
 ## Validation procedure
 

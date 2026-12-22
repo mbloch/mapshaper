@@ -172,6 +172,12 @@ export function getPolylineBufferMaker(dataset, opts) {
     var verts = pathSideVerts;
     if (simplifyIntervalFn) {
       verts = presimplifyPathVerts(verts, simplifyIntervalFn(dist), dist);
+      if (opts.outline && verts != pathSideVerts && !pathIsOpen(verts) &&
+          getTurningNumber(verts) != getTurningNumber(pathSideVerts)) {
+        // Simplification has made the ring cross itself (e.g. at a thin spike or
+        // a narrow neck), so part of it would be offset to the wrong side.
+        verts = pathSideVerts;
+      }
     }
     // A closed two-sided line ring too narrow to enclose a hole has the same
     // buffer as its filled interior, so grow it outward like a polygon ring.
@@ -935,6 +941,28 @@ export function getPolylineBufferMaker(dataset, opts) {
 
   // Open a closed ring at its first vertex: nudge the corner into two points
   // straddling it along the incoming and outgoing edges (sub-tolerance gap).
+  // Get the number of full turns made by a closed ring: 1 or -1 for a simple ring.
+  // (Counts the times that the direction of the path rotates past the x axis)
+  // Returns NaN if the ring doubles back on itself.
+  function getTurningNumber(verts) {
+    var n = verts.length - 1;
+    var dx = verts[n][0] - verts[n - 1][0];
+    var dy = verts[n][1] - verts[n - 1][1];
+    var turns = 0, dx2, dy2, cross;
+    for (var i = 1; i <= n; i++) {
+      dx2 = verts[i][0] - verts[i - 1][0];
+      dy2 = verts[i][1] - verts[i - 1][1];
+      if (dx2 === 0 && dy2 === 0) continue;
+      cross = dx * dy2 - dy * dx2;
+      if (cross === 0 && dx * dx2 + dy * dy2 < 0) return NaN;
+      if (dy < 0 && dy2 >= 0 && cross > 0) turns++;
+      if (dy >= 0 && dy2 < 0 && cross < 0) turns--;
+      dx = dx2;
+      dy = dy2;
+    }
+    return turns;
+  }
+
   function openClosedRingWithMicroGap(verts) {
     var gap = 1e-6;
     var n = verts.length;
@@ -965,7 +993,9 @@ export function getPolylineBufferMaker(dataset, opts) {
     if (delta > 180) {
       delta -= 360;
     }
-    if (delta < -180) {
+    // A path that doubles back on itself is treated as a convex bend, so the tip
+    // gets a round join (the angle can be off by a rounding error)
+    if (delta < -180 + 1e-9) {
       delta += 360;
     }
     return delta;

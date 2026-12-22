@@ -45,6 +45,11 @@ export var BUFFER_LOOP_MAX_TURN = 150;
 // keeps this an upper bound on the real area, so latitude never hides a big clip).
 export var BUFFER_LOOP_CHECK_MIN_AREA = 3e4;
 
+// The limit above is an absolute area, so it is only small relative to large
+// buffers (3e4 m^2 is larger than a 90m buffer disk, and would let a collapse
+// remove an entire end cap). The limit is also capped at this fraction of dist^2.
+export var BUFFER_LOOP_CLIP_AREA_FRAC = 5e-4;
+
 // Hole-fill guard (dip+coverage path). A collapse is also refused if it would
 // swallow a winding-0 region (a real buffer hole or an open outer-wall notch)
 // larger than this fraction of the buffer disk (pi*dist^2, passed as fillFloor =
@@ -180,6 +185,8 @@ export function removeBufferRingLoopsIterative(ring, maxGap, srcPos, turnPrefix,
   if (maxTurn === undefined) maxTurn = BUFFER_LOOP_MAX_TURN;
   if (!(maxPasses >= 1)) maxPasses = 12;
   if (!(fillFloor >= 0)) fillFloor = BUFFER_LOOP_CHECK_MIN_AREA;
+  var clipFloor = Math.min(BUFFER_LOOP_CHECK_MIN_AREA,
+    fillFloor / BUFFER_LOOP_FILL_AREA_FRAC * BUFFER_LOOP_CLIP_AREA_FRAC);
   var gated = !!(srcPos && turnPrefix);
   // dipTags acts purely as a flag here: a ring built by the clean-outline
   // construction opts into the coverage-checked path. The per-vertex tag
@@ -199,8 +206,8 @@ export function removeBufferRingLoopsIterative(ring, maxGap, srcPos, turnPrefix,
   // fillFloor) so a neighborhood is radius-scale at any latitude/units; clip
   // attribution is O(1) per accept (center cell), so a dent straddling a cell
   // edge is bounded by 2x the floor rather than 1x.
-  var budgetCell = Math.max(1000, Math.sqrt(fillFloor / BUFFER_LOOP_FILL_AREA_FRAC));
-  var clipBudget = coverage ? {map: new Map(), cell: budgetCell} : null;
+  var budgetCell = Math.sqrt(fillFloor / BUFFER_LOOP_FILL_AREA_FRAC) || 1;
+  var clipBudget = coverage ? {map: new Map(), cell: budgetCell, floor: clipFloor} : null;
   var work = ring, workPos = gated ? srcPos : null;
   for (var pass = 0; pass < maxPasses; pass++) {
     var res = collapseRingLoopsPass(work, maxGap, workPos, turnPrefix, maxTurn,
@@ -383,7 +390,8 @@ function collapseKeepsAreaCovered(ring, n, X, b, nextRingIndex, s, index, fillFl
   // a winding-0 region never reaches the uncovered floor, so the fill floor must
   // join the skip test -- otherwise small folds that could fill a small hole
   // would be skipped, or every collapse would be scanned.)
-  var floor = fillFloor < BUFFER_LOOP_CHECK_MIN_AREA ? fillFloor : BUFFER_LOOP_CHECK_MIN_AREA;
+  var clipFloor = clipBudget.floor;
+  var floor = Math.min(fillFloor, clipFloor);
   var u = collapseUncoveredArea(ring, n, X, b, nextRingIndex, s, index, floor);
   if (u < 0) return true; // loop below both floors -- too small to clip or fill
   // Reject if the collapse would clip a real lobe (uncovered) OR swallow a real
@@ -391,11 +399,11 @@ function collapseKeepsAreaCovered(ring, n, X, b, nextRingIndex, s, index, fillFl
   // fill floor scales with the buffer disk (dist^2) because a real hole's area is
   // a fixed fraction of the disk while a fold sliver is orders of magnitude
   // smaller relative to the radius (see BUFFER_LOOP_FILL_AREA_FRAC).
-  if (!(u < BUFFER_LOOP_CHECK_MIN_AREA && _lastFillArea < fillFloor)) return false;
+  if (!(u < clipFloor && _lastFillArea < fillFloor)) return false;
   // Neighborhood budget (see removeBufferRingLoopsIterative): a sub-floor clip
   // is only accepted while its neighborhood's accumulated clips stay under the
   // floor. Zero-clip collapses (the common case) skip this entirely.
-  if (u > 0 && clipBudget) {
+  if (u > 0) {
     // Key on the clipped region's own centroid (accumulated by the sweep):
     // overlapping clips from different collapses then share a cell even when
     // their loops' bboxes differ by kilometers. Two dents straddling a cell
@@ -404,10 +412,21 @@ function collapseKeepsAreaCovered(ring, n, X, b, nextRingIndex, s, index, fillFl
     var cell = clipBudget.cell;
     var key = Math.floor(_lastClipX / cell) + ':' + Math.floor(_lastClipY / cell);
     var spent = clipBudget.map.get(key) || 0;
-    if (spent + u >= BUFFER_LOOP_CHECK_MIN_AREA) return false;
+    if (spent + u >= clipFloor) return false;
     clipBudget.map.set(key, spent + u);
   }
+  index.removed.push(copyLastLoop());
   return true;
+}
+
+// Remember the most recently measured loop
+function copyLastLoop() {
+  var o = _lastLoop, scr = _covScratch;
+  return {
+    x0: scr.lx0.slice(0, o.count), y0: scr.ly0.slice(0, o.count),
+    x1: scr.lx1.slice(0, o.count), y1: scr.ly1.slice(0, o.count),
+    minx: o.minx, maxx: o.maxx, miny: o.miny, maxy: o.maxy
+  };
 }
 
 // Returns the area of the dropped region a collapse would leave uncovered, or -1
@@ -467,7 +486,13 @@ function collapseUncoveredArea(ring, n, X, b, nextRingIndex, s, index, floor) {
       band[le++] = ei;
     }
   }
-  return loopUncoveredArea(ring, band, le, lx0, ly0, lx1, ly1, lc, minx, maxx, miny, maxy, scr);
+  var u = loopUncoveredArea(ring, band, le, lx0, ly0, lx1, ly1, lc, minx, maxx, miny, maxy, scr, floor, index);
+  _lastLoop.count = lc;
+  _lastLoop.minx = minx;
+  _lastLoop.maxx = maxx;
+  _lastLoop.miny = miny;
+  _lastLoop.maxy = maxy;
+  return u;
 }
 
 // True if any two non-adjacent loop edges cross (strict interior). Adjacent
@@ -508,10 +533,15 @@ function buildEdgeYIndex(ring, n) {
     var lo2 = binOf(a2 < b2 ? a2 : b2), hi2 = binOf(a2 < b2 ? b2 : a2);
     for (var k2 = lo2; k2 <= hi2; k2++) edges[cur[k2]++] = i;
   }
-  return { binOf: binOf, start: start, edges: edges, stamp: new Int32Array(n), gen: 0 };
+  return { binOf: binOf, start: start, edges: edges, stamp: new Int32Array(n), gen: 0,
+    // sign of the winding number of the area covered by the ring
+    coverSign: ringSignedArea(ring) > 0 ? -1 : 1,
+    // loops that have already been removed from the ring in the current pass
+    removed: [] };
 }
 
 var _covScratch = null;
+var _lastLoop = {count: 0, minx: 0, maxx: 0, miny: 0, maxy: 0};
 function coverageScratch(cap) {
   if (!_covScratch || _covScratch.cap < cap) {
     _covScratch = {
@@ -531,17 +561,20 @@ function coverageScratch(cap) {
 // each scanline the winding of the full ring and of the loop are step functions
 // of x, reconstructed from the sorted edge crossings). For a point inside L
 // (windingLoop != 0), the winding after the collapse is windingFull - windingLoop:
-//   - UNCOVERED: was covered (windingFull == windingLoop, so it drops to 0). This
-//     is the "big clip" a collapse of a real single-covered lobe would make.
-//   - FILLED: was a winding-0 hole/exterior (windingFull == 0, so it flips to
-//     covered). This is a real buffer hole (or an open outer-wall notch) the
+// (The dissolve only keeps areas where the winding number has the same sign as the
+// ring as a whole, so areas with a winding number of the opposite sign are
+// uncovered.)
+//   - UNCOVERED: was covered and would become uncovered. This is the "big clip" a
+//     collapse of a real single-covered lobe would make.
+//   - FILLED: was a hole/exterior and would become covered. This is a real buffer hole (or an open outer-wall notch) the
 //     collapse would swallow -- undetectable by the uncovered measure alone,
 //     since filling adds coverage rather than removing it.
 // Returns the uncovered area and writes the filled area to _lastFillArea.
 // `band` lists the indices of ring edges that can reach the loop's y-band.
 var _lastFillArea = 0;
 var _lastClipX = 0, _lastClipY = 0;
-function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, miny, maxy, scr) {
+function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, miny, maxy, scr, floor, index) {
+  var coverSign = index.coverSign;
   var h = maxy - miny;
   _lastFillArea = 0;
   if (h <= 0 || maxx <= minx) return 0;
@@ -552,59 +585,116 @@ function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, m
   // (vertex-guided rows) was implemented, measured at 4-8% of buffer build
   // time, and reverted; see "Scanline row starvation" in
   // docs/development/buffer-line-notes.md to re-add it if it is ever needed.
-  var target = Math.sqrt(BUFFER_LOOP_CHECK_MIN_AREA) / 4;
+  var target = Math.sqrt(floor) / 4;
   var rows = Math.round(h / (target > 0 ? target : h));
-  if (rows < 8) rows = 8; else if (rows > 40) rows = 40;
+  if (rows < 8) rows = 8; else if (rows > MAX_COVERAGE_ROWS) rows = MAX_COVERAGE_ROWS;
   var dy = h / rows;
   var xs = scr.xs, df = scr.df, dl = scr.dl, order = scr.order;
-  var total = 0, fill = 0, momX = 0, momY = 0, r, k, i;
+  var total = 0, fill = 0, momX = 0, momY = 0, r, i, before, after;
+  // Find the edges that cross each scanline (visiting each edge once is much
+  // faster than testing every edge against every scanline).
+  var rc = _rowCrossings;
+  rc.count = 0;
+  for (r = 0; r < rows; r++) {
+    rc.first[r] = -1;
+    rc.baseFull[r] = rc.baseLoop[r] = 0;
+  }
+  for (i = 0; i < be; i++) {
+    var e = band[i], p1 = ring[e], p2 = ring[e + 1];
+    addRowCrossings(rc, p1[0], p1[1], p2[0], p2[1], false, minx, maxx, miny, dy, rows);
+  }
+  for (i = 0; i < le; i++) {
+    addRowCrossings(rc, lx0[i], ly0[i], lx1[i], ly1[i], true, minx, maxx, miny, dy, rows);
+  }
+  // Subtract loops that have already been removed. (Two loops can cover the same
+  // area, e.g. where a path doubles back on itself. One of them has to be kept.)
+  for (i = 0; i < index.removed.length; i++) {
+    var o2 = index.removed[i];
+    if (o2.minx >= maxx || o2.maxx <= minx || o2.miny >= maxy || o2.maxy <= miny) continue;
+    for (var j = 0, n2 = o2.x0.length; j < n2; j++) {
+      var y0 = o2.y0[j], y1 = o2.y1[j];
+      if (y0 < miny && y1 < miny || y0 > maxy && y1 > maxy ||
+          o2.x0[j] >= maxx && o2.x1[j] >= maxx) continue;
+      addRowCrossings(rc, o2.x1[j], y1, o2.x0[j], y0, false, minx, maxx, miny, dy, rows);
+    }
+  }
   for (r = 0; r < rows; r++) {
     var y = miny + (r + 0.5) * dy;
     // Winding just left of the loop's x-range (base), plus the crossings that
     // fall inside [minx, maxx] (only these need sorting). Crossings right of the
     // loop are irrelevant to intervals within the range and are dropped.
-    var baseWf = 0, baseWl = 0, m = 0;
-    for (k = 0; k < be; k++) {
-      i = band[k];
-      var y1 = ring[i][1], y2 = ring[i + 1][1];
-      if ((y1 <= y) === (y2 <= y)) continue;
-      var x = ring[i][0] + (y - y1) / (y2 - y1) * (ring[i + 1][0] - ring[i][0]);
-      var sgnF = y2 > y1 ? 1 : -1;
-      if (x <= minx) baseWf += sgnF;
-      else if (x < maxx) { xs[m] = x; df[m] = sgnF; dl[m] = 0; order[m] = m; m++; }
-    }
-    for (i = 0; i < le; i++) {
-      var ya = ly0[i], yb = ly1[i];
-      if ((ya <= y) === (yb <= y)) continue;
-      var xl = lx0[i] + (y - ya) / (yb - ya) * (lx1[i] - lx0[i]);
-      var sl = yb > ya ? 1 : -1;
-      if (xl <= minx) { baseWl += sl; }
-      else if (xl < maxx) { xs[m] = xl; df[m] = 0; dl[m] = sl; order[m] = m; m++; }
+    var baseWf = rc.baseFull[r], baseWl = rc.baseLoop[r], m = 0;
+    for (i = rc.first[r]; i != -1; i = rc.next[i]) {
+      xs[m] = rc.xs[i]; df[m] = rc.df[i]; dl[m] = rc.dl[i]; order[m] = m; m++;
     }
     sortByX(order, xs, m);
     var wf = baseWf, wl = baseWl, prevx = minx;
     for (i = 0; i < m; i++) {
       var o = order[i], xk = xs[o];
       if (wl !== 0 && xk > prevx) {
-        if (wf - wl === 0) {
+        before = wf * coverSign > 0;
+        after = (wf - wl) * coverSign > 0;
+        if (before && !after) {
           total += xk - prevx;
           momX += (xk + prevx) / 2 * (xk - prevx); momY += y * (xk - prevx);
         }
-        else if (wf === 0) fill += xk - prevx;
+        else if (after && !before) fill += xk - prevx;
       }
       wf += df[o]; wl += dl[o]; prevx = xk;
     }
     if (wl !== 0 && maxx > prevx) {
-      if (wf - wl === 0) {
+      before = wf * coverSign > 0;
+      after = (wf - wl) * coverSign > 0;
+      if (before && !after) {
         total += maxx - prevx;
         momX += (maxx + prevx) / 2 * (maxx - prevx); momY += y * (maxx - prevx);
       }
-      else if (wf === 0) fill += maxx - prevx;
+      else if (after && !before) fill += maxx - prevx;
     }
   }
   _lastFillArea = fill * dy;
   if (total > 0) { _lastClipX = momX / total; _lastClipY = momY / total; }
   return total * dy;
+}
+
+// Reusable storage for the scanline crossings of one loop: a linked list of
+// crossings for each row (in the order that they were added).
+var MAX_COVERAGE_ROWS = 40;
+var _rowCrossings = {
+  count: 0,
+  first: new Int32Array(MAX_COVERAGE_ROWS),
+  last: new Int32Array(MAX_COVERAGE_ROWS),
+  baseFull: new Int32Array(MAX_COVERAGE_ROWS), // winding number at the left edge
+  baseLoop: new Int32Array(MAX_COVERAGE_ROWS),
+  xs: [], df: [], dl: [], next: []
+};
+
+function addRowCrossings(rc, x1, y1, x2, y2, isLoop, minx, maxx, miny, dy, rows) {
+  var up = y2 > y1;
+  // Pad the range of rows by one, to allow for rounding; the exact test is below
+  var r0 = Math.floor(((up ? y1 : y2) - miny) / dy - 0.5) - 1;
+  var r1 = Math.ceil(((up ? y2 : y1) - miny) / dy - 0.5) + 1;
+  if (r0 < 0) r0 = 0;
+  if (r1 > rows - 1) r1 = rows - 1;
+  for (var r = r0; r <= r1; r++) {
+    var y = miny + (r + 0.5) * dy;
+    if ((y1 <= y) === (y2 <= y)) continue;
+    var x = x1 + (y - y1) / (y2 - y1) * (x2 - x1);
+    var sign = up ? 1 : -1;
+    if (x <= minx) {
+      if (isLoop) rc.baseLoop[r] += sign;
+      else rc.baseFull[r] += sign;
+    } else if (x < maxx) {
+      var id = rc.count++;
+      rc.xs[id] = x;
+      rc.df[id] = isLoop ? 0 : sign;
+      rc.dl[id] = isLoop ? sign : 0;
+      rc.next[id] = -1;
+      if (rc.first[r] == -1) rc.first[r] = id;
+      else rc.next[rc.last[r]] = id;
+      rc.last[r] = id;
+    }
+  }
 }
 
 // Insertion sort of index array `order[0..m)` by xs[order[k]] ascending. m is

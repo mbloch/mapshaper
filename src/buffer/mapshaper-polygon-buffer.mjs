@@ -1,14 +1,20 @@
 import {
   dissolveBufferDataset2,
   getBufferDistanceFunction,
+  getBufferSimplifyFunction,
   getBufferToleranceFunction,
   getOutlineBufferDissolveOpts,
   parseConstantBufferDistance
 } from '../buffer/mapshaper-buffer-common';
 import { getDatasetCRS, getDatasetCrsInfo, setDatasetCrsInfo, isLatLngCRS } from '../crs/mapshaper-projections';
 import { importGeoJSON } from '../geojson/geojson-import';
+import { getRepairedBufferSource } from '../buffer/mapshaper-buffer-source';
 import { getPolylineBufferMaker } from '../buffer/mapshaper-path-buffer-v4';
-import { splitAntimeridianBufferDataset, applyOutlineArtifactHoleFilter } from '../buffer/mapshaper-polyline-buffer';
+import {
+  splitAntimeridianBufferDataset,
+  applyOutlineArtifactHoleFilter,
+  filterOutlineArtifactHolesFromShape
+} from '../buffer/mapshaper-polyline-buffer';
 import {
   buildInterFeatureMedialLines,
   buildInterFeatureDelaunay
@@ -68,6 +74,15 @@ export function makePolygonBuffer(lyr, dataset, opts) {
       opts = Object.assign({}, opts, {polar: true});
     }
   }
+  var repaired = getRepairedBufferSource(lyr, dataset,
+    spherical && polygonBufferNeedsPolarMode(lyr, dataset, opts) ?
+      Object.assign({polar: true}, opts) : opts,
+    getBufferDistanceFunction(lyr, dataset, opts));
+  if (repaired) {
+    lyr = repaired.layer;
+    dataset = repaired.dataset;
+  }
+  dataset = matchArcsToCRS(dataset, spherical);
   // debug-mosaic is implemented only for line buffers; for polygons it has no
   // handling and would leak into the per-shape dissolve and corrupt output, so
   // drop it and warn rather than silently mislead.
@@ -187,6 +202,17 @@ export function makePolygonBuffer(lyr, dataset, opts) {
   return dataset2;
 }
 
+// arcs.isPlanar() guesses the type of coordinates from their range. This is wrong
+// for lat-long data that extends past 180 degrees and for projected data that is
+// close to the origin.
+// (The original dataset is not modified.)
+function matchArcsToCRS(dataset, spherical) {
+  if (!dataset.arcs || dataset.arcs.isPlanar() == !spherical) return dataset;
+  var arcs = Object.create(dataset.arcs);
+  arcs.isPlanar = function() { return !spherical; };
+  return Object.assign({}, dataset, {arcs: arcs});
+}
+
 // True for clean-outline polygon grow and topological (not band-method or debug).
 function useOutlineGrowArtifactFilter(opts) {
   return !opts.band_method && !bufferOutputIsDebug(opts);
@@ -241,11 +267,10 @@ export function cullSubTolerancePolygonArtifacts(outDataset, srcLyr, srcDataset,
 // - The clean-outline construction is the default for ordinary polygon grow
 //   (outer rings offset to a single self-contained loop; far fewer rings and
 //   self-intersections into the winding dissolve than the band ribbon).
-// - The band-method escape hatch keeps the band-ribbon construction; the
-//   topological pipeline uses the same clean-outline grow (with shared-arc path
-//   splitting) unless band-method is set.
-// - Negative buffers and hole shrink fall back to the band erode inside the
-//   outline path itself.
+// - Negative buffers, shrinking holes and polygons with islands inside holes use a
+//   two-sided line buffer of the polygon's boundary (see getBoundaryBandFunction).
+//   The topological pipeline does the same with the unshared parts of the boundary.
+// - The band-method escape hatch keeps the older band-ribbon construction.
 // Shared by makePolygonBuffer and makePolarPolygonBuffer so the polar option is
 // a true no-op on non-polar shapes (same construction as the plain buffer).
 function buildPolygonBufferOutput(lyr, dataset, opts) {
@@ -387,7 +412,7 @@ function makeGapFillPolygonBuffer(lyr, dataset, opts) {
   // ones open) so the clip below fills them too.
   var keepRadius = getCoordinateDistance(
     parseConstantBufferDistance(fillRadius, getDatasetCRS(dataset)) || 0,
-    closing.arcs);
+    dataset.arcs);
   fillNarrowMaskHoles(closing, keepRadius);
   // Additive mask. The closing defines the correct fill EXTENT, but its
   // dilate/erode round trip reshapes the whole outer boundary (round joins on
@@ -409,10 +434,24 @@ function makeGapFillPolygonBuffer(lyr, dataset, opts) {
   // remove_slivers: the dilation-vs-mask clip can carve thin slivers along the
   // medial partition; clip's own sliver filter drops rings that mix dilation and
   // mask arcs and fail a compactness-weighted area test, leaving the substantial
-  // fill regions intact.
+  // fill regions intact. The test is based on average segment length, so it can
+  // also match small source polygons; keep_ring protects them.
   clipLayersInPlace(dilated.layers, fillMask, dilated, 'clip',
-    {no_cleanup: true, no_warn: true, remove_slivers: true});
+    {no_cleanup: true, no_warn: true, remove_slivers: true,
+      keep_ring: getSourceLandTest(lyr, dataset)});
   return dilated;
+}
+
+// Returns a function for testing if the middle of a ring is inside a source polygon
+function getSourceLandTest(lyr, dataset) {
+  var index = null;
+  return function(ring, arcs) {
+    var p = getPlanarPathArea(ring, arcs) > 0 ?
+      findAnchorPoint([ring], arcs, BUFFER_INNER_POINT_OPTS) : null;
+    if (!p) return false;
+    if (!index) index = new PathIndex(lyr.shapes.filter(Boolean), dataset.arcs);
+    return index.findEnclosingShape([p.x, p.y]) > -1;
+  };
 }
 
 // Remove interior rings (holes) of the closing mask whose largest inscribed
@@ -507,13 +546,14 @@ function buildAdditiveFillMask(closing, sourceLyr, sourceDataset, opts, keepRadi
   // gap fills = closing - land, on a throwaway copy so the closing stays intact.
   var notchDataset = copyDataset(closing);
   clipLayersInPlace(notchDataset.layers,
-    {layers: [sourceLyr], arcs: sourceDataset.arcs}, notchDataset, 'erase',
+    {layers: [sourceLyr], arcs: sourceDataset.arcs, info: sourceDataset.info},
+    notchDataset, 'erase',
     {no_cleanup: true, no_warn: true});
   var notchLyr = notchDataset.layers[0];
   if (!notchLyr || !notchDataset.arcs) return null;
   var mouthMeters = parseConstantBufferDistance(
     fillGapsRadiusStr(parseFillGaps(opts), 1), getDatasetCRS(sourceDataset)) || 0;
-  var mouthCoord = getCoordinateDistance(mouthMeters, closing.arcs);
+  var mouthCoord = getCoordinateDistance(mouthMeters, sourceDataset.arcs);
   // a fill edge lies on the coastline when its midpoint sits on the source
   // boundary; the bridge is offset into open water by the inlet depth. Tolerance
   // is a small fraction of the mouth radius (above floating-point noise on shared
@@ -580,6 +620,7 @@ function buildAdditiveFillMask(closing, sourceLyr, sourceDataset, opts, keepRadi
   if (geometries.length === 0) return null;
   var mask = importGeoJSON({type: 'GeometryCollection', geometries: geometries},
     {type: 'polygon'});
+  setDatasetCrsInfo(mask, getDatasetCrsInfo(sourceDataset));
   // Node the land and the fills together and dissolve into one coverage region.
   // buildTopology + addIntersectionCuts split the shared coastline at the gap
   // mouths so the abutting land and fill rings share those vertices; the dissolve
@@ -924,17 +965,16 @@ function unionBufferDataset(dataset, opts) {
 // Drives the same per-ring makers the real construction uses, so the view shows
 // exactly what is built and 'no-loop-removal' has a visible effect (loop removal
 // runs inside the maker -- see buildOneSidedRings). Positive grow uses the
-// clean-outline maker by default (the band maker under band-method); holes are
-// eroded with the band maker reversed to outer orientation (matching
-// makeOutlineBufferGeometry); negative (erode) buffers offset every ring inward
-// with the band maker.
+// clean-outline maker by default (the band maker under band-method); holes and
+// negative buffers use the two-sided boundary maker (see getBoundaryBandFunction),
+// or an inward offset under band-method.
 function makePolygonDebugOffsetGeoJSON(lyr, dataset, opts) {
   var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
   var useOutline = !opts.band_method;
   var leftOpts = useOutline ? Object.assign({}, opts, {outline: true}) : opts;
   var leftMaker = getPolygonRingBufferMaker(dataset, leftOpts, 'left', true);
-  var rightMaker = getPolygonRingBufferMaker(dataset,
-    Object.assign({}, opts, {outline: false}), 'right', true);
+  var rightMaker = useOutline ? getBoundaryBufferMaker(dataset, opts) :
+    getPolygonRingBufferMaker(dataset, Object.assign({}, opts, {outline: false}), 'right', true);
   var geometries = lyr.shapes.map(function(shape, i) {
     var distance = distanceFn(i);
     if (!distance || !shape) return null;
@@ -970,9 +1010,8 @@ function makePolygonDebugOffsetGeoJSON(lyr, dataset, opts) {
 // offset is fragile (its elbow insets self-cross on concave holes and invert on
 // over-shrink, and mapshaper's winding flood can't tell a collapsed contour from
 // a valid one because it normalizes orientation), so holes are shrunk with the
-// proven band-ribbon erode and then carved out of the grown outer (see
-// makeOutlineBufferGeometry). Negative (erode) buffers fall back to the band
-// construction entirely.
+// same method as negative buffers (see getErodedPolygonGeometry) and then carved
+// out of the grown outer (see makeOutlineBufferGeometry).
 function makeOutlinePolygonBufferGeoJSON(lyr, dataset, opts) {
   var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
   var hasPositiveDistance = false;
@@ -981,36 +1020,24 @@ function makeOutlinePolygonBufferGeoJSON(lyr, dataset, opts) {
   // default polygon-grow path, so it must not depend on a command-line flag).
   var outlineOpts = Object.assign({}, opts, {outline: true});
   var outerMaker = getPolygonRingBufferMaker(dataset, outlineOpts, 'left', true);
-  // Band maker for negative buffers and for shrinking holes.
-  var bandOpts = Object.assign({}, opts, {outline: false});
-  var bandRightMaker = getPolygonRingBufferMaker(dataset, bandOpts, 'right', true);
-  // Left winding-fill maker for the nested-fill fallback (see below).
-  var bandLeftMaker = getPolygonRingBufferMaker(dataset, bandOpts, 'left', true);
+  var getBand = getBoundaryBandFunction(dataset, opts);
   var holeEroder = function(holeShape, dist) {
-    return makeNegativePolygonBufferGeometry(holeShape, dist, dataset, bandOpts,
-      bandRightMaker);
+    return getErodedPolygonGeometry(holeShape, dist, dataset.arcs, getBand);
   };
   var geometries = lyr.shapes.map(function(shape, i) {
     var distance = distanceFn(i);
     if (!distance || !shape) return null;
     if (distance < 0) {
       hasNegativeDistance = true;
-      return makeNegativePolygonBufferGeometry(shape, -distance, dataset,
-        bandOpts, bandRightMaker);
+      return getErodedPolygonGeometry(shape, -distance, dataset.arcs, getBand);
     }
     hasPositiveDistance = true;
     var geom;
     if (shapeHasFillInsideHole(shape, dataset.arcs)) {
       // The clean-outline construction grows ALL of a shape's outer rings into
       // one solid fill before carving holes (makeOutlineBufferGeometry), which
-      // absorbs a fill nested inside a hole: the nested fill's offset loop just
-      // adds winding to the surrounding solid, and the later hole carve removes
-      // the region where it lived. The winding-fill construction instead groups
-      // rings by containment and buffers each group independently, so the nested
-      // fill is grown on its own and survives. It is slower, so use it only for
-      // the rare shapes that actually nest a fill inside a hole.
-      geom = makePositivePolygonBufferGeometry(shape, distance, dataset, opts,
-        bandLeftMaker);
+      // absorbs a fill nested inside a hole.
+      geom = getDilatedPolygonGeometry(shape, distance, dataset.arcs, getBand);
     } else {
       geom = makeOutlineBufferGeometry(shape, dataset.arcs, distance, opts,
         outerMaker, holeEroder);
@@ -1031,6 +1058,91 @@ function makeOutlinePolygonBufferGeoJSON(lyr, dataset, opts) {
     },
     dissolveAfterSplit: hasPositiveDistance && !hasNegativeDistance
   };
+}
+
+function getBoundaryBufferMaker(dataset, opts) {
+  return getPolylineBufferMaker(dataset, Object.assign({}, opts, {
+    geometry_type: 'polyline',
+    left: false,
+    right: false,
+    outline: false,
+    winding_fill: false,
+    clean_outline_winding: false
+  }));
+}
+
+// Returns a function for getting the area within a given distance of a polygon's
+// boundary: a two-sided line buffer of the polygon's rings.
+function getBoundaryBandFunction(dataset, opts) {
+  var spherical = isLatLngCRS(getDatasetCRS(dataset));
+  var maker = getBoundaryBufferMaker(dataset, opts);
+  var dissolveOpts = getOutlineBufferDissolveOpts(opts);
+  var simplifyFn = getBufferSimplifyFunction(dataset, opts);
+  var quadSegs = opts.quad_segs >= 2 ? opts.quad_segs : 8;
+  var sagPct = 1 - Math.cos(Math.PI / 4 / quadSegs);
+
+  // Returns {shape, arcs} or null
+  return function(shape, distance) {
+    var retn = maker(shape, distance);
+    var feats = (Array.isArray(retn) ? retn : [retn]).filter(Boolean);
+    if (feats.length === 0) return null;
+    var band = importGeoJSON({type: 'FeatureCollection', features: feats},
+      {type: 'polygon'});
+    if (!band.arcs) return null;
+    dissolveBufferDataset2(band, dissolveOpts);
+    var intervalPct = simplifyFn ? simplifyFn(distance) / distance : 0;
+    var bandShape = filterOutlineArtifactHolesFromShape(band.layers[0].shapes[0],
+      band.arcs, shape, dataset.arcs, distance, intervalPct, sagPct, false, null,
+      spherical, null);
+    return bandShape ? {shape: bandShape, arcs: band.arcs} : null;
+  };
+}
+
+// Shrink a polygon. The result is the part of the polygon that is outside the
+// band around its boundary, so its rings are the edges of the band that fall
+// inside the polygon.
+function getErodedPolygonGeometry(shape, distance, arcs, getBand) {
+  var coords = [];
+  getPolygonRingGroupShapes(shape, arcs).forEach(function(groupShape) {
+    if (polygonIsTooNarrowToErode(groupShape, distance, arcs)) return;
+    var band = getBand(groupShape, distance);
+    if (!band) return;
+    var rings = splitBandRings(band, groupShape, arcs).inside.map(reversePath);
+    coords = coords.concat(getPolygonMultiPolygonCoords(rings, band.arcs));
+  });
+  return coords.length > 0 ? {type: 'MultiPolygon', coordinates: coords} : null;
+}
+
+// Quick test for small polygons that disappear completely when they are shrunk
+function polygonIsTooNarrowToErode(shape, distance, arcs) {
+  var bounds = arcs.getMultiShapeBounds(shape);
+  var width = bounds.width();
+  if (!arcs.isPlanar()) {
+    width *= bounds.ymin < 0 && bounds.ymax > 0 ? 1 :
+      Math.cos(Math.min(Math.abs(bounds.ymin), Math.abs(bounds.ymax)) / R2D);
+  }
+  return Math.min(width, bounds.height()) < getCoordinateDistance(distance, arcs) * 2;
+}
+
+// Grow a polygon. The rings of the result are the edges of the band around the
+// polygon's boundary that fall outside the polygon.
+function getDilatedPolygonGeometry(shape, distance, arcs, getBand) {
+  var band = getBand(shape, distance);
+  if (!band) return null;
+  var rings = splitBandRings(band, shape, arcs).outside;
+  return rings.length > 0 ? getPolygonGeometry(rings, band.arcs) : null;
+}
+
+// Each edge of the band is entirely inside or outside the source polygon, at
+// about the buffer distance from its boundary, so one point is enough to tell.
+function splitBandRings(band, shape, arcs) {
+  var index = new PathIndex([shape], arcs);
+  var inside = [], outside = [];
+  band.shape.forEach(function(ring) {
+    var p = band.arcs.getVertex(ring[0], 0);
+    (index.pointIsEnclosed([p.x, p.y]) ? inside : outside).push(ring);
+  });
+  return {inside: inside, outside: outside};
 }
 
 // True if the shape has a fill (positive-area ring) nested directly inside a
@@ -1079,7 +1191,7 @@ function makeOutlineBufferGeometry(shape, arcs, distance, opts, outerMaker,
   var coords = dissolveOffsetRingsToCoords(outerLoops, opts, true);
   if (coords.length === 0) return null;
   if (rings.holes.length > 0) {
-    // Shrink the holes (an inward offset) with the band erode: treat each hole
+    // Shrink the holes (an inward offset): treat each hole
     // as a polygon to erode by reversing it to outer (CCW) orientation, then
     // carve the eroded regions out of the grown outer.
     var holeShape = rings.holes.map(reversePath);
@@ -1090,42 +1202,6 @@ function makeOutlineBufferGeometry(shape, arcs, distance, opts, outerMaker,
   }
   if (coords.length === 0) return null;
   return {type: 'MultiPolygon', coordinates: coords};
-}
-
-// Clean-outline grow for one topological feature: offset each shared-arc path
-// chain (see getPolygonBufferPathData), grow outers with the outline maker,
-// shrink holes with the band erode, then union -- same hole semantics as
-// makeOutlineBufferGeometry but with inter-feature path splitting preserved.
-//
-// A chain is classified as outer (grow) vs hole (shrink) by the signed area of
-// the CLOSED SOURCE RING it was split from, not by the chain's own area: an
-// unshared-boundary chain is an OPEN fragment (e.g. a state's international or
-// coastline segment between two shared interior borders), whose planar signed
-// area has an arbitrary sign and would misclassify a real outer boundary as a
-// hole -- eroding it inward instead of growing it (Ohio's Lake Erie coast, New
-// Mexico's Mexico border).
-function makeTopologicalOutlineBufferCoords(shape, arcs, distance, uniqueArcTest,
-    opts, outerMaker, holeEroder) {
-  var outer = [];
-  var holes = [];
-  (shape || []).forEach(function(ring) {
-    var target = getPlanarPathArea(ring, arcs) < 0 ? holes : outer;
-    var chains = uniqueArcTest ? splitPathAtSharedArcs(ring, uniqueArcTest) :
-      [ring.concat()];
-    chains.forEach(function(chain) { target.push(chain); });
-  });
-  var outerLoops = outer.length > 0 ?
-    getBufferMultiPolygonCoords(outer, distance, outerMaker) : [];
-  if (outerLoops.length === 0) return [];
-  var coords = dissolveOffsetRingsToCoords(outerLoops, opts, true);
-  if (coords.length === 0) return [];
-  if (holes.length > 0) {
-    var holeGeom = holeEroder(holes.map(reversePath), distance);
-    if (holeGeom && holeGeom.coordinates.length > 0) {
-      coords = subtractHolesFromOuter(coords, holeGeom.coordinates);
-    }
-  }
-  return coords;
 }
 
 // Carve clean shrunk-hole regions out of clean grown-outer polygons. Both arrive
@@ -1480,24 +1556,10 @@ function makePolygonBufferGeoJSON(lyr, dataset, opts) {
   var hasPositiveDistance = false;
   var hasNegativeDistance = false;
   if (useTopologicalMode) {
-    // The topological pipeline selects mosaic tiles by source membership
-    // (boundary flood), which cannot resolve self-overlapping offset rings.
-    // Each feature's offset is pre-dissolved into a clean polygon before it
-    // enters the shared mosaic. By default this uses the same clean-outline grow
-    // as ordinary polygon buffers (gap-patch, loop removal); band-method keeps
-    // the older band ribbon.
-    var topoLeftOpts = opts.band_method ? opts :
-      Object.assign({}, opts, {outline: true});
-    var outerMaker = getPolygonRingBufferMaker(dataset, topoLeftOpts, 'left', true);
-    var bandOpts = Object.assign({}, opts, {outline: false});
-    var bandLeftMaker = getPolygonRingBufferMaker(dataset, bandOpts, 'left', true);
-    var bandRightMaker = getPolygonRingBufferMaker(dataset, bandOpts, 'right', true);
-    var holeEroder = function(holeShape, dist) {
-      return makeNegativePolygonBufferGeometry(holeShape, dist, dataset, bandOpts,
-        bandRightMaker);
-    };
     return makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
-      uniqueArcTest, outerMaker, holeEroder, bandLeftMaker);
+      uniqueArcTest, getBoundaryBandFunction(dataset, opts),
+      getPolygonRingBufferMaker(dataset, Object.assign({}, opts, {outline: false}),
+        'left', true));
   }
   // Closed source rings are offset with the winding-fill construction: one
   // self-overlapping ring per source ring (its overshoot loops resolved by the
@@ -1603,7 +1665,7 @@ function makePositivePolygonBufferGeometry(shape, distance, dataset, opts,
 }
 
 function makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
-    uniqueArcTest, outerMaker, holeEroder, bandFallbackMaker) {
+    uniqueArcTest, getBand, bandMaker) {
   var shapes = lyr.shapes || [];
   var distances = [];
   var sourceIds = [];
@@ -1627,22 +1689,17 @@ function makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
   profileStart('topo:offsets');
   shapes.forEach(function(shape, i) {
     var distance = distances[i];
-    var bufferCoords;
+    var bufferCoords, band;
     if (!distance || !shape) return;
     hasPositiveDistance = true;
-    if (!opts.band_method && opts.clean_outline_winding &&
-        !shapeHasFillInsideHole(shape, dataset.arcs)) {
-      bufferCoords = makeTopologicalOutlineBufferCoords(shape, dataset.arcs,
-        distance, uniqueArcTest, opts, outerMaker, holeEroder);
+    var paths = getPolygonBufferPathData(shape, uniqueArcTest).paths;
+    if (opts.band_method) {
+      bufferCoords = getBufferMultiPolygonCoords(paths, distance, bandMaker);
     } else {
-      var pathData = getPolygonBufferPathData(shape, uniqueArcTest);
-      var maker = bandFallbackMaker || outerMaker;
-      bufferCoords = getBufferMultiPolygonCoords(pathData.paths, distance, maker);
-      // Resolve winding-fill band rings' self-overlaps (the mosaic's boundary-
-      // flood membership cannot). band-method feeds bands directly.
-      if (!opts.band_method) {
-        bufferCoords = dissolveOffsetRingsToCoords(bufferCoords, opts);
-      }
+      // The buffer only needs to cover the area near the unshared parts of the
+      // polygon's boundary, because the source polygon is added later.
+      band = paths.length > 0 ? getBand(paths, distance) : null;
+      bufferCoords = band ? getPolygonMultiPolygonCoords(band.shape, band.arcs) : [];
     }
     if (bufferCoords.length > 0) {
       bufferIds[i] = tmpGeometries.length;
