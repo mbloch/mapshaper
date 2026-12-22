@@ -24,6 +24,9 @@ import { message } from '../utils/mapshaper-logging';
 // caller converts from meters via getCoordinateDistance), used both as the
 // densification scale and as the proximity prune (two sites can only be jointly
 // contested if they are within the sum of their features' radii).
+// @getScale (optional): returns the scale of the coordinate space at a given y
+// coordinate, if the scale is not constant (i.e. Mercator). Buffer distances are
+// multiplied by the local scale.
 
 // Baseline cap used to derive the spacing floor totalLen/MAX_SITES. On small
 // inputs this floor sits well below the buffer distance and adaptive sampling
@@ -86,7 +89,7 @@ var SITE_BUDGET = 800000;
 export function buildInterFeatureMedialLines(shapes, coordDistances, arcs, opts) {
   opts = opts || {};
   profileStart('medial:collectSites');
-  var sites = collectSites(shapes, coordDistances, arcs);
+  var sites = collectSites(shapes, coordDistances, arcs, opts.getScale);
   profileEnd('medial:collectSites');
   if (!sites || sites.coords.length < 3) return null;
   if (profileEnabled()) {
@@ -135,7 +138,7 @@ export function buildInterFeatureMedialLines(shapes, coordDistances, arcs, opts)
   // the remaining outer endpoints; it opts out of this blanket extension.
   if (extendDist > 0 && !opts.no_extend) {
     chains = chains.map(function(chain) {
-      return extendChainEndpoints(chain, extendDist);
+      return extendChainEndpoints(chain, extendDist, sites.grid);
     });
   }
   return {
@@ -148,13 +151,13 @@ export function buildInterFeatureMedialLines(shapes, coordDistances, arcs, opts)
 // terminal segment (so the cut-line pokes out of the contested tile at each end
 // and nodes against the enclosing boundary). Zero-length terminal segments and
 // chains shorter than 2 points are left unchanged.
-function extendChainEndpoints(chain, len) {
+function extendChainEndpoints(chain, len, ctx) {
   if (!chain || chain.length < 2) return chain;
   var out = chain.concat();
-  var head = projectPast(out[0], out[1], len);
+  var head = projectPast(out[0], out[1], len * scaleAt(ctx, out[0][1]));
   if (head) out.unshift(head);
   var n = out.length;
-  var tail = projectPast(out[n - 1], out[n - 2], len);
+  var tail = projectPast(out[n - 1], out[n - 2], len * scaleAt(ctx, out[n - 1][1]));
   if (tail) out.push(tail);
   return out;
 }
@@ -180,8 +183,8 @@ function projectPast(from, toward, len) {
 // span a ribbon's concave bends: their circumcenters are wild and the medial
 // computation discards their segments, so showing them would just add spurious
 // spans. Returns null when nothing bridges two features.
-export function buildInterFeatureDelaunay(shapes, coordDistances, arcs) {
-  var sites = collectSites(shapes, coordDistances, arcs);
+export function buildInterFeatureDelaunay(shapes, coordDistances, arcs, getScale) {
+  var sites = collectSites(shapes, coordDistances, arcs, getScale);
   if (!sites || sites.coords.length < 3) return null;
   var coords = sites.coords;
   var owner = sites.owner;
@@ -190,9 +193,9 @@ export function buildInterFeatureDelaunay(shapes, coordDistances, arcs) {
   for (var i = 0; i < triangles.length; i += 3) {
     var ia = triangles[i], ib = triangles[i + 1], ic = triangles[i + 2];
     var reach = Math.max(
-      bridgingReach(ia, ib, coords, owner, coordDistances),
-      bridgingReach(ib, ic, coords, owner, coordDistances),
-      bridgingReach(ic, ia, coords, owner, coordDistances));
+      bridgingReach(ia, ib, coords, owner, coordDistances, sites.grid),
+      bridgingReach(ib, ic, coords, owner, coordDistances, sites.grid),
+      bridgingReach(ic, ia, coords, owner, coordDistances, sites.grid));
     if (reach <= 0) continue; // no contested edge
     var a = coords[ia], b = coords[ib], c = coords[ic];
     var cc = circumcenter(a, b, c);
@@ -214,11 +217,12 @@ export function buildInterFeatureDelaunay(shapes, coordDistances, arcs) {
 // different features and close enough for their buffers to overlap -- the same
 // test computeMedialSegments uses to decide whether an edge's bisector is a
 // contested medial edge. Returns 0 when the edge does not bridge features.
-function bridgingReach(i, j, coords, owner, coordDistances) {
+function bridgingReach(i, j, coords, owner, coordDistances, ctx) {
   if (owner[i] === owner[j]) return 0;
   var dx = coords[i][0] - coords[j][0];
   var dy = coords[i][1] - coords[j][1];
-  var reach = coordDistances[owner[i]] + coordDistances[owner[j]];
+  var reach = (coordDistances[owner[i]] + coordDistances[owner[j]]) *
+    scaleAt(ctx, coords[i][1]);
   return Math.sqrt(dx * dx + dy * dy) <= reach ? reach : 0;
 }
 
@@ -339,6 +343,7 @@ function smoothMedialChain(points, grid) {
 // the grid is absent.
 function clearanceAt(grid, x, y) {
   if (!grid) return Infinity;
+  grid = gridAt(grid, y);
   var seg = grid.seg;
   var cx = grid.colOf(x), cy = grid.rowOf(y), best = Infinity;
   for (var gx = cx - 1; gx <= cx + 1; gx++) {
@@ -420,6 +425,7 @@ function straightenChainTails(points, ctx) {
 }
 
 function insideAnyPolygon(ctx, p) {
+  ctx = gridAt(ctx, p[1]);
   var near = nearestSegment(ctx, p[0], p[1], -1);
   return near.id !== -1 && insideOwnerPolygon(ctx.seg, near.id, p[0], p[1]);
 }
@@ -428,6 +434,7 @@ function insideAnyPolygon(ctx, p) {
 // a valid centerline point or only one feature is in range.
 var footA = [0, 0], footB = [0, 0]; // scratch, not retained
 function recenteredVertex(ctx, p) {
+  ctx = gridAt(ctx, p[1]);
   var near = nearestSegment(ctx, p[0], p[1], -1);
   if (near.id === -1) return p;
   var far = nearestSegment(ctx, p[0], p[1], ctx.seg.feat[near.id]);
@@ -524,7 +531,7 @@ var TOUCHING_GAP_FRACTION = 0.002;
 // external boundary, so inputs whose coincident borders are NOT shared arcs
 // (each polygon carries its own copy) still come out correct, just less pruned.
 // Returns one open path per candidate arc, tagged with its owner feature.
-function collectCandidateArcPaths(shapes, coordDistances, arcs) {
+export function collectCandidateArcPaths(shapes, coordDistances, arcs) {
   var n = arcs.size();
   var fwd = new Int32Array(n).fill(-1);
   var rev = new Int32Array(n).fill(-1);
@@ -572,7 +579,7 @@ function arcCoords(arcs, arcId) {
 // the banks; where features are far apart the spacing relaxes to the buffer
 // distance. The local gap width is measured directly to the candidate boundary
 // segments (computeVertexGaps), driving the densification in a single pass.
-function collectSites(shapes, coordDistances, arcs) {
+function collectSites(shapes, coordDistances, arcs, getScale) {
   if (!arcs) return null;
   var paths = collectCandidateArcPaths(shapes, coordDistances, arcs);
   if (paths.length < 2) return null;
@@ -602,7 +609,8 @@ function collectSites(shapes, coordDistances, arcs) {
   // proportionally finer than wide ones; on sparse inputs it stays 1 (fully
   // adaptive). The per-vertex gap is computed directly from the boundary geometry
   // in a single pass, then we densify once.
-  var grid = buildSegmentGrid(verts, coordDistances);
+  var grid = getScale ? getBandedGrid(verts, coordDistances, getScale) :
+    buildSegmentGrid(verts, coordDistances);
   var gaps = computeVertexGaps(grid, verts, coordDistances);
   // No contested channel anywhere: every vertex is either out of reach of every
   // other feature (open coast) or within the touching threshold of one (where the
@@ -627,6 +635,71 @@ function collectSites(shapes, coordDistances, arcs) {
   return kept;
 }
 
+// Ratio of the largest to the smallest scale within a band (see getBandedGrid)
+var BAND_SCALE_RATIO = 1.5;
+
+// Get a set of segment grids for a coordinate space with a variable scale. In
+// Mercator coordinates, a buffer of a given size is much larger near the poles
+// than at the equator. The cells of a grid are as large as the largest buffer, so
+// with a single grid, one polygon at a high latitude would make all queries slow.
+// Instead, there is a separate grid for each range of scales. Grids are created
+// when they are first used.
+function getBandedGrid(verts, coordDistances, getScale) {
+  var bands = new Map();
+  return {
+    getScale: getScale,
+    gridAt: function(y) {
+      var i = Math.floor(Math.log(getScale(y)) / Math.log(BAND_SCALE_RATIO));
+      var id = y < 0 ? -1 - i : i;
+      if (!bands.has(id)) bands.set(id, buildBandGrid(y < 0, i));
+      return bands.get(id);
+    }
+  };
+
+  function buildBandGrid(south, i) {
+    var scale = Math.pow(BAND_SCALE_RATIO, i + 1);
+    var distances = coordDistances.map(function(d) { return d * scale; });
+    // Queries use a window of 3x3 cells; segments that are farther than two buffer
+    // distances from the band are never needed.
+    var margin = 2 * distances.reduce(function(memo, d) { return Math.max(memo, d); }, 0);
+    var paths = [];
+    verts.paths.forEach(function(path) {
+      var pts = path.points;
+      var start = -1;
+      for (var j = 1; j <= pts.length; j++) {
+        var included = j < pts.length && segmentInBand(pts[j - 1][1], pts[j][1]);
+        if (included && start == -1) start = j - 1;
+        if (!included && start > -1) {
+          paths.push({owner: path.owner, forward: path.forward, points: pts.slice(start, j)});
+          start = -1;
+        }
+      }
+    });
+    return buildSegmentGrid({paths: paths}, distances);
+
+    function segmentInBand(y1, y2) {
+      var lo = Math.min(y1, y2) - margin;
+      var hi = Math.max(y1, y2) + margin;
+      if (south) {
+        var tmp = lo;
+        lo = -hi;
+        hi = -tmp;
+      }
+      // (the scale increases with distance from y=0)
+      return hi >= 0 && getScale(hi) >= Math.pow(BAND_SCALE_RATIO, i) &&
+        (lo <= 0 || getScale(lo) <= scale);
+    }
+  }
+}
+
+function gridAt(ctx, y) {
+  return ctx.gridAt ? ctx.gridAt(y) : ctx;
+}
+
+function scaleAt(ctx, y) {
+  return ctx && ctx.getScale ? ctx.getScale(y) : 1;
+}
+
 // Bucket every boundary segment into a uniform grid so the nearest cross-feature
 // segment to an arbitrary point can be found by probing its 3x3 cell
 // neighborhood. The cell is at least the maximum reach (sum of the two largest
@@ -642,12 +715,13 @@ export function buildSegmentGrid(verts, coordDistances) {
   }
   var reach = 2 * maxDist; // upper bound on any pair's reach
   if (!(reach > 0)) return null;
-  var xmin = Infinity, ymin = Infinity, ymax = -Infinity;
+  var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
   var totalLen = 0;
   paths.forEach(function(path) {
     var pts = path.points;
     for (var i = 0; i < pts.length; i++) {
       if (pts[i][0] < xmin) xmin = pts[i][0];
+      if (pts[i][0] > xmax) xmax = pts[i][0];
       if (pts[i][1] < ymin) ymin = pts[i][1];
       if (pts[i][1] > ymax) ymax = pts[i][1];
       if (i > 0) {
@@ -666,8 +740,17 @@ export function buildSegmentGrid(verts, coordDistances) {
   // (col, row) into a collision-free integer key.
   var rowSpan = Math.floor((ymax - ymin) / cell) + 3;
   function cellKey(cx, cy) { return (cx + 1) * rowSpan + (cy + 1); }
-  function colOf(x) { return Math.floor((x - xmin) / cell); }
-  function rowOf(y) { return Math.floor((y - ymin) / cell); }
+  // Points outside the grid are moved to just outside the edge, because the center
+  // of an almost flat triangle can be so far away that adding 1 to the index of its
+  // cell has no effect (which caused an infinite loop).
+  var maxCol = Math.floor((xmax - xmin) / cell) + 2;
+  var maxRow = Math.floor((ymax - ymin) / cell) + 2;
+  function colOf(x) {
+    return Math.max(-2, Math.min(maxCol, Math.floor((x - xmin) / cell)));
+  }
+  function rowOf(y) {
+    return Math.max(-2, Math.min(maxRow, Math.floor((y - ymin) / cell)));
+  }
   var seg = {x0: [], y0: [], x1: [], y1: [], feat: [], reach: [], side: []};
   var grid = new Map();
 
@@ -747,6 +830,7 @@ function buildSegmentTree(seg) {
 // floored at the reach), while the tree search does not grow that way but pays
 // fixed costs on every call.
 export function gapAtPoint(ctx, x, y, feat, reachF) {
+  ctx = gridAt(ctx, y);
   var n = collectWindow(ctx, x, y);
   if (ctx.index && windowSize > WINDOW_SCAN_LIMIT) {
     return treeGapAtPoint(ctx, x, y, feat, reachF);
@@ -872,7 +956,8 @@ function computeVertexGaps(ctx, verts, coordDistances) {
       var feat = path.owner;
       var reachF = coordDistances[feat];
       for (var k = 0; k < vids.length; k++) {
-        var g = gapAtPoint(ctx, pts[k][0], pts[k][1], feat, reachF);
+        var g = gapAtPoint(ctx, pts[k][0], pts[k][1], feat,
+          reachF * scaleAt(ctx, pts[k][1]));
         if (g < gaps[vids[k]]) gaps[vids[k]] = g;
       }
     });
@@ -907,6 +992,7 @@ function medialVertexInOverlap(ctx, c, fp, fq, rp, rq) {
 // probing the 3x3 grid-cell neighborhood (cell == max reach, so any segment
 // within a single feature's radius is in the window). Infinity if none.
 function pointFeatureDistSq(ctx, x, y, feat) {
+  ctx = gridAt(ctx, y);
   var seg = ctx.seg, grid = ctx.grid;
   var cx = ctx.colOf(x), cy = ctx.rowOf(y);
   var best = Infinity;
@@ -943,7 +1029,7 @@ function keptSites(sites, ctx, coordDistances) {
   var coords = sites.coords, owner = sites.owner, origin = sites.origin;
   for (var i = 0; i < coords.length; i++) {
     var feat = owner[i];
-    var reach = coordDistances[feat];
+    var reach = coordDistances[feat] * scaleAt(ctx, coords[i][1]);
     var g = gapAtPoint(ctx, coords[i][0], coords[i][1], feat, reach);
     if (isFinite(g) && g > reach * TOUCHING_GAP_FRACTION) {
       result.coords.push(coords[i]);
@@ -988,7 +1074,7 @@ function buildVertexLayout(paths) {
     if (m < 2) return;
     var vids = [];
     for (var i = 0; i < m; i++) vids.push(count++);
-    layout.push({owner: path.owner, points: points, vids: vids});
+    layout.push({owner: path.owner, points: points, vids: vids, forward: path.forward});
   });
   return {paths: layout, count: count};
 }
@@ -1052,7 +1138,9 @@ export function densifyVertices(verts, gaps, coordDistances, spacingFloor, coars
       origin.push(path.vids[k]);
       if (k + 1 >= m) continue; // open path: no segment past the last vertex
       var b = path.points[k + 1];
-      var s = segmentSpacing(path, k, gaps, maxSpacing, spacingFloor, coarsen, ctx);
+      var scale = scaleAt(ctx, a[1]);
+      var s = segmentSpacing(path, k, gaps, maxSpacing * scale, spacingFloor * scale,
+        coarsen, ctx);
       var dx = b[0] - a[0], dy = b[1] - a[1];
       var len = Math.sqrt(dx * dx + dy * dy);
       // s == Infinity for open-coast segments (see spacingFromGap): skip
@@ -1102,8 +1190,10 @@ function predictSiteCount(verts, gaps, coordDistances, spacingFloor, coarsen, ct
     var maxSpacing = coordDistances[path.owner];
     var m = path.vids.length;
     for (var k = 0; k + 1 < m; k++) {
-      var s = segmentSpacing(path, k, gaps, maxSpacing, spacingFloor, coarsen, ctx);
       var a = path.points[k];
+      var scale = scaleAt(ctx, a[1]);
+      var s = segmentSpacing(path, k, gaps, maxSpacing * scale, spacingFloor * scale,
+        coarsen, ctx);
       var b = path.points[k + 1];
       var dx = b[0] - a[0], dy = b[1] - a[1];
       var len = Math.sqrt(dx * dx + dy * dy);
@@ -1174,7 +1264,8 @@ function computeMedialSegments(sites, coordDistances, ctx) {
     var dx = coords[p][0] - coords[q][0];
     var dy = coords[p][1] - coords[q][1];
     var siteDist = Math.sqrt(dx * dx + dy * dy);
-    var rp = coordDistances[fp], rq = coordDistances[fq];
+    var scale = scaleAt(ctx, coords[p][1]);
+    var rp = coordDistances[fp] * scale, rq = coordDistances[fq] * scale;
     var reach = rp + rq;
     var t1 = triangleOfEdge(e);
     var c1 = verts[t1];

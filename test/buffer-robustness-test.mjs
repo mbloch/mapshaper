@@ -121,6 +121,41 @@ describe('buffer robustness', function () {
       assert(features.every(feat => feat.geometry.type == 'Polygon' &&
         feat.geometry.coordinates.length == 1));
     });
+
+    // two polygons with a shared border that ends at [1100, y]
+    function getNeighbors(y) {
+      return collection(
+        polygon([[1000, 0], [1000, 100], [1100, y], [1100, 0], [1000, 0]]),
+        polygon([[1100, 0], [1100, y], [1200, 100], [1200, -200], [1100, 0]]));
+    }
+
+    async function testEqualAreas(data, args) {
+      var features = await buffer(data, args);
+      assert.equal(features.length, 2);
+      isClose(features[0].properties.A, features[1].properties.A, 0.01);
+    }
+
+    it('overlap is divided equally where a border meets a straight edge', async function () {
+      await testEqualAreas(getNeighbors(100), '20 topological -clip bbox=1070,100,1130,130');
+    });
+
+    it('overlap is divided equally at a corner that sticks out', async function () {
+      await testEqualAreas(getNeighbors(150), '20 topological -clip bbox=1070,110,1130,180');
+    });
+
+    it('overlap is divided equally in a notch', async function () {
+      await testEqualAreas(getNeighbors(50), '20 topological -clip bbox=1060,40,1140,130');
+      await testEqualAreas(getNeighbors(10), '20 topological -clip bbox=1060,0,1140,130');
+    });
+
+    it('distances are correct at high latitudes', async function () {
+      // polygons form a right angle at [10, 70]
+      var data = collection(
+        polygon([[9, 69.9], [9, 70], [10, 70], [10, 69.9], [9, 69.9]]),
+        polygon([[10, 69.9], [10, 70], [10, 70.3], [11, 70.3], [11, 69.9], [10, 69.9]]));
+      var w = 0.06 / Math.cos(70 * Math.PI / 180);
+      await testEqualAreas(data, `5km topological -clip bbox=${10 - w},70,10,70.06`);
+    });
   });
 
   describe('fill-gaps', function () {

@@ -724,8 +724,20 @@ problems were not caused by the geodesic gap patches.
 - **Hole filter**: a ring-shaped hole with an island in it needs probes near its
   edges. Probes in the middle can all land in the island.
 
-Not fixed: topological buffers don't divide the ground next to a shared corner
-exactly by distance. Long lat-long edges (around 100 km) with a small radius can be
+- **Dividing overlaps** (topological and fill-gaps): medial lines don't reach the
+  end of a shared border, where the gap has no width, so the overlap there used to
+  go to one polygon. `mapshaper-buffer-corner-cuts.mjs` adds a line that starts at
+  the shared corner and follows the points that are equally far from both polygons.
+  (A straight line along the bisector was less accurate: the first segment of a
+  detailed coastline can point in any direction.) A line has to leave the overlap to
+  have any effect.
+- **Lat-long distances**: medial lines and tile owners are found in Mercator
+  coordinates, because a degree of longitude is shorter at high latitudes. Buffer
+  distances are multiplied by the local scale. `getBandedGrid()` uses a separate
+  grid for each range of scales; with one grid, Antarctica made a buffer of the
+  world's countries 7x slower.
+
+Not fixed: overlapping output from `fill-gaps` in rare cases. Long lat-long edges (around 100 km) with a small radius can be
 off by several percent of the radius.
 
 ## Validation procedure

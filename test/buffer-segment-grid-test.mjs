@@ -117,6 +117,15 @@ describe('mapshaper-buffer-voronoi.mjs segment grid', function () {
   });
 
   describe('gapAtPoint()', function () {
+
+    it('points that are extremely far away do not cause an infinite loop', function () {
+      var ctx = buildSegmentGrid(makeVerts([
+        {owner: 0, points: [[0, 0], [100, 0]]},
+        {owner: 1, points: [[0, 5], [100, 5]]}
+      ]), [10, 10]);
+      assert.equal(gapAtPoint(ctx, 1e20, 0, 0, 10), Infinity);
+      assert.equal(gapAtPoint(ctx, 0, -1e20, 0, 10), Infinity);
+    });
     // The contract: the measured gap equals the true distance to the nearest
     // other-feature segment when that segment is within their combined reach,
     // and is Infinity when none is. Fuzzed against brute force, with long

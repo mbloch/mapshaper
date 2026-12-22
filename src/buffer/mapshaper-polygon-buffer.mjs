@@ -19,6 +19,7 @@ import {
   buildInterFeatureMedialLines,
   buildInterFeatureDelaunay
 } from '../buffer/mapshaper-buffer-voronoi';
+import { getSharedCornerCuts } from '../buffer/mapshaper-buffer-corner-cuts';
 import { clipLayersByBBox, clipLayersInPlace } from '../commands/mapshaper-clip-erase';
 import { mergeDatasets } from '../dataset/mapshaper-merging';
 import { copyDataset } from '../dataset/mapshaper-dataset-utils';
@@ -45,6 +46,10 @@ import { message, stop, warn } from '../utils/mapshaper-logging';
 // Buffer internals need a reliable interior probe, not a visually centered
 // label point. The bounded pole search avoids centroid2's second pass.
 var BUFFER_INNER_POINT_OPTS = {method: 'pole'};
+
+// Finding the owner of a tile only requires a point that is well inside the tile.
+// Limiting the number of probes because thin slivers may need thousands.
+var TILE_ANCHOR_OPTS = {method: 'pole', precision_fraction: 0.1, probe_limit: 200};
 
 export function makePolygonBuffer(lyr, dataset, opts) {
   var spherical = isLatLngCRS(getDatasetCRS(dataset));
@@ -1737,7 +1742,8 @@ function makeTopologicalPolygonBufferGeometries(shapes, distances, sourceIds,
   // contested tiles are subdivided along the equidistant boundary before the
   // tiles are assigned (see assignment by nearest source below).
   profileStart('topo:medial');
-  var dataset = injectMedialCutLines(tmpDataset, shapes, distances, sourceArcs,
+  var space = getPartitionSpace(sourceArcs);
+  var dataset = injectMedialCutLines(tmpDataset, shapes, distances, space,
     medialSmooth);
   profileEnd('topo:medial');
   var tmpLyr = dataset.layers.filter(function(l) {
@@ -1753,7 +1759,7 @@ function makeTopologicalPolygonBufferGeometries(shapes, distances, sourceIds,
   var sourceIdIndex = getIdLookup(sourceIds);
   var bufferIdIndex = getIdToFeatureIdLookup(bufferIds);
   var sourceAreas = getSourceShapeAreas(shapes, sourceArcs);
-  var ownerCtx = createTileOwnerContext(shapes, sourceArcs, sourceAreas,
+  var ownerCtx = createTileOwnerContext(shapes, space, sourceAreas,
     mosaicIndex.nodes.arcs);
   profileStart('topo:assignTiles');
   var result = shapes.map(function(shape, i) {
@@ -1775,22 +1781,79 @@ function makeTopologicalPolygonBufferGeometries(shapes, distances, sourceIds,
 }
 
 // Build the working dataset for the topological mosaic: the source/buffer
-// polygons plus a polyline layer of inter-feature Voronoi cut-lines (so the
-// contested tiles split along the equidistant boundary). Returns @tmpDataset
+// polygons plus a polyline layer of inter-feature Voronoi cut-lines and lines that
+// start at shared corners (so the contested tiles split along the equidistant
+// boundary). Returns @tmpDataset
 // unchanged when there are no contested edges (no overlap between features).
-function injectMedialCutLines(tmpDataset, shapes, distances, arcs, medialSmooth) {
-  var coordDistances = distances.map(function(d) {
-    return d > 0 ? getCoordinateDistance(d, arcs) : 0;
-  });
-  var medial = buildInterFeatureMedialLines(shapes, coordDistances, arcs,
-    {smooth: !!medialSmooth});
-  if (!medial) return tmpDataset;
+function injectMedialCutLines(tmpDataset, shapes, distances, space, medialSmooth) {
+  var lines = getPartitionLines(shapes, distances, space, medialSmooth);
+  if (!lines) return tmpDataset;
   var lineDataset = importGeoJSON({
     type: 'GeometryCollection',
-    geometries: [medial]
+    geometries: [lines]
   }, {});
   if (!lineDataset.arcs) return tmpDataset;
   return mergeDatasets([tmpDataset, lineDataset]);
+}
+
+// Get lines for dividing the overlaps between buffers: medial lines for dividing
+// gaps between polygons and lines that start at the end of a shared border.
+// Returns a MultiLineString in source coordinates or null
+function getPartitionLines(shapes, distances, space, medialSmooth) {
+  var coordDistances = space.getCoordDistances(distances);
+  var medial = buildInterFeatureMedialLines(shapes, coordDistances, space.arcs,
+    {smooth: !!medialSmooth, getScale: space.getScale});
+  var lines = (medial ? medial.coordinates : []).concat(
+    getSharedCornerCuts(shapes, coordDistances, space.arcs, space.getScale));
+  return lines.length === 0 ? null : {
+    type: 'MultiLineString',
+    coordinates: lines.map(function(line) { return line.map(space.unproject); })
+  };
+}
+
+// The Mercator projection becomes infinite at the poles
+var MAX_PARTITION_LATITUDE = 89;
+
+// Get a coordinate space for finding the nearest polygon to a point.
+// Lat-long coordinates are converted to Mercator (in degrees), because the size of
+// a degree of longitude depends on the latitude. Mercator has the same scale in
+// all directions at any given point.
+function getPartitionSpace(arcs) {
+  // Convert buffer distances in meters to coordinate units (at the equator, in the
+  // case of Mercator)
+  function getCoordDistances(distances) {
+    return distances.map(function(d) {
+      return d > 0 ? getCoordinateDistance(d, arcs) : 0;
+    });
+  }
+  if (arcs.isPlanar()) {
+    return {
+      arcs: arcs,
+      getCoordDistances: getCoordDistances,
+      project: function(p) { return p; },
+      unproject: function(p) { return p; },
+      getScale: null // constant scale
+    };
+  }
+  var maxScale = 1 / Math.cos(MAX_PARTITION_LATITUDE / R2D);
+  var arcs2 = arcs.getCopy();
+  arcs2.transformPoints(function(x, y) { return project([x, y]); });
+  return {
+    arcs: arcs2,
+    getCoordDistances: getCoordDistances,
+    project: project,
+    unproject: function(p) {
+      return [p[0], Math.atan(Math.sinh(p[1] / R2D)) * R2D];
+    },
+    getScale: function(y) {
+      return Math.min(Math.cosh(y / R2D), maxScale);
+    }
+  };
+
+  function project(p) {
+    var lat = Math.max(Math.min(p[1], MAX_PARTITION_LATITUDE), -MAX_PARTITION_LATITUDE);
+    return [p[0], Math.asinh(Math.tan(lat / R2D)) * R2D];
+  }
 }
 
 // Whether to smooth the constructed medial cut-lines (Gaussian low-pass, see
@@ -1810,34 +1873,28 @@ function medialSmoothingEnabled(opts, distances) {
   return false;
 }
 
-// Per-feature buffer distances for the debug builders below, in meters and in
-// source-coordinate units (matching what the topological pipeline computes).
+// Per-feature buffer distances (in meters) for the debug builders below
 function getMedialDebugDistances(lyr, dataset, opts) {
-  var shapes = lyr.shapes || [];
   var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
-  var distances = shapes.map(function(shape, i) {
+  return (lyr.shapes || []).map(function(shape, i) {
     var d = shape ? distanceFn(i) : 0;
     return d > 0 ? d : 0;
   });
-  var coordDistances = distances.map(function(d) {
-    return d > 0 ? getCoordinateDistance(d, dataset.arcs) : 0;
-  });
-  return {shapes: shapes, distances: distances, coordDistances: coordDistances};
 }
 
 // Build a polyline dataset of the inter-feature medial-axis (Voronoi) cut-lines
 // for the -buffer debug-voronoi option (topological only). These are the same
 // lines injected into the mosaic to partition contested space, after the
-// post-construction Gaussian smoothing.
+// post-construction Gaussian smoothing. Includes the lines at shared corners.
 function makeVoronoiDebugDataset(lyr, dataset, opts) {
   if (!opts.topological) {
     warn('debug-voronoi has no effect without the topological option; ignoring');
     return importGeoJSON({type: 'GeometryCollection', geometries: []}, {});
   }
-  var d = getMedialDebugDistances(lyr, dataset, opts);
-  var medial = buildInterFeatureMedialLines(d.shapes, d.coordDistances, dataset.arcs,
-    {smooth: medialSmoothingEnabled(opts, d.distances)});
-  var geometries = medial ? [medial] : [];
+  var distances = getMedialDebugDistances(lyr, dataset, opts);
+  var lines = getPartitionLines(lyr.shapes || [], distances,
+    getPartitionSpace(dataset.arcs), medialSmoothingEnabled(opts, distances));
+  var geometries = lines ? [lines] : [];
   return importGeoJSON({type: 'GeometryCollection', geometries: geometries}, {});
 }
 
@@ -1849,8 +1906,16 @@ function makeDelaunayDebugDataset(lyr, dataset, opts) {
     warn('debug-delaunay has no effect without the topological option; ignoring');
     return importGeoJSON({type: 'GeometryCollection', geometries: []}, {type: 'polygon'});
   }
-  var d = getMedialDebugDistances(lyr, dataset, opts);
-  var tris = buildInterFeatureDelaunay(d.shapes, d.coordDistances, dataset.arcs);
+  var shapes = lyr.shapes || [];
+  var space = getPartitionSpace(dataset.arcs);
+  var distances = getMedialDebugDistances(lyr, dataset, opts);
+  var tris = buildInterFeatureDelaunay(shapes,
+    space.getCoordDistances(distances), space.arcs, space.getScale);
+  if (tris) {
+    tris.geometries.forEach(function(geom) {
+      geom.coordinates[0] = geom.coordinates[0].map(space.unproject);
+    });
+  }
   // tris is a GeometryCollection of one Polygon per triangle; import it directly
   // so each triangle is its own feature (selectable/inspectable).
   return importGeoJSON(tris || {type: 'GeometryCollection', geometries: []},
@@ -1874,10 +1939,11 @@ function getTopologicalBufferTileIds(sourceId, bufferId, featureId, mosaicIndex,
 // Per-mosaic context for nearest-source tile ownership. Source-shape segment
 // indexes and tile representative points are built lazily and cached, since
 // only a fraction of tiles are contested.
-function createTileOwnerContext(shapes, sourceArcs, sourceAreas, mosaicArcs) {
+// space: coordinate space for measuring distances (see getPartitionSpace)
+function createTileOwnerContext(shapes, space, sourceAreas, mosaicArcs) {
   return {
     shapes: shapes,
-    sourceArcs: sourceArcs,
+    space: space,
     sourceAreas: sourceAreas,
     mosaicArcs: mosaicArcs,
     sourceIndexCache: [],
@@ -1921,12 +1987,13 @@ function getBufferTileOwnerId(tileId, mosaicIndex, bufferIdIndex, ownerCtx) {
   if (candidates.length === 1) return candidates[0];
   var p = getTileAnchorPoint(tileId, mosaicIndex, ownerCtx);
   if (!p) return pickLargestAreaFeature(candidates, ownerCtx.sourceAreas);
+  p = ownerCtx.space.project([p.x, p.y]);
   var ownerId = -1;
   var bestDist = Infinity;
   var bestArea = -Infinity;
   for (var i = 0; i < candidates.length; i++) {
     var featureId = candidates[i];
-    var dist = getPointToSourceDistance(p.x, p.y, featureId, ownerCtx);
+    var dist = getPointToSourceDistance(p[0], p[1], featureId, ownerCtx);
     var area = ownerCtx.sourceAreas[featureId];
     var tol = bestDist === Infinity ? 0 :
       OWNER_DIST_EPS * Math.max(1, Math.abs(bestDist), Math.abs(dist));
@@ -1964,7 +2031,7 @@ function pickLargestAreaFeature(candidates, sourceAreas) {
 function getTileAnchorPoint(tileId, mosaicIndex, ownerCtx) {
   if (tileId in ownerCtx.anchorCache) return ownerCtx.anchorCache[tileId];
   var tile = mosaicIndex.mosaic[tileId];
-  var p = findAnchorPoint(tile, ownerCtx.mosaicArcs, BUFFER_INNER_POINT_OPTS) ||
+  var p = findAnchorPoint(tile, ownerCtx.mosaicArcs, TILE_ANCHOR_OPTS) ||
     getPathCentroid(tile[0], ownerCtx.mosaicArcs) || null;
   ownerCtx.anchorCache[tileId] = p;
   return p;
@@ -1976,7 +2043,7 @@ function getPointToSourceDistance(x, y, featureId, ownerCtx) {
   var index = ownerCtx.sourceIndexCache[featureId];
   if (!index) {
     index = ownerCtx.sourceIndexCache[featureId] =
-      buildShapeSegmentIndex(ownerCtx.shapes[featureId], ownerCtx.sourceArcs);
+      buildShapeSegmentIndex(ownerCtx.shapes[featureId], ownerCtx.space.arcs);
   }
   return getPointToIndexedShapeDistance(x, y, index);
 }
