@@ -2,6 +2,8 @@ import { debug } from '../utils/mapshaper-logging';
 import { absArcId } from '../paths/mapshaper-arc-utils';
 import { IdTestIndex } from '../indexing/mapshaper-id-test-index';
 import { getHoleDivider } from '../polygons/mapshaper-polygon-holes';
+import { getRingUntangler } from '../polygons/mapshaper-ring-untangling';
+import geom from '../geom/mapshaper-geom';
 
 // Associate mosaic tiles with shapes (i.e. identify the groups of tiles that
 //   belong to each shape)
@@ -19,7 +21,8 @@ export function PolygonTiler(mosaic, arcTileIndex, nodes, opts) {
   // growing tilesInShape without bound until Array#push threw "Invalid array
   // length" (a ~4M-tile mosaic accumulated billions of duplicate entries).
   var shapeTileIndex = new IdTestIndex(mosaic.length, true);
-  var divide = getHoleDivider(nodes);
+  var divide = opts.per_part_holes || opts.no_holes ? getHoleDivider(nodes) : null;
+  var untangle = divide ? null : getRingUntangler(nodes);
   // temp vars
   var currHoles; // arc ids of all holes in shape
   var currShapeId;
@@ -58,13 +61,7 @@ export function PolygonTiler(mosaic, arcTileIndex, nodes, opts) {
       // cw = cw.concat(ccw);
       cw.forEach(procShapeRing);
     } else {
-      // divide shape into rings and holes (splits self-intersecting rings)
-      // TODO: rewrite divide() -- it is a performance bottleneck and can convert
-      //   space-filling areas into ccw holes
-      divide(shp, cw, ccw);
-      ccw.forEach(procShapeHole);
-      holeIndex.setIds(currHoles);
-      cw.forEach(procShapeRing);
+      procShape(shp || []);
     }
     retn = tilesInShape;
     // reset tmp vars, etc
@@ -73,6 +70,31 @@ export function PolygonTiler(mosaic, arcTileIndex, nodes, opts) {
     currHoles = null;
     return retn;
   };
+
+  function procShape(shp) {
+    var parts = untangle(shp);
+    var cw = [];
+    parts.simple.forEach(function(ids) {
+      var area = geom.getPlanarPathArea(ids, arcs);
+      if (area > 0) cw.push(ids);
+      if (area < 0) procShapeHole(ids);
+    });
+    if (parts.untangled.length > 0) {
+      // Every ring needs to block traversal: untangled rings can be holes inside
+      // the simple rings, and traversal can start from the edge of these holes.
+      parts.untangled.forEach(procShapeHole);
+      cw.forEach(procShapeHole);
+    }
+    holeIndex.setIds(currHoles);
+    cw.forEach(procShapeRing);
+    // The polygon interior is on the right side of all untangled rings, including
+    // holes, so there's no need to separate them (tiny holes may have an
+    // incorrect area).
+    parts.untangled.forEach(function(ids) {
+      // traversal starts from the last arc; reversing makes it start from the first
+      procShapeRing(ids.slice().reverse());
+    });
+  }
 
   function procShapeHole(path) {
     currHoles = currHoles ? currHoles.concat(path) : path;

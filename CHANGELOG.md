@@ -1,5 +1,6 @@
 v0.8.26
 * Fixed several bugs that could cause -clip, -erase and -dissolve to lose polygons or return incorrect shapes, typically when boundaries are almost but not exactly aligned, or contain tiny loops or spikes.
+* Fixed -dissolve and -clean filling in small areas outside a polygon where its boundary folds over itself. This also affected -clip and -erase if the clipping layer contained this kind of polygon.
 * -clip and -erase now show a clear error message if the clipping layer has no usable polygon geometry.
 
 v0.8.25

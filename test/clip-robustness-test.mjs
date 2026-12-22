@@ -83,6 +83,45 @@ describe('Robustness of -clip, -erase and -dissolve', function () {
     assert.equal(Math.abs(getOutputArea(output['c.json'])), 100 - 16 + 16 - 4 + 4);
   })
 
+  it('-dissolve and -clean do not fill pockets outside a self-intersecting ring', async function() {
+    var target = {type: 'Polygon', coordinates: [[[6, 5], [3, 2], [6, 6], [3, 4], [4, 3], [1, 5], [6, 5]]]};
+    for (var cmd of ['-dissolve', '-clean']) {
+      var output = await api.applyCommands(`-i a.json ${cmd} -o c.json gj2008`, {'a.json': target});
+      var area = Math.abs(getOutputArea(output['c.json']));
+      assert(Math.abs(area - 3.371031746) < 1e-8, cmd + ' ' + area);
+    }
+  })
+
+  describe('-clean does not fill holes that touch each other', function() {
+    async function testAreas(polygons, expected) {
+      var target = {type: 'GeometryCollection', geometries: polygons.map(rings => ({type: 'Polygon', coordinates: rings}))};
+      var output = await api.applyCommands('-i a.json -clean allow-overlaps -o c.json gj2008', {'a.json': target});
+      var areas = JSON.parse(output['c.json']).geometries.map(function(geom) {
+        return Math.abs(getOutputArea(JSON.stringify({geometries: [geom]})));
+      });
+      assert.deepEqual(areas, expected);
+    }
+
+    it('holes are filled by other polygons', async function() {
+      var a = [[2, 2], [4, 2], [4, 4], [2, 4], [2, 2]];
+      var b = [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]];
+      await testAreas([[[[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]], a, b],
+        [a.slice().reverse()], [b.slice().reverse()]], [92, 4, 4]);
+    })
+
+    it('a neighboring polygon is inside the bounding box of a hole', async function() {
+      // the first polygon has a notch, containing the other polygons, and a
+      // U-shaped hole that surrounds part of the notch
+      await testAreas([
+        [[[0, 0], [0, 10], [4, 10], [4, 7], [4, 5], [6, 5], [6, 7], [6, 10], [10, 10], [10, 0], [0, 0]],
+          [[2, 3], [8, 3], [8, 8], [7, 8], [7, 4], [3, 4], [3, 8], [2, 8], [2, 3]],
+          [[2, 3], [1, 2], [1.5, 1.5], [2, 3]]],
+        [[[4, 7], [6, 7], [6, 5], [4, 5], [4, 7]]],
+        [[[4, 10], [6, 10], [6, 7], [4, 7], [4, 10]]]
+      ], [75.5, 4, 6]);
+    })
+  })
+
   it('error if the clip layer has no usable geometry', async function() {
     var target = {type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]]};
     var clip = {type: 'Feature', properties: {}, geometry: null};
