@@ -68,9 +68,11 @@ export function IntersectionControl(gui) {
     }
   }, 10);
 
+  // Intersections that were present before simplification can't be repaired
   function updateRepairBtn() {
     if (intersectionsAreOn() && gui.getMode() == 'simplify' &&
-      _simplifiedXX?.length > 0) {
+      _simplifiedXX?.length > 0 && internal.intersectionsAreRepairable(
+        model.getActiveLayer().dataset.arcs, _simplifiedXX)) {
       repairBtn.show();
     } else {
       repairBtn.hide();
