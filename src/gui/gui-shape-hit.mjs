@@ -203,6 +203,8 @@ export function getShapeHitTest(layer, ext, interactionMode, featureFilter) {
       var hits = [],
           margin = getHitBuffer(12),
           limit = getHitBuffer(50), // short-circuit hit test beyond this threshold
+          data = layer.gui.displayLayer.data,
+          records = data ? data.getRecords() : null,
           directHit = false,
           hitRadius = 0,
           hitDist;
@@ -210,7 +212,8 @@ export function getShapeHitTest(layer, ext, interactionMode, featureFilter) {
         var distSq = geom.distanceSq(x, y, p[0], p[1]);
         var isHit = false;
         var isOver, isNear, r, d, rpix;
-        if (distSq > limit * limit) return;
+        // (read from the record, which is faster than running the styler)
+        if (distSq > limit * limit && !isInsideCircle(distSq, records && records[id])) return;
         rpix = radius(id);
         r = getHitBuffer(rpix + 1); // increase effective radius to make small bubbles easier to hit in clusters
         d = Math.sqrt(distSq) - r; // pointer distance from edge of circle (negative = inside)
@@ -242,6 +245,12 @@ export function getShapeHitTest(layer, ext, interactionMode, featureFilter) {
         ids: utils.uniq(hits)
       };
     };
+  }
+
+  // for circles that are larger than the threshold of the hit test
+  function isInsideCircle(distSq, rec) {
+    var r = rec && rec.r > 0 ? getHitBuffer(rec.r) : 0;
+    return distSq < r * r;
   }
 
   // Returns array of shape ids for shapes that pass a buffered bounding-box test

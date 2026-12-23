@@ -6,6 +6,7 @@ import {
   rasterBandCouldBeElevation, rasterBandIsElevation, getRasterUnitMeters, getRasterCategoricalPalette,
   getRasterCategoryName
 } from './gui-raster-band-values';
+import { getLayerSizeScale, getLikelyDataField } from './gui-size-scale-model';
 
 // The state behind the color scheme panel, as plain objects and functions
 // that return new ones. See docs/development/color-scheme-panel-design.md
@@ -114,11 +115,16 @@ import {
 //                                             getDivergingLayout())
 //   nullColor       the color of features with no data (both types; not
 //                   used by non-adjacent schemes)
+//   applyTo         'fill', 'stroke' or 'both' (points; other layers don't
+//                   have it, and are filled)
+//   constants       points: the colors without the scheme (see
+//                   gui-circle-color-model.mjs)
 //   raster          the scheme is for a raster layer
 //   paletteKey      raster schemes: the palette they gave the layer
 //   colors: [...]   the colors that were applied, for checking a layer later
-//   fillHash        continuous schemes: a fingerprint of the fills they gave
-//                   the layer (interpolated fills aren't the scheme's colors)
+//   fillHash        continuous schemes: a fingerprint of the fills (or strokes)
+//                   they gave the layer (interpolated colors aren't the
+//                   scheme's)
 // }
 
 // The panel's tabs. Elevation schemes are sequential schemes with fixed
@@ -247,13 +253,30 @@ export function getDefaultSchemeOfType(type, lyr, points) {
   }
   scheme = type == 'categorical' ? getDefaultCategoricalScheme(lyr) :
     type == 'diverging' ? getDefaultDivergingScheme(lyr) :
-    getDefaultScheme(getNumericFields(lyr)[0]);
+    getDefaultScheme(getDefaultNumericField(lyr));
   if (!isRasterLayer(lyr)) return scheme;
   scheme = setSchemeLayerType(scheme, lyr);
   if (type != 'categorical' && rasterHasContinuousValues(lyr)) {
     scheme = updateDivergingLayout(setSchemeContinuous(scheme, true), lyr);
   }
   return scheme;
+}
+
+// The first numeric field. Points often have their coordinates and ids first,
+// and circles that are sized by a field are most often colored by it.
+function getDefaultNumericField(lyr) {
+  var fields = getNumericFields(lyr);
+  var scale = isPointLayer(lyr) ? getLayerSizeScale(lyr) : null;
+  return scale ? scale.field : isPointLayer(lyr) ? getLikelyDataField(fields) : fields[0];
+}
+
+export function isPointLayer(lyr) {
+  return !!lyr && lyr.geometry_type == 'point';
+}
+
+// The properties that a scheme colors
+export function getSchemeColorFields(scheme) {
+  return scheme.applyTo == 'both' ? ['fill', 'stroke'] : [scheme.applyTo || 'fill'];
 }
 
 function isRasterLayer(lyr) {
@@ -306,7 +329,7 @@ export function getSchemeValueCounts(scheme, lyr) {
 export function getDefaultDivergingScheme(lyr) {
   return updateDivergingLayout({
     type: 'diverging',
-    field: getNumericFields(lyr)[0] || null,
+    field: getDefaultNumericField(lyr) || null,
     method: 'quantile',
     n: defaultDivergingClasses,
     split: 'size',
@@ -987,10 +1010,10 @@ export function getMinSchemeColors(scheme) {
   return scheme.type == 'diverging' && scheme.split == 'count' ? 1 : minSchemeColors;
 }
 
-// lyr: the layer, for the fixed elevations of a raster that could hold them
-export function getSchemeMethods(scheme) {
+// lyr: the layer; only polygons have neighbors
+export function getSchemeMethods(scheme, lyr) {
   if (scheme.type != 'categorical') return classifyMethods;
-  return scheme.raster ? categoricalMethods.filter(function(item) {
+  return scheme.raster || isPointLayer(lyr) ? categoricalMethods.filter(function(item) {
     return item.name != 'non-adjacent';
   }) : categoricalMethods;
 }
@@ -1043,7 +1066,8 @@ export function setSchemeMethod(scheme, method, field, count, points) {
 }
 
 // Fields that a categorical scheme can classify: text and numbers. The
-// fill field is left out, since the scheme writes over it.
+// fill field is left out, since the scheme writes over it, and all the style
+// fields of points.
 // On a raster, integer bands with few enough values (see
 // getRasterCategoryFields()).
 export function getCategoryFields(lyr) {
@@ -1052,7 +1076,7 @@ export function getCategoryFields(lyr) {
   if (!lyr || !lyr.data) return [];
   return lyr.data.getFields().filter(function(field) {
     var type = internal.getColumnType(field, records);
-    return field != 'fill' && (type == 'string' || type == 'number');
+    return field != 'fill' && !isPointStyleField(field, lyr) && (type == 'string' || type == 'number');
   });
 }
 
@@ -2102,6 +2126,7 @@ export function getAppliedColors(scheme, count) {
 }
 
 // opts.target  a -target value, when the layer is not the active one
+// opts.saveAs  the field to write the colors to, if not fill
 // opts.layer   the layer, for the units of a fixed-elevation scheme's stops
 //   (beyond its end stops, values take the end colors)
 export function formatSchemeCommand(scheme, colors, opts) {
@@ -2136,6 +2161,9 @@ export function formatSchemeCommand(scheme, colors, opts) {
   if (scheme.raster ? !!getSchemeNullColor(scheme) :
       scheme.method != 'non-adjacent' && getSchemeNullColor(scheme) != defaultNullColor) {
     parts.push('null-value=' + getSchemeNullColor(scheme));
+  }
+  if (opts && opts.saveAs) {
+    parts.push('save-as=' + opts.saveAs);
   }
   if (opts && opts.target) {
     parts.push('target=' + opts.target);
@@ -2207,8 +2235,13 @@ export function getNumericFields(lyr) {
   if (isRasterLayer(lyr)) return getRasterBandFields(lyr);
   if (!lyr || !lyr.data) return [];
   return lyr.data.getFields().filter(function(field) {
-    return internal.getColumnType(field, records) == 'number';
+    return !isPointStyleField(field, lyr) && internal.getColumnType(field, records) == 'number';
   });
+}
+
+// Circles have numbers of their own, such as r and stroke-width
+function isPointStyleField(field, lyr) {
+  return isPointLayer(lyr) && internal.isSupportedSvgStyleProperty(field);
 }
 
 export function setLayerScheme(lyr, scheme) {
@@ -2221,11 +2254,18 @@ export function setLayerScheme(lyr, scheme) {
 }
 
 // The scheme that colored a layer, or null if it has none, or if its fills
-// have since been changed some other way.
+// have since been changed some other way. A scheme on both the fill and the
+// stroke of circles is still on one when the other is changed.
 export function getLayerScheme(lyr) {
   var scheme = lyr ? layerSchemes.get(lyr) : null;
-  if (!scheme || !schemeMatchesLayer(scheme, lyr)) return null;
-  return scheme;
+  var part;
+  if (!scheme) return null;
+  if (schemeMatchesLayer(scheme, lyr)) return scheme;
+  if (scheme.applyTo != 'both') return null;
+  part = ['fill', 'stroke'].find(function(field) {
+    return schemeMatchesLayer(Object.assign({}, scheme, {applyTo: field}), lyr);
+  });
+  return part ? Object.assign({}, scheme, {applyTo: part}) : null;
 }
 
 // A categorical scheme for a raster palette that the panel didn't make, such
@@ -2302,19 +2342,25 @@ function getRasterElevationScheme(lyr) {
 // anything that changes the fills -- a -style command, a typed fill color,
 // an undo past the scheme -- retires it.
 export function schemeMatchesLayer(scheme, lyr) {
-  var records, colors, val;
   if (isRasterLayer(lyr)) {
     return !!scheme.paletteKey && scheme.paletteKey == getRasterLayerPaletteKey(lyr);
   }
   if (!lyr || !lyr.data || !scheme.colors) return false;
   if (scheme.method != 'non-adjacent' && !lyr.data.fieldExists(scheme.field)) return false;
+  return getSchemeColorFields(scheme).every(function(field) {
+    return schemeMatchesField(scheme, lyr, field);
+  });
+}
+
+function schemeMatchesField(scheme, lyr, field) {
+  var records, colors, val;
   if (isContinuousScheme(scheme)) {
-    return !!scheme.fillHash && scheme.fillHash == getFillFingerprint(lyr);
+    return !!scheme.fillHash && scheme.fillHash == getFillFingerprint(lyr, field);
   }
   colors = scheme.colors.map(function(c) { return c.toLowerCase(); });
   records = lyr.data.getRecords();
   for (var i=0; i<records.length; i++) {
-    val = records[i] && records[i].fill;
+    val = records[i] && records[i][field];
     if (!val || (!colors.includes(String(val).toLowerCase()) && !isNullFill(val, scheme))) {
       return false;
     }
@@ -2329,26 +2375,30 @@ export function getAppliedScheme(scheme, colors, lyr) {
   if (isRasterLayer(lyr)) {
     applied.paletteKey = getRasterLayerPaletteKey(lyr);
   } else if (isContinuousScheme(scheme)) {
-    applied.fillHash = getFillFingerprint(lyr);
+    applied.fillHash = getFillFingerprint(lyr, getSchemeColorFields(scheme)[0]);
   } else {
     delete applied.fillHash;
   }
   return applied;
 }
 
-// A hash of a layer's fill values (FNV-1a, 32 bits)
-export function getFillFingerprint(lyr) {
+// A hash of a layer's fill values, or of another color field's: the sum of a
+// hash of each (FNV-1a, 32 bits), so that sorting the features, as sizing
+// circles does, doesn't change it
+export function getFillFingerprint(lyr, field) {
   var records = lyr && lyr.data ? lyr.data.getRecords() : [];
-  var hash = 0x811c9dc5;
-  var str;
+  var sum = 0;
+  var str, hash;
   for (var i=0; i<records.length; i++) {
-    str = String(records[i] ? records[i].fill : '') + '\n';
+    str = String(records[i] ? records[i][field || 'fill'] : '');
+    hash = 0x811c9dc5;
     for (var j=0; j<str.length; j++) {
       hash ^= str.charCodeAt(j);
       hash = Math.imul(hash, 0x01000193);
     }
+    sum = (sum + hash) >>> 0;
   }
-  return records.length + ':' + (hash >>> 0).toString(16);
+  return records.length + ':' + sum.toString(16);
 }
 
 function isNullFill(val, scheme) {

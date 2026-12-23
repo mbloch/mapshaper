@@ -449,7 +449,7 @@ test('the class breaks dialog edits the breaks, by value or by dragging', async 
   var dialog = breaksDialog(page);
   await methodSelect(page).selectOption('equal-interval');
   await setField(panel.locator('.size-field-input'), '4');
-  await expect(panel.locator('.color-scheme-select-row > span').nth(1)).toHaveText('Breaks');
+  await expect(panel.locator('.color-scheme-select-row > span:visible').nth(1)).toHaveText('Breaks');
 
   // ids from 1806 to 5434, in four equal intervals
   await panel.locator('.label-split-row:not(.sea)').getByText('Customize').click();

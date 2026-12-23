@@ -1,7 +1,8 @@
 # Color Scheme Panel Design
 
 A GUI front end to `-classify` for polygon fills: sequential, diverging and
-categorical color schemes, with user-editable ramps.
+categorical color schemes, with user-editable ramps. It also colors the fill
+and stroke of circles (see `circle-style-design.md`).
 
 ## Decisions
 

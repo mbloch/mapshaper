@@ -21,7 +21,8 @@ import { groupStyleEdits } from './gui-fill-pattern';
 import { runGuiEditCommand } from './gui-edit-command';
 import { internal } from './gui-core';
 import { quoteCommandValue } from './gui-command-utils';
-import { ColorSchemePanel, getSchemeStripBackground } from './gui-color-scheme-panel';
+import { ColorSchemePanel } from './gui-color-scheme-panel';
+import { makeColorSchemeStrip } from './gui-color-scheme-strip';
 import { getLayerScheme } from './gui-color-scheme-model';
 import { FloatingToolbar } from './gui-floating-toolbar';
 import {
@@ -363,23 +364,12 @@ export function LayerStyleTool(gui) {
     return control;
   }
 
-  // Fills colored by a data field. While a scheme is applied, its colors take
-  // the place of the fill's swatch and hex value, which have no one value to
-  // show; the opacity still applies. Clicking them reopens the scheme.
+  // Fills colored by a data field
   function addColorSchemeControl() {
-    var box = fillControl.input.parent();
-    schemeStrip = El('div').addClass('layer-scheme-strip').attr('role', 'button')
-      .attr('aria-label', 'Edit color scheme');
-    box.node().insertBefore(schemeStrip.node(), fillControl.input.node());
-    schemeStrip.on('click', openColorSchemePanel);
-    El('div').addClass('layer-scheme-colors').appendTo(schemeStrip);
-    El('div').addClass('layer-scheme-remove').attr('role', 'button')
-      .attr('aria-label', 'Remove color scheme')
-      .text('×').appendTo(schemeStrip)
-      .on('click', function(e) {
-        e.stopPropagation();
-        removeColorScheme();
-      });
+    schemeStrip = makeColorSchemeStrip(fillControl, {
+      onOpen: openColorSchemePanel,
+      onRemove: removeColorScheme
+    });
     schemeBtn = makePanelActionButton(fillControl.aside, 'Palettes', openColorSchemePanel)
       .addClass('layer-palettes-btn');
     schemePanel = new ColorSchemePanel(gui, {
@@ -423,15 +413,8 @@ export function LayerStyleTool(gui) {
     var isPolygon = targetLayer && targetLayer.geometry_type == 'polygon';
     var scheme = isPolygon ? getLayerScheme(targetLayer) : null;
     schemeBtn.classed('hidden', !isPolygon);
-    fillControl.input.parent().classed('has-scheme', !!scheme);
+    schemeStrip.update(scheme);
     schemeBtn.classed('selected', schemePanel.isOpen());
-    if (scheme) {
-      schemeStrip.findChild('.layer-scheme-colors')
-        .css('background-image', getSchemeStripBackground(scheme));
-      schemeStrip.attr('aria-label', scheme.method == 'non-adjacent' ?
-        'Neighbors colored differently' : 'Colored by ' + scheme.field);
-      fillControl.picker.hide();
-    }
   }
 
   // In the narrow column beside the stroke's colour. Stepping runs up a ladder

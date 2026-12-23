@@ -1,6 +1,6 @@
 import { internal, utils } from './gui-core';
 import { TEXT_PLACEHOLDER } from './gui-label-text';
-import { pointIsUnstyled, renderUnstyledPointMarker } from './gui-unstyled-points';
+import { getHiddenPointTest, pointIsUnstyled, renderUnstyledPointMarker } from './gui-unstyled-points';
 
 // Attribute identifying a label baseline inside a layer's <defs>, and the
 // feature it belongs to. Deliberately not data-id: the label tool looks symbols
@@ -87,8 +87,11 @@ export function renderSymbols(lyr, ext, idPrefix) {
   var records = lyr.data.getRecords();
   var view = getLabelPathView(ext);
   var defs = [];
+  var pointIsHidden = getHiddenPointTest(records);
   var symbols = lyr.shapes.map(function(shp, i) {
     var d = records[i];
+    // a circle with a radius of 0 is not a point that needs a marker
+    if (d && pointIsHidden(d) && pointIsUnstyled(d)) return null;
     return shp && d ? renderLayerSymbol(d, shp, ext, view, defs, idPrefix, i) : null;
   }).filter(Boolean);
   var obj = internal.getEmptyLayerForSVG(lyr, {});

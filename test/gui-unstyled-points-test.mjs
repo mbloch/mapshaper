@@ -39,6 +39,19 @@ describe('gui-unstyled-points.mjs', function () {
       fillColor: UNSTYLED_POINT_MARKER.fill, strokeColor: UNSTYLED_POINT_MARKER.stroke});
     assert.deepEqual(out[2], {radius: 2, fillColor: 'blue', strokeColor: undefined});
   });
+
+  it('a radius of 0 draws nothing, unless no point in the layer has a circle', function () {
+    function getRadii(records) {
+      var base = getCanvasDisplayStyle(pointLayer(records));
+      var style = Object.assign({}, base);
+      return records.map(function(rec, i) {
+        base.styler(style, i);
+        return style.radius;
+      });
+    }
+    assert.deepEqual(getRadii([{r: 4}, {r: 0}, {}]), [4, 0, UNSTYLED_POINT_MARKER.radius]);
+    assert.deepEqual(getRadii([{r: 0}, {r: 0}]), [UNSTYLED_POINT_MARKER.radius, UNSTYLED_POINT_MARKER.radius]);
+  });
 });
 
 describe('Convert to symbols', function () {

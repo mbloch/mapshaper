@@ -34,12 +34,16 @@ import {
   getSchemeTab, getElevationFields, layerHasElevations, getBathymetricPresetNames,
   getSeaScheme, setSeaScheme, chooseSeaPreset, getSeaLabel, getSeaSolidColor, setSeaSolidColor, isLandTransparent, setLandTransparent,
   getLandSolidColor, setLandSolidColor,
-  getLayerScheme, setLayerScheme, getRasterPaletteScheme, getCategoryName
+  getLayerScheme, setLayerScheme, getRasterPaletteScheme, getCategoryName, isPointLayer
 } from './gui-color-scheme-model';
+import {
+  applyToOptions, getCircleColorEdits, startCircleColors, touchCircleColors
+} from './gui-circle-color-model';
 import { getRasterBandLabel, getRasterUnitsLabel, getRasterLayerPaletteKey } from './gui-raster-band-values';
 
 // A popup beside the polygon style panel for coloring a layer's fills by a
-// data field, with -classify. On a data raster (see gui-raster-palette-tool.mjs)
+// data field, with -classify. Circles (see gui-point-style-tool.mjs) can have
+// the colors on their fill, their stroke or both. On a data raster (see gui-raster-palette-tool.mjs)
 // it sets the raster's palette, coloring a band, and a bookmark in its title
 // bar keeps palettes to use again (see gui-saved-settings-menu.mjs). Edits are applied as they are made, in a command
 // session, so that the whole time the panel is open on a layer is one undo
@@ -70,10 +74,12 @@ export function ColorSchemePanel(gui, opts) {
   var scheme = null;
   var sessionLayer = null; // the layer the session's edits are to
   var baseScheme = null; // its scheme when they began
+  var circleColors = null; // points: what the session has to put back (see startCircleColors())
   var selectedTile = -1;
   // the scheme last used on each tab while the panel is open, for switching back
   var tabSchemes = {};
   var tabs = {};
+  var applyToRow, applyToSelect;
   var paletteBtn, paletteMenu, countField, tileRow, gradientEl, tilesEl, picker, fieldRow, fieldSelect, methodSelect,
       fieldLabel, methodRow, methodCell, methodLabel, customizeCell, paletteRow, countCell, paletteLabel,
       seaRow, seaBtn, seaMenu, seaCustomizeBtn, seaColorControl, seaBreaksDialog, customizeBtn, landColorControl, breaksDialog, exportBtns, importBtn, importDialog,
@@ -112,6 +118,7 @@ export function ColorSchemePanel(gui, opts) {
       fields = getNumericFields(lyr);
       scheme = layerHasElevations(lyr) ? getDefaultSchemeOfType('elevation', lyr, getLngLatSamples(lyr)) :
         getDefaultSchemeOfType(fields.length > 0 ? 'sequential' : 'categorical', lyr);
+      scheme = fitSchemeToLayer(scheme);
       // a raster's palette that the panel can't show (e.g. categories colored
       // by their file) stays until the colors are edited
       if (canApply(scheme) && !getRasterLayerPaletteKey(lyr)) apply();
@@ -201,6 +208,15 @@ export function ColorSchemePanel(gui, opts) {
         next = setSchemeMethod(next, 'quantile');
       }
       changeScheme(next);
+    });
+
+    applyToRow = El('div').addClass('label-style-row color-scheme-select-row').appendTo(controlsEl);
+    El('span').appendTo(applyToRow).text('Apply to');
+    applyToSelect = El('select').attr('aria-label', 'Apply to').appendTo(applyToRow).on('change', function() {
+      changeScheme(Object.assign({}, scheme, {applyTo: applyToSelect.node().value}));
+    });
+    applyToOptions.forEach(function(item) {
+      El('option').attr('value', item.name).text(item.label).appendTo(applyToSelect);
     });
 
     // numeric schemes: the breaks' method on the left, the button for
@@ -594,6 +610,8 @@ export function ColorSchemePanel(gui, opts) {
     }
     renderFieldOptions(fields);
     fieldRow.classed('hidden', scheme.method == 'non-adjacent' || isRaster() && fields.length < 2);
+    applyToRow.classed('hidden', !isPointLayer(targetLayer));
+    applyToSelect.node().value = scheme.applyTo || 'fill';
     renderMethodOptions(fields);
     renderDivergingControls();
     countLabel.text(scheme.type != 'diverging' ? 'Colors' : scheme.split == 'count' ? 'Per side' : 'Classes');
@@ -684,7 +702,8 @@ export function ColorSchemePanel(gui, opts) {
     var numeric = scheme && scheme.type != 'categorical';
     var elevation = !!scheme && isElevationScheme(scheme);
     // fixed elevations have no method, only the stops to edit, by the palette
-    methodRow.classed('hidden', elevation);
+    // and the categories of points have only one
+    methodRow.classed('hidden', elevation || !!scheme && !numeric && isPointLayer(targetLayer));
     (elevation ? paletteRow : methodRow).node().appendChild(customizeCell.node());
     methodRow.classed('label-split-row', numeric);
     methodLabel.text(numeric ? 'Breaks' : 'Method');
@@ -708,8 +727,8 @@ export function ColorSchemePanel(gui, opts) {
     tabSchemes[getSchemeTab(scheme)] = scheme;
     next = tabSchemes[type] || getDefaultSchemeOfType(type, targetLayer,
       type == 'elevation' ? getLngLatSamples(targetLayer) : null);
-    // one no-data color for both tabs
-    next = updateDivergingLayout(setSchemeLayerType(Object.assign({}, next, {nullColor: scheme.nullColor}), targetLayer), targetLayer);
+    // one no-data color for both tabs, and one property to color
+    next = fitSchemeToLayer(Object.assign({}, next, {nullColor: scheme.nullColor, applyTo: scheme.applyTo}));
     picker.hide();
     selectedTile = -1;
     scheme = next;
@@ -1279,7 +1298,8 @@ export function ColorSchemePanel(gui, opts) {
 
   function changeScheme(next) {
     var prevSize = getSchemeTiles(scheme).length;
-    scheme = updateDivergingLayout(setSchemeLayerType(next, targetLayer), targetLayer);
+    // a new scheme, e.g. an imported one, goes where the last one did
+    scheme = fitSchemeToLayer(next.applyTo ? next : Object.assign({}, next, {applyTo: scheme.applyTo}));
     if (getSchemeTiles(scheme).length != prevSize) {
       picker.hide();
       selectedTile = -1;
@@ -1288,28 +1308,49 @@ export function ColorSchemePanel(gui, opts) {
     render();
   }
 
+  function fitSchemeToLayer(next) {
+    if (isPointLayer(targetLayer) && !next.applyTo) next = Object.assign({}, next, {applyTo: 'fill'});
+    return updateDivergingLayout(setSchemeLayerType(next, targetLayer), targetLayer);
+  }
+
   function apply() {
     var lyr = targetLayer;
     var applying = scheme;
     var colors = getAppliedColors(scheme, getCategoryCount());
-    var cmd, extra;
+    var cmd, extra, constants;
     if (!lyr || !canApply(scheme) || !gui.console) return;
     getSession();
     if (!session || !session.isPending()) {
       sessionLayer = lyr;
       baseScheme = getLayerScheme(lyr);
+      circleColors = isPointLayer(lyr) ? startCircleColors(lyr, baseScheme) : null;
     }
-    cmd = formatSchemeCommand(scheme, colors, {target: getTargetOption(lyr), layer: lyr});
-    extra = opts.getExtraCommands ? opts.getExtraCommands() : '';
+    cmd = formatSchemeCommand(scheme, colors, {
+      target: getTargetOption(lyr),
+      saveAs: scheme.applyTo == 'stroke' ? 'stroke' : null,
+      layer: lyr
+    });
+    extra = circleColors ? getCircleStyleCommand(lyr) :
+      opts.getExtraCommands ? opts.getExtraCommands() : '';
     if (extra) cmd += ' ' + extra;
+    constants = circleColors ? {constants: circleColors.constants} : null;
     runGuiEditCommand(gui, cmd, {
       title: 'Color scheme',
       session: session,
       onDone: function(err) {
-        if (!err) setLayerScheme(lyr, getAppliedScheme(applying, colors, lyr));
+        if (!err) setLayerScheme(lyr, Object.assign(getAppliedScheme(applying, colors, lyr), constants));
         opts.onUpdate();
       }
     });
+  }
+
+  function getCircleStyleCommand(lyr) {
+    var target = getTargetOption(lyr);
+    var edits;
+    circleColors = touchCircleColors(circleColors, scheme.applyTo);
+    edits = getCircleColorEdits(circleColors, scheme.applyTo);
+    if (edits.length === 0) return '';
+    return '-style ' + edits.join(' ') + (target ? ' target=' + target : '');
   }
 
   // In the session, so that the panel's edits and the clearing are one undo

@@ -1,5 +1,5 @@
 import { internal, utils } from './gui-core';
-import { pointIsUnstyled, UNSTYLED_POINT_MARKER } from './gui-unstyled-points';
+import { getHiddenPointTest, pointIsUnstyled, UNSTYLED_POINT_MARKER } from './gui-unstyled-points';
 
 var darkStroke = "#334",
     activeStyle = { // outline style for the active layer
@@ -111,12 +111,13 @@ export function getCanvasDisplayStyle(lyr) {
   var hasCasingFields = layerHasCasingFields(lyr);
   // A layer of circles draws a point with no radius as nothing at all
   var markUnstyled = lyr.geometry_type == 'point' && fields.includes('r');
+  var pointIsHidden = markUnstyled ? getHiddenPointTest(records) : null;
 
   var styler = function(style, i) {
     var rec = records[i];
     var fname, val;
     if (markUnstyled) {
-      if (pointIsUnstyled(rec)) {
+      if (pointIsUnstyled(rec) && !pointIsHidden(rec)) {
         applyUnstyledMarker(style);
         return;
       }

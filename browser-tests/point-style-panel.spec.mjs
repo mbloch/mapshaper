@@ -25,6 +25,91 @@ test('a circle is sized from its radius and stroke width fields', async function
   expect(errors).toEqual([]);
 });
 
+test('circles are sized by a data field, in one undo step', async function({page}) {
+  var errors = collectPageErrors(page);
+  await loadFixture(page, FIXTURE);
+  await runCommand(page, '-each \'pop = [100, 1600, 400][this.id]\'');
+  var before = await getRecords(page);
+  var panel = page.locator('.size-scale-panel');
+
+  await clickButton(page, 'Size by data');
+  await expect(panel).toBeVisible();
+  await expect(page.locator('.point-style-panel')).toBeHidden();
+  await setField(panel.locator('.size-field-input'), '40');
+  // larger circles first, so that smaller ones are drawn over them
+  expect(await getSizes(page)).toEqual([[1600, 40], [400, 20], [100, 10]]);
+  await panel.locator('.label-style-close').click();
+  await expect(page.locator('.point-style-panel .size-scale-strip')).toHaveText(/pop/);
+
+  // the history has the last command only, and it does the whole edit
+  var history = await getSessionHistory(page);
+  expect(history.match(/Math\.sqrt/g).length).toBe(1);
+  expect(history).toContain('* 40, 2)');
+  expect(history).toContain('fill-opacity=0.6');
+  expect(history).toContain('-sort');
+
+  // other styles leave the sizes alone
+  await setField(sizeField(page, 'Width'), '2');
+  expect(await getSizes(page)).toEqual([[1600, 40], [400, 20], [100, 10]]);
+
+  await page.evaluate(function() { return window.mapshaper.undoTest.undo(); });
+  await page.evaluate(function() { return window.mapshaper.undoTest.undo(); });
+  await expect.poll(function() { return getRecords(page); }).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+test('circles are colored by a data field, on the fill, the stroke or both', async function({page}) {
+  var errors = collectPageErrors(page);
+  await loadFixture(page, FIXTURE);
+  await runCommand(page, '-each \'pop = [100, 1600, 400][this.id]\' -style r=6 fill=#ff0000');
+  var before = await getRecords(page);
+  var panel = page.locator('.color-scheme-panel:visible');
+  var strips = page.locator('.point-style-panel .label-color-field.has-scheme');
+
+  await clickButton(page, 'Palettes');
+  await expect(panel).toBeVisible();
+  expect(new Set(await getColumn(page, 'fill')).size).toBe(3);
+  await panel.getByLabel('Apply to', {exact: true}).selectOption('both');
+  await page.waitForTimeout(250);
+  var fills = await getColumn(page, 'fill');
+  expect(await getColumn(page, 'stroke')).toEqual(fills);
+  await panel.getByLabel('Apply to', {exact: true}).selectOption('stroke');
+  await page.waitForTimeout(250);
+  // the fill goes back to its color
+  expect(await getColumn(page, 'fill')).toEqual(['#ff0000', '#ff0000', '#ff0000']);
+  expect(await getColumn(page, 'stroke')).toEqual(fills);
+  await panel.getByLabel('Apply to', {exact: true}).selectOption('both');
+  await page.waitForTimeout(250);
+  await panel.locator('.label-style-close').click();
+  await expect(strips).toHaveCount(2);
+
+  // one undo state and one command
+  var history = await getSessionHistory(page);
+  expect(history.match(/-classify/g).length).toBe(1);
+  expect(history).toContain('-style stroke=fill stroke-width=1');
+
+  // the colors stay when the circles are sized, which sorts them
+  await clickButton(page, 'By data');
+  await page.locator('.size-scale-panel .label-style-close').click();
+  await expect(strips).toHaveCount(2);
+  await page.evaluate(function() { return window.mapshaper.undoTest.undo(); });
+  await page.waitForTimeout(250);
+
+  // taken off the fill, the scheme stays on the stroke
+  await page.locator('.point-style-panel .label-style-row').filter({hasText: 'Fill'})
+    .locator('.layer-scheme-strip .layer-scheme-remove').click();
+  await expect(strips).toHaveCount(1);
+  expect(await getColumn(page, 'fill')).toEqual(['#ff0000', '#ff0000', '#ff0000']);
+  expect(await getColumn(page, 'stroke')).toEqual(fills);
+  await page.evaluate(function() { return window.mapshaper.undoTest.undo(); });
+  await expect(strips).toHaveCount(2);
+
+  await page.evaluate(function() { return window.mapshaper.undoTest.undo(); });
+  await expect.poll(function() { return getRecords(page); }).toEqual(before);
+  await expect(strips).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('an expression turns a field into labels, and the label tool takes over', async function({page}) {
   var errors = collectPageErrors(page);
   await loadFixture(page, FIXTURE);
@@ -154,6 +239,14 @@ async function getRecords(page) {
   }, LAYER);
 }
 
+async function getColumn(page, field) {
+  return (await getRecords(page)).map(function(rec) { return rec[field]; });
+}
+
+async function getSizes(page) {
+  return (await getRecords(page)).map(function(rec) { return [rec.pop, rec.r]; });
+}
+
 async function getPointPixels(page) {
   return page.evaluate(function(name) {
     return window.mapshaper.undoTest.getLayerPointPixels(name);
@@ -168,7 +261,7 @@ async function getSessionHistory(page) {
 
 async function clickButton(page, label) {
   await page.locator('.point-style-panel .label-panel-action-btn')
-    .filter({hasText: label}).click();
+    .filter({hasText: label, visible: true}).click();
   await page.waitForTimeout(400);
 }
 

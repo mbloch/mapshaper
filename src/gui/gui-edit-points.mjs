@@ -43,6 +43,12 @@ export function initPointEditing(gui, ext, hit) {
     updateCursor();
   });
 
+  // Plain points can become circles without a change of mode, and then a click
+  // no longer adds a point
+  gui.model.on('update', function() {
+    if (!adding()) hideInstructions();
+  });
+
   function showInstructions() {
     hideInstructions();
     alert = showPopupAlert('Click on the map to add points.<br>Move points by dragging.',
