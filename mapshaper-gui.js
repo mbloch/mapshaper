@@ -9708,6 +9708,19 @@
     return !internal.svg.featureHasSvgSymbol(rec) && !internal.svg.featureIsLabel(rec);
   }
 
+  // Whether a point that draws nothing is meant to: a radius of 0 is the size of
+  // a circle for a value of 0 or no data (see gui-size-scale-model.mjs), and a
+  // marker there would show a circle that export leaves out. In a layer with no
+  // circle of any size and no icons, the points are marked, so that the layer can be seen.
+  function getHiddenPointTest(records) {
+    var hasCircles = (records || []).some(function(rec) {
+      return !!rec && (rec.r > 0 || !!rec.icon);
+    });
+    return function(rec) {
+      return hasCircles && !!rec && rec.r === 0;
+    };
+  }
+
   function renderUnstyledPointMarker() {
     var m = UNSTYLED_POINT_MARKER;
     return {
@@ -9830,12 +9843,13 @@
     var hasCasingFields = layerHasCasingFields(lyr);
     // A layer of circles draws a point with no radius as nothing at all
     var markUnstyled = lyr.geometry_type == 'point' && fields.includes('r');
+    var pointIsHidden = markUnstyled ? getHiddenPointTest(records) : null;
 
     var styler = function(style, i) {
       var rec = records[i];
       var fname, val;
       if (markUnstyled) {
-        if (pointIsUnstyled(rec)) {
+        if (pointIsUnstyled(rec) && !pointIsHidden(rec)) {
           applyUnstyledMarker(style);
           return;
         }
@@ -18283,7 +18297,7 @@
   // width that only counts with a stroke (see getShownIconPaint()).
   function getDefaultIconStyle() {
     return {shape: 'circle', size: 10, fill: DEFAULT_SYMBOL_COLOR, stroke: '',
-      strokeWidth: 0, rotation: 0};
+      strokeWidth: 0, rotation: 0, opacity: 1};
   }
 
   function getDefaultCurveStyle() {
@@ -18343,6 +18357,7 @@
       o.stroke = 'none';
     }
     if (style.rotation && shapeHasRotation(shape)) o.rotation = style.rotation;
+    if (style.opacity < 1) o.opacity = style.opacity;
     return o;
   }
 
@@ -18383,8 +18398,21 @@
     return rec && isNumber$1(rec['icon-rotation']) ? Number(rec['icon-rotation']) : 0;
   }
 
-  // The panel style ({shape, size, fill, stroke, strokeWidth, rotation}) of the
-  // symbol in @rec, or null for a symbol whose shape the panel does not offer
+  // The opacity of the whole symbol, its fill and its stroke, 0-1. An icon with
+  // none of its own is drawn with opacity=, which is where a circle's is.
+  function getIconOpacity(rec) {
+    var val = rec && rec.icon && isNumber$1(rec['icon-opacity']) ? rec['icon-opacity'] : rec && rec.opacity;
+    return isNumber$1(val) ? Math.max(0, Math.min(1, Number(val))) : 1;
+  }
+
+  // Whether a symbol has an opacity= that -symbols leaves on it, and that the
+  // symbol it becomes would be drawn with
+  function hasLeftoverOpacity(rec) {
+    return !!rec && isNumber$1(rec.opacity) && Number(rec.opacity) != 1;
+  }
+
+  // The panel style ({shape, size, fill, stroke, strokeWidth, rotation,
+  // opacity}) of the symbol in @rec, or null for a symbol whose shape the panel does not offer
   function getIconStyle(rec) {
     var shape = getIconShape(rec);
     var paint;
@@ -18392,7 +18420,7 @@
     paint = getIconPaint(rec);
     return {shape: shape, size: getIconSize(rec) || getDefaultIconStyle().size,
       fill: paint.fill, stroke: paint.stroke, strokeWidth: paint.strokeWidth,
-      rotation: getIconRotation(rec)};
+      rotation: getIconRotation(rec), opacity: getIconOpacity(rec)};
   }
 
   // -symbols options that make the symbol in @rec again with the panel style
@@ -18400,14 +18428,14 @@
   // of a symbol's fields.
   //
   // -symbols leaves a circle's stroke= on a point that becomes another shape,
-  // and the icon's stroke falls back to it, so no stroke is said, as "none".
-  // What the panel has no control for is carried over: an icon's opacity, and a
-  // star's number of points.
+  // and the icon's stroke falls back to it, so no stroke is said, as "none". The
+  // same goes for its opacity=, so full opacity is said if there is one. What
+  // the panel has no control for is carried over: a star's number of points.
   function getRestyleIconOptions(rec, style) {
     var o = getAddIconOptions(style);
     if (!('stroke' in o)) o.stroke = 'none';
     if (style.shape == 'star' && isNumber$1(rec['icon-points'])) o.points = Number(rec['icon-points']);
-    if (isNumber$1(rec['icon-opacity'])) o.opacity = Number(rec['icon-opacity']);
+    if (!('opacity' in o) && hasLeftoverOpacity(rec)) o.opacity = 1;
     return o;
   }
 
@@ -18570,6 +18598,7 @@
       o['icon-stroke-width'] = icon.strokeWidth;
     }
     if (icon.shape == 'square' && icon.rotation) o['icon-rotation'] = icon.rotation;
+    if (icon.opacity < 1) o['icon-opacity'] = icon.opacity;
     return o;
   }
 
@@ -18608,16 +18637,21 @@
   // symbol's own, read before the text changes them (see getRestyleIconOptions()).
   //
   // A circle's stroke= is the text's outline on a label, so a circle's stroke
-  // comes off with -style.
+  // comes off with -style. So does its opacity=, which would fade the text; the
+  // symbol keeps it as icon-opacity=.
   //
   //   groups: [{options, ids}] from getRestyleIconOptions() for the symbols
   //   stroked: ids of the symbols with a stroke= or stroke-width= field
-  function getAddMarkerTextCommand(text, groups, stroked) {
+  //   faded: ids of the symbols with an opacity= field
+  function getAddMarkerTextCommand(text, groups, stroked, faded) {
     var ids = flattenIds(groups);
     var parts = [formatFields('-labels', Object.assign(
       {text: encodeLabelText(text.text)}, getMarkerTextFields(text)), ids)];
     if (stroked.length > 0) {
       parts.push(formatFields('-style', {stroke: '', 'stroke-width': ''}, stroked));
+    }
+    if (faded && faded.length > 0) {
+      parts.push(formatFields('-style', {opacity: ''}, faded));
     }
     groups.forEach(function(g) {
       parts.push(formatFields('-symbols', g.options, g.ids));
@@ -18742,7 +18776,7 @@
     var icons = sel.icons || [];
     var curves = (sel.openCurves || []).concat(sel.closedCurves || []);
     var open = sel.openCurves || [];
-    syncKeys(style.icon, icons, ['shape', 'size'], getIconStyle);
+    syncKeys(style.icon, icons, ['shape', 'size', 'opacity'], getIconStyle);
     syncKeys(style.icon, icons, ['fill', 'stroke'], getIconPaint);
     // as the panel shows them: the shapes that have them
     syncKeys(style.icon, icons.filter(function(rec) {
@@ -22088,14 +22122,14 @@
   }
 
   function formatAngle(angle, defaultAngle) {
-    return angle == defaultAngle ? '' : formatNumber$4(angle) + 'deg ';
+    return angle == defaultAngle ? '' : formatNumber$5(angle) + 'deg ';
   }
 
   function formatPx(val) {
-    return formatNumber$4(val) + 'px';
+    return formatNumber$5(val) + 'px';
   }
 
-  function formatNumber$4(val) {
+  function formatNumber$5(val) {
     return String(Math.round(Number(val) * 100) / 100);
   }
 
@@ -22938,6 +22972,300 @@
     return val === undefined || val === null || String(val).trim() === '';
   }
 
+  // Where a point symbol keeps its size and colors: a circle has r=, fill= and
+  // stroke=, and an icon has icon-size=, icon-fill= and icon-stroke=. A layer
+  // from the symbol tool can have both, since its circles are drawn by r= (see
+  // gui-symbol-style.mjs). For styling symbols by data, which reads and writes
+  // whichever fields each of them has. See docs/development/circle-style-design.md
+
+  // 'circles', 'icons' or 'mixed'; 'circles' for points with no style yet
+  function getSymbolKind(lyr) {
+    var records = getRecords$1(lyr);
+    var icons = records.filter(recordIsIcon).length;
+    return icons === 0 ? 'circles' : icons == records.length ? 'icons' : 'mixed';
+  }
+
+  function recordIsIcon(rec) {
+    return !!rec && !!rec.icon;
+  }
+
+  // Half of an icon's size, to compare with circles
+  function getSymbolRadius(rec) {
+    var r = !rec ? 0 : rec.icon ? rec['icon-size'] / 2 : +rec.r;
+    // a missing or unusable radius draws nothing, like 0
+    return r > 0 && isFinite(r) ? r : 0;
+  }
+
+  // The field that has a symbol's fill or stroke (@prop)
+  function getSymbolColorField(rec, prop) {
+    return recordIsIcon(rec) ? 'icon-' + prop : prop;
+  }
+
+  // Whether every symbol in a layer has one size, and a fill and a stroke, for
+  // data to set. Curves, arrows, pies, legacy svg-symbols and labels (numbered
+  // markers among them) don't.
+  function symbolsCanFollowData(lyr) {
+    return !!lyr && lyr.geometry_type == 'point' && !!lyr.data && getRecords$1(lyr).every(function(rec) {
+      if (!rec) return true;
+      if (rec['svg-symbol'] || internal.svg.featureIsLabel(rec)) return false;
+      if (rec.icon) return !!getIconShapeName(rec) || rec.icon == 'polygon';
+      return !rec['icon-size'];
+    });
+  }
+
+  // The property that a color scheme starts on: the one that carries the color
+  // of the layer's symbols, which for rings is the stroke
+  function getDefaultApplyTo(lyr) {
+    var records = getRecords$1(lyr);
+    return records.length > 0 && records.every(function(rec) {
+      return recordIsIcon(rec) && getIconShapePaint(getIconShapeName(rec)) != 'fill';
+    }) ? 'stroke' : 'fill';
+  }
+
+  function getRecords$1(lyr) {
+    return lyr && lyr.data ? lyr.data.getRecords() : [];
+  }
+
+  // Circles and icons sized by a data field, with area in proportion to the
+  // value. Plain objects and functions, for the size panel
+  // (gui-size-scale-panel.mjs) and the circle and symbol style panels. An icon's
+  // size is twice its radius. See docs/development/circle-style-design.md
+  //
+  // scale: {
+  //   field:    a numeric data field
+  //   radius:   the radius in px of a circle with the reference value
+  //   value:    the reference value, or null for the largest value in the data
+  //   negative: 'hide' (negative values get no circle) or 'abs' (they are sized
+  //             by their absolute value)
+  // }
+
+  var defaultMaxRadius = 20;
+
+  // The style of sized circles on points that had no fill or stroke: they
+  // overlap, so they are translucent and outlined
+  var starterCircleStyle = {
+    fill: '#333333',
+    'fill-opacity': 0.6,
+    stroke: '#ffffff',
+    'stroke-width': 0.5
+  };
+
+  var negativeOptions = [
+    {name: 'hide', label: 'Don\'t draw'},
+    {name: 'abs', label: 'Use absolute size'}
+  ];
+
+  // The radius in the data is rounded to this many decimals
+  var RADIUS_DECIMALS = 2;
+
+  // Coordinates and ids are numbers that circles are hardly ever sized by
+  var unlikelyFieldRxp = /^(x|y|lat|lon|lng|long|latitude|longitude|id|fid|gid|oid|objectid|geoid|fips|zip|zipcode|year)$|_id$/i;
+
+  // Layers keep the scale they were given, for the settings that the radii
+  // don't show. It is checked against the data when it is read.
+  var layerScales = new WeakMap();
+
+  // Numeric fields, without the ones that -style and -symbols write
+  function getSizeFields(lyr) {
+    var records = getRecords(lyr);
+    if (!records) return [];
+    return lyr.data.getFields().filter(function(field) {
+      return !internal.isSupportedSvgStyleProperty(field) &&
+        internal.getColumnType(field, records) == 'number';
+    });
+  }
+
+  function getDefaultSizeScale(lyr) {
+    var field = getSizeFields(lyr).find(function(name) {
+      return !unlikelyFieldRxp.test(name) && getFieldRange(lyr, name).max > 0;
+    }) || getLikelyDataField(getSizeFields(lyr));
+    if (!field) return null;
+    return setSizeField({field: null, radius: defaultMaxRadius, value: null, negative: 'hide'}, field, lyr);
+  }
+
+  // The first field that isn't likely to be a coordinate or an id
+  function getLikelyDataField(fields) {
+    return fields.find(function(name) { return !unlikelyFieldRxp.test(name); }) || fields[0] || null;
+  }
+
+  // A new field starts from its own largest value. A field with no positive
+  // values has nothing to draw unless negative values are drawn.
+  function setSizeField(scale, field, lyr) {
+    var range = getFieldRange(lyr, field);
+    return Object.assign({}, scale, {
+      field: field,
+      value: null,
+      negative: range.min < 0 && !(range.max > 0) ? 'abs' : scale.negative
+    });
+  }
+
+  // value: a positive number, or null for the largest value in the data
+  function setSizeValue(scale, value) {
+    return Object.assign({}, scale, {value: value > 0 && isFinite(value) ? +value : null});
+  }
+
+  function setSizeRadius(scale, radius) {
+    return radius > 0 ? Object.assign({}, scale, {radius: radius}) : scale;
+  }
+
+  function setSizeNegative(scale, negative) {
+    return Object.assign({}, scale, {negative: negative == 'abs' ? 'abs' : 'hide'});
+  }
+
+  // The value that a circle of scale.radius has; 0 if no value can be drawn
+  function getReferenceValue(scale, lyr) {
+    var range;
+    if (scale.value > 0) return scale.value;
+    range = getFieldRange(lyr, scale.field);
+    return Math.max(range.max, scale.negative == 'abs' ? -range.min : 0, 0);
+  }
+
+  function fieldHasNegativeValues(lyr, field) {
+    return getFieldRange(lyr, field).min < 0;
+  }
+
+  // The number of features that get no circle
+  function getUndrawnCount(scale, lyr) {
+    return (getRecords(lyr) || []).filter(function(rec) {
+      return !(getMagnitude(rec && rec[scale.field], scale.negative) > 0);
+    }).length;
+  }
+
+  function getScaledRadius(val, scale, refValue) {
+    var size = getMagnitude(val, scale.negative);
+    if (!(size > 0) || !(refValue > 0)) return 0;
+    return roundRadius(Math.sqrt(size / refValue) * scale.radius);
+  }
+
+  // Sizes the circles, then sorts the features so that smaller circles are drawn
+  // over larger ones. Each edit in the panel's command session replaces the one
+  // before it in the session history, so the command has everything the panel
+  // does, whether or not the layer already has it.
+  //
+  // opts.target   a -target value, when the layer is not the active one
+  // opts.starter  also give the circles a fill and stroke (starterCircleStyle)
+  function formatSizeScaleCommand(scale, lyr, opts) {
+    var target = opts && opts.target ? ' target=' + opts.target : '';
+    var kind = getSymbolKind(lyr);
+    var refValue = getReferenceValue(scale, lyr);
+    var cmd = 'r=' + quoteCommandValue(getSizeExpression(scale, refValue, scale.radius));
+    var iconCmd = 'icon-size=' + quoteCommandValue(getSizeExpression(scale, refValue, scale.radius * 2));
+    if (kind == 'icons') {
+      return '-style ' + iconCmd + target + ' -sort \'d["icon-size"]\' descending' + target;
+    }
+    if (kind == 'mixed') {
+      return '-style where=\'d.icon\' ' + iconCmd + target + ' -style where=\'!d.icon\' ' + cmd + target +
+        ' -sort \'d.icon ? d["icon-size"] : d.r * 2\' descending' + target;
+    }
+    if (opts && opts.starter) {
+      Object.keys(starterCircleStyle).forEach(function(name) {
+        cmd += ' ' + name + '=' + starterCircleStyle[name];
+      });
+    }
+    return '-style ' + cmd + target + ' -sort \'d.r\' descending' + target;
+  }
+
+  // Missing and non-numeric values get 0 rather than NaN
+  function getSizeExpression(scale, refValue, size) {
+    var field = 'd[' + JSON.stringify(scale.field) + ']';
+    var value = scale.negative == 'abs' ? 'Math.abs(' + field + ')' : 'Math.max(' + field + ', 0)';
+    return 'round(Math.sqrt(' + value + ' / ' + formatNumber$4(refValue) + ') * ' +
+      formatNumber$4(size) + ', ' + RADIUS_DECIMALS + ') || 0';
+  }
+
+  function layerNeedsStarterStyle(lyr) {
+    return !(getRecords(lyr) || []).some(function(rec) {
+      return rec && (rec.fill || rec.stroke || recordIsIcon(rec));
+    });
+  }
+
+  function setLayerSizeScale(lyr, scale) {
+    if (scale) layerScales.set(lyr, scale);
+    else layerScales.delete(lyr);
+  }
+
+  // The scale that a layer's radii follow, or null. The scale it was given, if
+  // that still fits; otherwise one worked out from the data, which finds the
+  // scale of circles sized in the console, or restored from a snapshot or by
+  // undo.
+  function getLayerSizeScale(lyr) {
+    var scale = lyr ? layerScales.get(lyr) : null;
+    if (!getRecords(lyr) || !lyr.data.fieldExists('r') && !lyr.data.fieldExists('icon-size')) return null;
+    if (scale && lyr.data.fieldExists(scale.field) &&
+        scaleFitsRecords(scale, getReferenceValue(scale, lyr), getRecords(lyr))) {
+      return scale;
+    }
+    return detectSizeScale(lyr);
+  }
+
+  // Finds a field whose values are in proportion to the areas of the circles.
+  // Circles that are all one size follow no field.
+  function detectSizeScale(lyr) {
+    var records = getRecords(lyr) || [];
+    var largest = null, largestRadius = 0, smallest = Infinity;
+    var fields, scale, val;
+    records.forEach(function(rec) {
+      var r = getSymbolRadius(rec);
+      if (!(r > 0)) return;
+      if (r > largestRadius) {
+        largest = rec;
+        largestRadius = r;
+      }
+      if (r < smallest) smallest = r;
+    });
+    if (!largest || largestRadius - smallest < 0.1) return null;
+    fields = getSizeFields(lyr);
+    for (var i=0; i<fields.length; i++) {
+      val = largest[fields[i]];
+      for (var j=0; j<negativeOptions.length; j++) {
+        scale = {field: fields[i], radius: largestRadius, value: null, negative: negativeOptions[j].name};
+        if (scaleFitsRecords(scale, getMagnitude(val, scale.negative), records)) {
+          return scale;
+        }
+      }
+    }
+    return null;
+  }
+
+  // The radii may be rounded, and so may the one the scale was taken from
+  function scaleFitsRecords(scale, refValue, records) {
+    var tolerance = 0.011;
+    if (!(refValue > 0)) return false;
+    return records.every(function(rec) {
+      var expected = getScaledRadius(rec && rec[scale.field], scale, refValue);
+      return Math.abs(expected - getSymbolRadius(rec)) <= tolerance;
+    });
+  }
+
+  function getMagnitude(val, negative) {
+    if (typeof val != 'number' || !isFinite(val)) return 0;
+    return negative == 'abs' ? Math.abs(val) : Math.max(val, 0);
+  }
+
+  function getFieldRange(lyr, field) {
+    var min = Infinity, max = -Infinity;
+    (getRecords(lyr) || []).forEach(function(rec) {
+      var val = rec ? rec[field] : null;
+      if (typeof val != 'number' || !isFinite(val)) return;
+      if (val < min) min = val;
+      if (val > max) max = val;
+    });
+    return min <= max ? {min: min, max: max} : {min: 0, max: 0};
+  }
+
+  function getRecords(lyr) {
+    return lyr && lyr.data ? lyr.data.getRecords() : null;
+  }
+
+  function roundRadius(r) {
+    var k = Math.pow(10, RADIUS_DECIMALS);
+    return Math.round(r * k) / k;
+  }
+
+  function formatNumber$4(val) {
+    return String(+val.toPrecision(12));
+  }
+
   // The state behind the color scheme panel, as plain objects and functions
   // that return new ones. See docs/development/color-scheme-panel-design.md
   //
@@ -23045,11 +23373,16 @@
   //                                             getDivergingLayout())
   //   nullColor       the color of features with no data (both types; not
   //                   used by non-adjacent schemes)
+  //   applyTo         'fill', 'stroke' or 'both' (points; other layers don't
+  //                   have it, and are filled)
+  //   constants       points: the colors without the scheme (see
+  //                   gui-circle-color-model.mjs)
   //   raster          the scheme is for a raster layer
   //   paletteKey      raster schemes: the palette they gave the layer
   //   colors: [...]   the colors that were applied, for checking a layer later
-  //   fillHash        continuous schemes: a fingerprint of the fills they gave
-  //                   the layer (interpolated fills aren't the scheme's colors)
+  //   fillHash        continuous schemes: a fingerprint of the fills (or strokes)
+  //                   they gave the layer (interpolated colors aren't the
+  //                   scheme's)
   // }
 
   // The panel's tabs. Elevation schemes are sequential schemes with fixed
@@ -23178,13 +23511,30 @@
     }
     scheme = type == 'categorical' ? getDefaultCategoricalScheme(lyr) :
       type == 'diverging' ? getDefaultDivergingScheme(lyr) :
-      getDefaultScheme(getNumericFields(lyr)[0]);
+      getDefaultScheme(getDefaultNumericField(lyr));
     if (!isRasterLayer(lyr)) return scheme;
     scheme = setSchemeLayerType(scheme, lyr);
     if (type != 'categorical' && rasterHasContinuousValues(lyr)) {
       scheme = updateDivergingLayout(setSchemeContinuous(scheme, true), lyr);
     }
     return scheme;
+  }
+
+  // The first numeric field. Points often have their coordinates and ids first,
+  // and circles that are sized by a field are most often colored by it.
+  function getDefaultNumericField(lyr) {
+    var fields = getNumericFields(lyr);
+    var scale = isPointLayer(lyr) ? getLayerSizeScale(lyr) : null;
+    return scale ? scale.field : isPointLayer(lyr) ? getLikelyDataField(fields) : fields[0];
+  }
+
+  function isPointLayer(lyr) {
+    return !!lyr && lyr.geometry_type == 'point';
+  }
+
+  // The properties that a scheme colors
+  function getSchemeColorFields(scheme) {
+    return scheme.applyTo == 'both' ? ['fill', 'stroke'] : [scheme.applyTo || 'fill'];
   }
 
   function isRasterLayer(lyr) {
@@ -23237,7 +23587,7 @@
   function getDefaultDivergingScheme(lyr) {
     return updateDivergingLayout({
       type: 'diverging',
-      field: getNumericFields(lyr)[0] || null,
+      field: getDefaultNumericField(lyr) || null,
       method: 'quantile',
       n: defaultDivergingClasses,
       split: 'size',
@@ -23918,10 +24268,10 @@
     return scheme.type == 'diverging' && scheme.split == 'count' ? 1 : minSchemeColors;
   }
 
-  // lyr: the layer, for the fixed elevations of a raster that could hold them
-  function getSchemeMethods(scheme) {
+  // lyr: the layer; only polygons have neighbors
+  function getSchemeMethods(scheme, lyr) {
     if (scheme.type != 'categorical') return classifyMethods;
-    return scheme.raster ? categoricalMethods.filter(function(item) {
+    return scheme.raster || isPointLayer(lyr) ? categoricalMethods.filter(function(item) {
       return item.name != 'non-adjacent';
     }) : categoricalMethods;
   }
@@ -23974,7 +24324,8 @@
   }
 
   // Fields that a categorical scheme can classify: text and numbers. The
-  // fill field is left out, since the scheme writes over it.
+  // fill field is left out, since the scheme writes over it, and all the style
+  // fields of points.
   // On a raster, integer bands with few enough values (see
   // getRasterCategoryFields()).
   function getCategoryFields(lyr) {
@@ -23983,7 +24334,7 @@
     if (!lyr || !lyr.data) return [];
     return lyr.data.getFields().filter(function(field) {
       var type = internal.getColumnType(field, records);
-      return field != 'fill' && (type == 'string' || type == 'number');
+      return field != 'fill' && !isPointStyleField(field, lyr) && (type == 'string' || type == 'number');
     });
   }
 
@@ -25033,6 +25384,7 @@
   }
 
   // opts.target  a -target value, when the layer is not the active one
+  // opts.saveAs  the field to write the colors to, if not fill
   // opts.layer   the layer, for the units of a fixed-elevation scheme's stops
   //   (beyond its end stops, values take the end colors)
   function formatSchemeCommand(scheme, colors, opts) {
@@ -25067,6 +25419,9 @@
     if (scheme.raster ? !!getSchemeNullColor(scheme) :
         scheme.method != 'non-adjacent' && getSchemeNullColor(scheme) != defaultNullColor) {
       parts.push('null-value=' + getSchemeNullColor(scheme));
+    }
+    if (opts && opts.saveAs) {
+      parts.push('save-as=' + opts.saveAs);
     }
     if (opts && opts.target) {
       parts.push('target=' + opts.target);
@@ -25138,8 +25493,13 @@
     if (isRasterLayer(lyr)) return getRasterBandFields(lyr);
     if (!lyr || !lyr.data) return [];
     return lyr.data.getFields().filter(function(field) {
-      return internal.getColumnType(field, records) == 'number';
+      return !isPointStyleField(field, lyr) && internal.getColumnType(field, records) == 'number';
     });
+  }
+
+  // Circles have numbers of their own, such as r and stroke-width
+  function isPointStyleField(field, lyr) {
+    return isPointLayer(lyr) && internal.isSupportedSvgStyleProperty(field);
   }
 
   function setLayerScheme(lyr, scheme) {
@@ -25152,11 +25512,25 @@
   }
 
   // The scheme that colored a layer, or null if it has none, or if its fills
-  // have since been changed some other way.
+  // have since been changed some other way. A scheme on both the fill and the
+  // stroke of circles is still on one when the other is changed.
   function getLayerScheme(lyr) {
     var scheme = lyr ? layerSchemes.get(lyr) : null;
-    if (!scheme || !schemeMatchesLayer(scheme, lyr)) return null;
-    return scheme;
+    var part;
+    if (!scheme) return null;
+    if (schemeMatchesLayer(scheme, lyr)) return scheme;
+    // changing an icon's shape can move its color from its fill to its stroke
+    if (scheme.applyTo != 'both' && getSymbolKind(lyr) == 'circles') return null;
+    part = ['fill', 'stroke'].find(function(field) {
+      return schemeMatchesLayer(Object.assign({}, scheme, {applyTo: field}), lyr);
+    });
+    return part ? Object.assign({}, scheme, {applyTo: part}) : null;
+  }
+
+  // The value of a feature's fill, or of another color field; an icon has its
+  // own fill and stroke
+  function getColorValue(rec, field, isPoint) {
+    return rec ? rec[isPoint ? getSymbolColorField(rec, field || 'fill') : field || 'fill'] : null;
   }
 
   // A categorical scheme for a raster palette that the panel didn't make, such
@@ -25233,19 +25607,25 @@
   // anything that changes the fills -- a -style command, a typed fill color,
   // an undo past the scheme -- retires it.
   function schemeMatchesLayer(scheme, lyr) {
-    var records, colors, val;
     if (isRasterLayer(lyr)) {
       return !!scheme.paletteKey && scheme.paletteKey == getRasterLayerPaletteKey(lyr);
     }
     if (!lyr || !lyr.data || !scheme.colors) return false;
     if (scheme.method != 'non-adjacent' && !lyr.data.fieldExists(scheme.field)) return false;
+    return getSchemeColorFields(scheme).every(function(field) {
+      return schemeMatchesField(scheme, lyr, field);
+    });
+  }
+
+  function schemeMatchesField(scheme, lyr, field) {
+    var records, colors, val;
     if (isContinuousScheme(scheme)) {
-      return !!scheme.fillHash && scheme.fillHash == getFillFingerprint(lyr);
+      return !!scheme.fillHash && scheme.fillHash == getFillFingerprint(lyr, field);
     }
     colors = scheme.colors.map(function(c) { return c.toLowerCase(); });
     records = lyr.data.getRecords();
     for (var i=0; i<records.length; i++) {
-      val = records[i] && records[i].fill;
+      val = getColorValue(records[i], field, isPointLayer(lyr));
       if (!val || (!colors.includes(String(val).toLowerCase()) && !isNullFill(val, scheme))) {
         return false;
       }
@@ -25260,26 +25640,31 @@
     if (isRasterLayer(lyr)) {
       applied.paletteKey = getRasterLayerPaletteKey(lyr);
     } else if (isContinuousScheme(scheme)) {
-      applied.fillHash = getFillFingerprint(lyr);
+      applied.fillHash = getFillFingerprint(lyr, getSchemeColorFields(scheme)[0]);
     } else {
       delete applied.fillHash;
     }
     return applied;
   }
 
-  // A hash of a layer's fill values (FNV-1a, 32 bits)
-  function getFillFingerprint(lyr) {
+  // A hash of a layer's fill values, or of another color field's: the sum of a
+  // hash of each (FNV-1a, 32 bits), so that sorting the features, as sizing
+  // circles does, doesn't change it
+  function getFillFingerprint(lyr, field) {
     var records = lyr && lyr.data ? lyr.data.getRecords() : [];
-    var hash = 0x811c9dc5;
-    var str;
+    var isPoint = isPointLayer(lyr);
+    var sum = 0;
+    var str, hash;
     for (var i=0; i<records.length; i++) {
-      str = String(records[i] ? records[i].fill : '') + '\n';
+      str = String(records[i] ? getColorValue(records[i], field, isPoint) : '');
+      hash = 0x811c9dc5;
       for (var j=0; j<str.length; j++) {
         hash ^= str.charCodeAt(j);
         hash = Math.imul(hash, 0x01000193);
       }
+      sum = (sum + hash) >>> 0;
     }
-    return records.length + ':' + (hash >>> 0).toString(16);
+    return records.length + ':' + sum.toString(16);
   }
 
   function isNullFill(val, scheme) {
@@ -27028,8 +27413,188 @@
     return String(+(+val).toPrecision(6));
   }
 
+  // A color scheme on circles or icons can go to their fill, their stroke or both, and
+  // the one it doesn't go to has a constant color. Plain objects and functions
+  // for the color scheme panel, which runs -classify and then a -style command
+  // with the edits from here. See docs/development/circle-style-design.md
+  //
+  // The panel's edits are one command session, and only the last command stays
+  // in the history. So a command has to undo what the session's earlier ones
+  // did to a property that the scheme no longer goes to.
+  //
+  // Icons have their own fields for the same properties, and always say when
+  // they have no fill or stroke: an icon without one takes a default.
+  //
+  // Session state: {
+  //   kind:        'circles', 'icons' or 'mixed' (see getSymbolKind())
+  //   starter:     the points had no fill or stroke
+  //   needsRadius, needsStrokeWidth: no circle had one
+  //   strokeWidth: the width to go back to, if needsStrokeWidth
+  //   constants:   {fill, stroke}, the color of each without the scheme: '' if
+  //                it was not set, null if the circles had colors of their own
+  //   touched:     {fill, stroke}, whether the scheme has been on each
+  // }
+
+  var applyToOptions = [
+    {name: 'fill', label: 'Fill'},
+    {name: 'stroke', label: 'Stroke'},
+    {name: 'both', label: 'Fill and stroke'}
+  ];
+
+  var colorFields = ['fill', 'stroke'];
+  var starterRadius = 5;
+  var schemeStrokeWidth = 1;
+
+  // scheme: the scheme that the layer has when the session begins, or null
+  function startCircleColors(lyr, scheme) {
+    var records = lyr && lyr.data ? lyr.data.getRecords() : [];
+    var starter = layerNeedsStarterStyle(lyr);
+    var current = scheme ? getSchemeColorFields(scheme) : [];
+    var kind = getSymbolKind(lyr);
+    var state = {
+      kind: kind,
+      starter: starter,
+      needsRadius: kind == 'circles' && !hasPositiveValue(records, 'r'),
+      needsStrokeWidth: !records.some(hasStrokeWidth),
+      strokeWidth: starter ? starterCircleStyle['stroke-width'] : getConstant(records, getStrokeWidth$1) || 0,
+      constants: {},
+      touched: {}
+    };
+    colorFields.forEach(function(field) {
+      var touched = current.includes(field);
+      state.touched[field] = touched;
+      state.constants[field] = touched ? getStoredConstant(scheme, field) :
+        starter ? starterCircleStyle[field] : getConstant(records, function(rec) {
+          return getColor(rec, field, kind);
+        });
+    });
+    return state;
+  }
+
+  // The state after a command that applies the scheme to @applyTo
+  function touchCircleColors(state, applyTo) {
+    var touched = Object.assign({}, state.touched);
+    getSchemeColorFields({applyTo: applyTo}).forEach(function(field) {
+      touched[field] = true;
+    });
+    return Object.assign({}, state, {touched: touched});
+  }
+
+  // The field for -classify to write the colors to, or null for its default,
+  // the fill. A layer with both circles and icons has them put in the icons'
+  // field, and the circles' moved from there.
+  function getColorSaveField(state, applyTo) {
+    var field = applyTo == 'stroke' ? 'stroke' : 'fill';
+    if (state.kind != 'circles') return 'icon-' + field;
+    return field == 'fill' ? null : field;
+  }
+
+  // The -style command or commands to go with -classify, or ''
+  //   target: a -target value, when the layer is not the active one
+  function getSymbolColorCommand(state, applyTo, target) {
+    var suffix = target ? ' target=' + target : '';
+    var circleEdits = getCircleColorEdits(state, applyTo);
+    var iconEdits = getEdits(state, applyTo).map(formatIconEdit);
+    var saved = getColorSaveField(state, applyTo);
+    if (state.kind == 'circles') return format('', circleEdits);
+    if (state.kind == 'icons') return format('', iconEdits);
+    circleEdits = [saved.replace('icon-', '') + '=' + quoteCommandValue('d["' + saved + '"]'), saved + '=']
+      .concat(circleEdits);
+    return [format('where=\'d.icon\' ', iconEdits), format('where=\'!d.icon\' ', circleEdits)]
+      .filter(Boolean).join(' ');
+
+    function format(where, edits) {
+      return edits.length > 0 ? '-style ' + where + edits.join(' ') + suffix : '';
+    }
+  }
+
+  // -style options for circles
+  function getCircleColorEdits(state, applyTo) {
+    return getEdits(state, applyTo).map(function(edit) {
+      return edit.field + '=' + (edit.from || edit.color === undefined ? edit.from || edit.value :
+        quoteCommandValue(edit.color));
+    });
+  }
+
+  function formatIconEdit(edit) {
+    return 'icon-' + edit.field + '=' + (edit.from ? quoteCommandValue('d["icon-' + edit.from + '"]') :
+      edit.color === undefined ? edit.value : quoteCommandValue(edit.color || 'none'));
+  }
+
+  // Each edit has a field and one of: from, a field to copy; color; value
+  function getEdits(state, applyTo) {
+    var targets = getSchemeColorFields({applyTo: applyTo});
+    var edits = [];
+    if (applyTo == 'both') edits.push({field: 'stroke', from: 'fill'});
+    colorFields.forEach(function(field) {
+      if (!targets.includes(field) && (state.starter || state.touched[field])) {
+        edits.push({field: field, color: getConstantColor(state.constants, field)});
+      }
+    });
+    if (state.needsStrokeWidth) {
+      if (targets.includes('stroke')) {
+        edits.push({field: 'stroke-width', value: schemeStrokeWidth});
+      } else if (state.starter || state.touched.stroke) {
+        edits.push({field: 'stroke-width', value: state.strokeWidth});
+      }
+    }
+    // only circles
+    if (state.needsRadius) edits.push({field: 'r', value: starterRadius});
+    return edits;
+  }
+
+  // The color for a property that is taken off the scheme. A fill that wasn't
+  // set gets the starter color, since circles without one can't be seen.
+  function getUnboundColor(scheme, field) {
+    var color = getConstantColor(scheme.constants || {}, field);
+    return color || (field == 'fill' ? starterCircleStyle.fill : '');
+  }
+
+  function getConstantColor(constants, field) {
+    var color = constants[field];
+    return color === null || color === undefined ? starterCircleStyle[field] : color;
+  }
+
+  function getStoredConstant(scheme, field) {
+    var color = scheme.constants ? scheme.constants[field] : null;
+    return color === undefined ? null : color;
+  }
+
+  // The color of a symbol, '' if it is not set. With icons in the layer, 'none'
+  // for a symbol drawn without one.
+  function getColor(rec, field, kind) {
+    if (recordIsIcon(rec)) return getShownIconPaint(rec, getIconShapeName(rec))[field] || 'none';
+    return rec && rec[field] || (kind == 'circles' ? '' : 'none');
+  }
+
+  function getStrokeWidth$1(rec) {
+    return rec ? rec[recordIsIcon(rec) ? 'icon-stroke-width' : 'stroke-width'] : null;
+  }
+
+  // An icon's stroke has a default width
+  function hasStrokeWidth(rec) {
+    var width = getStrokeWidth$1(rec);
+    return width > 0 || recordIsIcon(rec) && (width === undefined || width === null || width === '');
+  }
+
+  function hasPositiveValue(records, field) {
+    return records.some(function(rec) { return !!rec && rec[field] > 0; });
+  }
+
+  // The value that all the features have: '' if it is not set, null if they
+  // don't agree
+  function getConstant(records, getValue) {
+    var values = records.map(function(rec) {
+      var val = getValue(rec);
+      return val === null || val === undefined ? '' : val;
+    });
+    return values.every(function(val) { return val === values[0]; }) && values.length > 0 ? values[0] : null;
+  }
+
   // A popup beside the polygon style panel for coloring a layer's fills by a
-  // data field, with -classify. On a data raster (see gui-raster-palette-tool.mjs)
+  // data field, with -classify. Circles (see gui-point-style-tool.mjs) and icons
+  // (see gui-symbol-panel.mjs) can have
+  // the colors on their fill, their stroke or both. On a data raster (see gui-raster-palette-tool.mjs)
   // it sets the raster's palette, coloring a band, and a bookmark in its title
   // bar keeps palettes to use again (see gui-saved-settings-menu.mjs). Edits are applied as they are made, in a command
   // session, so that the whole time the panel is open on a layer is one undo
@@ -27060,10 +27625,12 @@
     var scheme = null;
     var sessionLayer = null; // the layer the session's edits are to
     var baseScheme = null; // its scheme when they began
+    var circleColors = null; // points: what the session has to put back (see startCircleColors())
     var selectedTile = -1;
     // the scheme last used on each tab while the panel is open, for switching back
     var tabSchemes = {};
     var tabs = {};
+    var applyToRow, applyToSelect;
     var paletteBtn, paletteMenu, countField, tileRow, gradientEl, tilesEl, picker, fieldRow, fieldSelect, methodSelect,
         fieldLabel, methodRow, methodCell, methodLabel, customizeCell, paletteRow, countCell, paletteLabel,
         seaRow, seaBtn, seaMenu, seaCustomizeBtn, seaColorControl, seaBreaksDialog, customizeBtn, landColorControl, breaksDialog, exportBtns, importBtn, importDialog,
@@ -27102,6 +27669,7 @@
         fields = getNumericFields(lyr);
         scheme = layerHasElevations(lyr) ? getDefaultSchemeOfType('elevation', lyr, getLngLatSamples(lyr)) :
           getDefaultSchemeOfType(fields.length > 0 ? 'sequential' : 'categorical', lyr);
+        scheme = fitSchemeToLayer(scheme);
         // a raster's palette that the panel can't show (e.g. categories colored
         // by their file) stays until the colors are edited
         if (canApply(scheme) && !getRasterLayerPaletteKey(lyr)) apply();
@@ -27191,6 +27759,15 @@
           next = setSchemeMethod(next, 'quantile');
         }
         changeScheme(next);
+      });
+
+      applyToRow = El('div').addClass('label-style-row color-scheme-select-row').appendTo(controlsEl);
+      El('span').appendTo(applyToRow).text('Apply to');
+      applyToSelect = El('select').attr('aria-label', 'Apply to').appendTo(applyToRow).on('change', function() {
+        changeScheme(Object.assign({}, scheme, {applyTo: applyToSelect.node().value}));
+      });
+      applyToOptions.forEach(function(item) {
+        El('option').attr('value', item.name).text(item.label).appendTo(applyToSelect);
       });
 
       // numeric schemes: the breaks' method on the left, the button for
@@ -27584,6 +28161,8 @@
       }
       renderFieldOptions(fields);
       fieldRow.classed('hidden', scheme.method == 'non-adjacent' || isRaster() && fields.length < 2);
+      applyToRow.classed('hidden', !isPointLayer(targetLayer));
+      applyToSelect.node().value = scheme.applyTo || 'fill';
       renderMethodOptions(fields);
       renderDivergingControls();
       countLabel.text(scheme.type != 'diverging' ? 'Colors' : scheme.split == 'count' ? 'Per side' : 'Classes');
@@ -27674,7 +28253,8 @@
       var numeric = scheme && scheme.type != 'categorical';
       var elevation = !!scheme && isElevationScheme(scheme);
       // fixed elevations have no method, only the stops to edit, by the palette
-      methodRow.classed('hidden', elevation);
+      // and the categories of points have only one
+      methodRow.classed('hidden', elevation || !!scheme && !numeric && isPointLayer(targetLayer));
       (elevation ? paletteRow : methodRow).node().appendChild(customizeCell.node());
       methodRow.classed('label-split-row', numeric);
       methodLabel.text(numeric ? 'Breaks' : 'Method');
@@ -27698,8 +28278,8 @@
       tabSchemes[getSchemeTab(scheme)] = scheme;
       next = tabSchemes[type] || getDefaultSchemeOfType(type, targetLayer,
         type == 'elevation' ? getLngLatSamples(targetLayer) : null);
-      // one no-data color for both tabs
-      next = updateDivergingLayout(setSchemeLayerType(Object.assign({}, next, {nullColor: scheme.nullColor}), targetLayer), targetLayer);
+      // one no-data color for both tabs, and one property to color
+      next = fitSchemeToLayer(Object.assign({}, next, {nullColor: scheme.nullColor, applyTo: scheme.applyTo}));
       picker.hide();
       selectedTile = -1;
       scheme = next;
@@ -28269,7 +28849,8 @@
 
     function changeScheme(next) {
       var prevSize = getSchemeTiles(scheme).length;
-      scheme = updateDivergingLayout(setSchemeLayerType(next, targetLayer), targetLayer);
+      // a new scheme, e.g. an imported one, goes where the last one did
+      scheme = fitSchemeToLayer(next.applyTo ? next : Object.assign({}, next, {applyTo: scheme.applyTo}));
       if (getSchemeTiles(scheme).length != prevSize) {
         picker.hide();
         selectedTile = -1;
@@ -28278,28 +28859,47 @@
       render();
     }
 
+    function fitSchemeToLayer(next) {
+      if (isPointLayer(targetLayer) && !next.applyTo) {
+        next = Object.assign({}, next, {applyTo: getDefaultApplyTo(targetLayer)});
+      }
+      return updateDivergingLayout(setSchemeLayerType(next, targetLayer), targetLayer);
+    }
+
     function apply() {
       var lyr = targetLayer;
       var applying = scheme;
       var colors = getAppliedColors(scheme, getCategoryCount());
-      var cmd, extra;
+      var cmd, extra, constants;
       if (!lyr || !canApply(scheme) || !gui.console) return;
       getSession();
       if (!session || !session.isPending()) {
         sessionLayer = lyr;
         baseScheme = getLayerScheme(lyr);
+        circleColors = isPointLayer(lyr) ? startCircleColors(lyr, baseScheme) : null;
       }
-      cmd = formatSchemeCommand(scheme, colors, {target: getTargetOption(lyr), layer: lyr});
-      extra = opts.getExtraCommands ? opts.getExtraCommands() : '';
+      cmd = formatSchemeCommand(scheme, colors, {
+        target: getTargetOption(lyr),
+        saveAs: circleColors ? getColorSaveField(circleColors, scheme.applyTo) : null,
+        layer: lyr
+      });
+      extra = circleColors ? getCircleStyleCommand(lyr) :
+        opts.getExtraCommands ? opts.getExtraCommands() : '';
       if (extra) cmd += ' ' + extra;
+      constants = circleColors ? {constants: circleColors.constants} : null;
       runGuiEditCommand(gui, cmd, {
         title: 'Color scheme',
         session: session,
         onDone: function(err) {
-          if (!err) setLayerScheme(lyr, getAppliedScheme(applying, colors, lyr));
+          if (!err) setLayerScheme(lyr, Object.assign(getAppliedScheme(applying, colors, lyr), constants));
           opts.onUpdate();
         }
       });
+    }
+
+    function getCircleStyleCommand(lyr) {
+      circleColors = touchCircleColors(circleColors, scheme.applyTo);
+      return getSymbolColorCommand(circleColors, scheme.applyTo, getTargetOption(lyr));
     }
 
     // In the session, so that the panel's edits and the clearing are one undo
@@ -28392,6 +28992,39 @@
       return color + ' ' + (i / n * 100) + '%, ' + color + ' ' + ((i + 1) / n * 100) + '%';
     });
     return 'linear-gradient(to right, ' + stops.join(', ') + ')';
+  }
+
+  // A color colored by a data field has no one value to show, so in a style
+  // panel, the scheme's colors take the place of the swatch and hex value of
+  // @control (see makeColorRow()). The opacity field stays.
+  //
+  // opts.onOpen()    the colors were clicked
+  // opts.onRemove()  the × was clicked
+  function makeColorSchemeStrip(control, opts) {
+    var box = control.input.parent();
+    var strip = El('div').addClass('layer-scheme-strip').attr('role', 'button')
+      .attr('aria-label', 'Edit color scheme').on('click', opts.onOpen);
+    var colors = El('div').addClass('layer-scheme-colors').appendTo(strip);
+    box.node().insertBefore(strip.node(), control.input.node());
+    El('div').addClass('layer-scheme-remove').attr('role', 'button')
+      .attr('aria-label', 'Remove color scheme')
+      .text('×').appendTo(strip)
+      .on('click', function(e) {
+        e.stopPropagation();
+        opts.onRemove();
+      });
+
+    return {
+      // scheme: the scheme that the color has, or null
+      update: function(scheme) {
+        box.classed('has-scheme', !!scheme);
+        if (!scheme) return;
+        colors.css('background-image', getSchemeStripBackground(scheme));
+        strip.attr('aria-label', scheme.method == 'non-adjacent' ?
+          'Neighbors colored differently' : 'Colored by ' + scheme.field);
+        control.picker.hide();
+      }
+    };
   }
 
   // The style the line and polygon tools give to the next shape they draw.
@@ -28873,23 +29506,12 @@
       return control;
     }
 
-    // Fills colored by a data field. While a scheme is applied, its colors take
-    // the place of the fill's swatch and hex value, which have no one value to
-    // show; the opacity still applies. Clicking them reopens the scheme.
+    // Fills colored by a data field
     function addColorSchemeControl() {
-      var box = fillControl.input.parent();
-      schemeStrip = El('div').addClass('layer-scheme-strip').attr('role', 'button')
-        .attr('aria-label', 'Edit color scheme');
-      box.node().insertBefore(schemeStrip.node(), fillControl.input.node());
-      schemeStrip.on('click', openColorSchemePanel);
-      El('div').addClass('layer-scheme-colors').appendTo(schemeStrip);
-      El('div').addClass('layer-scheme-remove').attr('role', 'button')
-        .attr('aria-label', 'Remove color scheme')
-        .text('×').appendTo(schemeStrip)
-        .on('click', function(e) {
-          e.stopPropagation();
-          removeColorScheme();
-        });
+      schemeStrip = makeColorSchemeStrip(fillControl, {
+        onOpen: openColorSchemePanel,
+        onRemove: removeColorScheme
+      });
       schemeBtn = makePanelActionButton(fillControl.aside, 'Palettes', openColorSchemePanel)
         .addClass('layer-palettes-btn');
       schemePanel = new ColorSchemePanel(gui, {
@@ -28933,15 +29555,8 @@
       var isPolygon = targetLayer && targetLayer.geometry_type == 'polygon';
       var scheme = isPolygon ? getLayerScheme(targetLayer) : null;
       schemeBtn.classed('hidden', !isPolygon);
-      fillControl.input.parent().classed('has-scheme', !!scheme);
+      schemeStrip.update(scheme);
       schemeBtn.classed('selected', schemePanel.isOpen());
-      if (scheme) {
-        schemeStrip.findChild('.layer-scheme-colors')
-          .css('background-image', getSchemeStripBackground(scheme));
-        schemeStrip.attr('aria-label', scheme.method == 'non-adjacent' ?
-          'Neighbors colored differently' : 'Colored by ' + scheme.field);
-        fillControl.picker.hide();
-      }
     }
 
     // In the narrow column beside the stroke's colour. Stepping runs up a ladder
@@ -29754,6 +30369,209 @@
 
   }
 
+  // A popup in place of the circle style panel, for sizing a layer's circles by
+  // a data field. Like the color scheme panel, it applies edits as they are
+  // made, in a command session, so that the whole time it is open on a layer is
+  // one undo state and one entry in the session history.
+  // See docs/development/circle-style-design.md
+  //
+  // opts.title       the panel's title ('Circle sizes' by default)
+  // opts.diameter    show sizes, which are twice the radius, as the symbol panel
+  //                  does for icons
+  // opts.onUpdate()  the scale or the circles changed
+  // opts.onClose()   the panel was closed
+  function SizeScalePanel(gui, opts) {
+    var parent = gui.container.findChild('.mshp-main-map');
+    var title = opts.title || 'Circle sizes';
+    var sizeLabel = opts.diameter ? 'Size' : 'Radius';
+    var k = opts.diameter ? 2 : 1;
+    var panel = El('div').addClass('label-style-panel size-scale-panel').appendTo(parent).hide();
+    var session = null; // made on first use: the console is made after the panel
+    var targetLayer = null;
+    var scale = null;
+    // whether the session's commands style the circles, decided when it begins:
+    // by the second edit, they have the style that the first one gave them
+    var useStarterStyle = false;
+    var fieldSelect, valueInput, radiusField, negativeRow, negativeSelect, note;
+
+    initPanel();
+
+    gui.on('undo_redo_post', function() {
+      if (!targetLayer) return;
+      scale = getLayerSizeScale(targetLayer);
+      if (scale) render();
+      else close();
+    });
+
+    this.open = function(lyr) {
+      if (targetLayer && targetLayer != lyr) close();
+      targetLayer = lyr;
+      scale = getLayerSizeScale(lyr);
+      if (!scale) {
+        scale = getDefaultSizeScale(lyr);
+        if (scale) apply();
+      }
+      if (!scale) {
+        close();
+        return;
+      }
+      panel.show();
+      render();
+    };
+
+    this.close = close;
+
+    this.isOpen = function() {
+      return !!targetLayer;
+    };
+
+    this.getLayer = function() {
+      return targetLayer;
+    };
+
+    function close() {
+      var wasOpen = !!targetLayer;
+      releaseFocus();
+      panel.hide();
+      targetLayer = null;
+      scale = null;
+      if (session) session.finish();
+      if (wasOpen && opts.onClose) opts.onClose();
+    }
+
+    function initPanel() {
+      claimFieldKeys(panel.node(), {
+        revert: render,
+        release: releaseFocus
+      });
+      panel.node().addEventListener('click', function(e) {
+        if (isTextInput(document.activeElement) || opensAMenu(e.target)) return;
+        releaseFocus();
+      });
+
+      var header = El('div').addClass('label-style-panel-title').appendTo(panel);
+      El('span').appendTo(header).text(title);
+      El('button').addClass('label-style-close').appendTo(header).text('×').on('click', function() {
+        close();
+        opts.onUpdate();
+      });
+
+      var fieldRow = El('div').addClass('label-style-row color-scheme-select-row').appendTo(panel);
+      El('span').appendTo(fieldRow).text('Field');
+      fieldSelect = El('select').attr('aria-label', 'Data field').appendTo(fieldRow).on('change', function() {
+        changeScale(setSizeField(scale, fieldSelect.node().value, targetLayer));
+      });
+
+      // read across, as in a key: this value has this radius
+      var sizeRow = El('div').addClass('label-style-row label-split-row').appendTo(panel);
+      var valueCell = El('div').addClass('label-split-cell').appendTo(sizeRow);
+      var radiusCell = El('div').addClass('label-split-cell').appendTo(sizeRow);
+      El('span').appendTo(valueCell).text('Data value');
+      valueInput = El('input').attr('type', 'text').attr('aria-label', 'Data value').appendTo(valueCell)
+        .on('change', function() {
+          var str = valueInput.node().value.replace(/,/g, '').trim();
+          // an emptied field goes back to the largest value in the data
+          if (str === '' || Number(str) > 0) {
+            changeScale(setSizeValue(scale, str === '' ? null : Number(str)));
+          } else {
+            render();
+          }
+        })
+        .on('keydown', function(e) {
+          if (e.key == 'Enter') valueInput.node().blur();
+        });
+      selectOnFocus(valueInput);
+      El('span').appendTo(radiusCell).text(sizeLabel);
+      radiusField = new SizeField(radiusCell, {
+        min: 0.5,
+        title: sizeLabel + ' in px of a ' + (opts.diameter ? 'symbol' : 'circle') + ' with the data value',
+        onSet: function(radius) {
+          changeScale(setSizeRadius(scale, radius / k));
+        },
+        onStep: function(delta) {
+          changeScale(setSizeRadius(scale, Math.max(Math.round(scale.radius * k) + delta, 1) / k));
+        },
+        onDone: releaseFocus
+      });
+
+      El('div').addClass('label-style-row color-scheme-note').appendTo(panel)
+        .text(sizeLabel + ' is proportional to the square root of the data value.');
+
+      negativeRow = El('div').addClass('label-style-row color-scheme-select-row').appendTo(panel);
+      El('span').appendTo(negativeRow).text('Negative values');
+      negativeSelect = El('select').attr('aria-label', 'Negative values').appendTo(negativeRow).on('change', function() {
+        changeScale(setSizeNegative(scale, negativeSelect.node().value));
+      });
+      negativeOptions.forEach(function(item) {
+        El('option').attr('value', item.name).text(item.label).appendTo(negativeSelect);
+      });
+
+      note = El('div').addClass('label-style-row color-scheme-note').appendTo(panel);
+    }
+
+    function changeScale(next) {
+      scale = next;
+      apply();
+      render();
+    }
+
+    function render() {
+      var refValue;
+      if (!targetLayer || !scale) return;
+      refValue = getReferenceValue(scale, targetLayer);
+      fieldSelect.empty();
+      getSizeFields(targetLayer).forEach(function(field) {
+        El('option').attr('value', field).text(field).appendTo(fieldSelect);
+      });
+      fieldSelect.node().value = scale.field;
+      if (document.activeElement != valueInput.node()) {
+        valueInput.node().value = refValue > 0 ? String(+refValue.toPrecision(12)) : '';
+      }
+      radiusField.setValue(String(+(scale.radius * k).toFixed(2)));
+      negativeRow.classed('hidden', !fieldHasNegativeValues(targetLayer, scale.field));
+      negativeSelect.node().value = scale.negative;
+      note.text(getNote(refValue)).classed('hidden', !getNote(refValue));
+    }
+
+    function getNote(refValue) {
+      var n = getUndrawnCount(scale, targetLayer);
+      if (!(refValue > 0)) return 'This field has no values to size ' + (opts.diameter ? 'symbols' : 'circles') + ' by.';
+      if (n === 0) return '';
+      return n + (n == 1 ? ' feature' : ' features') + ' with a value of 0' +
+        (scale.negative == 'hide' && fieldHasNegativeValues(targetLayer, scale.field) ? ' or less' : '') +
+        ' or no data ' + (n == 1 ? 'is' : 'are') + ' not drawn.';
+    }
+
+    function apply() {
+      var lyr = targetLayer;
+      var applying = scale;
+      if (!lyr || !gui.console || !(getReferenceValue(scale, lyr) > 0)) return;
+      if (!session) session = gui.console.createCommandSession({label: title});
+      if (!session.isPending()) useStarterStyle = layerNeedsStarterStyle(lyr);
+      runGuiEditCommand(gui, formatSizeScaleCommand(scale, lyr, {
+        target: getTargetOption(lyr),
+        starter: useStarterStyle
+      }), {
+        title: title,
+        session: session,
+        onDone: function(err) {
+          if (!err) setLayerSizeScale(lyr, applying);
+          opts.onUpdate();
+        }
+      });
+    }
+
+    function getTargetOption(lyr) {
+      var active = gui.model.getActiveLayer();
+      if (active && active.layer == lyr) return '';
+      return internal.formatOptionValue(internal.getLayerTargetId(gui.model, lyr));
+    }
+
+    function releaseFocus() {
+      releasePanelFocus(panel.node());
+    }
+  }
+
   // Turns symbol tool state into the commands the tool runs, as pure functions
   // so that they can be tested without a map. Every edit goes through a command,
   // which is what gives the tool undo/redo and session history.
@@ -29895,11 +30713,13 @@
 
   var defaultCircleRadius = 0;
   var defaultCircleFill = '#000000';
+  // the size of circles that stop following a data field
+  var defaultUnscaledRadius = 5;
 
   function PointStyleTool(gui) {
     var parent = gui.container.findChild('.mshp-main-map');
     var panel = El('div').addClass('label-style-panel point-style-panel rollover').appendTo(parent).hide();
-    var title, noteSection, labelsSection, circlesSection, symbolsSection, labelNoteSection;
+    var title, noteSection, labelsSection, circlesSection, dataCirclesSection, symbolsSection, labelNoteSection;
     var symbolNote, convertRow, convertBtn;
     var toolbar, stylesBtn;
     // whether the mode is on, which the panel no longer shows: it can be hidden
@@ -29907,7 +30727,10 @@
     var panelHidden = false;
     var createFieldSelect, createExprInput, createCopyCheckbox, createLabelsBtn;
     var editingRow, editingStatus, clearLink;
-    var circleControlRows = [];
+    var sizeScalePanel, sizeStrip;
+    var sizeByDataBtns = [];
+    var colorSchemePanel = null; // made when first needed
+    var colorByDataBtns = [];
     var circleRadiusField, circleStrokeWidthField;
     var circleFillControl, circleStrokeControl;
     var targetLayer = null;
@@ -29973,7 +30796,11 @@
       initNoteSections();
       initCreateLabelsSection();
       initCreateCirclesSection();
+      // plain points, which have no circle styles to show yet
+      dataCirclesSection = makePanelSection(panel, 'Circles');
+      addDataButtons(dataCirclesSection);
       initSymbolsSection();
+      sizeScalePanel = new SizeScalePanel(gui, getDataPanelOptions());
     }
 
     function initNoteSections() {
@@ -30023,13 +30850,12 @@
       editingStatus = El('span').addClass('label-editing-status').appendTo(editingRow);
       clearLink = El('span').addClass('label-editing-clear colored-text').appendTo(editingRow).text('deselect').on('click', clearSelection);
 
-      circleFillControl = addCircleColorControl('Fill', 'fill');
+      // The stroke and fill rows are the polygon panel's
       circleStrokeControl = addCircleColorControl('Stroke', 'stroke');
-      circleControlRows.push(circleFillControl.row, circleStrokeControl.row);
+      circleFillControl = addCircleColorControl('Fill', 'fill');
+      colorByDataBtns.push(makePanelActionButton(circleFillControl.aside, 'Palettes', openColorSchemePanel)
+        .addClass('layer-palettes-btn'));
 
-      // Each size beside the colour it goes with: the radius beside the fill,
-      // the stroke's width beside its colour, as in the line and polygon panels.
-      var radiusCell = circleFillControl.aside;
       var widthCell = circleStrokeControl.aside;
       El('span').appendTo(widthCell).text('Width');
       circleStrokeWidthField = new SizeField(widthCell, {
@@ -30037,31 +30863,108 @@
         decimals: 2, // quarter-pixel hairlines, which the ladder below steps through
         title: 'Stroke width in px',
         onSet: function(value) {
-          setCircleStrokeWidth(value);
-          applyCircleStyles();
+          applyCircleStyle('stroke-width', value);
         },
         // Up a ladder of widths rather than by a fixed amount: the useful ones
         // are close together at the hairline end and far apart above 2px.
         onStep: function(delta) {
-          setCircleStrokeWidth(getNextStrokeWidth(getCircleStrokeWidth(), delta > 0 ? 1 : -1));
-          applyCircleStyles();
+          applyCircleStyle('stroke-width', getNextStrokeWidth(getCircleStrokeWidth(), delta > 0 ? 1 : -1));
         },
         onDone: releaseFocus
       });
+      // in the wide column, which has room for the name of a field
+      var radiusRow = El('div').addClass('label-style-row label-split-row').appendTo(circlesSection);
+      var radiusCell = El('div').addClass('label-split-cell').appendTo(radiusRow);
+      var sizeByDataCell = El('div').addClass('label-split-cell').appendTo(radiusRow);
       El('span').appendTo(radiusCell).text('Radius');
       circleRadiusField = new SizeField(radiusCell, {
         min: 0,
         title: 'Circle radius in px',
         onSet: function(value) {
-          setCircleRadius(value);
-          applyCircleStyles();
+          applyCircleRadius(value);
         },
         onStep: function(delta) {
-          setCircleRadius(getNextCircleRadius(getCircleRadiusForNudge(), delta > 0 ? 1 : -1));
-          applyCircleStyles();
+          applyCircleRadius(getNextCircleRadius(getCircleRadiusForNudge(), delta > 0 ? 1 : -1));
         },
         onDone: releaseFocus
       });
+      initSizeStrip(radiusCell);
+      sizeByDataBtns.push(makePanelActionButton(sizeByDataCell, 'By data', openSizeScalePanel)
+        .addClass('layer-palettes-btn').attr('aria-label', 'Size by data'));
+      var clearRow = El('div').addClass('label-style-row label-panel-button-row').appendTo(circlesSection);
+      makePanelActionButton(clearRow, 'Clear style', clearCircleStyles);
+    }
+
+    // Turns every circle in the layer back into a plain point, as the polygon
+    // panel's button clears the whole layer. Data fields are kept.
+    function clearCircleStyles() {
+      var parts = ['-style clear'];
+      syncTargetLayer();
+      if (!targetLayer || internal.getFeatureCount(targetLayer) === 0) return;
+      addTargetOption(parts);
+      // plain points have no controls for a selection, or a way to deselect it
+      if (hit) hit.clearSelection();
+      runCommand(parts.join(' '), 'Clear style');
+    }
+
+    // Circles sized by a data field have no one radius, so the field's name takes
+    // the radius field's place. Clicking it reopens the scale.
+    function initSizeStrip(cell) {
+      sizeStrip = El('div').addClass('size-scale-strip hidden').attr('role', 'button').appendTo(cell)
+        .on('click', openSizeScalePanel);
+      El('span').addClass('size-scale-field').appendTo(sizeStrip);
+      El('div').addClass('layer-scheme-remove').attr('role', 'button')
+        .attr('aria-label', 'Stop sizing by data')
+        .text('×').appendTo(sizeStrip)
+        .on('click', function(e) {
+          e.stopPropagation();
+          applyCircleStyle('r', defaultUnscaledRadius);
+        });
+    }
+
+    // For plain points, which have no rows of controls to put the buttons in
+    function addDataButtons(section) {
+      var row = El('div').addClass('label-style-row label-panel-button-row').appendTo(section);
+      colorByDataBtns.push(makePanelActionButton(row, 'Color by data', openColorSchemePanel));
+      sizeByDataBtns.push(makePanelActionButton(row, 'Size by data', openSizeScalePanel));
+    }
+
+    function openSizeScalePanel() {
+      openDataPanel(sizeScalePanel);
+    }
+
+    function openColorSchemePanel() {
+      if (!colorSchemePanel) colorSchemePanel = new ColorSchemePanel(gui, getDataPanelOptions());
+      openDataPanel(colorSchemePanel);
+    }
+
+    // The size and color panels take this panel's place until they close. They
+    // style the whole layer, so there is no selection while one is open.
+    function openDataPanel(dataPanel) {
+      syncTargetLayer();
+      if (!targetLayer) return;
+      circleFillControl.picker.hide();
+      circleStrokeControl.picker.hide();
+      panel.addClass('replaced');
+      if (hit) hit.setSelectionEnabled(false);
+      dataPanel.open(targetLayer);
+    }
+
+    function getDataPanelOptions() {
+      return {
+        onUpdate: function() {
+          if (active) updateControls();
+        },
+        onClose: function() {
+          if (hit) hit.setSelectionEnabled(true);
+          panel.removeClass('replaced');
+        }
+      };
+    }
+
+    function closeDataPanels() {
+      sizeScalePanel.close();
+      if (colorSchemePanel) colorSchemePanel.close();
     }
 
     function initSymbolsSection() {
@@ -30074,22 +30977,31 @@
     function addCircleColorControl(label, field) {
       var control = makeColorRow(circlesSection, {
         label: label,
-        // Every circle property is applied together, from what the controls are
-        // showing: the fields are one style, not five. An emptied colour field
-        // unsets the colour, which applying the fields would leave alone.
+        // An emptied colour field unsets the colour
         onColor: function(color) {
           if (color) {
-            applyCircleStyles();
+            applyCircleColor(field, color);
           } else if (!styleFieldIsUnset(field)) {
             runStyleCommand([field + '=' + quoteCommandValue('')], 'Remove circle ' + field);
           } else {
             updateControls();
           }
         },
-        onOpacity: applyCircleStyles,
+        onOpacity: function(value) {
+          applyCircleOpacity(field + '-opacity', value);
+        },
         revert: updateControls
       });
       control.field = field;
+      // The colors of a scheme take the color's place. Removing them puts back
+      // the color from before, and leaves the scheme on the other property.
+      control.schemeStrip = makeColorSchemeStrip(control, {
+        onOpen: openColorSchemePanel,
+        onRemove: function() {
+          var scheme = getLayerScheme(targetLayer);
+          if (scheme) applyCircleStyle(field, getUnboundColor(scheme, field));
+        }
+      });
       return control;
     }
 
@@ -30115,6 +31027,7 @@
     function hidePanel() {
       circleFillControl.picker.hide();
       circleStrokeControl.picker.hide();
+      closeDataPanels();
       releaseFocus();
       panel.hide();
     }
@@ -30146,15 +31059,18 @@
       toggleSection(noteSection, representation == 'unstyled');
       toggleSection(labelsSection, representation == 'unstyled');
       toggleSection(circlesSection, representation == 'circle');
+      toggleSection(dataCirclesSection, representation == 'unstyled');
       toggleSection(symbolsSection, representation == 'unstyled' || representation == 'svg-symbol');
       toggleSection(labelNoteSection, representation == 'label');
       convertRow.classed('hidden', representation != 'unstyled');
       setPanelButtonDisabled(convertBtn, !targetLayer || internal.getFeatureCount(targetLayer) === 0);
       symbolNote.text(representation == 'svg-symbol' ?
         'This layer uses SVG symbols. Use the -symbols command in the console to create arrows and other symbols.' :
-        'Use the -symbols and -style commands in the console for symbols that vary with the data, such as proportional circles and arrows.');
+        'Use the -symbols and -style commands in the console for arrows and other symbols that vary with the data.');
       updateCircleSection(representation);
       updateCircleControls(representation);
+      updateSizeControls(representation);
+      updateColorSchemeControls(representation);
       updateToolbar();
     }
 
@@ -30170,6 +31086,37 @@
       editingRow.classed('hidden', representation != 'circle');
     }
 
+    // Selected circles show their own radius, which can be set apart from the
+    // others
+    function updateSizeControls(representation) {
+      var scale = representation == 'circle' && getSelectionIds().length === 0 ?
+        getLayerSizeScale(targetLayer) : null;
+      var disabled = !targetLayer || getSizeFields(targetLayer).length === 0;
+      sizeStrip.classed('hidden', !scale);
+      circleRadiusField.node().style.display = scale ? 'none' : '';
+      if (scale) {
+        sizeStrip.findChild('.size-scale-field').text(scale.field);
+        sizeStrip.attr('aria-label', 'Sized by ' + scale.field);
+      }
+      sizeByDataBtns.forEach(function(btn) {
+        setPanelButtonDisabled(btn, disabled);
+      });
+    }
+
+    // Selected circles show their own colors
+    function updateColorSchemeControls(representation) {
+      var scheme = representation == 'circle' && getSelectionIds().length === 0 ?
+        getLayerScheme(targetLayer) : null;
+      // numeric fields can be categories too
+      var disabled = !targetLayer || getCategoryFields(targetLayer).length === 0;
+      [circleFillControl, circleStrokeControl].forEach(function(control) {
+        control.schemeStrip.update(scheme && getSchemeColorFields(scheme).includes(control.field) ? scheme : null);
+      });
+      colorByDataBtns.forEach(function(btn) {
+        setPanelButtonDisabled(btn, disabled);
+      });
+    }
+
     function updateCircleControls(representation) {
       var radius = getCommonValue('r');
       var fill = getCommonValue('fill');
@@ -30180,7 +31127,8 @@
       setCircleColor(circleStrokeControl, stroke);
       updateCircleOpacity(circleFillControl);
       updateCircleOpacity(circleStrokeControl);
-      setCircleStrokeWidth(strokeWidth === '' ? 0 : strokeWidth);
+      // a width that is not set is drawn as 1px with a stroke
+      setCircleStrokeWidth(!styleFieldIsUnset('stroke-width') ? strokeWidth : styleFieldIsUnset('stroke') ? 0 : 1);
       if (representation != 'circle' && representation != 'unstyled') {
         setCircleRadius(defaultCircleRadius);
         setCircleColor(circleFillControl, '');
@@ -30189,18 +31137,6 @@
         circleStrokeControl.opacity.node().value = '';
         setCircleStrokeWidth(0);
       }
-    }
-
-    // The opacity to put in the style command: undefined to leave the property
-    // as it is, null for a field holding something that is not an opacity.
-    // A blank field has nothing to say, and 100% over an unset opacity is the
-    // default being shown rather than a value to store.
-    function getCircleOpacityToWrite(control) {
-      var str = control.opacity.node().value.trim();
-      var val = parseOpacityValue(str);
-      if (str === '') return undefined;
-      if (val === 1 && styleFieldIsUnset(control.field + '-opacity')) return undefined;
-      return val;
     }
 
     // A selection whose colours disagree still has colours, so an opacity unset
@@ -30288,28 +31224,50 @@
       stylesBtn.setTooltip(panelHidden ? 'Show style panel' : 'Hide style panel');
     }
 
-    function applyCircleStyles() {
-      var representation = getPointRepresentation();
-      var radius = getCircleRadius();
-      var fill = circleFillControl.input.node().value.trim();
-      var fillOpacity = getCircleOpacityToWrite(circleFillControl);
-      var stroke = circleStrokeControl.input.node().value.trim();
-      var strokeOpacity = getCircleOpacityToWrite(circleStrokeControl);
-      var strokeWidth = getCircleStrokeWidth();
-      var args;
-      if (!gui.console || !(representation == 'unstyled' || representation == 'circle') ||
-        (radius !== null && !(radius >= 0)) || fillOpacity === null || strokeOpacity === null || strokeWidth === null) return;
-      if (radius !== null && radius > 0 && !fill && !stroke && styleFieldIsUnset('fill') && styleFieldIsUnset('stroke')) {
-        fill = defaultCircleFill;
-        setCircleColor(circleFillControl, fill);
+    // Each control sets its own property and leaves the others as they are, since
+    // the circles may not agree about them: a radius can come from the data.
+    function applyCircleStyle(field, value) {
+      runStyleCommand([field + '=' + quoteStyleValue(value)], 'Style circles');
+    }
+
+    // Circles with no colour are drawn in the default fill, which they are given
+    // so that the panel shows it
+    function applyCircleRadius(radius) {
+      var args = ['r=' + radius];
+      if (radius > 0 && styleFieldIsUnset('fill') && styleFieldIsUnset('stroke')) {
+        args.push('fill=' + quoteCommandValue(defaultCircleFill));
       }
-      args = ['stroke-width=' + strokeWidth];
-      if (fillOpacity !== undefined) args.push('fill-opacity=' + fillOpacity);
-      if (strokeOpacity !== undefined) args.push('stroke-opacity=' + strokeOpacity);
-      if (radius !== null) args.unshift('r=' + radius);
-      if (fill) args.push('fill=' + quoteCommandValue(fill));
-      if (stroke) args.push('stroke=' + quoteCommandValue(stroke));
-      runStyleCommand(args, 'Create circles');
+      runStyleCommand(args, 'Style circles');
+    }
+
+    // A stroke needs a width to be seen
+    function applyCircleColor(field, color) {
+      var args = [field + '=' + quoteCommandValue(color)];
+      if (field == 'stroke' && color != 'none' && !targetHasStrokeWidth()) {
+        args.push('stroke-width=1');
+      }
+      runStyleCommand(args, 'Style circles');
+    }
+
+    // 100% over an opacity that is not set is the default being shown rather than
+    // a value to store
+    function applyCircleOpacity(field, value) {
+      if (value === 1 && styleFieldIsUnset(field)) {
+        updateControls();
+      } else {
+        applyCircleStyle(field, value);
+      }
+    }
+
+    function quoteStyleValue(value) {
+      return typeof value == 'number' ? String(value) : quoteCommandValue(value);
+    }
+
+    function targetHasStrokeWidth() {
+      var records = targetLayer && targetLayer.data ? targetLayer.data.getRecords() : [];
+      return getTargetIds().some(function(id) {
+        return !!records[id] && records[id]['stroke-width'] > 0;
+      });
     }
 
     function runStyleCommand(args, title) {
@@ -30332,8 +31290,7 @@
     }
 
     // null for a field showing nothing, which is what a selection whose circles
-    // do not agree on a radius shows: there is no radius to apply then, and the
-    // style command leaves the property alone.
+    // do not agree on a radius shows
     function getCircleRadius() {
       return circleRadiusField.getValue();
     }
@@ -30349,11 +31306,11 @@
 
     function getCircleStrokeWidth() {
       var width = circleStrokeWidthField.getValue();
-      return width === null ? 0 : width;
+      return width === null ? getMostCommonNumberValue('stroke-width', 0) : width;
     }
 
     function setCircleStrokeWidth(value) {
-      circleStrokeWidthField.setValue(formatNumberValue(value));
+      circleStrokeWidthField.setValue(value === '' ? '' : formatNumberValue(value));
     }
 
     function getNextCircleRadius(value, direction) {
@@ -30482,6 +31439,7 @@
     function syncTargetLayer() {
       var lyr = getActiveLayer();
       if (lyr == targetLayer) return;
+      closeDataPanels();
       if (layerCanBeStyled(lyr)) {
         targetLayer = lyr;
         if (hit) hit.clearSelection();
@@ -34736,6 +35694,8 @@
         var hits = [],
             margin = getHitBuffer(12),
             limit = getHitBuffer(50), // short-circuit hit test beyond this threshold
+            data = layer.gui.displayLayer.data,
+            records = data ? data.getRecords() : null,
             directHit = false,
             hitRadius = 0,
             hitDist;
@@ -34743,7 +35703,8 @@
           var distSq = geom.distanceSq(x, y, p[0], p[1]);
           var isHit = false;
           var isOver, isNear, r, d, rpix;
-          if (distSq > limit * limit) return;
+          // (read from the record, which is faster than running the styler)
+          if (distSq > limit * limit && !isInsideCircle(distSq, records && records[id])) return;
           rpix = radius(id);
           r = getHitBuffer(rpix + 1); // increase effective radius to make small bubbles easier to hit in clusters
           d = Math.sqrt(distSq) - r; // pointer distance from edge of circle (negative = inside)
@@ -34775,6 +35736,12 @@
           ids: utils.uniq(hits)
         };
       };
+    }
+
+    // for circles that are larger than the threshold of the hit test
+    function isInsideCircle(distSq, rec) {
+      var r = rec && rec.r > 0 ? getHitBuffer(rec.r) : 0;
+      return distSq < r * r;
     }
 
     // Returns array of shape ids for shapes that pass a buffered bounding-box test
@@ -34891,8 +35858,11 @@
     var records = lyr.data.getRecords();
     var view = getLabelPathView(ext);
     var defs = [];
+    var pointIsHidden = getHiddenPointTest(records);
     var symbols = lyr.shapes.map(function(shp, i) {
       var d = records[i];
+      // a circle with a radius of 0 is not a point that needs a marker
+      if (d && pointIsHidden(d) && pointIsUnstyled(d)) return null;
       return shp && d ? renderLayerSymbol(d, shp, ext, view, defs, idPrefix, i) : null;
     }).filter(Boolean);
     var obj = internal.getEmptyLayerForSVG(lyr, {});
@@ -37708,12 +38678,17 @@
   function getIconPasteCommands(style, objects) {
     var key = JSON.stringify(style.options);
     var cmds = [];
-    var ids = objects.filter(function(obj) {
+    var changed = objects.filter(function(obj) {
       var icon = getIconStyle(obj.rec || {});
       return !icon || JSON.stringify(getRestyleIconOptions(obj.rec || {}, icon)) != key;
-    }).map(getId);
-    if (ids.length > 0) {
-      cmds.push(getRestyleSymbolCommand(style.options, ids));
+    });
+    var options = style.options;
+    // -symbols leaves opacity= on a circle, so full opacity has to be said
+    if (!('opacity' in options) && changed.some(function(obj) { return hasLeftoverOpacity(obj.rec); })) {
+      options = Object.assign({}, options, {opacity: 1});
+    }
+    if (changed.length > 0) {
+      cmds.push(getRestyleSymbolCommand(options, changed.map(getId)));
     }
     // -symbols keeps a marker's text, which the text style is written to after
     if (style.text) {
@@ -39794,6 +40769,12 @@
         hideInstructions();
       }
       updateCursor();
+    });
+
+    // Plain points can become circles without a change of mode, and then a click
+    // no longer adds a point
+    gui.model.on('update', function() {
+      if (!adding()) hideInstructions();
     });
 
     function showInstructions() {
@@ -45945,6 +46926,130 @@
     return a[0] === b[0] && a[1] === b[1];
   }
 
+  // Restyling symbols whose sizes or colors come from data. The symbol panel
+  // otherwise makes a symbol again to restyle it, with a -symbols command for
+  // each distinct style, which here could be one for every symbol. These
+  // commands are -style commands that set only what was edited, and leave the
+  // values from the data as they are.
+
+  // More distinct styles than are likely to have been made by hand
+  var maxStyles = 4;
+
+  // styleCount: the number of commands it would take to make the symbols again
+  function symbolsHaveDataStyles(records, ids, styleCount) {
+    return styleCount > maxStyles || ids.some(function(id) {
+      var rec = records[id];
+      // the size for a value of 0, which a symbol can't be made again with
+      return !!rec && (rec.icon ? rec['icon-size'] === 0 : rec.r === 0);
+    });
+  }
+
+  // edit: the properties to change: {shape, size, fill, stroke, strokeWidth,
+  //   rotation, opacity}, with '' for no fill or stroke
+  function getDataSymbolEditCommand(records, ids, edit) {
+    var groups = {};
+    ids.forEach(function(id) {
+      var rec = records[id] || {};
+      var shape = recordIsIcon(rec) ? getIconShapeName(rec) : 'circle';
+      var key = (recordIsIcon(rec) ? 'icon ' : 'circle ') + getIconShapePaint(shape);
+      // shapes that the panel doesn't offer are left alone
+      if (!shape || !editAppliesToShape(edit, shape, recordIsIcon(rec))) return;
+      if (!groups[key]) {
+        groups[key] = {icons: recordIsIcon(rec), paint: getIconShapePaint(shape), ids: [], records: []};
+      }
+      groups[key].ids.push(id);
+      groups[key].records.push(rec);
+    });
+    return Object.keys(groups).map(function(key) {
+      var group = groups[key];
+      var values = edit.shape ? getShapeValues(group, edit.shape) : getStyleValues(group, edit);
+      return getSymbolStyleCommand(values, group.ids.length < records.length ? group.ids : null);
+    }).join(' ');
+  }
+
+  function editAppliesToShape(edit, shape, isIcon) {
+    if (edit.shape) return edit.shape != shape;
+    if ('rotation' in edit) return isIcon && shapeHasRotation(shape);
+    if ('strokeWidth' in edit) return shapeHasStrokeWidth(shape);
+    return true;
+  }
+
+  function getStyleValues(group, edit) {
+    var prefix = group.icons ? 'icon-' : '';
+    var widthField = prefix + 'stroke-width';
+    var values = {};
+    if ('size' in edit) values[group.icons ? 'icon-size' : 'r'] = group.icons ? edit.size : edit.size / 2;
+    if ('fill' in edit) values[prefix + 'fill'] = edit.fill || 'none';
+    if ('stroke' in edit) values[prefix + 'stroke'] = edit.stroke || 'none';
+    if ('strokeWidth' in edit) values[widthField] = edit.strokeWidth;
+    if ('rotation' in edit) values['icon-rotation'] = edit.rotation;
+    if ('opacity' in edit) values[prefix + 'opacity'] = edit.opacity;
+    // a stroke needs a width to be seen, which it has if none is set
+    if (edit.stroke && !('strokeWidth' in edit) && group.records.every(function(rec) {
+      return rec[widthField] === 0;
+    })) {
+      values[widthField] = getDefaultStrokeWidth(group.paint == 'stroke' ? 'ring' : 'circle');
+    }
+    return values;
+  }
+
+  // The colors move to where the new shape carries its color, as they do when
+  // the panel makes a symbol again (see getIconPaintChange()). icon= is last,
+  // after the values that are taken from the circle's fields.
+  function getShapeValues(group, shape) {
+    var paint = getIconShapePaint(shape);
+    var prefix = group.icons ? 'icon-' : '';
+    var fill = 'd["' + prefix + 'fill"]';
+    var stroke = 'd["' + prefix + 'stroke"]';
+    var values = {};
+    if (group.icons) {
+      fill = '(' + fill + ' || ' + (group.paint == 'fill' ? 'd["icon-color"]' : '""') + ')';
+      stroke = '(' + stroke + ' || ' + (group.paint == 'fill' ? '""' : 'd["icon-color"]') + ')';
+    } else {
+      values['icon-size'] = '(d.r || 0) * 2';
+      if (hasField('opacity')) values['icon-opacity'] = 'd.opacity';
+    }
+    if (paint != 'fill') {
+      values['icon-stroke'] = group.paint == 'fill' ? firstColor(fill, stroke) : firstColor(stroke, fill);
+    } else if (group.paint == 'fill') {
+      if (!group.icons) {
+        values['icon-fill'] = fill + ' || "none"';
+        values['icon-stroke'] = stroke + ' || "none"';
+        if (hasField('stroke-width')) values['icon-stroke-width'] = 'd["stroke-width"]';
+      }
+    } else {
+      values['icon-fill'] = firstColor(stroke, fill);
+      values['icon-stroke'] = 'none';
+    }
+    if (paint != group.paint) {
+      if (paint != 'fill') clear('icon-fill');
+      clear('icon-stroke-width');
+      clear('icon-color');
+    }
+    if (!group.icons) ['r', 'fill', 'stroke', 'stroke-width', 'opacity'].forEach(clear);
+    getIconShapeValues(shape, group.records).reverse().forEach(function(pair) {
+      values[pair[0]] = pair[1];
+    });
+    return values;
+
+    function clear(field) {
+      if (hasField(field)) values[field] = '';
+    }
+
+    function hasField(field) {
+      return group.records.some(function(rec) {
+        return rec[field] !== undefined && rec[field] !== null && rec[field] !== '';
+      });
+    }
+  }
+
+  function firstColor(a, b) {
+    return a + ' && ' + a + ' != "none" ? ' + a + ' : ' + b + ' || "none"';
+  }
+
+  // the size of symbols that stop following a data field
+  var defaultUnscaledSize = 10;
+
   // The symbol tool's panel. With symbols selected it restyles them: icons
   // through -symbols ids=, curves through -style ids=, and the text on a
   // numbered marker through -labels ids= (see gui-marker-style.mjs). With none, and a tool armed, it sets the style of the next
@@ -45964,6 +47069,7 @@
   //                      font and face filled in
   //   isCurve(lyr, id)
   //   deselect()
+  //   disarm()           puts down the tool, for a panel that styles the layer
   //   close()            the close button: hides the panel, leaving the tool on
   function SymbolPanel(gui, opts) {
     var parent = gui.container.findChild('.mshp-main-map');
@@ -45971,7 +47077,10 @@
       .appendTo(parent).hide();
     var status, clearLink;
     var iconSection, shapeBtns, iconFill, iconSizeField, iconStroke,
-        iconStrokeWidthField, rotationRow, rotationField;
+        iconStrokeWidthField, sizeRow, sizeCell, sizeStrip, sizeByDataBtn,
+        opacityInput, rotationCell, rotationField;
+    // the size and color panels, made when first needed
+    var sizeScalePanel = null, colorSchemePanel = null, dataLayer = null;
     var curveSection, curveStroke, curveWidthField, arrowShapeRow, arrowShapeBtns = {},
         arrowSizeField, arrowRow, arrowBtns = {}, fadeField, taperRow, taperField, curveFill;
     var textSection, textInput, autoNumberCell, autoNumberToggle, fontControls,
@@ -45992,6 +47101,7 @@
     };
 
     this.hide = function() {
+      closeDataPanels();
       [iconFill, iconStroke, textColor, curveStroke, curveFill].forEach(function(c) {
         c.picker.hide();
       });
@@ -46001,6 +47111,8 @@
     };
 
     this.update = update;
+
+    this.closeDataPanels = closeDataPanels;
 
     function initPanel() {
       claimFieldKeys(panel.node(), {revert: update, release: releaseFocus});
@@ -46110,26 +47222,8 @@
       shapeBtns = new IconShapeButtons(group, getShownShapes(), applyIconShape);
 
       // Every shape has a fill and a stroke; a shape only decides which it
-      // starts with -- a ring a stroke, the rest a fill.
-      iconFill = makeColorRow(iconSection, {
-        label: 'Fill',
-        noOpacity: true,
-        onColor: function(color) {
-          applyIconPaint({fill: color});
-        },
-        revert: update
-      });
-      El('span').appendTo(iconFill.aside).text('Size');
-      iconSizeField = new SizeField(iconFill.aside, {
-        min: 1,
-        title: 'Symbol size in px',
-        onSet: applyIconSize,
-        onStep: function(delta) {
-          applyIconSize(Math.max(1, getIconSizeStepBase() + delta));
-        },
-        onDone: releaseFocus
-      });
-
+      // starts with -- a ring a stroke, the rest a fill. The rows are the circle
+      // panel's (see gui-point-style-tool.mjs).
       iconStroke = makeColorRow(iconSection, {
         label: 'Stroke',
         noOpacity: true,
@@ -46148,10 +47242,46 @@
         onDone: releaseFocus
       });
 
-      rotationRow = El('div').addClass('label-style-row label-split-row').appendTo(iconSection);
-      var cell = El('div').addClass('label-split-cell').appendTo(rotationRow);
-      El('span').appendTo(cell).text('Rotation');
-      rotationField = new SizeField(cell, {
+      iconFill = makeColorRow(iconSection, {
+        label: 'Fill',
+        noOpacity: true,
+        onColor: function(color) {
+          applyIconPaint({fill: color});
+        },
+        revert: update
+      });
+      makePanelActionButton(iconFill.aside, 'Palettes', openColorSchemePanel)
+        .addClass('layer-palettes-btn');
+      addSchemeStrip(iconStroke, 'stroke');
+      addSchemeStrip(iconFill, 'fill');
+
+      // in the wide column, which has room for the name of a field
+      sizeRow = El('div').addClass('label-style-row label-split-row').appendTo(iconSection);
+      sizeCell = El('div').addClass('label-split-cell').appendTo(sizeRow);
+      var sizeByDataCell = El('div').addClass('label-split-cell').appendTo(sizeRow);
+      El('span').appendTo(sizeCell).text('Size');
+      iconSizeField = new SizeField(sizeCell, {
+        min: 1,
+        title: 'Symbol size in px',
+        onSet: applyIconSize,
+        onStep: function(delta) {
+          applyIconSize(Math.max(1, getIconSizeStepBase() + delta));
+        },
+        onDone: releaseFocus
+      });
+
+      initSizeStrip(sizeCell);
+      sizeByDataBtn = makePanelActionButton(sizeByDataCell, 'By data', openSizeScalePanel)
+        .addClass('layer-palettes-btn').attr('aria-label', 'Size by data');
+
+      // one opacity for the whole symbol, so it isn't in the color rows
+      var rotationRow = El('div').addClass('label-style-row label-split-row').appendTo(iconSection);
+      var opacityCell = El('div').addClass('label-split-cell').appendTo(rotationRow);
+      El('span').appendTo(opacityCell).text('Opacity');
+      opacityInput = makeOpacityInput(opacityCell, {onSet: applyIconOpacity, revert: update});
+      rotationCell = El('div').addClass('label-split-cell').appendTo(rotationRow);
+      El('span').appendTo(rotationCell).text('Rotation');
+      rotationField = new SizeField(rotationCell, {
         min: -360,
         max: 360,
         step: 5,
@@ -46163,6 +47293,82 @@
         },
         onDone: releaseFocus
       });
+    }
+
+    // The colors of a scheme take the color's place. Removing them puts back the
+    // color from before, and leaves the scheme on the other property.
+    function addSchemeStrip(control, prop) {
+      control.schemeStrip = makeColorSchemeStrip(control, {
+        onOpen: openColorSchemePanel,
+        onRemove: function() {
+          var scheme = getLayerScheme(opts.getTarget());
+          var color = scheme ? getUnboundColor(scheme, prop) : null;
+          if (color !== null) applyIconPaint(prop == 'fill' ? {fill: hideNone(color)} : {stroke: hideNone(color)});
+        }
+      });
+    }
+
+    function hideNone(color) {
+      return color == 'none' ? '' : color;
+    }
+
+    // As in the circle panel: the field that sizes the symbols, in place of a size
+    function initSizeStrip(cell) {
+      sizeStrip = El('div').addClass('size-scale-strip hidden').attr('role', 'button').appendTo(cell)
+        .on('click', openSizeScalePanel);
+      El('span').addClass('size-scale-field').appendTo(sizeStrip);
+      El('div').addClass('layer-scheme-remove').attr('role', 'button')
+        .attr('aria-label', 'Stop sizing by data')
+        .text('×').appendTo(sizeStrip)
+        .on('click', function(e) {
+          e.stopPropagation();
+          applyIconSize(defaultUnscaledSize);
+        });
+    }
+
+    function openSizeScalePanel() {
+      if (!sizeScalePanel) {
+        sizeScalePanel = new SizeScalePanel(gui, Object.assign({title: 'Symbol sizes', diameter: true},
+          getDataPanelOptions()));
+      }
+      openDataPanel(sizeScalePanel);
+    }
+
+    function openColorSchemePanel() {
+      if (!colorSchemePanel) colorSchemePanel = new ColorSchemePanel(gui, getDataPanelOptions());
+      openDataPanel(colorSchemePanel);
+    }
+
+    // The size and color panels take this panel's place until they close. They
+    // style every symbol in the layer, so nothing is selected or being placed
+    // while one is open.
+    function openDataPanel(dataPanel) {
+      var hit = gui.map.getHitControl();
+      var active = gui.model.getActiveLayer();
+      opts.disarm();
+      if (!active || !symbolsCanFollowData(active.layer)) return;
+      iconFill.picker.hide();
+      iconStroke.picker.hide();
+      panel.addClass('replaced');
+      hit.setSelectionEnabled(false);
+      dataLayer = active.layer;
+      dataPanel.open(dataLayer);
+    }
+
+    function getDataPanelOptions() {
+      return {
+        onUpdate: update,
+        onClose: function() {
+          dataLayer = null;
+          gui.map.getHitControl().setSelectionEnabled(true);
+          panel.removeClass('replaced');
+        }
+      };
+    }
+
+    function closeDataPanels() {
+      if (sizeScalePanel) sizeScalePanel.close();
+      if (colorSchemePanel) colorSchemePanel.close();
     }
 
     function initCurveSection() {
@@ -46317,6 +47523,7 @@
     function update() {
       var armed;
       if (!panel.visible()) return;
+      if (dataLayer && (gui.model.getActiveLayer() || {}).layer != dataLayer) closeDataPanels();
       state = getState();
       armed = opts.getArmed();
       status.text(formatEditingStatus({
@@ -46425,7 +47632,7 @@
 
     function updateIconControls() {
       var style = opts.getNewStyle().icon;
-      var shape, size, fill, stroke, width, rotation;
+      var shape, size, fill, stroke, width, rotation, opacity;
       if (state.mode == 'new') {
         shape = style.shape;
         size = style.size;
@@ -46433,6 +47640,7 @@
         stroke = style.stroke;
         width = style.stroke ? style.strokeWidth : 0;
         rotation = style.rotation;
+        opacity = style.opacity;
       } else {
         shape = commonValue(state.icons, getIconShape);
         size = commonValue(state.icons, getIconSize);
@@ -46440,6 +47648,7 @@
         stroke = commonValue(state.icons, function(rec) { return getIconPaint(rec).stroke; });
         width = commonValue(state.icons, function(rec) { return getIconPaint(rec).strokeWidth; });
         rotation = commonValue(state.icons, getIconRotation);
+        opacity = commonValue(state.icons, getIconOpacity);
       }
       shapeBtns.update(shape || '', function(name) {
         return textLimitsShape() && !shapeTakesText(name);
@@ -46449,9 +47658,41 @@
       iconStroke.showColor(stroke || '');
       iconStrokeWidthField.setValue(width === null ? '' : width);
       rotationField.setValue(rotation === null ? '' : rotation);
+      opacityInput.node().value = formatOpacityPct(opacity);
       // shown for a mixed selection, which may have shapes that take them
       iconStroke.aside.classed('hidden', !!shape && !shapeHasStrokeWidth(shape));
-      rotationRow.classed('hidden', !!shape && !shapeHasRotation(shape));
+      rotationCell.classed('hidden', !!shape && !shapeHasRotation(shape));
+      updateDataControls();
+    }
+
+    // A layer with no data to show has no use for the buttons, and the size goes
+    // beside the fill. Selected symbols, and the next one, show their own size and
+    // colors.
+    function updateDataControls() {
+      var canFollow = symbolsCanFollowData(state.target);
+      var canSize = canFollow && getSizeFields(state.target).length > 0;
+      var canColor = canFollow && getCategoryFields(state.target).length > 0;
+      var scale = canSize && state.all ? getLayerSizeScale(state.target) : null;
+      var scheme = canColor && state.all ? getLayerScheme(state.target) : null;
+      iconFill.aside.classed('hidden', !canColor);
+      sizeRow.classed('hidden', !canColor);
+      setPanelButtonDisabled(sizeByDataBtn, !canSize);
+      placeSizeCell(canColor);
+      iconSizeField.node().style.display = scale ? 'none' : '';
+      sizeStrip.classed('hidden', !scale);
+      if (scale) {
+        sizeStrip.findChild('.size-scale-field').text(scale.field);
+        sizeStrip.attr('aria-label', 'Sized by ' + scale.field);
+      }
+      [[iconFill, 'fill'], [iconStroke, 'stroke']].forEach(function(o) {
+        o[0].schemeStrip.update(scheme && getSchemeColorFields(scheme).includes(o[1]) ? scheme : null);
+      });
+    }
+
+    // Only moved when it has to be: moving it takes the focus from its field
+    function placeSizeCell(inOwnRow) {
+      var row = (inOwnRow ? sizeRow : iconFill.row).node();
+      if (sizeCell.node().parentNode != row) row.insertBefore(sizeCell.node(), inOwnRow ? row.firstChild : null);
     }
 
     function updateCurveControls() {
@@ -46562,7 +47803,7 @@
         if (style.shape == shape) return false;
         Object.assign(style, getShapeChangeStyle(shape, style.shape, style));
         style.shape = shape;
-      }, 'Change symbol shape');
+      }, 'Change symbol shape', {shape: shape});
     }
 
     function applyIconSize(size) {
@@ -46573,7 +47814,7 @@
       }
       applyPerIcon(function(style) {
         style.size = size;
-      }, 'Resize symbol');
+      }, 'Resize symbol', {size: size});
     }
 
     // A stroke given a color and no width gets a width it can be seen at
@@ -46601,7 +47842,7 @@
       applyPerIcon(function(style) {
         Object.assign(style, changes);
         if (fix) fix(style, style.shape);
-      }, 'Style symbol');
+      }, 'Style symbol', changes);
     }
 
     function applyIconRotation(deg) {
@@ -46613,7 +47854,17 @@
       applyPerIcon(function(style) {
         if (!shapeHasRotation(style.shape)) return false;
         style.rotation = deg;
-      }, 'Rotate symbol');
+      }, 'Rotate symbol', {rotation: deg});
+    }
+
+    function applyIconOpacity(opacity) {
+      if (state.mode == 'new') {
+        opts.getNewStyle().icon.opacity = opacity;
+        return update();
+      }
+      applyPerIcon(function(style) {
+        style.opacity = opacity;
+      }, 'Style symbol', {opacity: opacity});
     }
 
     // Restyles each icon in the selection with -symbols ids=. @change(style)
@@ -46621,7 +47872,16 @@
     // icon as it is. A point with no symbol yet starts from the next symbol's
     // style, and always gets a symbol. Icons of shapes the panel doesn't offer
     // are left alone.
-    function applyPerIcon(change, title) {
+    //   edit: the same change as properties, for symbols that are styled by
+    //     data, which keep the rest of their style (see gui-symbol-restyle.mjs)
+    function applyPerIcon(change, title, edit) {
+      var styles = new Set(state.icons.map(function(id) {
+        return JSON.stringify(getIconStyle(state.records[id] || {}));
+      }));
+      if (symbolsHaveDataStyles(state.records, state.icons, styles.size)) {
+        run(getDataSymbolEditCommand(state.records, state.icons, edit), title);
+        return;
+      }
       applyPerRecord(state.icons, function(rec) {
         var unstyled = pointIsUnstyled(rec);
         var style = unstyled ? Object.assign({}, opts.getNewStyle().icon) : getIconStyle(rec);
@@ -46681,7 +47941,9 @@
       if (state.markable.length > 0) {
         cmds.push(getAddMarkerTextCommand(Object.assign(opts.getMarkerTextStyle(), {text: value}),
           groupRestyleOptions(state.records, state.markable, getIconStyle),
-          state.markable.filter(hasStroke)));
+          state.markable.filter(hasStroke), state.markable.filter(function(id) {
+            return hasLeftoverOpacity(state.records[id]);
+          })));
       }
       run(cmds.join(' '), state.markable.length > 0 ? 'Add text' : 'Edit text');
     }
@@ -46950,6 +48212,7 @@
       getMarkerTextStyle: getMarkerTextStyle,
       isCurve: isCurve,
       deselect: deselect,
+      disarm: function() { setArmed(null); },
       close: function() { setPanelShown(false); }
     });
 
@@ -47054,6 +48317,7 @@
       if (armed == mode) return;
       if (drawingCurve()) abandonCurve();
       armed = mode;
+      if (mode) panel.closeDataPanels();
       updateButtons();
       showInstructions();
       panel.update();
@@ -47193,14 +48457,15 @@
       panel.update();
     });
 
-    // A restyle or an undo changes the records of the selection
-    gui.model.on('update', function() {
-      if (active()) syncNewStyleToSelection();
-    });
+    // A restyle or an undo changes the records that the panel describes
+    gui.model.on('update', onRecordsChange);
+    gui.on('undo_redo_post', onRecordsChange);
 
-    gui.on('undo_redo_post', function() {
-      if (active()) syncNewStyleToSelection();
-    });
+    function onRecordsChange() {
+      if (!active()) return;
+      syncNewStyleToSelection();
+      panel.update();
+    }
 
     // The next symbol is placed in the style of the symbols last selected,
     // whether or not the panel is showing. With nothing selected the panel
@@ -47392,6 +48657,7 @@
     }, null, 10);
 
     function selectAll() {
+      panel.closeDataPanels();
       hit.setSelectionIds(getAllSymbols());
     }
 

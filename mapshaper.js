@@ -10763,19 +10763,19 @@
       pointN = [CK.lengthMG, CK.lengthMG * Math.tan(30 * D2R$6)];
       CK.pointA = [CK.lengthMA, 0];
       CK.pointB = lineIntersection(CK.pointM, 30, CK.pointA, 45);
-      CK.lengthAG = distance$2(CK.pointA, CK.pointG);
-      CK.lengthAB = distance$2(CK.pointA, CK.pointB);
-      lengthMB = distance$2(CK.pointM, CK.pointB);
-      lengthMN = distance$2(CK.pointM, pointN);
-      lengthNG = distance$2(pointN, CK.pointG);
+      CK.lengthAG = distance$3(CK.pointA, CK.pointG);
+      CK.lengthAB = distance$3(CK.pointA, CK.pointB);
+      lengthMB = distance$3(CK.pointM, CK.pointB);
+      lengthMN = distance$3(CK.pointM, pointN);
+      lengthNG = distance$3(pointN, CK.pointG);
       CK.pointD = interpolate(lengthMB, lengthMN, pointN, CK.pointM);
       CK.pointF = [CK.lengthMG, lengthNG - lengthMB];
       CK.pointE = [
         pointN[0] - CK.lengthMA * Math.sin(30 * D2R$6),
         pointN[1] - CK.lengthMA * Math.cos(30 * D2R$6)
       ];
-      CK.lengthGF = distance$2(CK.pointG, CK.pointF);
-      CK.lengthBD = distance$2(CK.pointB, CK.pointD);
+      CK.lengthGF = distance$3(CK.pointG, CK.pointF);
+      CK.lengthBD = distance$3(CK.pointB, CK.pointD);
       CK.lengthGFE = CK.lengthGF + CK.lengthAB;
       CK.deltaMEq = CK.lengthGFE / 45;
       CK.lengthAP75 = 15 * CK.lengthParallel73to90At0;
@@ -10802,7 +10802,7 @@
           k * CK.pointD[0] - CK.pointD[1])
       );
       CK.pointC[0] = k * CK.pointC[1];
-      CK.radius = distance$2(CK.pointC, CK.pointD);
+      CK.radius = distance$3(CK.pointC, CK.pointD);
     }
 
     function ll2mp(lon, lat) {
@@ -10833,12 +10833,12 @@
       );
       var l15;
       if (hit[0]) {
-        l15 = lT + distance$2(jointT(m), hit[1]);
+        l15 = lT + distance$3(jointT(m), hit[1]);
       } else {
         hit = circleLineIntersection(
           CK.pointC, CK.radius, jointE(m), jointT(m)
         );
-        l15 = lT - distance$2(jointT(m), hit[1]);
+        l15 = lT - distance$3(jointT(m), hit[1]);
       }
       return p <= 15 ? zoneK(m, p, l15) : zoneL(m, p, l15);
     }
@@ -10874,8 +10874,8 @@
     function zoneH(m, p) {
       var p75 = parallel75(45);
       var p73 = parallel73(m).parallel73;
-      var lF = distance$2(CK.pointT, CK.pointB);
-      var lF75 = distance$2(CK.pointB, p75);
+      var lF = distance$3(CK.pointT, CK.pointB);
+      var lF75 = distance$3(CK.pointB, p75);
       var l = (75 - p) * (lF75 + lF) / 2;
       return l <= lF75 ?
         interpolate(l, lF75, p75, CK.pointB) :
@@ -10902,7 +10902,7 @@
     function zoneJ(m, p) {
       var p75 = parallel75(m);
       var p73a = parallel73(m);
-      var lF75 = distance$2(jointF(m), p75);
+      var lF75 = distance$3(jointF(m), p75);
       var l = (75 - p) * (lF75 - p73a.lengthParallel73) / 2;
       return l <= lF75 ?
         interpolate(l, lF75, p75, jointF(m)) :
@@ -10961,11 +10961,11 @@
     }
 
     function lengthTorridSegment(m) {
-      return distance$2(jointE(m), jointT(m));
+      return distance$3(jointE(m), jointT(m));
     }
 
     function lengthMiddleSegment(m) {
-      return distance$2(jointT(m), jointF(m));
+      return distance$3(jointT(m), jointF(m));
     }
 
     function parallel73(m) {
@@ -10973,15 +10973,15 @@
       var jF = jointF(m);
       if (m <= 30) {
         p73 = radialPoint(CK.pointA, CK.lengthAP73, m);
-        lF = distance$2(jF, p73);
+        lF = distance$3(jF, p73);
       } else {
         p73 = lineIntersection(CK.pointT, -60, jF, m);
-        lF = distance$2(jF, p73);
+        lF = distance$3(jF, p73);
         if (m > 44) {
           xy = lineIntersection(CK.pointT, -60, jF, 2 * m / 3);
           if (xy[0] > p73[0]) {
             p73 = xy;
-            lF = -distance$2(jF, p73);
+            lF = -distance$3(jF, p73);
           }
         }
       }
@@ -11057,7 +11057,7 @@
     return createCahillKeyesTransform(mg, true);
   }
 
-  function distance$2(a, b) {
+  function distance$3(a, b) {
     return Math.hypot(a[0] - b[0], a[1] - b[1]);
   }
 
@@ -27936,6 +27936,16 @@
         removed, tot, utils.pluralSuffix(tot), areaLabel);
   }
 
+  // Part of a divided gap can be wider than the gap as a whole (if the gap had a long
+  // tail), so the parts are filled without testing them again.
+  function getPartitionedGapFilter(filter, cutArcs) {
+    return function(ring) {
+      return filter(ring) || ring.some(function(arcId) {
+        return cutArcs[arcId < 0 ? ~arcId : arcId];
+      });
+    };
+  }
+
   function dissolvePolygonGroups2(groups, lyr, dataset, opts) {
     profileStart('dissolvePolygonGroups2');
     profileStart('dpg2.NodeCollection');
@@ -27969,7 +27979,9 @@
         filterOpts.sliver_control = 1;
       }
       filterData = getSliverFilter(lyr, dataset, filterOpts);
-      cleanupData = mosaicIndex.removeGaps(filterData.filter);
+      cleanupData = mosaicIndex.removeGaps(opts._mosaic_cut_arcs ?
+        getPartitionedGapFilter(filterData.filter, opts._mosaic_cut_arcs) :
+        filterData.filter);
       profileEnd('dpg2.removeGaps');
     }
     profileStart('dpg2.dissolveTiles');
@@ -28961,8 +28973,985 @@
     };
   }
 
+  const epsilon = 1.1102230246251565e-16;
+  const splitter = 134217729;
+  const resulterrbound = (3 + 8 * epsilon) * epsilon;
+
+  // fast_expansion_sum_zeroelim routine from oritinal code
+  function sum$1(elen, e, flen, f, h) {
+      let Q, Qnew, hh, bvirt;
+      let enow = e[0];
+      let fnow = f[0];
+      let eindex = 0;
+      let findex = 0;
+      if ((fnow > enow) === (fnow > -enow)) {
+          Q = enow;
+          enow = e[++eindex];
+      } else {
+          Q = fnow;
+          fnow = f[++findex];
+      }
+      let hindex = 0;
+      if (eindex < elen && findex < flen) {
+          if ((fnow > enow) === (fnow > -enow)) {
+              Qnew = enow + Q;
+              hh = Q - (Qnew - enow);
+              enow = e[++eindex];
+          } else {
+              Qnew = fnow + Q;
+              hh = Q - (Qnew - fnow);
+              fnow = f[++findex];
+          }
+          Q = Qnew;
+          if (hh !== 0) {
+              h[hindex++] = hh;
+          }
+          while (eindex < elen && findex < flen) {
+              if ((fnow > enow) === (fnow > -enow)) {
+                  Qnew = Q + enow;
+                  bvirt = Qnew - Q;
+                  hh = Q - (Qnew - bvirt) + (enow - bvirt);
+                  enow = e[++eindex];
+              } else {
+                  Qnew = Q + fnow;
+                  bvirt = Qnew - Q;
+                  hh = Q - (Qnew - bvirt) + (fnow - bvirt);
+                  fnow = f[++findex];
+              }
+              Q = Qnew;
+              if (hh !== 0) {
+                  h[hindex++] = hh;
+              }
+          }
+      }
+      while (eindex < elen) {
+          Qnew = Q + enow;
+          bvirt = Qnew - Q;
+          hh = Q - (Qnew - bvirt) + (enow - bvirt);
+          enow = e[++eindex];
+          Q = Qnew;
+          if (hh !== 0) {
+              h[hindex++] = hh;
+          }
+      }
+      while (findex < flen) {
+          Qnew = Q + fnow;
+          bvirt = Qnew - Q;
+          hh = Q - (Qnew - bvirt) + (fnow - bvirt);
+          fnow = f[++findex];
+          Q = Qnew;
+          if (hh !== 0) {
+              h[hindex++] = hh;
+          }
+      }
+      if (Q !== 0 || hindex === 0) {
+          h[hindex++] = Q;
+      }
+      return hindex;
+  }
+
+  function estimate(elen, e) {
+      let Q = e[0];
+      for (let i = 1; i < elen; i++) Q += e[i];
+      return Q;
+  }
+
+  function vec(n) {
+      return new Float64Array(n);
+  }
+
+  const ccwerrboundA = (3 + 16 * epsilon) * epsilon;
+  const ccwerrboundB = (2 + 12 * epsilon) * epsilon;
+  const ccwerrboundC = (9 + 64 * epsilon) * epsilon * epsilon;
+
+  const B$1 = vec(4);
+  const C1$1 = vec(8);
+  const C2 = vec(12);
+  const D = vec(16);
+  const u = vec(4);
+
+  function orient2dadapt(ax, ay, bx, by, cx, cy, detsum) {
+      let acxtail, acytail, bcxtail, bcytail;
+      let bvirt, c, ahi, alo, bhi, blo, _i, _j, _0, s1, s0, t1, t0, u3;
+
+      const acx = ax - cx;
+      const bcx = bx - cx;
+      const acy = ay - cy;
+      const bcy = by - cy;
+
+      s1 = acx * bcy;
+      c = splitter * acx;
+      ahi = c - (c - acx);
+      alo = acx - ahi;
+      c = splitter * bcy;
+      bhi = c - (c - bcy);
+      blo = bcy - bhi;
+      s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+      t1 = acy * bcx;
+      c = splitter * acy;
+      ahi = c - (c - acy);
+      alo = acy - ahi;
+      c = splitter * bcx;
+      bhi = c - (c - bcx);
+      blo = bcx - bhi;
+      t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+      _i = s0 - t0;
+      bvirt = s0 - _i;
+      B$1[0] = s0 - (_i + bvirt) + (bvirt - t0);
+      _j = s1 + _i;
+      bvirt = _j - s1;
+      _0 = s1 - (_j - bvirt) + (_i - bvirt);
+      _i = _0 - t1;
+      bvirt = _0 - _i;
+      B$1[1] = _0 - (_i + bvirt) + (bvirt - t1);
+      u3 = _j + _i;
+      bvirt = u3 - _j;
+      B$1[2] = _j - (u3 - bvirt) + (_i - bvirt);
+      B$1[3] = u3;
+
+      let det = estimate(4, B$1);
+      let errbound = ccwerrboundB * detsum;
+      if (det >= errbound || -det >= errbound) {
+          return det;
+      }
+
+      bvirt = ax - acx;
+      acxtail = ax - (acx + bvirt) + (bvirt - cx);
+      bvirt = bx - bcx;
+      bcxtail = bx - (bcx + bvirt) + (bvirt - cx);
+      bvirt = ay - acy;
+      acytail = ay - (acy + bvirt) + (bvirt - cy);
+      bvirt = by - bcy;
+      bcytail = by - (bcy + bvirt) + (bvirt - cy);
+
+      if (acxtail === 0 && acytail === 0 && bcxtail === 0 && bcytail === 0) {
+          return det;
+      }
+
+      errbound = ccwerrboundC * detsum + resulterrbound * Math.abs(det);
+      det += (acx * bcytail + bcy * acxtail) - (acy * bcxtail + bcx * acytail);
+      if (det >= errbound || -det >= errbound) return det;
+
+      s1 = acxtail * bcy;
+      c = splitter * acxtail;
+      ahi = c - (c - acxtail);
+      alo = acxtail - ahi;
+      c = splitter * bcy;
+      bhi = c - (c - bcy);
+      blo = bcy - bhi;
+      s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+      t1 = acytail * bcx;
+      c = splitter * acytail;
+      ahi = c - (c - acytail);
+      alo = acytail - ahi;
+      c = splitter * bcx;
+      bhi = c - (c - bcx);
+      blo = bcx - bhi;
+      t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+      _i = s0 - t0;
+      bvirt = s0 - _i;
+      u[0] = s0 - (_i + bvirt) + (bvirt - t0);
+      _j = s1 + _i;
+      bvirt = _j - s1;
+      _0 = s1 - (_j - bvirt) + (_i - bvirt);
+      _i = _0 - t1;
+      bvirt = _0 - _i;
+      u[1] = _0 - (_i + bvirt) + (bvirt - t1);
+      u3 = _j + _i;
+      bvirt = u3 - _j;
+      u[2] = _j - (u3 - bvirt) + (_i - bvirt);
+      u[3] = u3;
+      const C1len = sum$1(4, B$1, 4, u, C1$1);
+
+      s1 = acx * bcytail;
+      c = splitter * acx;
+      ahi = c - (c - acx);
+      alo = acx - ahi;
+      c = splitter * bcytail;
+      bhi = c - (c - bcytail);
+      blo = bcytail - bhi;
+      s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+      t1 = acy * bcxtail;
+      c = splitter * acy;
+      ahi = c - (c - acy);
+      alo = acy - ahi;
+      c = splitter * bcxtail;
+      bhi = c - (c - bcxtail);
+      blo = bcxtail - bhi;
+      t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+      _i = s0 - t0;
+      bvirt = s0 - _i;
+      u[0] = s0 - (_i + bvirt) + (bvirt - t0);
+      _j = s1 + _i;
+      bvirt = _j - s1;
+      _0 = s1 - (_j - bvirt) + (_i - bvirt);
+      _i = _0 - t1;
+      bvirt = _0 - _i;
+      u[1] = _0 - (_i + bvirt) + (bvirt - t1);
+      u3 = _j + _i;
+      bvirt = u3 - _j;
+      u[2] = _j - (u3 - bvirt) + (_i - bvirt);
+      u[3] = u3;
+      const C2len = sum$1(C1len, C1$1, 4, u, C2);
+
+      s1 = acxtail * bcytail;
+      c = splitter * acxtail;
+      ahi = c - (c - acxtail);
+      alo = acxtail - ahi;
+      c = splitter * bcytail;
+      bhi = c - (c - bcytail);
+      blo = bcytail - bhi;
+      s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
+      t1 = acytail * bcxtail;
+      c = splitter * acytail;
+      ahi = c - (c - acytail);
+      alo = acytail - ahi;
+      c = splitter * bcxtail;
+      bhi = c - (c - bcxtail);
+      blo = bcxtail - bhi;
+      t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
+      _i = s0 - t0;
+      bvirt = s0 - _i;
+      u[0] = s0 - (_i + bvirt) + (bvirt - t0);
+      _j = s1 + _i;
+      bvirt = _j - s1;
+      _0 = s1 - (_j - bvirt) + (_i - bvirt);
+      _i = _0 - t1;
+      bvirt = _0 - _i;
+      u[1] = _0 - (_i + bvirt) + (bvirt - t1);
+      u3 = _j + _i;
+      bvirt = u3 - _j;
+      u[2] = _j - (u3 - bvirt) + (_i - bvirt);
+      u[3] = u3;
+      const Dlen = sum$1(C2len, C2, 4, u, D);
+
+      return D[Dlen - 1];
+  }
+
+  function orient2d(ax, ay, bx, by, cx, cy) {
+      const detleft = (ay - cy) * (bx - cx);
+      const detright = (ax - cx) * (by - cy);
+      const det = detleft - detright;
+
+      const detsum = Math.abs(detleft + detright);
+      if (Math.abs(det) >= ccwerrboundA * detsum) return det;
+
+      return -orient2dadapt(ax, ay, bx, by, cx, cy, detsum);
+  }
+
+  const EPSILON = Math.pow(2, -52);
+  const EDGE_STACK = new Uint32Array(512);
+
+  class Delaunator {
+
+      static from(points, getX = defaultGetX, getY = defaultGetY) {
+          const n = points.length;
+          const coords = new Float64Array(n * 2);
+
+          for (let i = 0; i < n; i++) {
+              const p = points[i];
+              coords[2 * i] = getX(p);
+              coords[2 * i + 1] = getY(p);
+          }
+
+          return new Delaunator(coords);
+      }
+
+      constructor(coords) {
+          const n = coords.length >> 1;
+          if (n > 0 && typeof coords[0] !== 'number') throw new Error('Expected coords to contain numbers.');
+
+          this.coords = coords;
+
+          // arrays that will store the triangulation graph
+          const maxTriangles = Math.max(2 * n - 5, 0);
+          this._triangles = new Uint32Array(maxTriangles * 3);
+          this._halfedges = new Int32Array(maxTriangles * 3);
+
+          // temporary arrays for tracking the edges of the advancing convex hull
+          this._hashSize = Math.ceil(Math.sqrt(n));
+          this._hullPrev = new Uint32Array(n); // edge to prev edge
+          this._hullNext = new Uint32Array(n); // edge to next edge
+          this._hullTri = new Uint32Array(n); // edge to adjacent triangle
+          this._hullHash = new Int32Array(this._hashSize).fill(-1); // angular edge hash
+
+          // temporary arrays for sorting points
+          this._ids = new Uint32Array(n);
+          this._dists = new Float64Array(n);
+
+          this.update();
+      }
+
+      update() {
+          const {coords, _hullPrev: hullPrev, _hullNext: hullNext, _hullTri: hullTri, _hullHash: hullHash} =  this;
+          const n = coords.length >> 1;
+
+          // populate an array of point indices; calculate input data bbox
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+
+          for (let i = 0; i < n; i++) {
+              const x = coords[2 * i];
+              const y = coords[2 * i + 1];
+              if (x < minX) minX = x;
+              if (y < minY) minY = y;
+              if (x > maxX) maxX = x;
+              if (y > maxY) maxY = y;
+              this._ids[i] = i;
+          }
+          const cx = (minX + maxX) / 2;
+          const cy = (minY + maxY) / 2;
+
+          let minDist = Infinity;
+          let i0, i1, i2;
+
+          // pick a seed point close to the center
+          for (let i = 0; i < n; i++) {
+              const d = dist$1(cx, cy, coords[2 * i], coords[2 * i + 1]);
+              if (d < minDist) {
+                  i0 = i;
+                  minDist = d;
+              }
+          }
+          const i0x = coords[2 * i0];
+          const i0y = coords[2 * i0 + 1];
+
+          minDist = Infinity;
+
+          // find the point closest to the seed
+          for (let i = 0; i < n; i++) {
+              if (i === i0) continue;
+              const d = dist$1(i0x, i0y, coords[2 * i], coords[2 * i + 1]);
+              if (d < minDist && d > 0) {
+                  i1 = i;
+                  minDist = d;
+              }
+          }
+          let i1x = coords[2 * i1];
+          let i1y = coords[2 * i1 + 1];
+
+          let minRadius = Infinity;
+
+          // find the third point which forms the smallest circumcircle with the first two
+          for (let i = 0; i < n; i++) {
+              if (i === i0 || i === i1) continue;
+              const r = circumradius(i0x, i0y, i1x, i1y, coords[2 * i], coords[2 * i + 1]);
+              if (r < minRadius) {
+                  i2 = i;
+                  minRadius = r;
+              }
+          }
+          let i2x = coords[2 * i2];
+          let i2y = coords[2 * i2 + 1];
+
+          if (minRadius === Infinity) {
+              // order collinear points by dx (or dy if all x are identical)
+              // and return the list as a hull
+              for (let i = 0; i < n; i++) {
+                  this._dists[i] = (coords[2 * i] - coords[0]) || (coords[2 * i + 1] - coords[1]);
+              }
+              quicksort(this._ids, this._dists, 0, n - 1);
+              const hull = new Uint32Array(n);
+              let j = 0;
+              for (let i = 0, d0 = -Infinity; i < n; i++) {
+                  const id = this._ids[i];
+                  if (this._dists[id] > d0) {
+                      hull[j++] = id;
+                      d0 = this._dists[id];
+                  }
+              }
+              this.hull = hull.subarray(0, j);
+              this.triangles = new Uint32Array(0);
+              this.halfedges = new Uint32Array(0);
+              return;
+          }
+
+          // swap the order of the seed points for counter-clockwise orientation
+          if (orient2d(i0x, i0y, i1x, i1y, i2x, i2y) < 0) {
+              const i = i1;
+              const x = i1x;
+              const y = i1y;
+              i1 = i2;
+              i1x = i2x;
+              i1y = i2y;
+              i2 = i;
+              i2x = x;
+              i2y = y;
+          }
+
+          const center = circumcenter$1(i0x, i0y, i1x, i1y, i2x, i2y);
+          this._cx = center.x;
+          this._cy = center.y;
+
+          for (let i = 0; i < n; i++) {
+              this._dists[i] = dist$1(coords[2 * i], coords[2 * i + 1], center.x, center.y);
+          }
+
+          // sort the points by distance from the seed triangle circumcenter
+          quicksort(this._ids, this._dists, 0, n - 1);
+
+          // set up the seed triangle as the starting hull
+          this._hullStart = i0;
+          let hullSize = 3;
+
+          hullNext[i0] = hullPrev[i2] = i1;
+          hullNext[i1] = hullPrev[i0] = i2;
+          hullNext[i2] = hullPrev[i1] = i0;
+
+          hullTri[i0] = 0;
+          hullTri[i1] = 1;
+          hullTri[i2] = 2;
+
+          hullHash.fill(-1);
+          hullHash[this._hashKey(i0x, i0y)] = i0;
+          hullHash[this._hashKey(i1x, i1y)] = i1;
+          hullHash[this._hashKey(i2x, i2y)] = i2;
+
+          this.trianglesLen = 0;
+          this._addTriangle(i0, i1, i2, -1, -1, -1);
+
+          for (let k = 0, xp, yp; k < this._ids.length; k++) {
+              const i = this._ids[k];
+              const x = coords[2 * i];
+              const y = coords[2 * i + 1];
+
+              // skip near-duplicate points
+              if (k > 0 && Math.abs(x - xp) <= EPSILON && Math.abs(y - yp) <= EPSILON) continue;
+              xp = x;
+              yp = y;
+
+              // skip seed triangle points
+              if (i === i0 || i === i1 || i === i2) continue;
+
+              // find a visible edge on the convex hull using edge hash
+              let start = 0;
+              for (let j = 0, key = this._hashKey(x, y); j < this._hashSize; j++) {
+                  start = hullHash[(key + j) % this._hashSize];
+                  if (start !== -1 && start !== hullNext[start]) break;
+              }
+
+              start = hullPrev[start];
+              let e = start, q;
+              while (q = hullNext[e], orient2d(x, y, coords[2 * e], coords[2 * e + 1], coords[2 * q], coords[2 * q + 1]) >= 0) {
+                  e = q;
+                  if (e === start) {
+                      e = -1;
+                      break;
+                  }
+              }
+              if (e === -1) continue; // likely a near-duplicate point; skip it
+
+              // add the first triangle from the point
+              let t = this._addTriangle(e, i, hullNext[e], -1, -1, hullTri[e]);
+
+              // recursively flip triangles from the point until they satisfy the Delaunay condition
+              hullTri[i] = this._legalize(t + 2);
+              hullTri[e] = t; // keep track of boundary triangles on the hull
+              hullSize++;
+
+              // walk forward through the hull, adding more triangles and flipping recursively
+              let n = hullNext[e];
+              while (q = hullNext[n], orient2d(x, y, coords[2 * n], coords[2 * n + 1], coords[2 * q], coords[2 * q + 1]) < 0) {
+                  t = this._addTriangle(n, i, q, hullTri[i], -1, hullTri[n]);
+                  hullTri[i] = this._legalize(t + 2);
+                  hullNext[n] = n; // mark as removed
+                  hullSize--;
+                  n = q;
+              }
+
+              // walk backward from the other side, adding more triangles and flipping
+              if (e === start) {
+                  while (q = hullPrev[e], orient2d(x, y, coords[2 * q], coords[2 * q + 1], coords[2 * e], coords[2 * e + 1]) < 0) {
+                      t = this._addTriangle(q, i, e, -1, hullTri[e], hullTri[q]);
+                      this._legalize(t + 2);
+                      hullTri[q] = t;
+                      hullNext[e] = e; // mark as removed
+                      hullSize--;
+                      e = q;
+                  }
+              }
+
+              // update the hull indices
+              this._hullStart = hullPrev[i] = e;
+              hullNext[e] = hullPrev[n] = i;
+              hullNext[i] = n;
+
+              // save the two new edges in the hash table
+              hullHash[this._hashKey(x, y)] = i;
+              hullHash[this._hashKey(coords[2 * e], coords[2 * e + 1])] = e;
+          }
+
+          this.hull = new Uint32Array(hullSize);
+          for (let i = 0, e = this._hullStart; i < hullSize; i++) {
+              this.hull[i] = e;
+              e = hullNext[e];
+          }
+
+          // trim typed triangle mesh arrays
+          this.triangles = this._triangles.subarray(0, this.trianglesLen);
+          this.halfedges = this._halfedges.subarray(0, this.trianglesLen);
+      }
+
+      _hashKey(x, y) {
+          return Math.floor(pseudoAngle(x - this._cx, y - this._cy) * this._hashSize) % this._hashSize;
+      }
+
+      _legalize(a) {
+          const {_triangles: triangles, _halfedges: halfedges, coords} = this;
+
+          let i = 0;
+          let ar = 0;
+
+          // recursion eliminated with a fixed-size stack
+          while (true) {
+              const b = halfedges[a];
+
+              /* if the pair of triangles doesn't satisfy the Delaunay condition
+               * (p1 is inside the circumcircle of [p0, pl, pr]), flip them,
+               * then do the same check/flip recursively for the new pair of triangles
+               *
+               *           pl                    pl
+               *          /||\                  /  \
+               *       al/ || \bl            al/    \a
+               *        /  ||  \              /      \
+               *       /  a||b  \    flip    /___ar___\
+               *     p0\   ||   /p1   =>   p0\---bl---/p1
+               *        \  ||  /              \      /
+               *       ar\ || /br             b\    /br
+               *          \||/                  \  /
+               *           pr                    pr
+               */
+              const a0 = a - a % 3;
+              ar = a0 + (a + 2) % 3;
+
+              if (b === -1) { // convex hull edge
+                  if (i === 0) break;
+                  a = EDGE_STACK[--i];
+                  continue;
+              }
+
+              const b0 = b - b % 3;
+              const al = a0 + (a + 1) % 3;
+              const bl = b0 + (b + 2) % 3;
+
+              const p0 = triangles[ar];
+              const pr = triangles[a];
+              const pl = triangles[al];
+              const p1 = triangles[bl];
+
+              const illegal = inCircle$1(
+                  coords[2 * p0], coords[2 * p0 + 1],
+                  coords[2 * pr], coords[2 * pr + 1],
+                  coords[2 * pl], coords[2 * pl + 1],
+                  coords[2 * p1], coords[2 * p1 + 1]);
+
+              if (illegal) {
+                  triangles[a] = p1;
+                  triangles[b] = p0;
+
+                  const hbl = halfedges[bl];
+
+                  // edge swapped on the other side of the hull (rare); fix the halfedge reference
+                  if (hbl === -1) {
+                      let e = this._hullStart;
+                      do {
+                          if (this._hullTri[e] === bl) {
+                              this._hullTri[e] = a;
+                              break;
+                          }
+                          e = this._hullPrev[e];
+                      } while (e !== this._hullStart);
+                  }
+                  this._link(a, hbl);
+                  this._link(b, halfedges[ar]);
+                  this._link(ar, bl);
+
+                  const br = b0 + (b + 1) % 3;
+
+                  // don't worry about hitting the cap: it can only happen on extremely degenerate input
+                  if (i < EDGE_STACK.length) {
+                      EDGE_STACK[i++] = br;
+                  }
+              } else {
+                  if (i === 0) break;
+                  a = EDGE_STACK[--i];
+              }
+          }
+
+          return ar;
+      }
+
+      _link(a, b) {
+          this._halfedges[a] = b;
+          if (b !== -1) this._halfedges[b] = a;
+      }
+
+      // add a new triangle given vertex indices and adjacent half-edge ids
+      _addTriangle(i0, i1, i2, a, b, c) {
+          const t = this.trianglesLen;
+
+          this._triangles[t] = i0;
+          this._triangles[t + 1] = i1;
+          this._triangles[t + 2] = i2;
+
+          this._link(t, a);
+          this._link(t + 1, b);
+          this._link(t + 2, c);
+
+          this.trianglesLen += 3;
+
+          return t;
+      }
+  }
+
+  // monotonically increases with real angle, but doesn't need expensive trigonometry
+  function pseudoAngle(dx, dy) {
+      const p = dx / (Math.abs(dx) + Math.abs(dy));
+      return (dy > 0 ? 3 - p : 1 + p) / 4; // [0..1]
+  }
+
+  function dist$1(ax, ay, bx, by) {
+      const dx = ax - bx;
+      const dy = ay - by;
+      return dx * dx + dy * dy;
+  }
+
+  function inCircle$1(ax, ay, bx, by, cx, cy, px, py) {
+      const dx = ax - px;
+      const dy = ay - py;
+      const ex = bx - px;
+      const ey = by - py;
+      const fx = cx - px;
+      const fy = cy - py;
+
+      const ap = dx * dx + dy * dy;
+      const bp = ex * ex + ey * ey;
+      const cp = fx * fx + fy * fy;
+
+      return dx * (ey * cp - bp * fy) -
+             dy * (ex * cp - bp * fx) +
+             ap * (ex * fy - ey * fx) < 0;
+  }
+
+  function circumradius(ax, ay, bx, by, cx, cy) {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const ex = cx - ax;
+      const ey = cy - ay;
+
+      const bl = dx * dx + dy * dy;
+      const cl = ex * ex + ey * ey;
+      const d = 0.5 / (dx * ey - dy * ex);
+
+      const x = (ey * bl - dy * cl) * d;
+      const y = (dx * cl - ex * bl) * d;
+
+      return x * x + y * y;
+  }
+
+  function circumcenter$1(ax, ay, bx, by, cx, cy) {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const ex = cx - ax;
+      const ey = cy - ay;
+
+      const bl = dx * dx + dy * dy;
+      const cl = ex * ex + ey * ey;
+      const d = 0.5 / (dx * ey - dy * ex);
+
+      const x = ax + (ey * bl - dy * cl) * d;
+      const y = ay + (dx * cl - ex * bl) * d;
+
+      return {x, y};
+  }
+
+  function quicksort(ids, dists, left, right) {
+      if (right - left <= 20) {
+          for (let i = left + 1; i <= right; i++) {
+              const temp = ids[i];
+              const tempDist = dists[temp];
+              let j = i - 1;
+              while (j >= left && dists[ids[j]] > tempDist) ids[j + 1] = ids[j--];
+              ids[j + 1] = temp;
+          }
+      } else {
+          const median = (left + right) >> 1;
+          let i = left + 1;
+          let j = right;
+          swap(ids, median, i);
+          if (dists[ids[left]] > dists[ids[right]]) swap(ids, left, right);
+          if (dists[ids[i]] > dists[ids[right]]) swap(ids, i, right);
+          if (dists[ids[left]] > dists[ids[i]]) swap(ids, left, i);
+
+          const temp = ids[i];
+          const tempDist = dists[temp];
+          while (true) {
+              do i++; while (dists[ids[i]] < tempDist);
+              do j--; while (dists[ids[j]] > tempDist);
+              if (j < i) break;
+              swap(ids, i, j);
+          }
+          ids[left + 1] = ids[j];
+          ids[j] = temp;
+
+          if (right - i + 1 >= j - left) {
+              quicksort(ids, dists, i, right);
+              quicksort(ids, dists, left, j - 1);
+          } else {
+              quicksort(ids, dists, left, j - 1);
+              quicksort(ids, dists, i, right);
+          }
+      }
+  }
+
+  function swap(arr, i, j) {
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+  }
+
+  function defaultGetX(p) {
+      return p[0];
+  }
+  function defaultGetY(p) {
+      return p[1];
+  }
+
+  // Constrained Delaunay triangulation of the interior of a ring.
+  // coords: flat array of x, y coordinates, one pair per distinct vertex
+  // ring: vertex ids in ring order, not repeating the first one at the end. A ring
+  //   that touches itself at a vertex contains that vertex's id more than once.
+  // Returns null if the ring can't be triangulated (e.g. it crosses itself), or
+  //   triangles: vertex ids, three per triangle
+  //   halfedges: for each triangle edge, the index of the same edge in the
+  //     adjacent triangle, or -1. (Edge e runs from triangles[e] to
+  //     triangles[nextEdge(e)], as in Delaunator)
+  //   inside: flags the triangles that are inside the ring
+  function triangulateRing(coords, ring) {
+    var del = new Delaunator(coords);
+    if (del.triangles.length === 0) return null;
+    var mesh = {
+      coords: coords,
+      triangles: del.triangles,
+      halfedges: del.halfedges,
+      // one edge leading out of each vertex
+      vertexEdges: new Int32Array(coords.length / 2).fill(-1)
+    };
+    for (var e = 0; e < mesh.triangles.length; e++) {
+      mesh.vertexEdges[mesh.triangles[e]] = e;
+    }
+    // all of Delaunator's triangles wind the same way
+    mesh.sign = Math.sign(orientVertices(mesh, mesh.triangles[0], mesh.triangles[1],
+      mesh.triangles[2]));
+    for (var i = 0; i < ring.length; i++) {
+      if (!insertConstraint(mesh, ring[i], ring[(i + 1) % ring.length])) return null;
+    }
+    var inside = findInsideTriangles(mesh, ring);
+    return inside ? {
+      triangles: mesh.triangles,
+      halfedges: mesh.halfedges,
+      inside: inside
+    } : null;
+  }
+
+  function nextEdge(e) {
+    return e % 3 === 2 ? e - 2 : e + 1;
+  }
+
+  function prevEdge(e) {
+    return e % 3 === 0 ? e + 2 : e - 1;
+  }
+
+  function orientVertices(mesh, a, b, c) {
+    var xy = mesh.coords;
+    var ax = xy[a * 2], ay = xy[a * 2 + 1];
+    var bx = xy[b * 2], by = xy[b * 2 + 1];
+    var cx = xy[c * 2], cy = xy[c * 2 + 1];
+    var det = orient2D$1(ax, ay, bx, by, cx, cy);
+    // Shewchuk's bound on the rounding error of the fast determinant
+    var err = 3.4e-16 *
+      (Math.abs((ax - cx) * (by - cy)) + Math.abs((ay - cy) * (bx - cx)));
+    return Math.abs(det) > err ? det : orient2D_robust(ax, ay, bx, by, cx, cy);
+  }
+
+  // Edges leading out of a vertex
+  function getVertexEdges(mesh, v) {
+    var first = mesh.vertexEdges[v];
+    var edges = [];
+    var e = first;
+    if (first === -1) return edges; // Delaunator skipped this vertex
+    do {
+      edges.push(e);
+      e = mesh.halfedges[prevEdge(e)];
+    } while (e !== -1 && e !== first);
+    if (e === -1) { // v is on the hull: also go around the other way
+      e = mesh.halfedges[first];
+      while (e !== -1) {
+        e = nextEdge(e);
+        edges.push(e);
+        e = mesh.halfedges[e];
+      }
+    }
+    return edges;
+  }
+
+  // Make ab an edge of the triangulation, by removing the triangles that it passes
+  // through and triangulating the areas on either side of it (Anglada 1997).
+  // Returns false if ab passes through another vertex.
+  function insertConstraint(mesh, a, b) {
+    var tri = mesh.triangles;
+    var edges = getVertexEdges(mesh, a);
+    var crossed = -1;
+    for (var i = 0; i < edges.length; i++) {
+      var p = tri[nextEdge(edges[i])];
+      var q = tri[prevEdge(edges[i])];
+      if (p === b || q === b) return true;
+      if (orientVertices(mesh, a, p, b) * mesh.sign > 0 &&
+          orientVertices(mesh, a, b, q) * mesh.sign > 0) {
+        crossed = nextEdge(edges[i]);
+      }
+    }
+    if (crossed === -1) return false;
+
+    var removed = [Math.floor(crossed / 3)];
+    var sideP = [tri[crossed]];
+    var sideQ = [tri[nextEdge(crossed)]];
+    while (true) {
+      var twin = mesh.halfedges[crossed];
+      if (twin === -1) return false;
+      removed.push(Math.floor(twin / 3));
+      var v = tri[prevEdge(twin)];
+      if (v === b) break;
+      var side = orientVertices(mesh, a, b, v) * mesh.sign;
+      if (side === 0) return false;
+      if (side < 0) {
+        sideP.push(v);
+        crossed = prevEdge(twin);
+      } else {
+        sideQ.push(v);
+        crossed = nextEdge(twin);
+      }
+    }
+    replaceTriangles(mesh, removed,
+      triangulateSide(mesh, sideQ, a, b).concat(
+        triangulateSide(mesh, sideP.reverse(), b, a)));
+    return true;
+  }
+
+  // Triangulate the area between the edge ab and a chain of vertices leading from
+  // a to b.
+  function triangulateSide(mesh, chain, a, b) {
+    var triangles = [];
+    var stack = [[0, chain.length, a, b]];
+    while (stack.length > 0) {
+      var o = stack.pop();
+      var start = o[0], end = o[1];
+      if (start >= end) continue;
+      var apex = start;
+      for (var i = start + 1; i < end; i++) {
+        if (inCircle(mesh, o[2], o[3], chain[apex], chain[i])) apex = i;
+      }
+      triangles.push([o[2], o[3], chain[apex]]);
+      stack.push([start, apex, o[2], chain[apex]], [apex + 1, end, chain[apex], o[3]]);
+    }
+    return triangles;
+  }
+
+  // Is d inside the circle through a, b and c?
+  function inCircle(mesh, a, b, c, d) {
+    var xy = mesh.coords;
+    var dx = xy[d * 2], dy = xy[d * 2 + 1];
+    var ax = xy[a * 2] - dx, ay = xy[a * 2 + 1] - dy;
+    var bx = xy[b * 2] - dx, by = xy[b * 2 + 1] - dy;
+    var cx = xy[c * 2] - dx, cy = xy[c * 2 + 1] - dy;
+    var a2 = ax * ax + ay * ay;
+    var b2 = bx * bx + by * by;
+    var c2 = cx * cx + cy * cy;
+    var det = ax * (by * c2 - b2 * cy) - ay * (bx * c2 - b2 * cx) +
+      a2 * (bx * cy - by * cx);
+    return det * mesh.sign > 0;
+  }
+
+  // The new triangles fill the same area as the removed ones, and there are just as
+  // many of them, so they can take over the same positions.
+  function replaceTriangles(mesh, removed, added) {
+    var tri = mesh.triangles, half = mesh.halfedges;
+    var twins = new Map(); // neighbors of the area being replaced
+    var links = new Map();
+    removed.forEach(function(t) {
+      for (var e = t * 3; e < t * 3 + 3; e++) {
+        if (!removed.includes(Math.floor(half[e] / 3))) {
+          twins.set(tri[e] + ',' + tri[nextEdge(e)], half[e]);
+        }
+      }
+    });
+    added.forEach(function(ids, i) {
+      for (var j = 0; j < 3; j++) {
+        var e = removed[i] * 3 + j;
+        tri[e] = ids[j];
+        mesh.vertexEdges[ids[j]] = e;
+        links.set(ids[j] + ',' + ids[(j + 1) % 3], e);
+      }
+    });
+    links.forEach(function(e, key) {
+      var twin = twins.has(key) ? twins.get(key) :
+        links.get(tri[nextEdge(e)] + ',' + tri[e]);
+      half[e] = twin;
+      if (twin !== -1) half[twin] = e;
+    });
+  }
+
+  function findInsideTriangles(mesh, ring) {
+    var tri = mesh.triangles, xy = mesh.coords;
+    var inside = new Uint8Array(tri.length / 3);
+    var walls = new Set();
+    var stack = [];
+    var ringArea = 0, area = 0;
+    ring.forEach(function(a, i) {
+      var b = ring[(i + 1) % ring.length];
+      ringArea += xy[a * 2] * xy[b * 2 + 1] - xy[b * 2] * xy[a * 2 + 1];
+    });
+    var forward = Math.sign(ringArea) === mesh.sign;
+    ring.forEach(function(v, i) {
+      var w = ring[(i + 1) % ring.length];
+      var a = forward ? v : w;
+      var b = forward ? w : v;
+      getVertexEdges(mesh, a).forEach(function(e) {
+        if (tri[nextEdge(e)] !== b) return;
+        walls.add(e);
+        stack.push(Math.floor(e / 3));
+      });
+    });
+    while (stack.length > 0) {
+      var t = stack.pop();
+      if (inside[t]) continue;
+      inside[t] = 1;
+      var a = tri[t * 3], b = tri[t * 3 + 1], c = tri[t * 3 + 2];
+      area += (xy[b * 2] - xy[a * 2]) * (xy[c * 2 + 1] - xy[a * 2 + 1]) -
+        (xy[c * 2] - xy[a * 2]) * (xy[b * 2 + 1] - xy[a * 2 + 1]);
+      for (var e = t * 3; e < t * 3 + 3; e++) {
+        if (!walls.has(e) && mesh.halfedges[e] !== -1) {
+          stack.push(Math.floor(mesh.halfedges[e] / 3));
+        }
+      }
+    }
+    // A ring that crosses itself doesn't enclose the area that was filled
+    return Math.abs(Math.abs(area) - Math.abs(ringArea)) <= Math.abs(ringArea) * 1e-6 ?
+      inside : null;
+  }
+
   var MIN_GAP_OWNERS = 3;
-  var WIDTH_FACTOR = 4;
+  // How far to look for the opposite side of a gap, as a multiple of its mean width
+  var MAX_FACING_DISTANCE = 16;
+  // Facing points this close together are combined (relative to the local width)
+  var FACING_TOLERANCE = 0.25;
+  // How far a dividing line may be from the middle of the gap, relative to the
+  // local width (see straightenLine())
+  var MAX_FACING_OFFSET = 0.12;
+  var MAX_SLANTING_OFFSET = 0.3;
+  var MAX_STRAIGHTENED_POINTS = 100;
 
 
   // Split enclosed sliver gaps that border three or more features along the lines
@@ -28987,14 +29976,10 @@
     var cuts = [];
     var partitioned = 0;
     gaps.forEach(function(gap) {
-      var result = buildGapPartitionCuts(gap, nodes.arcs, minWidth);
-      if (!result) return;
-      var before = cuts.length;
-      result.lines.forEach(function(line) {
-        if (line.length < 2) return;
-        cuts.push(line);
-      });
-      if (cuts.length > before) partitioned++;
+      var lines = buildGapPartitionCuts(gap, nodes.arcs, minWidth);
+      if (!lines) return;
+      lines.forEach(function(line) { cuts.push(line); });
+      partitioned++;
     });
     if (cuts.length === 0) return false;
 
@@ -29029,24 +30014,23 @@
     return Object.keys(owners).length;
   }
 
-  // Divide a gap along the centerlines between the boundary runs that face each
-  // other across it.
+  // Divide a gap into the areas nearest to each of the features around it.
   //
-  // The gap's boundary is a cyclic sequence of arcs, each owned by one adjacent
-  // feature, so it decomposes into one run per owner. The dividing line between
-  // two runs is the locus of points equidistant from both; taking the midpoint
-  // between each run's vertices and its footpoint on the other run gives a line
-  // that bends wherever either bank bends, and between two consecutive bends both
-  // banks are straight, where the exact bisector is straight as well.
+  // The gap is triangulated, using only points on its boundary. Each point belongs
+  // to the feature on the other side of the boundary there, so a triangle edge
+  // that connects two features crosses the gap from one to the other, and the
+  // dividing line passes through its midpoint. A triangle with corners on three
+  // features is a junction, where three dividing lines meet.
   //
-  // Cost and output size track the boundary's own vertex count, so a gap that is
-  // long and hairline costs no more than a compact one. (A sampled Voronoi medial
-  // axis cannot make that promise: its circumcenters are only meaningful when the
-  // sample spacing is finer than the channel is wide, so the work it takes grows
-  // with the gap's length-to-width ratio.)
+  // Following the triangles puts the midpoints in order, however the two sides of
+  // the gap bend, and leads every line to a junction or to the point on the gap's
+  // boundary where one feature gives way to the next.
+  //
+  // The number of triangles depends on the number of boundary vertices, so a gap
+  // that is long and hairline costs no more than a compact one.
+  //
+  // Returns an array of lines, or null if the gap should not be divided
   function buildGapPartitionCuts(gap, arcs, minWidth) {
-    var runs = getOwnerRuns(gap.boundary);
-    if (runs.length < MIN_GAP_OWNERS) return null;
     var ring = gap.tile[0];
     // Both measures must be planar even when the source CRS is geographic: the
     // cuts are built in source-coordinate space.
@@ -29056,347 +30040,406 @@
     // For a long narrow polygon, 2A/P approximates its width.
     var gapWidth = area / perimeter * 2;
     if (gapWidth < minWidth) return null;
-    // A modest multiplier gives facing banks enough reach where the gap is locally
-    // wider, e.g. at a junction.
-    var width = gapWidth * WIDTH_FACTOR;
-    var ringPoints = getPathPoints(ring, arcs);
-    var ringIndex = new SegmentIndex(ringPoints);
-    var banks = runs.map(function(run) {
-      return makeBank(getRunPoints(run.arcIds, arcs));
-    });
-    var lines = [];
-    for (var i = 0; i < banks.length; i++) {
-      for (var j = i + 1; j < banks.length; j++) {
-        var line = buildCenterlineBetweenBanks(banks[i], banks[j], width, ringIndex,
-          collectEndAnchors(banks, i, j, width));
-        if (line.length >= 2) lines.push(line);
-      }
-    }
-    if (lines.length === 0) return null;
-    return {lines: anchorCutLines(lines, width, ringPoints)};
+    var boundary = getGapBoundary(gap, arcs);
+    if (boundary.ring.length < 3) return null;
+    // Adding points can (rarely) make a very narrow gap cross itself, through
+    // rounding. The original vertices give a coarser division.
+    return divideGap(addFacingPoints(boundary, gapWidth * MAX_FACING_DISTANCE)) ||
+      divideGap(boundary);
   }
 
-  function makeBank(points) {
-    return {
-      points: points,
-      index: points.length > 1 ? new SegmentIndex(points) : null
-    };
-  }
-
-  // Make a set of centerlines divide the gap: every line has to reach the gap's
-  // boundary at each end, either directly or through a shared junction with other
-  // lines, or the mosaic treats it as a dangling arc and ignores it.
-  //
-  // A line ending on a vertex of the boundary is already joined to it, that vertex
-  // being a node of the mosaic. Anywhere else, including a point part way along a
-  // boundary segment, the line has to be projected past the boundary to cross it:
-  // starting an extension on the boundary rather than crossing it creates no node
-  // at all, and the cut is ignored.
-  function anchorCutLines(lines, width, ringPoints) {
-    var ringVertices = new Set(ringPoints.map(function(p) {
-      return p[0] + '|' + p[1];
-    }));
-    var ends = [];
-    lines.forEach(function(line, lineId) {
-      [line[0], line[line.length - 1]].forEach(function(point, side) {
-        ends.push({
-          lineId: lineId,
-          side: side,
-          point: point,
-          onBoundary: ringVertices.has(point[0] + '|' + point[1])
-        });
-      });
-    });
-    var connectors = [];
-    var joined = new Uint8Array(ends.length);
-    clusterCutEnds(ends, width * 3).forEach(function(cluster) {
-      var hub = [0, 0];
-      cluster.forEach(function(i) {
-        hub[0] += ends[i].point[0];
-        hub[1] += ends[i].point[1];
-      });
-      hub[0] /= cluster.length;
-      hub[1] /= cluster.length;
-      cluster.forEach(function(i) {
-        joined[i] = 1;
-        connectors.push([ends[i].point, hub]);
-      });
-    });
-    var anchored = lines.map(function(line, lineId) {
-      var out = line.concat();
-      ends.forEach(function(end, i) {
-        if (end.lineId !== lineId || joined[i] || end.onBoundary) return;
-        var inward = end.side ? out[out.length - 2] : out[1];
-        var beyond = projectPast$1(end.point, inward, width);
-        if (!beyond) return;
-        if (end.side) out.push(beyond);
-        else out.unshift(beyond);
-      });
-      return out;
-    });
-    return anchored.concat(connectors);
-  }
-
-  // Group line ends that meet in the interior of the gap, where three or more
-  // centerlines converge on the point equidistant from three boundary runs. Ends
-  // already on the boundary are not candidates, and neither is a pair of ends
-  // from the same line.
-  function clusterCutEnds(ends, maxDist) {
-    var used = new Uint8Array(ends.length);
-    var clusters = [];
-    ends.forEach(function(end, i) {
-      if (used[i] || end.onBoundary) return;
-      var cluster = [];
-      var stack = [i];
-      used[i] = 1;
-      while (stack.length) {
-        var id = stack.pop();
-        cluster.push(id);
-        ends.forEach(function(other, j) {
-          if (used[j] || other.onBoundary || other.lineId === ends[id].lineId) return;
-          if (geom.distance2D(ends[id].point[0], ends[id].point[1],
-            other.point[0], other.point[1]) <= maxDist) {
-            used[j] = 1;
-            stack.push(j);
-          }
-        });
-      }
-      var lineIds = {};
-      cluster.forEach(function(id) { lineIds[ends[id].lineId] = true; });
-      if (Object.keys(lineIds).length >= MIN_GAP_OWNERS) clusters.push(cluster);
-    });
-    return clusters;
-  }
-
-  // One run per owner, in ring order. The ring is cyclic, so a run split across
-  // the array ends is rejoined.
-  function getOwnerRuns(boundary) {
-    var runs = [];
-    boundary.forEach(function(o) {
-      var last = runs[runs.length - 1];
-      if (last && last.shapeId === o.shapeId) {
-        last.arcIds.push(o.arcId);
-      } else {
-        runs.push({shapeId: o.shapeId, arcIds: [o.arcId]});
-      }
-    });
-    if (runs.length > 2 && runs[0].shapeId === runs[runs.length - 1].shapeId) {
-      runs[0].arcIds = runs.pop().arcIds.concat(runs[0].arcIds);
-    }
-    return runs;
-  }
-
-  function getPathPoints(ids, arcs) {
-    var points = [];
-    var iter = arcs.getShapeIter(ids);
-    while (iter.hasNext()) {
-      points.push([iter.x, iter.y]);
-    }
-    return points;
-  }
-
-  function getRunPoints(arcIds, arcs) {
-    var points = [];
-    arcIds.forEach(function(arcId) {
+  // Returns
+  //   points: distinct vertices {x, y, u, v, owners}; x, y are source coordinates;
+  //     u, v are local coordinates with equal scale in both directions
+  //   ring: ids of the points in boundary order
+  //   segOwners: the feature bordering the segment that follows each ring point
+  function getGapBoundary(gap, arcs) {
+    var bounds = arcs.getSimpleShapeBounds(gap.tile[0]);
+    var x0 = bounds.xmin, y0 = bounds.ymin;
+    var kx = arcs.isPlanar() ? 1 :
+      Math.cos((bounds.ymin + bounds.ymax) / 2 * Math.PI / 180);
+    var points = [], ring = [], segOwners = [];
+    var ids = new Map();
+    var arcOwners = new Map();
+    gap.boundary.forEach(function(o) { arcOwners.set(o.arcId, o.shapeId); });
+    var owner = gap.boundary[gap.boundary.length - 1].shapeId;
+    gap.tile[0].forEach(function(arcId) {
+      // an arc that no feature borders goes with the one before it
+      if (arcOwners.has(arcId)) owner = arcOwners.get(arcId);
       var iter = arcs.getArcIter(arcId);
       while (iter.hasNext()) {
-        var last = points[points.length - 1];
-        // consecutive arcs share their joining vertex
-        if (!last || last[0] !== iter.x || last[1] !== iter.y) {
-          points.push([iter.x, iter.y]);
+        var key = iter.x + ',' + iter.y;
+        if (!ids.has(key)) {
+          ids.set(key, points.length);
+          points.push({
+            x: iter.x, y: iter.y,
+            u: (iter.x - x0) * kx, v: iter.y - y0,
+            owners: []
+          });
+        }
+        var id = ids.get(key);
+        if (ring.length > 0 && ring[ring.length - 1] === id) {
+          segOwners[ring.length - 1] = owner; // first vertex of the next arc
+        } else {
+          ring.push(id);
+          segOwners.push(owner);
         }
       }
     });
-    return points;
-  }
-
-  function buildCenterlineBetweenBanks(bankA, bankB, maxDist, ringIndex, anchors) {
-    var events = [];
-    // Each vertex contributes a midpoint, positioned along bank A so that
-    // contributions from both banks interleave in one order.
-    bankA.points.forEach(function(p, i) {
-      var mid = crossGapMidpoint(p, bankB, maxDist, ringIndex);
-      if (mid) events.push({pos: i, point: mid.point});
-    });
-    bankB.points.forEach(function(p, i) {
-      var mid = crossGapMidpoint(p, bankA, maxDist, ringIndex);
-      if (mid) events.push({pos: mid.pos, point: mid.point});
-    });
-    anchors.forEach(function(event) { events.push(event); });
-    events.sort(function(a, b) { return a.pos - b.pos; });
-    var points = [];
-    events.forEach(function(o) {
-      var last = points[points.length - 1];
-      if (!last || last[0] !== o.point[0] || last[1] !== o.point[1]) {
-        points.push(o.point);
-      }
-    });
-    return points;
-  }
-
-  // Where the centerline between two boundary runs meets the ends of the gap.
-  // Ordered outside bank A's own vertex positions, so they bracket the midpoints
-  // between the two banks.
-  //
-  // Midpoints alone do not reach the ends: approaching one, a vertex's nearest point
-  // on the facing bank swings round towards the end itself, and the midpoints stop
-  // describing the middle of the gap. Taking the ends from the boundary is both
-  // exact and what makes the cut divide the gap, since a cut has to reach the
-  // boundary to have any effect.
-  function collectEndAnchors(banks, i, j, maxDist) {
-    var points = banks[i].points;
-    var out = [];
-    // walking the boundary each way round from bank A: A's last vertex leads
-    // forwards, its first vertex backwards
-    [[j, points.length], [i, -1]].forEach(function(o) {
-      var between = runsBetween(banks, o[0] === j ? i : j, o[0]);
-      var point = null;
-      if (between.length === 0) {
-        // The two runs meet, pinching the gap shut, and their shared node is
-        // equidistant from both.
-        point = o[1] < 0 ? points[0] : points[points.length - 1];
-      } else if (between.length === 1 && pathLength(between[0].points) <= maxDist) {
-        // A single run short enough to be a cap rather than a third bank: the gap
-        // ends across it, midway along.
-        point = midpointOfPath(between[0].points);
-      }
-      if (point) out.push({pos: o[1], point: point});
-    });
-    return out;
-  }
-
-  // The runs lying between two others, walking the boundary forwards.
-  function runsBetween(banks, from, to) {
-    var out = [];
-    for (var k = (from + 1) % banks.length; k !== to; k = (k + 1) % banks.length) {
-      out.push(banks[k]);
+    if (ring.length > 1 && ring[0] === ring[ring.length - 1]) {
+      ring.pop();
+      segOwners.pop();
     }
-    return out;
+    ring.forEach(function(id, i) {
+      addOwner(points[id], segOwners[i]);
+      addOwner(points[id], segOwners[(i || ring.length) - 1]);
+    });
+    return {points: points, ring: ring, segOwners: segOwners, facing: new Set()};
   }
 
-  function pathLength(points) {
-    var len = 0;
-    for (var i = 1; i < points.length; i++) {
-      len += geom.distance2D(points[i - 1][0], points[i - 1][1],
-        points[i][0], points[i][1]);
-    }
-    return len;
+  function addOwner(point, owner) {
+    if (!point.owners.includes(owner)) point.owners.push(owner);
   }
 
-  function midpointOfPath(points) {
-    var half = pathLength(points) / 2;
-    var walked = 0;
-    for (var i = 1; i < points.length; i++) {
-      var seg = geom.distance2D(points[i - 1][0], points[i - 1][1],
-        points[i][0], points[i][1]);
-      if (walked + seg >= half) {
-        var t = seg > 0 ? (half - walked) / seg : 0;
-        return [
-          points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t,
-          points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t
-        ];
-      }
-      walked += seg;
-    }
-    return points[points.length - 1];
-  }
-
-  // The midpoint between a vertex of one boundary run and its footpoint on
-  // another, where the two runs face each other across the gap.
-  //
-  // Two runs can instead meet at a node and carry on along the same side of the
-  // gap. Those produce midpoints too, but ones lying on the boundary rather than
-  // between two banks, and a cut along them shaves a hairline strip off one feature
-  // to award it to another -- the very artifact partitioning exists to avoid. So a
-  // midpoint counts only if it lies inside the gap, clear of the boundary by an
-  // amount comparable to the separation it came from.
-  function crossGapMidpoint(point, otherBank, maxDist, ringIndex) {
-    if (!otherBank.index) return null;
-    var foot = otherBank.index.closestPoint(point[0], point[1], maxDist);
-    if (!foot || !(foot.distSq > 0)) return null;
-    var mid = [(point[0] + foot.x) / 2, (point[1] + foot.y) / 2];
-    // Half the separation is what a midpoint between facing banks has. A quarter
-    // allows for a gap that narrows, bringing a third stretch of its boundary
-    // closer to the midpoint than the banks it came from.
-    if (ringIndex.hasSegmentWithin(mid[0], mid[1], Math.sqrt(foot.distSq) / 4)) {
-      return null;
-    }
-    // Two runs can also face each other across a feature, in a gap that bends back
-    // on itself.
-    if (!ringIndex.containsPoint(mid[0], mid[1])) return null;
-    return {point: mid, pos: foot.pos};
-  }
-
-  // The vertex tests above run once per boundary vertex, and the boundary of a long
-  // gap in detailed data carries thousands of them, so each test has to examine a
-  // bounded number of segments rather than the whole path. @points is an open
-  // polyline, or a closed ring for containsPoint().
-  function SegmentIndex(points) {
-    var n = points.length - 1;
+  // Add the point directly across the gap from each vertex, so that the
+  // triangulation connects opposite points even where one side of the gap has far
+  // fewer vertices than the other. Connected pairs are recorded in @facing.
+  function addFacingPoints(boundary, maxDist) {
+    var points = boundary.points.concat();
+    var facing = new Set();
+    var ring = boundary.ring;
+    var n = ring.length;
     var index = new Flatbush(n);
-    var xmax = -Infinity;
+    var additions = [];
     for (var i = 0; i < n; i++) {
-      var ax = points[i][0], ay = points[i][1];
-      var bx = points[i + 1][0], by = points[i + 1][1];
-      index.add(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by));
-      if (ax > xmax) xmax = ax;
-      if (bx > xmax) xmax = bx;
+      var a = points[ring[i]], b = points[ring[(i + 1) % n]];
+      index.add(Math.min(a.u, b.u), Math.min(a.v, b.v),
+        Math.max(a.u, b.u), Math.max(a.v, b.v));
+      additions.push([]);
     }
     index.finish();
+    ring.forEach(function(id, i) {
+      var foot = findFacingPoint(points[id], boundary, index, maxDist);
+      if (!foot) return;
+      additions[foot.seg].push({t: foot.t, dist: foot.dist, from: id});
+      if (points[id].owners.length < 2) return;
+      // Where two features meet, a point on either side keeps the triangles around
+      // this one (and the area that a feature at the end of a gap receives) compact.
+      var prev = (i || n) - 1;
+      var t = foot.dist / distance$2(points[id], points[ring[(i + 1) % n]]);
+      var t2 = foot.dist / distance$2(points[id], points[ring[prev]]);
+      if (t < 1) additions[i].push({t: t, dist: foot.dist, from: -1});
+      if (t2 < 1) additions[prev].push({t: 1 - t2, dist: foot.dist, from: -1});
+    });
+    var ring2 = [], segOwners2 = [];
+    additions.forEach(function(arr, i) {
+      var owner = boundary.segOwners[i];
+      var endId = ring[(i + 1) % n];
+      var a = points[ring[i]], b = points[endId];
+      var len = distance$2(a, b);
+      var prevId = ring[i], prevT = 0;
+      ring2.push(prevId);
+      segOwners2.push(owner);
+      arr.sort(function(a, b) { return a.t - b.t; });
+      arr.forEach(function(o) {
+        // use an existing point if there's one close by
+        var tolerance = o.dist * FACING_TOLERANCE;
+        if ((o.t - prevT) * len > tolerance) {
+          if ((1 - o.t) * len <= tolerance) {
+            if (o.from > -1) facing.add(getPairKey(o.from, endId));
+            return;
+          }
+          prevId = points.length;
+          prevT = o.t;
+          points.push({
+            x: a.x + (b.x - a.x) * o.t, y: a.y + (b.y - a.y) * o.t,
+            u: a.u + (b.u - a.u) * o.t, v: a.v + (b.v - a.v) * o.t,
+            owners: [owner]
+          });
+          ring2.push(prevId);
+          segOwners2.push(owner);
+        }
+        if (o.from > -1) facing.add(getPairKey(o.from, prevId));
+      });
+    });
+    return {points: points, ring: ring2, segOwners: segOwners2, facing: facing};
+  }
 
-    // Nearest point on the path within @maxDist, with its position along the path
-    // (segment index plus the fraction into that segment) so that midpoints from
-    // either bank can be ordered on a common parameter. A segment within @maxDist
-    // of the point has its nearest point inside the query box, so its own bounding
-    // box meets that box: nothing near enough is missed.
-    this.closestPoint = function(x, y, maxDist) {
-      var ids = index.search(x - maxDist, y - maxDist, x + maxDist, y + maxDist);
-      var maxSq = maxDist * maxDist;
+  // Find the nearest point on the part of the boundary that belongs to other
+  // features. The search area starts small, so in a long gap each vertex is only
+  // compared with the segments around it.
+  function findFacingPoint(p, boundary, index, maxDist) {
+    var points = boundary.points, ring = boundary.ring;
+    for (var r = maxDist / 16; r <= maxDist; r *= 2) {
+      var ids = index.search(p.u - r, p.v - r, p.u + r, p.v + r);
       var best = null;
       for (var k = 0; k < ids.length; k++) {
         var i = ids[k];
-        var ax = points[i][0], ay = points[i][1];
-        var dx = points[i + 1][0] - ax, dy = points[i + 1][1] - ay;
-        var len2 = dx * dx + dy * dy;
-        var t = len2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / len2 : 0;
-        if (t < 0) t = 0;
-        if (t > 1) t = 1;
-        var fx = ax + t * dx, fy = ay + t * dy;
-        var distSq = (x - fx) * (x - fx) + (y - fy) * (y - fy);
-        if (distSq <= maxSq && (!best || distSq < best.distSq)) {
-          best = {x: fx, y: fy, distSq: distSq, pos: i + t};
+        if (p.owners.includes(boundary.segOwners[i])) continue;
+        var a = points[ring[i]], b = points[ring[(i + 1) % ring.length]];
+        var du = b.u - a.u, dv = b.v - a.v;
+        var t = ((p.u - a.u) * du + (p.v - a.v) * dv) / (du * du + dv * dv);
+        t = Math.max(0, Math.min(1, t));
+        var dist = Math.hypot(a.u + du * t - p.u, a.v + dv * t - p.v);
+        if (dist > 0 && dist <= r && (!best || dist < best.dist)) {
+          best = {seg: i, t: t, dist: dist};
         }
       }
-      return best;
-    };
+      if (best) return best;
+    }
+    return null;
+  }
 
-    this.hasSegmentWithin = function(x, y, dist) {
-      var ids = index.search(x - dist, y - dist, x + dist, y + dist);
-      var distSq = dist * dist;
-      for (var k = 0; k < ids.length; k++) {
-        var i = ids[k];
-        if (geom.pointSegDistSq2(x, y, points[i][0], points[i][1],
-            points[i + 1][0], points[i + 1][1]) < distSq) {
-          return true;
+  function getPairKey(a, b) {
+    return a < b ? a + ',' + b : b + ',' + a;
+  }
+
+  function distance$2(a, b) {
+    return Math.hypot(a.u - b.u, a.v - b.v);
+  }
+
+  function divideGap(boundary) {
+    var points = boundary.points;
+    var coords = new Float64Array(points.length * 2);
+    points.forEach(function(p, i) {
+      coords[i * 2] = p.u;
+      coords[i * 2 + 1] = p.v;
+    });
+    var mesh = triangulateRing(coords, boundary.ring);
+    if (!mesh) return null;
+    // The dividing lines as a graph. A node is a boundary point, the middle of a
+    // triangle edge ({a, b} are the ends of the edge) or a junction.
+    var graph = new Map();
+    // the features that the two halves of each triangle edge are assigned to
+    var halfOwners = new Int32Array(mesh.triangles.length * 2).fill(-1);
+    for (var t = 0; t < mesh.inside.length; t++) {
+      if (mesh.inside[t]) addTriangleCuts(graph, mesh, t, boundary, halfOwners);
+    }
+    addEdgeCuts(graph, mesh, boundary, halfOwners);
+    var lines = traceLines(graph).map(straightenLine);
+    return lines.length > 0 ? lines : null;
+  }
+
+  // Divide a triangle between the owners of its corners. A corner has more than one
+  // owner if it's a place where features meet.
+  function addTriangleCuts(graph, mesh, t, boundary, halfOwners) {
+    var points = boundary.points;
+    var ids = [0, 1, 2].map(function(i) { return mesh.triangles[t * 3 + i]; });
+    var corners = ids.map(function(id) { return points[id]; });
+    var common = getSharedOwner(corners);
+    if (common > -1) {
+      halfOwners.fill(common, t * 6, t * 6 + 6);
+      return;
+    }
+    // -1: the ends of the edge have different owners
+    var edgeOwners = corners.map(function(p, i) {
+      return getSharedOwner([p, corners[(i + 1) % 3]]);
+    });
+    var nodes = [];
+    corners.forEach(function(p, i) {
+      var prev = (i + 2) % 3;
+      var next = edgeOwners[i], last = edgeOwners[prev];
+      if (next === -1 && last === -1) {
+        next = last = getNearestOwner(p, corners, boundary);
+      } else if (next === -1) {
+        next = last;
+      } else if (last === -1) {
+        last = next;
+      }
+      halfOwners[(t * 3 + i) * 2] = next;
+      halfOwners[(t * 3 + prev) * 2 + 1] = last;
+      if (next !== last) nodes.push(addPointNode(graph, ids[i], boundary));
+      if (edgeOwners[i] === -1) nodes.push(addEdgeNode(graph, mesh, t * 3 + i, boundary));
+    });
+    if (nodes.length === 2) {
+      linkNodes(graph, nodes[0], nodes[1]);
+    } else {
+      var hub = 't' + t;
+      graph.set(hub, {point: getJunctionPoint(corners[0], corners[1], corners[2]), links: []});
+      nodes.forEach(function(key) { linkNodes(graph, hub, key); });
+    }
+  }
+
+  // Add cuts along the edges between triangles that are assigned to different
+  // features. This happens where an edge leads out of a place where features meet.
+  function addEdgeCuts(graph, mesh, boundary, halfOwners) {
+    for (var e = 0; e < mesh.triangles.length; e++) {
+      var twin = mesh.halfedges[e];
+      if (twin < e || halfOwners[e * 2] === -1 || halfOwners[twin * 2] === -1) continue;
+      var a = mesh.triangles[e], b = mesh.triangles[nextEdge(e)];
+      var cutA = halfOwners[e * 2] !== halfOwners[twin * 2 + 1];
+      var cutB = halfOwners[e * 2 + 1] !== halfOwners[twin * 2];
+      if (!cutA && !cutB) continue;
+      var nodeA = cutA && addPointNode(graph, a, boundary);
+      var nodeB = cutB && addPointNode(graph, b, boundary);
+      if (getSharedOwner([boundary.points[a], boundary.points[b]]) > -1) {
+        linkNodes(graph, nodeA, nodeB);
+      } else {
+        var mid = addEdgeNode(graph, mesh, e, boundary);
+        if (cutA) linkNodes(graph, nodeA, mid);
+        if (cutB) linkNodes(graph, nodeB, mid);
+      }
+    }
+  }
+
+  function getSharedOwner(points) {
+    var owners = points[0].owners;
+    for (var i = 0; i < owners.length; i++) {
+      if (points.every(function(p) { return p.owners.includes(owners[i]); })) {
+        return owners[i];
+      }
+    }
+    return -1;
+  }
+
+  // Which of the features that meet at a corner of a triangle is on the same side
+  // as the triangle?
+  function getNearestOwner(p, corners, boundary) {
+    if (p.owners.length === 1) return p.owners[0];
+    var center = {
+      u: (corners[0].u + corners[1].u + corners[2].u) / 3,
+      v: (corners[0].v + corners[1].v + corners[2].v) / 3
+    };
+    var ring = boundary.ring;
+    var best = -1, minDist = Infinity;
+    ring.forEach(function(id, i) {
+      if (boundary.points[id] !== p) return;
+      var prev = (i || ring.length) - 1;
+      [[ring[(i + 1) % ring.length], i], [ring[prev], prev]].forEach(function(o) {
+        var dist = distance$2(boundary.points[o[0]], center);
+        if (dist < minDist) {
+          minDist = dist;
+          best = boundary.segOwners[o[1]];
+        }
+      });
+    });
+    return best;
+  }
+
+  function addPointNode(graph, id, boundary) {
+    if (!graph.has(id)) graph.set(id, {point: boundary.points[id], links: []});
+    return id;
+  }
+
+  function addEdgeNode(graph, mesh, e, boundary) {
+    var key = 'e' + Math.max(e, mesh.halfedges[e]);
+    if (!graph.has(key)) {
+      var idA = mesh.triangles[e], idB = mesh.triangles[nextEdge(e)];
+      var a = boundary.points[idA], b = boundary.points[idB];
+      graph.set(key, {
+        point: {
+          x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
+          a: a, b: b,
+          facing: boundary.facing.has(getPairKey(idA, idB))
+        },
+        links: []
+      });
+    }
+    return key;
+  }
+
+  function linkNodes(graph, a, b) {
+    graph.get(a).links.push(b);
+    graph.get(b).links.push(a);
+  }
+
+  // The point equidistant from the corners of a triangle, or the centroid if that
+  // point is outside the triangle or close to its edge.
+  function getJunctionPoint(a, b, c) {
+    var a2 = Math.pow(distance$2(b, c), 2);
+    var b2 = Math.pow(distance$2(c, a), 2);
+    var c2 = Math.pow(distance$2(a, b), 2);
+    var wa = a2 * (b2 + c2 - a2);
+    var wb = b2 * (c2 + a2 - b2);
+    var wc = c2 * (a2 + b2 - c2);
+    var sum = wa + wb + wc;
+    if (!(Math.min(wa, wb, wc) > sum * 0.1)) {
+      wa = wb = wc = 1;
+      sum = 3;
+    }
+    return {
+      x: (a.x * wa + b.x * wb + c.x * wc) / sum,
+      y: (a.y * wa + b.y * wb + c.y * wc) / sum
+    };
+  }
+
+  // Convert the graph to lines that run between junctions and boundary points
+  function traceLines(graph) {
+    var lines = [];
+    var used = new Set(); // each line can be followed from both ends
+    graph.forEach(function(node, key) {
+      if (isPartWay(node)) return;
+      node.links.forEach(function(next) {
+        if (used.has(key + '>' + next)) return;
+        var line = [node.point];
+        var prev = key;
+        var o = graph.get(next);
+        while (isPartWay(o)) {
+          line.push(o.point);
+          var following = o.links[0] === prev ? o.links[1] : o.links[0];
+          prev = next;
+          next = following;
+          o = graph.get(next);
+        }
+        line.push(o.point);
+        used.add(next + '>' + prev);
+        lines.push(line);
+      });
+    });
+    return lines;
+  }
+
+  function isPartWay(node) {
+    return !!node.point.a && node.links.length === 2;
+  }
+
+  // Remove kinks from a dividing line, by replacing parts of it with straight lines
+  // that cross the same triangle edges close to the middle. More leeway is given
+  // for edges that slant across the gap, because the middle of such an edge can be
+  // nearer to one side of the gap than the other.
+  function straightenLine(line) {
+    var out = [line[0]];
+    var stack = [[0, line.length - 1]];
+    while (stack.length > 0) {
+      var o = stack.pop();
+      // Dividing a long line first keeps the running time proportional to length
+      var worst = 1, worstId = o[1] - o[0] > MAX_STRAIGHTENED_POINTS ?
+        findMiddlePoint(line, o[0], o[1]) : -1;
+      for (var i = o[0] + 1; i < o[1] && o[1] - o[0] <= MAX_STRAIGHTENED_POINTS; i++) {
+        var offset = getCrossingOffset(line[o[0]], line[o[1]], line[i]) /
+          (line[i].facing ? MAX_FACING_OFFSET : MAX_SLANTING_OFFSET);
+        if (offset > worst) {
+          worst = offset;
+          worstId = i;
         }
       }
-      return false;
-    };
-
-    // Crossings of the ray running right from the point: odd means inside. A point
-    // on the ring counts as inside, as the linear test this replaces had it.
-    this.containsPoint = function(x, y) {
-      var ids = index.search(x, y, xmax, y);
-      var inside = false;
-      for (var k = 0; k < ids.length; k++) {
-        var i = ids[k];
-        var ay = points[i][1], by = points[i + 1][1];
-        if (ay > y === by > y) continue;
-        var ax = points[i][0], bx = points[i + 1][0];
-        if (ax + (y - ay) / (by - ay) * (bx - ax) > x) inside = !inside;
+      if (worstId > -1) {
+        stack.push([worstId, o[1]], [o[0], worstId]);
+      } else {
+        out.push(line[o[1]]);
       }
-      return inside;
-    };
+    }
+    return out.map(function(p) { return [p.x, p.y]; });
+  }
+
+  // Returns the most central point of a section of a line that is directly between
+  // two facing points, or just the most central point if there isn't one.
+  function findMiddlePoint(line, start, end) {
+    var mid = Math.floor((start + end) / 2);
+    for (var i = 0; mid - i > start && mid + i < end; i++) {
+      if (line[mid - i].facing) return mid - i;
+      if (line[mid + i].facing) return mid + i;
+    }
+    return mid;
+  }
+
+  // How far from the middle of a triangle edge does the line pq cross it?
+  // 0 is the middle, 0.5 is either end.
+  function getCrossingOffset(p, q, edge) {
+    var a = edge.a, b = edge.b;
+    var da = geom.orient2D(p.x, p.y, q.x, q.y, a.x, a.y);
+    var db = geom.orient2D(p.x, p.y, q.x, q.y, b.x, b.y);
+    return da * db < 0 ? Math.abs(da / (da - db) - 0.5) : Infinity;
   }
 
   // The narrowest gap worth dividing, in coordinate units: the automatic
@@ -29424,17 +30467,6 @@
     // are built in the source coordinate space. Converting it back with the same
     // test it was measured under keeps the two in step.
     return arcs.isPlanar() ? width : metersToDegrees(width);
-  }
-
-  function projectPast$1(from, toward, distance) {
-    var dx = from[0] - toward[0];
-    var dy = from[1] - toward[1];
-    var len = Math.sqrt(dx * dx + dy * dy);
-    if (!(len > 0)) return null;
-    return [
-      from[0] + dx / len * distance,
-      from[1] + dy / len * distance
-    ];
   }
 
   // Tiny predicates for inspecting SVG-bound feature records. Extracted so
@@ -34433,7 +35465,7 @@
     var fills = getPieFills(d);
     var radii = getPieRadii(d, scale);
     var rotation = +d.rotation || 0;
-    var total = sum$1(values);
+    var total = sum(values);
     var wedges = [];
     var start = rotation;
     var fill, end;
@@ -34550,7 +35582,7 @@
     };
   }
 
-  function sum$1(arr) {
+  function sum(arr) {
     var total = 0;
     for (var i=0; i<arr.length; i++) {
       total += arr[i];
@@ -34727,21 +35759,30 @@
 
   // The radius an icon is drawn at. Circles, rings and stars are adjusted so
   // that the three read as the same size at the same icon-size.
+  // The adjustment is less for the smallest icons, which sizing by data makes, so
+  // that none of them disappears.
   function getIconRadius(d, type) {
     var size;
+    if (iconHasNoSize(d)) return 0;
     if (d['icon-size'] > 0 === false) {
       return d.r > 0 ? d.r : 5;
     }
-    size = d['icon-size'];
+    size = Number(d['icon-size']);
     if (type == 'circle') {
-      size -= 1;
+      size = Math.max(size - 1, size / 2);
     } else if (type == 'ring') {
       // the stroke's outer half is inside icon-size
-      size -= getIconPaint(d, 'ring').strokeWidth;
+      size = Math.max(size - getIconPaint(d, 'ring').strokeWidth, size / 2);
     } else if (type == 'star') {
-      size += 1;
+      size = Math.min(size + 1, size * 1.5);
     }
     return size / 2;
+  }
+
+  // An icon-size of 0 draws nothing, as r=0 does: it is the size of an icon for
+  // a value of 0. An icon without a size has the default one.
+  function iconHasNoSize(d) {
+    return !!d && (d['icon-size'] === 0 || d['icon-size'] === '0');
   }
 
   // The icon's shape in the legacy svg-symbol format, or null for an icon that
@@ -34948,6 +35989,7 @@
   // The icon's full size: a diameter, or an arrow's length. Falls back like
   // getIconRadius().
   function getIconSize(d) {
+    if (iconHasNoSize(d)) return 0;
     return d['icon-size'] > 0 ? Number(d['icon-size']) : d.r > 0 ? d.r * 2 : 10;
   }
 
@@ -35068,7 +36110,9 @@
   // command warns about unsupported names when they are assigned instead.
   function renderIcon(d) {
     var type = d.icon || 'circle';
-    var sym = getIconSymbol$1(d);
+    var sym;
+    if (iconHasNoSize(d)) return empty();
+    sym = getIconSymbol$1(d);
     if (sym) return renderComplexSymbol(sym);
     var r = getIconRadius(d, type);
     if (r > 0 === false) return empty();
@@ -35118,7 +36162,7 @@
       return empty();
     }
     var o = renderer(sym, x || 0, y || 0);
-    if (sym.opacity) {
+    if (sym.opacity || sym.opacity === 0) {
       if (!o.properties) o.properties = {}; // a group of several parts has none
       o.properties.opacity = sym.opacity;
     }
@@ -38045,7 +39089,7 @@
     var total = 0, lengths = [0], maxR, box, i;
     if (pts.length < 2) return pieces;
     for (i = 1; i < pts.length; i++) {
-      total += dist$1(pts[i - 1], pts[i]);
+      total += dist(pts[i - 1], pts[i]);
       lengths.push(total);
     }
     maxR = Math.max(startWidth, endWidth) / 2;
@@ -38176,7 +39220,7 @@
     var total = 0, lengths = [0], radii, i, n;
     if (pts.length < 2) return pieces;
     for (i = 1; i < pts.length; i++) {
-      total += dist$1(pts[i - 1], pts[i]);
+      total += dist(pts[i - 1], pts[i]);
       lengths.push(total);
     }
     radii = lengths.map(function(len) {
@@ -38359,7 +39403,7 @@
 
   // Unit vector at right angles to the segment from @a to @b
   function getNormal(a, b) {
-    var d = dist$1(a, b);
+    var d = dist(a, b);
     return [-(b[1] - a[1]) / d, (b[0] - a[0]) / d];
   }
 
@@ -38372,7 +39416,7 @@
     return pts;
   }
 
-  function dist$1(a, b) {
+  function dist(a, b) {
     var dx = b[0] - a[0], dy = b[1] - a[1];
     return Math.sqrt(dx * dx + dy * dy);
   }
@@ -43444,8 +44488,8 @@ ${css.join('\n')}
   	mapsAsObjects: true
   };
   class C1Type {}
-  const C1$1 = new C1Type();
-  C1$1.name = 'MessagePack 0xC1';
+  const C1 = new C1Type();
+  C1.name = 'MessagePack 0xC1';
   var sequentialMode = false;
   var inlineObjectReadThreshold = 2;
   var readStruct;
@@ -43715,7 +44759,7 @@ ${css.join('\n')}
   					else
   						return bundledStrings$1[0].slice(bundledStrings$1.position0, bundledStrings$1.position0 -= value)
   				}
-  				return C1$1; // "never-used", return special object to denote that
+  				return C1; // "never-used", return special object to denote that
   			case 0xc2: return false
   			case 0xc3: return true
   			case 0xc4:
@@ -54682,6 +55726,11 @@ ${css.join('\n')}
           icon: {},
           'icon-size': {},
           'icon-color': {},
+          'icon-fill': {},
+          'icon-stroke': {},
+          'icon-stroke-width': {},
+          'icon-rotation': {},
+          'icon-sides': {},
           'icon-opacity': {}
         },
         noReplaceOpt2 = { // for -calc and -info
@@ -73565,8 +74614,9 @@ ${css.join('\n')}
 
   function getIconBox$1(d) {
     var type = d.icon || 'circle';
-    var sym = getIconSymbol$1(d);
-    var r, sw;
+    var sym, r, sw;
+    if (iconHasNoSize(d)) return null;
+    sym = getIconSymbol$1(d);
     if (sym) return getSymbolPartBox(sym, 0, 0);
     r = getIconRadius(d, type);
     if (!(r > 0)) return null;
@@ -75507,752 +76557,6 @@ ${css.join('\n')}
       stop$1('Missing required coordinates parameter');
     }
     return id;
-  }
-
-  const epsilon = 1.1102230246251565e-16;
-  const splitter = 134217729;
-  const resulterrbound = (3 + 8 * epsilon) * epsilon;
-
-  // fast_expansion_sum_zeroelim routine from oritinal code
-  function sum(elen, e, flen, f, h) {
-      let Q, Qnew, hh, bvirt;
-      let enow = e[0];
-      let fnow = f[0];
-      let eindex = 0;
-      let findex = 0;
-      if ((fnow > enow) === (fnow > -enow)) {
-          Q = enow;
-          enow = e[++eindex];
-      } else {
-          Q = fnow;
-          fnow = f[++findex];
-      }
-      let hindex = 0;
-      if (eindex < elen && findex < flen) {
-          if ((fnow > enow) === (fnow > -enow)) {
-              Qnew = enow + Q;
-              hh = Q - (Qnew - enow);
-              enow = e[++eindex];
-          } else {
-              Qnew = fnow + Q;
-              hh = Q - (Qnew - fnow);
-              fnow = f[++findex];
-          }
-          Q = Qnew;
-          if (hh !== 0) {
-              h[hindex++] = hh;
-          }
-          while (eindex < elen && findex < flen) {
-              if ((fnow > enow) === (fnow > -enow)) {
-                  Qnew = Q + enow;
-                  bvirt = Qnew - Q;
-                  hh = Q - (Qnew - bvirt) + (enow - bvirt);
-                  enow = e[++eindex];
-              } else {
-                  Qnew = Q + fnow;
-                  bvirt = Qnew - Q;
-                  hh = Q - (Qnew - bvirt) + (fnow - bvirt);
-                  fnow = f[++findex];
-              }
-              Q = Qnew;
-              if (hh !== 0) {
-                  h[hindex++] = hh;
-              }
-          }
-      }
-      while (eindex < elen) {
-          Qnew = Q + enow;
-          bvirt = Qnew - Q;
-          hh = Q - (Qnew - bvirt) + (enow - bvirt);
-          enow = e[++eindex];
-          Q = Qnew;
-          if (hh !== 0) {
-              h[hindex++] = hh;
-          }
-      }
-      while (findex < flen) {
-          Qnew = Q + fnow;
-          bvirt = Qnew - Q;
-          hh = Q - (Qnew - bvirt) + (fnow - bvirt);
-          fnow = f[++findex];
-          Q = Qnew;
-          if (hh !== 0) {
-              h[hindex++] = hh;
-          }
-      }
-      if (Q !== 0 || hindex === 0) {
-          h[hindex++] = Q;
-      }
-      return hindex;
-  }
-
-  function estimate(elen, e) {
-      let Q = e[0];
-      for (let i = 1; i < elen; i++) Q += e[i];
-      return Q;
-  }
-
-  function vec(n) {
-      return new Float64Array(n);
-  }
-
-  const ccwerrboundA = (3 + 16 * epsilon) * epsilon;
-  const ccwerrboundB = (2 + 12 * epsilon) * epsilon;
-  const ccwerrboundC = (9 + 64 * epsilon) * epsilon * epsilon;
-
-  const B$1 = vec(4);
-  const C1 = vec(8);
-  const C2 = vec(12);
-  const D = vec(16);
-  const u = vec(4);
-
-  function orient2dadapt(ax, ay, bx, by, cx, cy, detsum) {
-      let acxtail, acytail, bcxtail, bcytail;
-      let bvirt, c, ahi, alo, bhi, blo, _i, _j, _0, s1, s0, t1, t0, u3;
-
-      const acx = ax - cx;
-      const bcx = bx - cx;
-      const acy = ay - cy;
-      const bcy = by - cy;
-
-      s1 = acx * bcy;
-      c = splitter * acx;
-      ahi = c - (c - acx);
-      alo = acx - ahi;
-      c = splitter * bcy;
-      bhi = c - (c - bcy);
-      blo = bcy - bhi;
-      s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
-      t1 = acy * bcx;
-      c = splitter * acy;
-      ahi = c - (c - acy);
-      alo = acy - ahi;
-      c = splitter * bcx;
-      bhi = c - (c - bcx);
-      blo = bcx - bhi;
-      t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
-      _i = s0 - t0;
-      bvirt = s0 - _i;
-      B$1[0] = s0 - (_i + bvirt) + (bvirt - t0);
-      _j = s1 + _i;
-      bvirt = _j - s1;
-      _0 = s1 - (_j - bvirt) + (_i - bvirt);
-      _i = _0 - t1;
-      bvirt = _0 - _i;
-      B$1[1] = _0 - (_i + bvirt) + (bvirt - t1);
-      u3 = _j + _i;
-      bvirt = u3 - _j;
-      B$1[2] = _j - (u3 - bvirt) + (_i - bvirt);
-      B$1[3] = u3;
-
-      let det = estimate(4, B$1);
-      let errbound = ccwerrboundB * detsum;
-      if (det >= errbound || -det >= errbound) {
-          return det;
-      }
-
-      bvirt = ax - acx;
-      acxtail = ax - (acx + bvirt) + (bvirt - cx);
-      bvirt = bx - bcx;
-      bcxtail = bx - (bcx + bvirt) + (bvirt - cx);
-      bvirt = ay - acy;
-      acytail = ay - (acy + bvirt) + (bvirt - cy);
-      bvirt = by - bcy;
-      bcytail = by - (bcy + bvirt) + (bvirt - cy);
-
-      if (acxtail === 0 && acytail === 0 && bcxtail === 0 && bcytail === 0) {
-          return det;
-      }
-
-      errbound = ccwerrboundC * detsum + resulterrbound * Math.abs(det);
-      det += (acx * bcytail + bcy * acxtail) - (acy * bcxtail + bcx * acytail);
-      if (det >= errbound || -det >= errbound) return det;
-
-      s1 = acxtail * bcy;
-      c = splitter * acxtail;
-      ahi = c - (c - acxtail);
-      alo = acxtail - ahi;
-      c = splitter * bcy;
-      bhi = c - (c - bcy);
-      blo = bcy - bhi;
-      s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
-      t1 = acytail * bcx;
-      c = splitter * acytail;
-      ahi = c - (c - acytail);
-      alo = acytail - ahi;
-      c = splitter * bcx;
-      bhi = c - (c - bcx);
-      blo = bcx - bhi;
-      t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
-      _i = s0 - t0;
-      bvirt = s0 - _i;
-      u[0] = s0 - (_i + bvirt) + (bvirt - t0);
-      _j = s1 + _i;
-      bvirt = _j - s1;
-      _0 = s1 - (_j - bvirt) + (_i - bvirt);
-      _i = _0 - t1;
-      bvirt = _0 - _i;
-      u[1] = _0 - (_i + bvirt) + (bvirt - t1);
-      u3 = _j + _i;
-      bvirt = u3 - _j;
-      u[2] = _j - (u3 - bvirt) + (_i - bvirt);
-      u[3] = u3;
-      const C1len = sum(4, B$1, 4, u, C1);
-
-      s1 = acx * bcytail;
-      c = splitter * acx;
-      ahi = c - (c - acx);
-      alo = acx - ahi;
-      c = splitter * bcytail;
-      bhi = c - (c - bcytail);
-      blo = bcytail - bhi;
-      s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
-      t1 = acy * bcxtail;
-      c = splitter * acy;
-      ahi = c - (c - acy);
-      alo = acy - ahi;
-      c = splitter * bcxtail;
-      bhi = c - (c - bcxtail);
-      blo = bcxtail - bhi;
-      t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
-      _i = s0 - t0;
-      bvirt = s0 - _i;
-      u[0] = s0 - (_i + bvirt) + (bvirt - t0);
-      _j = s1 + _i;
-      bvirt = _j - s1;
-      _0 = s1 - (_j - bvirt) + (_i - bvirt);
-      _i = _0 - t1;
-      bvirt = _0 - _i;
-      u[1] = _0 - (_i + bvirt) + (bvirt - t1);
-      u3 = _j + _i;
-      bvirt = u3 - _j;
-      u[2] = _j - (u3 - bvirt) + (_i - bvirt);
-      u[3] = u3;
-      const C2len = sum(C1len, C1, 4, u, C2);
-
-      s1 = acxtail * bcytail;
-      c = splitter * acxtail;
-      ahi = c - (c - acxtail);
-      alo = acxtail - ahi;
-      c = splitter * bcytail;
-      bhi = c - (c - bcytail);
-      blo = bcytail - bhi;
-      s0 = alo * blo - (s1 - ahi * bhi - alo * bhi - ahi * blo);
-      t1 = acytail * bcxtail;
-      c = splitter * acytail;
-      ahi = c - (c - acytail);
-      alo = acytail - ahi;
-      c = splitter * bcxtail;
-      bhi = c - (c - bcxtail);
-      blo = bcxtail - bhi;
-      t0 = alo * blo - (t1 - ahi * bhi - alo * bhi - ahi * blo);
-      _i = s0 - t0;
-      bvirt = s0 - _i;
-      u[0] = s0 - (_i + bvirt) + (bvirt - t0);
-      _j = s1 + _i;
-      bvirt = _j - s1;
-      _0 = s1 - (_j - bvirt) + (_i - bvirt);
-      _i = _0 - t1;
-      bvirt = _0 - _i;
-      u[1] = _0 - (_i + bvirt) + (bvirt - t1);
-      u3 = _j + _i;
-      bvirt = u3 - _j;
-      u[2] = _j - (u3 - bvirt) + (_i - bvirt);
-      u[3] = u3;
-      const Dlen = sum(C2len, C2, 4, u, D);
-
-      return D[Dlen - 1];
-  }
-
-  function orient2d(ax, ay, bx, by, cx, cy) {
-      const detleft = (ay - cy) * (bx - cx);
-      const detright = (ax - cx) * (by - cy);
-      const det = detleft - detright;
-
-      const detsum = Math.abs(detleft + detright);
-      if (Math.abs(det) >= ccwerrboundA * detsum) return det;
-
-      return -orient2dadapt(ax, ay, bx, by, cx, cy, detsum);
-  }
-
-  const EPSILON = Math.pow(2, -52);
-  const EDGE_STACK = new Uint32Array(512);
-
-  class Delaunator {
-
-      static from(points, getX = defaultGetX, getY = defaultGetY) {
-          const n = points.length;
-          const coords = new Float64Array(n * 2);
-
-          for (let i = 0; i < n; i++) {
-              const p = points[i];
-              coords[2 * i] = getX(p);
-              coords[2 * i + 1] = getY(p);
-          }
-
-          return new Delaunator(coords);
-      }
-
-      constructor(coords) {
-          const n = coords.length >> 1;
-          if (n > 0 && typeof coords[0] !== 'number') throw new Error('Expected coords to contain numbers.');
-
-          this.coords = coords;
-
-          // arrays that will store the triangulation graph
-          const maxTriangles = Math.max(2 * n - 5, 0);
-          this._triangles = new Uint32Array(maxTriangles * 3);
-          this._halfedges = new Int32Array(maxTriangles * 3);
-
-          // temporary arrays for tracking the edges of the advancing convex hull
-          this._hashSize = Math.ceil(Math.sqrt(n));
-          this._hullPrev = new Uint32Array(n); // edge to prev edge
-          this._hullNext = new Uint32Array(n); // edge to next edge
-          this._hullTri = new Uint32Array(n); // edge to adjacent triangle
-          this._hullHash = new Int32Array(this._hashSize).fill(-1); // angular edge hash
-
-          // temporary arrays for sorting points
-          this._ids = new Uint32Array(n);
-          this._dists = new Float64Array(n);
-
-          this.update();
-      }
-
-      update() {
-          const {coords, _hullPrev: hullPrev, _hullNext: hullNext, _hullTri: hullTri, _hullHash: hullHash} =  this;
-          const n = coords.length >> 1;
-
-          // populate an array of point indices; calculate input data bbox
-          let minX = Infinity;
-          let minY = Infinity;
-          let maxX = -Infinity;
-          let maxY = -Infinity;
-
-          for (let i = 0; i < n; i++) {
-              const x = coords[2 * i];
-              const y = coords[2 * i + 1];
-              if (x < minX) minX = x;
-              if (y < minY) minY = y;
-              if (x > maxX) maxX = x;
-              if (y > maxY) maxY = y;
-              this._ids[i] = i;
-          }
-          const cx = (minX + maxX) / 2;
-          const cy = (minY + maxY) / 2;
-
-          let minDist = Infinity;
-          let i0, i1, i2;
-
-          // pick a seed point close to the center
-          for (let i = 0; i < n; i++) {
-              const d = dist(cx, cy, coords[2 * i], coords[2 * i + 1]);
-              if (d < minDist) {
-                  i0 = i;
-                  minDist = d;
-              }
-          }
-          const i0x = coords[2 * i0];
-          const i0y = coords[2 * i0 + 1];
-
-          minDist = Infinity;
-
-          // find the point closest to the seed
-          for (let i = 0; i < n; i++) {
-              if (i === i0) continue;
-              const d = dist(i0x, i0y, coords[2 * i], coords[2 * i + 1]);
-              if (d < minDist && d > 0) {
-                  i1 = i;
-                  minDist = d;
-              }
-          }
-          let i1x = coords[2 * i1];
-          let i1y = coords[2 * i1 + 1];
-
-          let minRadius = Infinity;
-
-          // find the third point which forms the smallest circumcircle with the first two
-          for (let i = 0; i < n; i++) {
-              if (i === i0 || i === i1) continue;
-              const r = circumradius(i0x, i0y, i1x, i1y, coords[2 * i], coords[2 * i + 1]);
-              if (r < minRadius) {
-                  i2 = i;
-                  minRadius = r;
-              }
-          }
-          let i2x = coords[2 * i2];
-          let i2y = coords[2 * i2 + 1];
-
-          if (minRadius === Infinity) {
-              // order collinear points by dx (or dy if all x are identical)
-              // and return the list as a hull
-              for (let i = 0; i < n; i++) {
-                  this._dists[i] = (coords[2 * i] - coords[0]) || (coords[2 * i + 1] - coords[1]);
-              }
-              quicksort(this._ids, this._dists, 0, n - 1);
-              const hull = new Uint32Array(n);
-              let j = 0;
-              for (let i = 0, d0 = -Infinity; i < n; i++) {
-                  const id = this._ids[i];
-                  if (this._dists[id] > d0) {
-                      hull[j++] = id;
-                      d0 = this._dists[id];
-                  }
-              }
-              this.hull = hull.subarray(0, j);
-              this.triangles = new Uint32Array(0);
-              this.halfedges = new Uint32Array(0);
-              return;
-          }
-
-          // swap the order of the seed points for counter-clockwise orientation
-          if (orient2d(i0x, i0y, i1x, i1y, i2x, i2y) < 0) {
-              const i = i1;
-              const x = i1x;
-              const y = i1y;
-              i1 = i2;
-              i1x = i2x;
-              i1y = i2y;
-              i2 = i;
-              i2x = x;
-              i2y = y;
-          }
-
-          const center = circumcenter$1(i0x, i0y, i1x, i1y, i2x, i2y);
-          this._cx = center.x;
-          this._cy = center.y;
-
-          for (let i = 0; i < n; i++) {
-              this._dists[i] = dist(coords[2 * i], coords[2 * i + 1], center.x, center.y);
-          }
-
-          // sort the points by distance from the seed triangle circumcenter
-          quicksort(this._ids, this._dists, 0, n - 1);
-
-          // set up the seed triangle as the starting hull
-          this._hullStart = i0;
-          let hullSize = 3;
-
-          hullNext[i0] = hullPrev[i2] = i1;
-          hullNext[i1] = hullPrev[i0] = i2;
-          hullNext[i2] = hullPrev[i1] = i0;
-
-          hullTri[i0] = 0;
-          hullTri[i1] = 1;
-          hullTri[i2] = 2;
-
-          hullHash.fill(-1);
-          hullHash[this._hashKey(i0x, i0y)] = i0;
-          hullHash[this._hashKey(i1x, i1y)] = i1;
-          hullHash[this._hashKey(i2x, i2y)] = i2;
-
-          this.trianglesLen = 0;
-          this._addTriangle(i0, i1, i2, -1, -1, -1);
-
-          for (let k = 0, xp, yp; k < this._ids.length; k++) {
-              const i = this._ids[k];
-              const x = coords[2 * i];
-              const y = coords[2 * i + 1];
-
-              // skip near-duplicate points
-              if (k > 0 && Math.abs(x - xp) <= EPSILON && Math.abs(y - yp) <= EPSILON) continue;
-              xp = x;
-              yp = y;
-
-              // skip seed triangle points
-              if (i === i0 || i === i1 || i === i2) continue;
-
-              // find a visible edge on the convex hull using edge hash
-              let start = 0;
-              for (let j = 0, key = this._hashKey(x, y); j < this._hashSize; j++) {
-                  start = hullHash[(key + j) % this._hashSize];
-                  if (start !== -1 && start !== hullNext[start]) break;
-              }
-
-              start = hullPrev[start];
-              let e = start, q;
-              while (q = hullNext[e], orient2d(x, y, coords[2 * e], coords[2 * e + 1], coords[2 * q], coords[2 * q + 1]) >= 0) {
-                  e = q;
-                  if (e === start) {
-                      e = -1;
-                      break;
-                  }
-              }
-              if (e === -1) continue; // likely a near-duplicate point; skip it
-
-              // add the first triangle from the point
-              let t = this._addTriangle(e, i, hullNext[e], -1, -1, hullTri[e]);
-
-              // recursively flip triangles from the point until they satisfy the Delaunay condition
-              hullTri[i] = this._legalize(t + 2);
-              hullTri[e] = t; // keep track of boundary triangles on the hull
-              hullSize++;
-
-              // walk forward through the hull, adding more triangles and flipping recursively
-              let n = hullNext[e];
-              while (q = hullNext[n], orient2d(x, y, coords[2 * n], coords[2 * n + 1], coords[2 * q], coords[2 * q + 1]) < 0) {
-                  t = this._addTriangle(n, i, q, hullTri[i], -1, hullTri[n]);
-                  hullTri[i] = this._legalize(t + 2);
-                  hullNext[n] = n; // mark as removed
-                  hullSize--;
-                  n = q;
-              }
-
-              // walk backward from the other side, adding more triangles and flipping
-              if (e === start) {
-                  while (q = hullPrev[e], orient2d(x, y, coords[2 * q], coords[2 * q + 1], coords[2 * e], coords[2 * e + 1]) < 0) {
-                      t = this._addTriangle(q, i, e, -1, hullTri[e], hullTri[q]);
-                      this._legalize(t + 2);
-                      hullTri[q] = t;
-                      hullNext[e] = e; // mark as removed
-                      hullSize--;
-                      e = q;
-                  }
-              }
-
-              // update the hull indices
-              this._hullStart = hullPrev[i] = e;
-              hullNext[e] = hullPrev[n] = i;
-              hullNext[i] = n;
-
-              // save the two new edges in the hash table
-              hullHash[this._hashKey(x, y)] = i;
-              hullHash[this._hashKey(coords[2 * e], coords[2 * e + 1])] = e;
-          }
-
-          this.hull = new Uint32Array(hullSize);
-          for (let i = 0, e = this._hullStart; i < hullSize; i++) {
-              this.hull[i] = e;
-              e = hullNext[e];
-          }
-
-          // trim typed triangle mesh arrays
-          this.triangles = this._triangles.subarray(0, this.trianglesLen);
-          this.halfedges = this._halfedges.subarray(0, this.trianglesLen);
-      }
-
-      _hashKey(x, y) {
-          return Math.floor(pseudoAngle(x - this._cx, y - this._cy) * this._hashSize) % this._hashSize;
-      }
-
-      _legalize(a) {
-          const {_triangles: triangles, _halfedges: halfedges, coords} = this;
-
-          let i = 0;
-          let ar = 0;
-
-          // recursion eliminated with a fixed-size stack
-          while (true) {
-              const b = halfedges[a];
-
-              /* if the pair of triangles doesn't satisfy the Delaunay condition
-               * (p1 is inside the circumcircle of [p0, pl, pr]), flip them,
-               * then do the same check/flip recursively for the new pair of triangles
-               *
-               *           pl                    pl
-               *          /||\                  /  \
-               *       al/ || \bl            al/    \a
-               *        /  ||  \              /      \
-               *       /  a||b  \    flip    /___ar___\
-               *     p0\   ||   /p1   =>   p0\---bl---/p1
-               *        \  ||  /              \      /
-               *       ar\ || /br             b\    /br
-               *          \||/                  \  /
-               *           pr                    pr
-               */
-              const a0 = a - a % 3;
-              ar = a0 + (a + 2) % 3;
-
-              if (b === -1) { // convex hull edge
-                  if (i === 0) break;
-                  a = EDGE_STACK[--i];
-                  continue;
-              }
-
-              const b0 = b - b % 3;
-              const al = a0 + (a + 1) % 3;
-              const bl = b0 + (b + 2) % 3;
-
-              const p0 = triangles[ar];
-              const pr = triangles[a];
-              const pl = triangles[al];
-              const p1 = triangles[bl];
-
-              const illegal = inCircle(
-                  coords[2 * p0], coords[2 * p0 + 1],
-                  coords[2 * pr], coords[2 * pr + 1],
-                  coords[2 * pl], coords[2 * pl + 1],
-                  coords[2 * p1], coords[2 * p1 + 1]);
-
-              if (illegal) {
-                  triangles[a] = p1;
-                  triangles[b] = p0;
-
-                  const hbl = halfedges[bl];
-
-                  // edge swapped on the other side of the hull (rare); fix the halfedge reference
-                  if (hbl === -1) {
-                      let e = this._hullStart;
-                      do {
-                          if (this._hullTri[e] === bl) {
-                              this._hullTri[e] = a;
-                              break;
-                          }
-                          e = this._hullPrev[e];
-                      } while (e !== this._hullStart);
-                  }
-                  this._link(a, hbl);
-                  this._link(b, halfedges[ar]);
-                  this._link(ar, bl);
-
-                  const br = b0 + (b + 1) % 3;
-
-                  // don't worry about hitting the cap: it can only happen on extremely degenerate input
-                  if (i < EDGE_STACK.length) {
-                      EDGE_STACK[i++] = br;
-                  }
-              } else {
-                  if (i === 0) break;
-                  a = EDGE_STACK[--i];
-              }
-          }
-
-          return ar;
-      }
-
-      _link(a, b) {
-          this._halfedges[a] = b;
-          if (b !== -1) this._halfedges[b] = a;
-      }
-
-      // add a new triangle given vertex indices and adjacent half-edge ids
-      _addTriangle(i0, i1, i2, a, b, c) {
-          const t = this.trianglesLen;
-
-          this._triangles[t] = i0;
-          this._triangles[t + 1] = i1;
-          this._triangles[t + 2] = i2;
-
-          this._link(t, a);
-          this._link(t + 1, b);
-          this._link(t + 2, c);
-
-          this.trianglesLen += 3;
-
-          return t;
-      }
-  }
-
-  // monotonically increases with real angle, but doesn't need expensive trigonometry
-  function pseudoAngle(dx, dy) {
-      const p = dx / (Math.abs(dx) + Math.abs(dy));
-      return (dy > 0 ? 3 - p : 1 + p) / 4; // [0..1]
-  }
-
-  function dist(ax, ay, bx, by) {
-      const dx = ax - bx;
-      const dy = ay - by;
-      return dx * dx + dy * dy;
-  }
-
-  function inCircle(ax, ay, bx, by, cx, cy, px, py) {
-      const dx = ax - px;
-      const dy = ay - py;
-      const ex = bx - px;
-      const ey = by - py;
-      const fx = cx - px;
-      const fy = cy - py;
-
-      const ap = dx * dx + dy * dy;
-      const bp = ex * ex + ey * ey;
-      const cp = fx * fx + fy * fy;
-
-      return dx * (ey * cp - bp * fy) -
-             dy * (ex * cp - bp * fx) +
-             ap * (ex * fy - ey * fx) < 0;
-  }
-
-  function circumradius(ax, ay, bx, by, cx, cy) {
-      const dx = bx - ax;
-      const dy = by - ay;
-      const ex = cx - ax;
-      const ey = cy - ay;
-
-      const bl = dx * dx + dy * dy;
-      const cl = ex * ex + ey * ey;
-      const d = 0.5 / (dx * ey - dy * ex);
-
-      const x = (ey * bl - dy * cl) * d;
-      const y = (dx * cl - ex * bl) * d;
-
-      return x * x + y * y;
-  }
-
-  function circumcenter$1(ax, ay, bx, by, cx, cy) {
-      const dx = bx - ax;
-      const dy = by - ay;
-      const ex = cx - ax;
-      const ey = cy - ay;
-
-      const bl = dx * dx + dy * dy;
-      const cl = ex * ex + ey * ey;
-      const d = 0.5 / (dx * ey - dy * ex);
-
-      const x = ax + (ey * bl - dy * cl) * d;
-      const y = ay + (dx * cl - ex * bl) * d;
-
-      return {x, y};
-  }
-
-  function quicksort(ids, dists, left, right) {
-      if (right - left <= 20) {
-          for (let i = left + 1; i <= right; i++) {
-              const temp = ids[i];
-              const tempDist = dists[temp];
-              let j = i - 1;
-              while (j >= left && dists[ids[j]] > tempDist) ids[j + 1] = ids[j--];
-              ids[j + 1] = temp;
-          }
-      } else {
-          const median = (left + right) >> 1;
-          let i = left + 1;
-          let j = right;
-          swap(ids, median, i);
-          if (dists[ids[left]] > dists[ids[right]]) swap(ids, left, right);
-          if (dists[ids[i]] > dists[ids[right]]) swap(ids, i, right);
-          if (dists[ids[left]] > dists[ids[i]]) swap(ids, left, i);
-
-          const temp = ids[i];
-          const tempDist = dists[temp];
-          while (true) {
-              do i++; while (dists[ids[i]] < tempDist);
-              do j--; while (dists[ids[j]] > tempDist);
-              if (j < i) break;
-              swap(ids, i, j);
-          }
-          ids[left + 1] = ids[j];
-          ids[j] = temp;
-
-          if (right - i + 1 >= j - left) {
-              quicksort(ids, dists, i, right);
-              quicksort(ids, dists, left, j - 1);
-          } else {
-              quicksort(ids, dists, left, j - 1);
-              quicksort(ids, dists, i, right);
-          }
-      }
-  }
-
-  function swap(arr, i, j) {
-      const tmp = arr[i];
-      arr[i] = arr[j];
-      arr[j] = tmp;
-  }
-
-  function defaultGetX(p) {
-      return p[0];
-  }
-  function defaultGetY(p) {
-      return p[1];
   }
 
   cmd.alphaShapes = function(pointLyr, targetDataset, opts) {
@@ -126116,7 +126420,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.26";
+  var version = "0.8.27";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
@@ -127491,16 +127795,19 @@ ${css.join('\n')}
 
     captureTableSchemaBefore: function(table, detail) {
       var key = unitKey('table-schema', table);
-      if (this._captured[key]) return;
-      this._captured[key] = true;
-      this.units.push({
-        type: 'table-schema',
-        target: table,
-        id: getUndoId(table),
-        revision: getUndoRevision(table),
-        detail: copyDetail(detail),
-        fields: table.getFields()
-      });
+      if (!this._captured[key]) {
+        this._captured[key] = true;
+        this.units.push({
+          type: 'table-schema',
+          target: table,
+          id: getUndoId(table),
+          revision: getUndoRevision(table),
+          detail: copyDetail(detail),
+          fields: table.getFields()
+        });
+      }
+      // The fields are captured even if the schema already has been: a command
+      // that deletes several fields one by one names a different one each time
       if (detail && (detail.field || detail.fields)) {
         this.captureTableFieldsBefore(table, {
           fields: detail.fields || [detail.field],

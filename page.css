@@ -4261,9 +4261,9 @@ body.pan.panning .map-layers:not(.drawing) {
 	gap: 4px 6px;
 }
 
-/* In the narrow column beside the fill's colour, level with it and as wide
-   as the fields in that column. */
-.label-split-cell > .layer-palettes-btn {
+/* In the narrow column beside the fill's colour (or a circle's radius), level
+   with it and as wide as the fields in that column. */
+.label-split-cell > .layer-palettes-btn:not(.hidden) {
 	display: flex;
 	justify-content: center;
 	width: 100%;
@@ -5516,10 +5516,37 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 	background: #fff;
 }
 
-/* Color scheme panel (gui-color-scheme-panel.mjs): it opens in the polygon
-   style panel's place, which is hidden until it closes. */
-.layer-style-panel.replaced {
+/* The color scheme panel (gui-color-scheme-panel.mjs) opens in the polygon
+   style panel's place, and it and the size panel (gui-size-scale-panel.mjs) in
+   the circle style panel's or the symbol panel's, which is hidden until they
+   close. */
+.layer-style-panel.replaced,
+.point-style-panel.replaced,
+.symbol-style-panel.replaced {
 	display: none;
+}
+
+/* In the circle style panel, the field that sizes the circles takes the place
+   of the radius. */
+.size-scale-strip:not(.hidden) {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	box-sizing: border-box;
+	height: var(--label-field-height);
+	padding: 0 2px 0 6px;
+	border: 1px solid var(--label-field-border);
+	border-radius: var(--label-field-radius);
+	cursor: pointer;
+}
+
+.size-scale-strip .size-scale-field {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: 11.5px;
 }
 
 .color-scheme-note {
