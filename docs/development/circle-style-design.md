@@ -33,6 +33,7 @@ and `symbol-tool-design.md` for symbols.
     Stroke [color] [opacity]   Width [ 0.5 ]
     Fill   [color] [opacity]   [ Palettes ]
     Radius [ pop         × ]   [ By data ]
+    [ Clear style ]
 
 - The first two rows are the same as the polygon panel's. "Palettes" can also
   color the stroke (see Apply to, below). The radius has the wide column, for
@@ -46,6 +47,9 @@ and `symbol-tool-design.md` for symbols.
 - The radius strip is shown when nothing is selected. Selected circles show
   their own radius in the normal field.
 - × on the radius strip sets `r=5`. The order of the features stays as it is.
+- "Clear style" runs `-style clear` on the whole layer, whatever is selected, as
+  the polygon panel's button does. The circles become plain points again; data
+  fields are kept.
 - Plain points, which have no circle styles yet, have a Circles section with
   the data buttons only, with their full names.
 
@@ -174,18 +178,61 @@ data, so circles colored in the console show no strip.
    non-adjacent colors, listed style fields such as `r` as data, and started
    from the first numeric field, which for points is often a longitude.
 
-## Icons and arrows
+## Icons
 
-The same pieces -- a property that is a constant or follows a field, a strip,
-and an editor in the panel's place -- are meant to carry over:
+The symbol panel (`symbol-tool-design.md`) has the same rows, buttons, strips
+and editors for its icons:
 
-- **Icons**: `icon-fill`, `icon-stroke` and `icon-size` are style properties,
-  so the commands are the same with other names. Icon size is a width, so
-  scaling by area takes a square root as for circles. The size model needs the
-  property's name as a parameter.
-- **Arrows**: length should be linear in the value, so the size editor needs an
-  area or linear setting. Direction and stem width can also follow fields.
-  Arrows are drawn by `-symbols`, which builds the whole symbol, so an edit has
+    Stroke [color]             Width [ 1  ]
+    Fill   [color]             [ Palettes ]
+    Size   [ pop         × ]   [ By data ]
+    Opacity [ 100% ]           Rotation [ 0 ]
+
+- The size panel is titled "Symbol sizes" and shows Size, the width of an icon,
+  instead of Radius. Size is twice the radius, so area is still in proportion
+  to the value.
+- The buttons are shown if the layer has data fields, and all of its symbols
+  have one size, a fill and a stroke. Curves, arrows, pies, legacy `svg-symbol`
+  data and labels (numbered markers too) hide them. Without the buttons, Size
+  goes beside Fill.
+- Opacity applies to the whole symbol, fill and stroke together
+  (`icon-opacity=`, or `opacity=` for circles drawn with `r=`), so it has its own
+  field instead of being part of the color rows.
+- The editors style the whole layer, so opening one puts down the armed tool
+  and clears the selection. Arming a tool or selecting all closes it.
+- Apply to starts at Stroke if every symbol is a ring or another shape that
+  carries its color in its stroke.
+
+**Circles and icons in one layer.** The symbol tool draws its circles with
+`r=`, `fill=` and `stroke=` and other shapes with `icon-size=`, `icon-fill=`
+and `icon-stroke=`. Each symbol keeps the fields it has: sizes take two `-style`
+commands (`where='d.icon'` and `where='!d.icon'`), and colors are classified
+into `icon-fill` and then moved to `fill` for the circles.
+`gui-symbol-fields.mjs` reads a symbol's size and colors from either kind.
+
+**Restyling.** The panel restyles a symbol by making it again with `-symbols`,
+one command for each distinct style. For data-driven sizes or colors that would
+be a command for almost every symbol, and `-symbols` can't make a symbol of
+size 0. So if there are more than four styles, or any symbol has size 0, the
+panel uses `-style` to set only the property that was edited
+(`gui-symbol-restyle.mjs`). A shape change keeps sizes and colors; the colors
+move between fill and stroke when the new shape carries them in the other one,
+and the scheme follows them.
+
+Core changes this needed:
+
+- `-style` accepts `icon-fill=`, `icon-stroke=`, `icon-stroke-width=`,
+  `icon-rotation=` and `icon-sides=` (left out of its help, like `icon-size=`).
+- `icon-size=0` draws nothing, as `r=0` does. It used to draw the default 10px.
+- The adjustments to the drawn sizes of circles, rings and stars are limited for
+  icons under about 2px (rings: under twice their stroke width), so that the
+  smallest ones don't disappear.
+
+## Arrows
+
+- Length should be linear in the value, so the size editor needs an area or
+  linear setting. Direction and stem width can also follow fields.
+- Arrows are drawn by `-symbols`, which builds the whole symbol, so an edit has
   to rebuild the complete command from the symbol's current settings rather
   than set one property.
 
@@ -209,6 +256,8 @@ Build order:
    (tested in `test/gui-circle-color-model-test.mjs`), and changes to
    `gui-color-scheme-panel.mjs` and `gui-color-scheme-model.mjs`. The strip is
    shared with the polygon panel (`gui-color-scheme-strip.mjs`).
-4. Icons, then arrows. Next.
+4. Icons. Done: `gui-symbol-fields.mjs`, `gui-symbol-restyle.mjs` and
+   `gui-symbol-panel.mjs`, tested in `test/gui-symbol-data-style-test.mjs`.
+5. Arrows. Next.
 
 Browser tests: `browser-tests/point-style-panel.spec.mjs`.

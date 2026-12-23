@@ -204,6 +204,20 @@ export function PointStyleTool(gui) {
     initSizeStrip(radiusCell);
     sizeByDataBtns.push(makePanelActionButton(sizeByDataCell, 'By data', openSizeScalePanel)
       .addClass('layer-palettes-btn').attr('aria-label', 'Size by data'));
+    var clearRow = El('div').addClass('label-style-row label-panel-button-row').appendTo(circlesSection);
+    makePanelActionButton(clearRow, 'Clear style', clearCircleStyles);
+  }
+
+  // Turns every circle in the layer back into a plain point, as the polygon
+  // panel's button clears the whole layer. Data fields are kept.
+  function clearCircleStyles() {
+    var parts = ['-style clear'];
+    syncTargetLayer();
+    if (!targetLayer || internal.getFeatureCount(targetLayer) === 0) return;
+    addTargetOption(parts);
+    // plain points have no controls for a selection, or a way to deselect it
+    if (hit) hit.clearSelection();
+    runCommand(parts.join(' '), 'Clear style');
   }
 
   // Circles sized by a data field have no one radius, so the field's name takes

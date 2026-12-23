@@ -4,8 +4,8 @@ import {
   claimFieldKeys, isTextInput, opensAMenu, releasePanelFocus
 } from './gui-panel-focus';
 import {
-  makeColorRow, makeCollapsibleSection, makePanelButton, makePanelSection,
-  makePanelToggle
+  makeColorRow, makeCollapsibleSection, makeOpacityInput, makePanelButton, makePanelSection,
+  makePanelActionButton, makePanelToggle, setPanelButtonDisabled
 } from './gui-panel-controls';
 import { SizeField, getLowerModeValue } from './gui-size-field';
 import { formatEditingStatus } from './gui-editing-status';
@@ -14,7 +14,7 @@ import { getSymbolStyleCommand, getRestyleSymbolCommand } from './gui-symbol-com
 import { getLabelStyleCommand } from './gui-label-commands';
 import {
   ARROWHEAD_POSITIONS, getShapeChangeStyle,
-  getIconShape, getIconSize, getIconPaint, getIconRotation, getIconStyle,
+  getIconShape, getIconSize, getIconPaint, getIconRotation, getIconOpacity, getIconStyle, hasLeftoverOpacity,
   getRestyleIconOptions,
   getCurveStyle, getArrowheadFields, getArrowheadPosition, getArrowheadShape,
   shapeHasStrokeWidth, shapeHasRotation, curveShapeIsClosed
@@ -33,6 +33,18 @@ import { ARROWHEAD_SHAPES, getArrowheadGlyph } from './gui-arrowhead-shapes';
 import { getIconShapes, getDefaultStrokeWidth } from './gui-icon-shapes';
 import { IconShapeButtons } from './gui-icon-shape-buttons';
 import { isNytUser } from './gui-nyt';
+import { formatOpacityPct } from './gui-style-values';
+import { SizeScalePanel } from './gui-size-scale-panel';
+import { getLayerSizeScale, getSizeFields } from './gui-size-scale-model';
+import { ColorSchemePanel } from './gui-color-scheme-panel';
+import { makeColorSchemeStrip } from './gui-color-scheme-strip';
+import { getCategoryFields, getLayerScheme, getSchemeColorFields } from './gui-color-scheme-model';
+import { getUnboundColor } from './gui-circle-color-model';
+import { symbolsCanFollowData } from './gui-symbol-fields';
+import { getDataSymbolEditCommand, symbolsHaveDataStyles } from './gui-symbol-restyle';
+
+// the size of symbols that stop following a data field
+var defaultUnscaledSize = 10;
 
 // The symbol tool's panel. With symbols selected it restyles them: icons
 // through -symbols ids=, curves through -style ids=, and the text on a
@@ -53,6 +65,7 @@ import { isNytUser } from './gui-nyt';
 //                      font and face filled in
 //   isCurve(lyr, id)
 //   deselect()
+//   disarm()           puts down the tool, for a panel that styles the layer
 //   close()            the close button: hides the panel, leaving the tool on
 export function SymbolPanel(gui, opts) {
   var parent = gui.container.findChild('.mshp-main-map');
@@ -60,7 +73,10 @@ export function SymbolPanel(gui, opts) {
     .appendTo(parent).hide();
   var status, clearLink;
   var iconSection, shapeBtns, iconFill, iconSizeField, iconStroke,
-      iconStrokeWidthField, rotationRow, rotationField;
+      iconStrokeWidthField, sizeRow, sizeCell, sizeStrip, sizeByDataBtn,
+      opacityInput, rotationCell, rotationField;
+  // the size and color panels, made when first needed
+  var sizeScalePanel = null, colorSchemePanel = null, dataLayer = null;
   var curveSection, curveStroke, curveWidthField, arrowShapeRow, arrowShapeBtns = {},
       arrowSizeField, arrowRow, arrowBtns = {}, fadeField, taperRow, taperField, curveFill;
   var textSection, textInput, autoNumberCell, autoNumberToggle, fontControls,
@@ -81,6 +97,7 @@ export function SymbolPanel(gui, opts) {
   };
 
   this.hide = function() {
+    closeDataPanels();
     [iconFill, iconStroke, textColor, curveStroke, curveFill].forEach(function(c) {
       c.picker.hide();
     });
@@ -90,6 +107,8 @@ export function SymbolPanel(gui, opts) {
   };
 
   this.update = update;
+
+  this.closeDataPanels = closeDataPanels;
 
   function initPanel() {
     claimFieldKeys(panel.node(), {revert: update, release: releaseFocus});
@@ -199,26 +218,8 @@ export function SymbolPanel(gui, opts) {
     shapeBtns = new IconShapeButtons(group, getShownShapes(), applyIconShape);
 
     // Every shape has a fill and a stroke; a shape only decides which it
-    // starts with -- a ring a stroke, the rest a fill.
-    iconFill = makeColorRow(iconSection, {
-      label: 'Fill',
-      noOpacity: true,
-      onColor: function(color) {
-        applyIconPaint({fill: color});
-      },
-      revert: update
-    });
-    El('span').appendTo(iconFill.aside).text('Size');
-    iconSizeField = new SizeField(iconFill.aside, {
-      min: 1,
-      title: 'Symbol size in px',
-      onSet: applyIconSize,
-      onStep: function(delta) {
-        applyIconSize(Math.max(1, getIconSizeStepBase() + delta));
-      },
-      onDone: releaseFocus
-    });
-
+    // starts with -- a ring a stroke, the rest a fill. The rows are the circle
+    // panel's (see gui-point-style-tool.mjs).
     iconStroke = makeColorRow(iconSection, {
       label: 'Stroke',
       noOpacity: true,
@@ -237,10 +238,46 @@ export function SymbolPanel(gui, opts) {
       onDone: releaseFocus
     });
 
-    rotationRow = El('div').addClass('label-style-row label-split-row').appendTo(iconSection);
-    var cell = El('div').addClass('label-split-cell').appendTo(rotationRow);
-    El('span').appendTo(cell).text('Rotation');
-    rotationField = new SizeField(cell, {
+    iconFill = makeColorRow(iconSection, {
+      label: 'Fill',
+      noOpacity: true,
+      onColor: function(color) {
+        applyIconPaint({fill: color});
+      },
+      revert: update
+    });
+    makePanelActionButton(iconFill.aside, 'Palettes', openColorSchemePanel)
+      .addClass('layer-palettes-btn');
+    addSchemeStrip(iconStroke, 'stroke');
+    addSchemeStrip(iconFill, 'fill');
+
+    // in the wide column, which has room for the name of a field
+    sizeRow = El('div').addClass('label-style-row label-split-row').appendTo(iconSection);
+    sizeCell = El('div').addClass('label-split-cell').appendTo(sizeRow);
+    var sizeByDataCell = El('div').addClass('label-split-cell').appendTo(sizeRow);
+    El('span').appendTo(sizeCell).text('Size');
+    iconSizeField = new SizeField(sizeCell, {
+      min: 1,
+      title: 'Symbol size in px',
+      onSet: applyIconSize,
+      onStep: function(delta) {
+        applyIconSize(Math.max(1, getIconSizeStepBase() + delta));
+      },
+      onDone: releaseFocus
+    });
+
+    initSizeStrip(sizeCell);
+    sizeByDataBtn = makePanelActionButton(sizeByDataCell, 'By data', openSizeScalePanel)
+      .addClass('layer-palettes-btn').attr('aria-label', 'Size by data');
+
+    // one opacity for the whole symbol, so it isn't in the color rows
+    var rotationRow = El('div').addClass('label-style-row label-split-row').appendTo(iconSection);
+    var opacityCell = El('div').addClass('label-split-cell').appendTo(rotationRow);
+    El('span').appendTo(opacityCell).text('Opacity');
+    opacityInput = makeOpacityInput(opacityCell, {onSet: applyIconOpacity, revert: update});
+    rotationCell = El('div').addClass('label-split-cell').appendTo(rotationRow);
+    El('span').appendTo(rotationCell).text('Rotation');
+    rotationField = new SizeField(rotationCell, {
       min: -360,
       max: 360,
       step: 5,
@@ -252,6 +289,82 @@ export function SymbolPanel(gui, opts) {
       },
       onDone: releaseFocus
     });
+  }
+
+  // The colors of a scheme take the color's place. Removing them puts back the
+  // color from before, and leaves the scheme on the other property.
+  function addSchemeStrip(control, prop) {
+    control.schemeStrip = makeColorSchemeStrip(control, {
+      onOpen: openColorSchemePanel,
+      onRemove: function() {
+        var scheme = getLayerScheme(opts.getTarget());
+        var color = scheme ? getUnboundColor(scheme, prop) : null;
+        if (color !== null) applyIconPaint(prop == 'fill' ? {fill: hideNone(color)} : {stroke: hideNone(color)});
+      }
+    });
+  }
+
+  function hideNone(color) {
+    return color == 'none' ? '' : color;
+  }
+
+  // As in the circle panel: the field that sizes the symbols, in place of a size
+  function initSizeStrip(cell) {
+    sizeStrip = El('div').addClass('size-scale-strip hidden').attr('role', 'button').appendTo(cell)
+      .on('click', openSizeScalePanel);
+    El('span').addClass('size-scale-field').appendTo(sizeStrip);
+    El('div').addClass('layer-scheme-remove').attr('role', 'button')
+      .attr('aria-label', 'Stop sizing by data')
+      .text('×').appendTo(sizeStrip)
+      .on('click', function(e) {
+        e.stopPropagation();
+        applyIconSize(defaultUnscaledSize);
+      });
+  }
+
+  function openSizeScalePanel() {
+    if (!sizeScalePanel) {
+      sizeScalePanel = new SizeScalePanel(gui, Object.assign({title: 'Symbol sizes', diameter: true},
+        getDataPanelOptions()));
+    }
+    openDataPanel(sizeScalePanel);
+  }
+
+  function openColorSchemePanel() {
+    if (!colorSchemePanel) colorSchemePanel = new ColorSchemePanel(gui, getDataPanelOptions());
+    openDataPanel(colorSchemePanel);
+  }
+
+  // The size and color panels take this panel's place until they close. They
+  // style every symbol in the layer, so nothing is selected or being placed
+  // while one is open.
+  function openDataPanel(dataPanel) {
+    var hit = gui.map.getHitControl();
+    var active = gui.model.getActiveLayer();
+    opts.disarm();
+    if (!active || !symbolsCanFollowData(active.layer)) return;
+    iconFill.picker.hide();
+    iconStroke.picker.hide();
+    panel.addClass('replaced');
+    hit.setSelectionEnabled(false);
+    dataLayer = active.layer;
+    dataPanel.open(dataLayer);
+  }
+
+  function getDataPanelOptions() {
+    return {
+      onUpdate: update,
+      onClose: function() {
+        dataLayer = null;
+        gui.map.getHitControl().setSelectionEnabled(true);
+        panel.removeClass('replaced');
+      }
+    };
+  }
+
+  function closeDataPanels() {
+    if (sizeScalePanel) sizeScalePanel.close();
+    if (colorSchemePanel) colorSchemePanel.close();
   }
 
   function initCurveSection() {
@@ -406,6 +519,7 @@ export function SymbolPanel(gui, opts) {
   function update() {
     var armed;
     if (!panel.visible()) return;
+    if (dataLayer && (gui.model.getActiveLayer() || {}).layer != dataLayer) closeDataPanels();
     state = getState();
     armed = opts.getArmed();
     status.text(formatEditingStatus({
@@ -514,7 +628,7 @@ export function SymbolPanel(gui, opts) {
 
   function updateIconControls() {
     var style = opts.getNewStyle().icon;
-    var shape, size, fill, stroke, width, rotation;
+    var shape, size, fill, stroke, width, rotation, opacity;
     if (state.mode == 'new') {
       shape = style.shape;
       size = style.size;
@@ -522,6 +636,7 @@ export function SymbolPanel(gui, opts) {
       stroke = style.stroke;
       width = style.stroke ? style.strokeWidth : 0;
       rotation = style.rotation;
+      opacity = style.opacity;
     } else {
       shape = commonValue(state.icons, getIconShape);
       size = commonValue(state.icons, getIconSize);
@@ -529,6 +644,7 @@ export function SymbolPanel(gui, opts) {
       stroke = commonValue(state.icons, function(rec) { return getIconPaint(rec).stroke; });
       width = commonValue(state.icons, function(rec) { return getIconPaint(rec).strokeWidth; });
       rotation = commonValue(state.icons, getIconRotation);
+      opacity = commonValue(state.icons, getIconOpacity);
     }
     shapeBtns.update(shape || '', function(name) {
       return textLimitsShape() && !shapeTakesText(name);
@@ -538,9 +654,41 @@ export function SymbolPanel(gui, opts) {
     iconStroke.showColor(stroke || '');
     iconStrokeWidthField.setValue(width === null ? '' : width);
     rotationField.setValue(rotation === null ? '' : rotation);
+    opacityInput.node().value = formatOpacityPct(opacity);
     // shown for a mixed selection, which may have shapes that take them
     iconStroke.aside.classed('hidden', !!shape && !shapeHasStrokeWidth(shape));
-    rotationRow.classed('hidden', !!shape && !shapeHasRotation(shape));
+    rotationCell.classed('hidden', !!shape && !shapeHasRotation(shape));
+    updateDataControls();
+  }
+
+  // A layer with no data to show has no use for the buttons, and the size goes
+  // beside the fill. Selected symbols, and the next one, show their own size and
+  // colors.
+  function updateDataControls() {
+    var canFollow = symbolsCanFollowData(state.target);
+    var canSize = canFollow && getSizeFields(state.target).length > 0;
+    var canColor = canFollow && getCategoryFields(state.target).length > 0;
+    var scale = canSize && state.all ? getLayerSizeScale(state.target) : null;
+    var scheme = canColor && state.all ? getLayerScheme(state.target) : null;
+    iconFill.aside.classed('hidden', !canColor);
+    sizeRow.classed('hidden', !canColor);
+    setPanelButtonDisabled(sizeByDataBtn, !canSize);
+    placeSizeCell(canColor);
+    iconSizeField.node().style.display = scale ? 'none' : '';
+    sizeStrip.classed('hidden', !scale);
+    if (scale) {
+      sizeStrip.findChild('.size-scale-field').text(scale.field);
+      sizeStrip.attr('aria-label', 'Sized by ' + scale.field);
+    }
+    [[iconFill, 'fill'], [iconStroke, 'stroke']].forEach(function(o) {
+      o[0].schemeStrip.update(scheme && getSchemeColorFields(scheme).includes(o[1]) ? scheme : null);
+    });
+  }
+
+  // Only moved when it has to be: moving it takes the focus from its field
+  function placeSizeCell(inOwnRow) {
+    var row = (inOwnRow ? sizeRow : iconFill.row).node();
+    if (sizeCell.node().parentNode != row) row.insertBefore(sizeCell.node(), inOwnRow ? row.firstChild : null);
   }
 
   function updateCurveControls() {
@@ -651,7 +799,7 @@ export function SymbolPanel(gui, opts) {
       if (style.shape == shape) return false;
       Object.assign(style, getShapeChangeStyle(shape, style.shape, style));
       style.shape = shape;
-    }, 'Change symbol shape');
+    }, 'Change symbol shape', {shape: shape});
   }
 
   function applyIconSize(size) {
@@ -662,7 +810,7 @@ export function SymbolPanel(gui, opts) {
     }
     applyPerIcon(function(style) {
       style.size = size;
-    }, 'Resize symbol');
+    }, 'Resize symbol', {size: size});
   }
 
   // A stroke given a color and no width gets a width it can be seen at
@@ -690,7 +838,7 @@ export function SymbolPanel(gui, opts) {
     applyPerIcon(function(style) {
       Object.assign(style, changes);
       if (fix) fix(style, style.shape);
-    }, 'Style symbol');
+    }, 'Style symbol', changes);
   }
 
   function applyIconRotation(deg) {
@@ -702,7 +850,17 @@ export function SymbolPanel(gui, opts) {
     applyPerIcon(function(style) {
       if (!shapeHasRotation(style.shape)) return false;
       style.rotation = deg;
-    }, 'Rotate symbol');
+    }, 'Rotate symbol', {rotation: deg});
+  }
+
+  function applyIconOpacity(opacity) {
+    if (state.mode == 'new') {
+      opts.getNewStyle().icon.opacity = opacity;
+      return update();
+    }
+    applyPerIcon(function(style) {
+      style.opacity = opacity;
+    }, 'Style symbol', {opacity: opacity});
   }
 
   // Restyles each icon in the selection with -symbols ids=. @change(style)
@@ -710,7 +868,16 @@ export function SymbolPanel(gui, opts) {
   // icon as it is. A point with no symbol yet starts from the next symbol's
   // style, and always gets a symbol. Icons of shapes the panel doesn't offer
   // are left alone.
-  function applyPerIcon(change, title) {
+  //   edit: the same change as properties, for symbols that are styled by
+  //     data, which keep the rest of their style (see gui-symbol-restyle.mjs)
+  function applyPerIcon(change, title, edit) {
+    var styles = new Set(state.icons.map(function(id) {
+      return JSON.stringify(getIconStyle(state.records[id] || {}));
+    }));
+    if (symbolsHaveDataStyles(state.records, state.icons, styles.size)) {
+      run(getDataSymbolEditCommand(state.records, state.icons, edit), title);
+      return;
+    }
     applyPerRecord(state.icons, function(rec) {
       var unstyled = pointIsUnstyled(rec);
       var style = unstyled ? Object.assign({}, opts.getNewStyle().icon) : getIconStyle(rec);
@@ -770,7 +937,9 @@ export function SymbolPanel(gui, opts) {
     if (state.markable.length > 0) {
       cmds.push(getAddMarkerTextCommand(Object.assign(opts.getMarkerTextStyle(), {text: value}),
         groupRestyleOptions(state.records, state.markable, getIconStyle),
-        state.markable.filter(hasStroke)));
+        state.markable.filter(hasStroke), state.markable.filter(function(id) {
+          return hasLeftoverOpacity(state.records[id]);
+        })));
     }
     run(cmds.join(' '), state.markable.length > 0 ? 'Add text' : 'Edit text');
   }

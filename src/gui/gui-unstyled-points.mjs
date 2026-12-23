@@ -19,10 +19,10 @@ export function pointIsUnstyled(rec) {
 // Whether a point that draws nothing is meant to: a radius of 0 is the size of
 // a circle for a value of 0 or no data (see gui-size-scale-model.mjs), and a
 // marker there would show a circle that export leaves out. In a layer with no
-// circle of any size, the points are marked, so that the layer can be seen.
+// circle of any size and no icons, the points are marked, so that the layer can be seen.
 export function getHiddenPointTest(records) {
   var hasCircles = (records || []).some(function(rec) {
-    return !!rec && rec.r > 0;
+    return !!rec && (rec.r > 0 || !!rec.icon);
   });
   return function(rec) {
     return hasCircles && !!rec && rec.r === 0;

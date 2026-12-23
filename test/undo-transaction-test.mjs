@@ -107,6 +107,22 @@ describe('mapshaper-undo-transaction.js', function() {
     assert.deepEqual(table.getRecords(), [{foo: 1, bar: 0, baz: 10}, {foo: 2, bar: 1, baz: 11}]);
   });
 
+  it('captures every field of a series of deletions', function() {
+    var records = [{id: 1, r: 5, fill: 'red'}, {id: 2, r: 6, fill: 'blue'}];
+    var table = new DataTable(records.map(function(d) { return Object.assign({}, d); }));
+    var tx = new UndoTransaction();
+    var redo;
+    tx.run(function() {
+      table.deleteField('r');
+      table.deleteField('fill');
+    });
+    redo = tx.captureCurrentState();
+    tx.restore();
+    assert.deepEqual(table.getRecords(), records);
+    restoreCapturedUnits(redo);
+    assert.deepEqual(table.getRecords(), [{id: 1}, {id: 2}]);
+  });
+
   it('captures inserted fields as schema changes', function() {
     var table = new DataTable([{foo: 1}, {foo: 2}]);
     var layer = {data: table};

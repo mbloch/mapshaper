@@ -15,7 +15,7 @@
 import { getNewShapeStyleFields } from './gui-shape-style-state';
 import { NEW_LABEL_STYLE_FIELDS, PLACEMENT_FIELDS } from './gui-label-style-state';
 import { ANCHORED_ONLY_FIELDS, getLabelTextCommand } from './gui-label-commands';
-import { getIconStyle, getRestyleIconOptions } from './gui-symbol-style';
+import { getIconStyle, getRestyleIconOptions, hasLeftoverOpacity } from './gui-symbol-style';
 import { shapeTakesText } from './gui-marker-style';
 import { getRestyleSymbolCommand } from './gui-symbol-commands';
 import { quoteCommandValue } from './gui-command-utils';
@@ -92,12 +92,17 @@ export function getPasteStyleCommand(style, targets, opts) {
 function getIconPasteCommands(style, objects) {
   var key = JSON.stringify(style.options);
   var cmds = [];
-  var ids = objects.filter(function(obj) {
+  var changed = objects.filter(function(obj) {
     var icon = getIconStyle(obj.rec || {});
     return !icon || JSON.stringify(getRestyleIconOptions(obj.rec || {}, icon)) != key;
-  }).map(getId);
-  if (ids.length > 0) {
-    cmds.push(getRestyleSymbolCommand(style.options, ids));
+  });
+  var options = style.options;
+  // -symbols leaves opacity= on a circle, so full opacity has to be said
+  if (!('opacity' in options) && changed.some(function(obj) { return hasLeftoverOpacity(obj.rec); })) {
+    options = Object.assign({}, options, {opacity: 1});
+  }
+  if (changed.length > 0) {
+    cmds.push(getRestyleSymbolCommand(options, changed.map(getId)));
   }
   // -symbols keeps a marker's text, which the text style is written to after
   if (style.text) {

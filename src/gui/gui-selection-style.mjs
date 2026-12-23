@@ -48,7 +48,7 @@ export function syncSymbolStyle(style, sel) {
   var icons = sel.icons || [];
   var curves = (sel.openCurves || []).concat(sel.closedCurves || []);
   var open = sel.openCurves || [];
-  syncKeys(style.icon, icons, ['shape', 'size'], getIconStyle);
+  syncKeys(style.icon, icons, ['shape', 'size', 'opacity'], getIconStyle);
   syncKeys(style.icon, icons, ['fill', 'stroke'], getIconPaint);
   // as the panel shows them: the shapes that have them
   syncKeys(style.icon, icons.filter(function(rec) {

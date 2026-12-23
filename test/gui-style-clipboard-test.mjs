@@ -84,6 +84,13 @@ describe('gui-style-clipboard.mjs', function () {
       assert(/fill=#ff0000/.test(cmd));
     });
 
+    it('an opaque symbol\'s style takes the opacity off a circle', function () {
+      var style = copyObjectStyle({id: 0, kind: 'icon', rec: {r: 5, fill: '#000000'}});
+      assert(/ opacity=1/.test(getPasteStyleCommand(style, [
+        {id: 1, kind: 'icon', rec: {r: 5, fill: '#000000', opacity: 0.5}}
+      ])));
+    });
+
     it('pastes a marker\'s text style onto markers, not onto plain symbols', function () {
       var marker = {icon: 'circle', 'icon-size': 20, 'icon-fill': '#333333',
         'label-text': '1', 'label-pos': 'c', 'font-size': 12, fill: '#ffffff'};

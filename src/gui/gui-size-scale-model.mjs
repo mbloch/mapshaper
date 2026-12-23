@@ -1,9 +1,11 @@
 import { internal } from './gui-core';
 import { quoteCommandValue } from './gui-command-utils';
+import { getSymbolKind, getSymbolRadius, recordIsIcon } from './gui-symbol-fields';
 
-// Circles sized by a data field, with area in proportion to the value. Plain
-// objects and functions, for the size panel (gui-size-scale-panel.mjs) and the
-// circle style panel. See docs/development/circle-style-design.md
+// Circles and icons sized by a data field, with area in proportion to the
+// value. Plain objects and functions, for the size panel
+// (gui-size-scale-panel.mjs) and the circle and symbol style panels. An icon's
+// size is twice its radius. See docs/development/circle-style-design.md
 //
 // scale: {
 //   field:    a numeric data field
@@ -120,26 +122,36 @@ export function getScaledRadius(val, scale, refValue) {
 // opts.starter  also give the circles a fill and stroke (starterCircleStyle)
 export function formatSizeScaleCommand(scale, lyr, opts) {
   var target = opts && opts.target ? ' target=' + opts.target : '';
-  var cmd = '-style r=' + quoteCommandValue(getRadiusExpression(scale, getReferenceValue(scale, lyr)));
+  var kind = getSymbolKind(lyr);
+  var refValue = getReferenceValue(scale, lyr);
+  var cmd = 'r=' + quoteCommandValue(getSizeExpression(scale, refValue, scale.radius));
+  var iconCmd = 'icon-size=' + quoteCommandValue(getSizeExpression(scale, refValue, scale.radius * 2));
+  if (kind == 'icons') {
+    return '-style ' + iconCmd + target + ' -sort \'d["icon-size"]\' descending' + target;
+  }
+  if (kind == 'mixed') {
+    return '-style where=\'d.icon\' ' + iconCmd + target + ' -style where=\'!d.icon\' ' + cmd + target +
+      ' -sort \'d.icon ? d["icon-size"] : d.r * 2\' descending' + target;
+  }
   if (opts && opts.starter) {
     Object.keys(starterCircleStyle).forEach(function(name) {
       cmd += ' ' + name + '=' + starterCircleStyle[name];
     });
   }
-  return cmd + target + ' -sort \'d.r\' descending' + target;
+  return '-style ' + cmd + target + ' -sort \'d.r\' descending' + target;
 }
 
 // Missing and non-numeric values get 0 rather than NaN
-function getRadiusExpression(scale, refValue) {
+function getSizeExpression(scale, refValue, size) {
   var field = 'd[' + JSON.stringify(scale.field) + ']';
-  var size = scale.negative == 'abs' ? 'Math.abs(' + field + ')' : 'Math.max(' + field + ', 0)';
-  return 'round(Math.sqrt(' + size + ' / ' + formatNumber(refValue) + ') * ' +
-    formatNumber(scale.radius) + ', ' + RADIUS_DECIMALS + ') || 0';
+  var value = scale.negative == 'abs' ? 'Math.abs(' + field + ')' : 'Math.max(' + field + ', 0)';
+  return 'round(Math.sqrt(' + value + ' / ' + formatNumber(refValue) + ') * ' +
+    formatNumber(size) + ', ' + RADIUS_DECIMALS + ') || 0';
 }
 
 export function layerNeedsStarterStyle(lyr) {
   return !(getRecords(lyr) || []).some(function(rec) {
-    return rec && (rec.fill || rec.stroke);
+    return rec && (rec.fill || rec.stroke || recordIsIcon(rec));
   });
 }
 
@@ -154,7 +166,7 @@ export function setLayerSizeScale(lyr, scale) {
 // undo.
 export function getLayerSizeScale(lyr) {
   var scale = lyr ? layerScales.get(lyr) : null;
-  if (!getRecords(lyr) || !lyr.data.fieldExists('r')) return null;
+  if (!getRecords(lyr) || !lyr.data.fieldExists('r') && !lyr.data.fieldExists('icon-size')) return null;
   if (scale && lyr.data.fieldExists(scale.field) &&
       scaleFitsRecords(scale, getReferenceValue(scale, lyr), getRecords(lyr))) {
     return scale;
@@ -166,20 +178,23 @@ export function getLayerSizeScale(lyr) {
 // Circles that are all one size follow no field.
 export function detectSizeScale(lyr) {
   var records = getRecords(lyr) || [];
-  var largest = null, smallest = Infinity;
+  var largest = null, largestRadius = 0, smallest = Infinity;
   var fields, scale, val;
   records.forEach(function(rec) {
-    var r = rec ? toRadius(rec.r) : 0;
+    var r = getSymbolRadius(rec);
     if (!(r > 0)) return;
-    if (!largest || r > largest.r) largest = rec;
+    if (r > largestRadius) {
+      largest = rec;
+      largestRadius = r;
+    }
     if (r < smallest) smallest = r;
   });
-  if (!largest || largest.r - smallest < 0.1) return null;
+  if (!largest || largestRadius - smallest < 0.1) return null;
   fields = getSizeFields(lyr);
   for (var i=0; i<fields.length; i++) {
     val = largest[fields[i]];
     for (var j=0; j<negativeOptions.length; j++) {
-      scale = {field: fields[i], radius: +largest.r, value: null, negative: negativeOptions[j].name};
+      scale = {field: fields[i], radius: largestRadius, value: null, negative: negativeOptions[j].name};
       if (scaleFitsRecords(scale, getMagnitude(val, scale.negative), records)) {
         return scale;
       }
@@ -194,18 +209,13 @@ function scaleFitsRecords(scale, refValue, records) {
   if (!(refValue > 0)) return false;
   return records.every(function(rec) {
     var expected = getScaledRadius(rec && rec[scale.field], scale, refValue);
-    return Math.abs(expected - toRadius(rec && rec.r)) <= tolerance;
+    return Math.abs(expected - getSymbolRadius(rec)) <= tolerance;
   });
 }
 
 function getMagnitude(val, negative) {
   if (typeof val != 'number' || !isFinite(val)) return 0;
   return negative == 'abs' ? Math.abs(val) : Math.max(val, 0);
-}
-
-// a missing or unusable radius draws nothing, like 0
-function toRadius(r) {
-  return r > 0 && isFinite(r) ? +r : 0;
 }
 
 function getFieldRange(lyr, field) {

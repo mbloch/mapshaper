@@ -16,10 +16,16 @@ import {
 // one undo state and one entry in the session history.
 // See docs/development/circle-style-design.md
 //
+// opts.title       the panel's title ('Circle sizes' by default)
+// opts.diameter    show sizes, which are twice the radius, as the symbol panel
+//                  does for icons
 // opts.onUpdate()  the scale or the circles changed
 // opts.onClose()   the panel was closed
 export function SizeScalePanel(gui, opts) {
   var parent = gui.container.findChild('.mshp-main-map');
+  var title = opts.title || 'Circle sizes';
+  var sizeLabel = opts.diameter ? 'Size' : 'Radius';
+  var k = opts.diameter ? 2 : 1;
   var panel = El('div').addClass('label-style-panel size-scale-panel').appendTo(parent).hide();
   var session = null; // made on first use: the console is made after the panel
   var targetLayer = null;
@@ -85,7 +91,7 @@ export function SizeScalePanel(gui, opts) {
     });
 
     var header = El('div').addClass('label-style-panel-title').appendTo(panel);
-    El('span').appendTo(header).text('Circle sizes');
+    El('span').appendTo(header).text(title);
     El('button').addClass('label-style-close').appendTo(header).text('×').on('click', function() {
       close();
       opts.onUpdate();
@@ -116,21 +122,21 @@ export function SizeScalePanel(gui, opts) {
         if (e.key == 'Enter') valueInput.node().blur();
       });
     selectOnFocus(valueInput);
-    El('span').appendTo(radiusCell).text('Radius');
+    El('span').appendTo(radiusCell).text(sizeLabel);
     radiusField = new SizeField(radiusCell, {
       min: 0.5,
-      title: 'Radius in px of a circle with the data value',
+      title: sizeLabel + ' in px of a ' + (opts.diameter ? 'symbol' : 'circle') + ' with the data value',
       onSet: function(radius) {
-        changeScale(setSizeRadius(scale, radius));
+        changeScale(setSizeRadius(scale, radius / k));
       },
       onStep: function(delta) {
-        changeScale(setSizeRadius(scale, Math.max(Math.round(scale.radius) + delta, 1)));
+        changeScale(setSizeRadius(scale, Math.max(Math.round(scale.radius * k) + delta, 1) / k));
       },
       onDone: releaseFocus
     });
 
     El('div').addClass('label-style-row color-scheme-note').appendTo(panel)
-      .text('Radius is proportional to the square root of the data value.');
+      .text(sizeLabel + ' is proportional to the square root of the data value.');
 
     negativeRow = El('div').addClass('label-style-row color-scheme-select-row').appendTo(panel);
     El('span').appendTo(negativeRow).text('Negative values');
@@ -162,7 +168,7 @@ export function SizeScalePanel(gui, opts) {
     if (document.activeElement != valueInput.node()) {
       valueInput.node().value = refValue > 0 ? String(+refValue.toPrecision(12)) : '';
     }
-    radiusField.setValue(String(+scale.radius.toFixed(2)));
+    radiusField.setValue(String(+(scale.radius * k).toFixed(2)));
     negativeRow.classed('hidden', !fieldHasNegativeValues(targetLayer, scale.field));
     negativeSelect.node().value = scale.negative;
     note.text(getNote(refValue)).classed('hidden', !getNote(refValue));
@@ -170,7 +176,7 @@ export function SizeScalePanel(gui, opts) {
 
   function getNote(refValue) {
     var n = getUndrawnCount(scale, targetLayer);
-    if (!(refValue > 0)) return 'This field has no values to size circles by.';
+    if (!(refValue > 0)) return 'This field has no values to size ' + (opts.diameter ? 'symbols' : 'circles') + ' by.';
     if (n === 0) return '';
     return n + (n == 1 ? ' feature' : ' features') + ' with a value of 0' +
       (scale.negative == 'hide' && fieldHasNegativeValues(targetLayer, scale.field) ? ' or less' : '') +
@@ -181,13 +187,13 @@ export function SizeScalePanel(gui, opts) {
     var lyr = targetLayer;
     var applying = scale;
     if (!lyr || !gui.console || !(getReferenceValue(scale, lyr) > 0)) return;
-    if (!session) session = gui.console.createCommandSession({label: 'Circle sizes'});
+    if (!session) session = gui.console.createCommandSession({label: title});
     if (!session.isPending()) useStarterStyle = layerNeedsStarterStyle(lyr);
     runGuiEditCommand(gui, formatSizeScaleCommand(scale, lyr, {
       target: getTargetOption(lyr),
       starter: useStarterStyle
     }), {
-      title: 'Circle sizes',
+      title: title,
       session: session,
       onDone: function(err) {
         if (!err) setLayerSizeScale(lyr, applying);

@@ -101,6 +101,7 @@ export function getAddMarkerFields(icon, text) {
     o['icon-stroke-width'] = icon.strokeWidth;
   }
   if (icon.shape == 'square' && icon.rotation) o['icon-rotation'] = icon.rotation;
+  if (icon.opacity < 1) o['icon-opacity'] = icon.opacity;
   return o;
 }
 
@@ -139,16 +140,21 @@ export function getAutoNumberStart(text, used) {
 // symbol's own, read before the text changes them (see getRestyleIconOptions()).
 //
 // A circle's stroke= is the text's outline on a label, so a circle's stroke
-// comes off with -style.
+// comes off with -style. So does its opacity=, which would fade the text; the
+// symbol keeps it as icon-opacity=.
 //
 //   groups: [{options, ids}] from getRestyleIconOptions() for the symbols
 //   stroked: ids of the symbols with a stroke= or stroke-width= field
-export function getAddMarkerTextCommand(text, groups, stroked) {
+//   faded: ids of the symbols with an opacity= field
+export function getAddMarkerTextCommand(text, groups, stroked, faded) {
   var ids = flattenIds(groups);
   var parts = [formatFields('-labels', Object.assign(
     {text: encodeLabelText(text.text)}, getMarkerTextFields(text)), ids)];
   if (stroked.length > 0) {
     parts.push(formatFields('-style', {stroke: '', 'stroke-width': ''}, stroked));
+  }
+  if (faded && faded.length > 0) {
+    parts.push(formatFields('-style', {opacity: ''}, faded));
   }
   groups.forEach(function(g) {
     parts.push(formatFields('-symbols', g.options, g.ids));

@@ -7,6 +7,7 @@ import {
   getRasterCategoryName
 } from './gui-raster-band-values';
 import { getLayerSizeScale, getLikelyDataField } from './gui-size-scale-model';
+import { getSymbolColorField, getSymbolKind } from './gui-symbol-fields';
 
 // The state behind the color scheme panel, as plain objects and functions
 // that return new ones. See docs/development/color-scheme-panel-design.md
@@ -2261,11 +2262,18 @@ export function getLayerScheme(lyr) {
   var part;
   if (!scheme) return null;
   if (schemeMatchesLayer(scheme, lyr)) return scheme;
-  if (scheme.applyTo != 'both') return null;
+  // changing an icon's shape can move its color from its fill to its stroke
+  if (scheme.applyTo != 'both' && getSymbolKind(lyr) == 'circles') return null;
   part = ['fill', 'stroke'].find(function(field) {
     return schemeMatchesLayer(Object.assign({}, scheme, {applyTo: field}), lyr);
   });
   return part ? Object.assign({}, scheme, {applyTo: part}) : null;
+}
+
+// The value of a feature's fill, or of another color field; an icon has its
+// own fill and stroke
+function getColorValue(rec, field, isPoint) {
+  return rec ? rec[isPoint ? getSymbolColorField(rec, field || 'fill') : field || 'fill'] : null;
 }
 
 // A categorical scheme for a raster palette that the panel didn't make, such
@@ -2360,7 +2368,7 @@ function schemeMatchesField(scheme, lyr, field) {
   colors = scheme.colors.map(function(c) { return c.toLowerCase(); });
   records = lyr.data.getRecords();
   for (var i=0; i<records.length; i++) {
-    val = records[i] && records[i][field];
+    val = getColorValue(records[i], field, isPointLayer(lyr));
     if (!val || (!colors.includes(String(val).toLowerCase()) && !isNullFill(val, scheme))) {
       return false;
     }
@@ -2387,10 +2395,11 @@ export function getAppliedScheme(scheme, colors, lyr) {
 // circles does, doesn't change it
 export function getFillFingerprint(lyr, field) {
   var records = lyr && lyr.data ? lyr.data.getRecords() : [];
+  var isPoint = isPointLayer(lyr);
   var sum = 0;
   var str, hash;
   for (var i=0; i<records.length; i++) {
-    str = String(records[i] ? records[i][field || 'fill'] : '');
+    str = String(records[i] ? getColorValue(records[i], field, isPoint) : '');
     hash = 0x811c9dc5;
     for (var j=0; j<str.length; j++) {
       hash ^= str.charCodeAt(j);

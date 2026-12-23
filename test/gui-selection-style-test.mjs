@@ -106,7 +106,7 @@ describe('gui-selection-style.mjs', function() {
       syncSymbolStyle(style, {icons: [{icon: 'star', 'icon-size': 16, 'icon-fill': 'red',
         'icon-rotation': 15}]});
       assert.deepEqual(style.icon, {shape: 'star', size: 16, fill: 'red', stroke: '',
-        strokeWidth: 0, rotation: 15});
+        strokeWidth: 0, rotation: 15, opacity: 1});
     });
 
     it('keeps its own value for what the icons disagree about', function() {

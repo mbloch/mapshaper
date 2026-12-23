@@ -5,7 +5,7 @@ import {
   getSymbolStyleCommand, getRestyleSymbolCommand, getSymbolDeleteCommand
 } from '../src/gui/gui-symbol-commands.mjs';
 import {
-  getAddIconOptions, getAddCurveOptions, getIconShape, getIconSize, getIconPaint,
+  getAddIconOptions, getAddCurveOptions, getIconShape, getIconSize, getIconPaint, getIconOpacity,
   getIconStyle, getRestyleIconOptions, getCurveStyle,
   getArrowheadPosition, getArrowheadFields, getDefaultIconStyle, getDefaultCurveStyle,
   getShapeChangeStyle
@@ -199,17 +199,33 @@ describe('gui-symbol-style.mjs', function () {
 
   it('getIconStyle() reads a symbol as the panel shows it', function () {
     assert.deepEqual(getIconStyle({r: 5, fill: 'red'}),
-      {shape: 'circle', size: 10, fill: 'red', stroke: '', strokeWidth: 0, rotation: 0});
+      {shape: 'circle', size: 10, fill: 'red', stroke: '', strokeWidth: 0, rotation: 0, opacity: 1});
     assert.deepEqual(getIconStyle({icon: 'star', 'icon-size': 8, 'icon-fill': 'red',
-      'icon-stroke': '#000', 'icon-stroke-width': 2, 'icon-rotation': 15}),
-      {shape: 'star', size: 8, fill: 'red', stroke: '#000', strokeWidth: 2, rotation: 15});
+      'icon-stroke': '#000', 'icon-stroke-width': 2, 'icon-rotation': 15, 'icon-opacity': 0.5}),
+      {shape: 'star', size: 8, fill: 'red', stroke: '#000', strokeWidth: 2, rotation: 15, opacity: 0.5});
     assert.equal(getIconStyle({icon: 'pie', 'icon-size': 8}), null);
   });
 
   it('restyling says no stroke, and keeps what the panel has no control for', function () {
-    var style = {shape: 'star', size: 10, fill: 'red', stroke: '', strokeWidth: 0, rotation: 0};
-    assert.deepEqual(getRestyleIconOptions({icon: 'star', 'icon-points': 7, 'icon-opacity': 0.5}, style),
+    var style = {shape: 'star', size: 10, fill: 'red', stroke: '', strokeWidth: 0, rotation: 0, opacity: 0.5};
+    assert.deepEqual(getRestyleIconOptions({icon: 'star', 'icon-points': 7}, style),
       {type: 'star', radius: 5, fill: 'red', stroke: 'none', points: 7, opacity: 0.5});
+  });
+
+  it('opacity follows a symbol from shape to shape, and can be taken off', async function () {
+    var circle = {type: 'circle', radius: 5, fill: 'red', opacity: 0.5};
+    var star = await restyle(circle, function(style) { style.shape = 'star'; });
+    assert.equal(star['icon-opacity'], 0.5);
+    assert.equal(getIconOpacity(star), 0.5);
+    // -symbols leaves the circle's opacity= on the point
+    var opaque = await restyle(circle, function(style) { Object.assign(style, {shape: 'star', opacity: 1}); });
+    assert.equal(getIconOpacity(opaque), 1);
+    opaque = await restyle(circle, function(style) { style.opacity = 1; });
+    assert.equal(getIconOpacity(opaque), 1);
+    var faded = await restyle({type: 'star', radius: 5, fill: 'red'}, function(style) {
+      Object.assign(style, {shape: 'circle', opacity: 0});
+    });
+    assert.equal(faded.opacity, 0);
   });
 
   // A record goes through -symbols ids= with options from the style the panel

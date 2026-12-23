@@ -112,21 +112,30 @@ export function getIconPaint(d, type) {
 
 // The radius an icon is drawn at. Circles, rings and stars are adjusted so
 // that the three read as the same size at the same icon-size.
+// The adjustment is less for the smallest icons, which sizing by data makes, so
+// that none of them disappears.
 export function getIconRadius(d, type) {
   var size;
+  if (iconHasNoSize(d)) return 0;
   if (d['icon-size'] > 0 === false) {
     return d.r > 0 ? d.r : 5;
   }
-  size = d['icon-size'];
+  size = Number(d['icon-size']);
   if (type == 'circle') {
-    size -= 1;
+    size = Math.max(size - 1, size / 2);
   } else if (type == 'ring') {
     // the stroke's outer half is inside icon-size
-    size -= getIconPaint(d, 'ring').strokeWidth;
+    size = Math.max(size - getIconPaint(d, 'ring').strokeWidth, size / 2);
   } else if (type == 'star') {
-    size += 1;
+    size = Math.min(size + 1, size * 1.5);
   }
   return size / 2;
+}
+
+// An icon-size of 0 draws nothing, as r=0 does: it is the size of an icon for
+// a value of 0. An icon without a size has the default one.
+export function iconHasNoSize(d) {
+  return !!d && (d['icon-size'] === 0 || d['icon-size'] === '0');
 }
 
 // The icon's shape in the legacy svg-symbol format, or null for an icon that
@@ -333,6 +342,7 @@ function getIconFill(d) {
 // The icon's full size: a diameter, or an arrow's length. Falls back like
 // getIconRadius().
 function getIconSize(d) {
+  if (iconHasNoSize(d)) return 0;
   return d['icon-size'] > 0 ? Number(d['icon-size']) : d.r > 0 ? d.r * 2 : 10;
 }
 

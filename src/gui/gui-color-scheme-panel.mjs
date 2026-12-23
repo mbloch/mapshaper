@@ -37,12 +37,14 @@ import {
   getLayerScheme, setLayerScheme, getRasterPaletteScheme, getCategoryName, isPointLayer
 } from './gui-color-scheme-model';
 import {
-  applyToOptions, getCircleColorEdits, startCircleColors, touchCircleColors
+  applyToOptions, getColorSaveField, getSymbolColorCommand, startCircleColors, touchCircleColors
 } from './gui-circle-color-model';
+import { getDefaultApplyTo } from './gui-symbol-fields';
 import { getRasterBandLabel, getRasterUnitsLabel, getRasterLayerPaletteKey } from './gui-raster-band-values';
 
 // A popup beside the polygon style panel for coloring a layer's fills by a
-// data field, with -classify. Circles (see gui-point-style-tool.mjs) can have
+// data field, with -classify. Circles (see gui-point-style-tool.mjs) and icons
+// (see gui-symbol-panel.mjs) can have
 // the colors on their fill, their stroke or both. On a data raster (see gui-raster-palette-tool.mjs)
 // it sets the raster's palette, coloring a band, and a bookmark in its title
 // bar keeps palettes to use again (see gui-saved-settings-menu.mjs). Edits are applied as they are made, in a command
@@ -1309,7 +1311,9 @@ export function ColorSchemePanel(gui, opts) {
   }
 
   function fitSchemeToLayer(next) {
-    if (isPointLayer(targetLayer) && !next.applyTo) next = Object.assign({}, next, {applyTo: 'fill'});
+    if (isPointLayer(targetLayer) && !next.applyTo) {
+      next = Object.assign({}, next, {applyTo: getDefaultApplyTo(targetLayer)});
+    }
     return updateDivergingLayout(setSchemeLayerType(next, targetLayer), targetLayer);
   }
 
@@ -1327,7 +1331,7 @@ export function ColorSchemePanel(gui, opts) {
     }
     cmd = formatSchemeCommand(scheme, colors, {
       target: getTargetOption(lyr),
-      saveAs: scheme.applyTo == 'stroke' ? 'stroke' : null,
+      saveAs: circleColors ? getColorSaveField(circleColors, scheme.applyTo) : null,
       layer: lyr
     });
     extra = circleColors ? getCircleStyleCommand(lyr) :
@@ -1345,12 +1349,8 @@ export function ColorSchemePanel(gui, opts) {
   }
 
   function getCircleStyleCommand(lyr) {
-    var target = getTargetOption(lyr);
-    var edits;
     circleColors = touchCircleColors(circleColors, scheme.applyTo);
-    edits = getCircleColorEdits(circleColors, scheme.applyTo);
-    if (edits.length === 0) return '';
-    return '-style ' + edits.join(' ') + (target ? ' target=' + target : '');
+    return getSymbolColorCommand(circleColors, scheme.applyTo, getTargetOption(lyr));
   }
 
   // In the session, so that the panel's edits and the clearing are one undo

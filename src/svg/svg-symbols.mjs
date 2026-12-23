@@ -10,7 +10,7 @@ import utils from '../utils/mapshaper-utils';
 import { applyStyleAttributes, isSvgNumber } from '../svg/svg-properties';
 import { message } from '../utils/mapshaper-logging';
 import { roundToTenths } from '../geom/mapshaper-rounding';
-import { getIconSymbol, getIconRadius, getIconStarCoords, getIconPaint,
+import { getIconSymbol, iconHasNoSize, getIconRadius, getIconStarCoords, getIconPaint,
   RING_STROKE_WIDTH } from '../symbols/mapshaper-icon-symbols';
 
 export { getIconRadius, RING_STROKE_WIDTH };
@@ -100,7 +100,9 @@ export function featureHasIcon(d) {
 // command warns about unsupported names when they are assigned instead.
 function renderIcon(d) {
   var type = d.icon || 'circle';
-  var sym = getIconSymbol(d);
+  var sym;
+  if (iconHasNoSize(d)) return empty();
+  sym = getIconSymbol(d);
   if (sym) return renderComplexSymbol(sym);
   var r = getIconRadius(d, type);
   if (r > 0 === false) return empty();
@@ -150,7 +152,7 @@ function renderComplexSymbol(sym, x, y) {
     return empty();
   }
   var o = renderer(sym, x || 0, y || 0);
-  if (sym.opacity) {
+  if (sym.opacity || sym.opacity === 0) {
     if (!o.properties) o.properties = {}; // a group of several parts has none
     o.properties.opacity = sym.opacity;
   }

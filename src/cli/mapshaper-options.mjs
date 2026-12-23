@@ -109,6 +109,11 @@ export function getOptionParser() {
         icon: {},
         'icon-size': {},
         'icon-color': {},
+        'icon-fill': {},
+        'icon-stroke': {},
+        'icon-stroke-width': {},
+        'icon-rotation': {},
+        'icon-sides': {},
         'icon-opacity': {}
       },
       noReplaceOpt2 = { // for -calc and -info

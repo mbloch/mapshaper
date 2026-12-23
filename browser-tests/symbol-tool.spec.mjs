@@ -70,7 +70,7 @@ test('NYT users are offered the NYT icons in a menu, each placed in its color', 
   expect(rec['icon-stroke']).toBe('#cc0000');
   expect(rec['icon-fill']).toBe('#ffffff');
   // its outline has the logo's weight
-  expect(await page.locator('.symbol-style-panel .label-split-cell:has(.size-field-input) >> nth=1').isVisible()).toBe(false);
+  expect(await page.locator('.symbol-style-panel input[aria-label="Stroke width in px"]').first().isVisible()).toBe(false);
   expect(await page.locator('.mapshaper-svg-symbol[data-id="0"]').count()).toBe(1);
 
   // a target comes in its own color, with nothing behind its rings
@@ -559,14 +559,14 @@ async function setColor(page, label, value) {
 }
 
 async function setStrokeWidth(page, value) {
-  var input = page.locator('.symbol-style-panel .size-field-input').nth(1);
+  var input = page.locator('.symbol-style-panel input[aria-label="Stroke width in px"]').first();
   await input.fill(value);
   await input.press('Enter');
   await page.waitForTimeout(200);
 }
 
 async function setSize(page, value) {
-  var input = page.locator('.symbol-style-panel .size-field-input').first();
+  var input = page.locator('.symbol-style-panel input[aria-label="Symbol size in px"]');
   await input.fill(value);
   await input.press('Enter');
   await page.waitForTimeout(200);

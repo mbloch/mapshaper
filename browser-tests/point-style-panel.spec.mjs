@@ -110,6 +110,58 @@ test('circles are colored by a data field, on the fill, the stroke or both', asy
   expect(errors).toEqual([]);
 });
 
+test('icons are sized and colored by data fields, each in one undo step', async function({page}) {
+  var errors = collectPageErrors(page);
+  await loadFixture(page, FIXTURE);
+  await runCommand(page, '-each \'pop = [100, 1600, 400][this.id]\' -style icon=star icon-size=10 icon-fill=#ff0000');
+  await page.evaluate(function() { window.mapshaper.undoTest.setInteractionMode('symbols'); });
+  var before = await getRecords(page);
+  var symbolPanel = page.locator('.symbol-style-panel');
+  var sizePanel = page.locator('.size-scale-panel:visible');
+  var colorPanel = page.locator('.color-scheme-panel:visible');
+
+  await symbolPanel.getByRole('button', {name: 'Size by data'}).click();
+  await expect(symbolPanel).toBeHidden();
+  await setField(sizePanel.locator('.size-field-input'), '40');
+  expect(await getIconSizes(page)).toEqual([[1600, 40], [400, 20], [100, 10]]);
+  await sizePanel.locator('.label-style-close').click();
+  await expect(symbolPanel.locator('.size-scale-strip')).toHaveText(/pop/);
+
+  await symbolPanel.locator('.label-panel-action-btn').filter({hasText: 'Palettes'}).click();
+  await expect(colorPanel).toBeVisible();
+  await colorPanel.locator('.label-style-close').click();
+  var fills = await getColumn(page, 'icon-fill');
+  expect(new Set(fills).size).toBe(3);
+  await expect(symbolPanel.locator('.label-color-field.has-scheme')).toHaveCount(1);
+
+  // another shape keeps the sizes and colors
+  await symbolPanel.locator('[data-icon="square"]').click();
+  await page.waitForTimeout(250);
+  expect(await getColumn(page, 'icon')).toEqual(['square', 'square', 'square']);
+  expect(await getColumn(page, 'icon-fill')).toEqual(fills);
+  expect(await getIconSizes(page)).toEqual([[1600, 40], [400, 20], [100, 10]]);
+
+  for (var i = 0; i < 3; i++) {
+    await page.evaluate(function() { return window.mapshaper.undoTest.undo(); });
+  }
+  await expect.poll(function() { return getRecords(page); }).toEqual(before);
+  expect(errors).toEqual([]);
+});
+
+test('Clear style turns circles back into plain points, and can be undone', async function({page}) {
+  var errors = collectPageErrors(page);
+  await loadFixture(page, FIXTURE);
+  var plain = await getRecords(page);
+  await runCommand(page, '-style r=6 fill=#ff0000 fill-opacity=0.5');
+  var styled = await getRecords(page);
+  await clickButton(page, 'Clear style');
+  expect(await getRecords(page)).toEqual(plain);
+  await expect(page.locator('.point-style-panel .label-style-panel-title')).toContainText('Points');
+  await page.evaluate(function() { return window.mapshaper.undoTest.undo(); });
+  await expect.poll(function() { return getRecords(page); }).toEqual(styled);
+  expect(errors).toEqual([]);
+});
+
 test('an expression turns a field into labels, and the label tool takes over', async function({page}) {
   var errors = collectPageErrors(page);
   await loadFixture(page, FIXTURE);
@@ -312,4 +364,8 @@ function collectPageErrors(page) {
     errors.push(String(err.message || err));
   });
   return errors;
+}
+
+async function getIconSizes(page) {
+  return (await getRecords(page)).map(function(rec) { return [rec.pop, rec['icon-size']]; });
 }

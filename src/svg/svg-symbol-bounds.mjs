@@ -8,7 +8,7 @@ import { parsePointPair, isSvgNumber } from './svg-properties';
 import { forEachSymbolCoord, getStrokeOutset } from '../symbols/mapshaper-symbol-utils';
 import { getPolygonGlow } from './svg-glow';
 import { getLineCasing, getCasingStrokeWidth } from './svg-line-casing';
-import { getIconSymbol, getIconPaint } from '../symbols/mapshaper-icon-symbols';
+import { getIconSymbol, getIconPaint, iconHasNoSize } from '../symbols/mapshaper-icon-symbols';
 
 // mapshaper-svg.mjs sets this on the document when any join is mitered
 var SVG_EXPORT_MITER_LIMIT = 2;
@@ -115,8 +115,9 @@ export function getIconBoundingRadius(d) {
 
 function getIconBox(d) {
   var type = d.icon || 'circle';
-  var sym = getIconSymbol(d);
-  var r, sw;
+  var sym, r, sw;
+  if (iconHasNoSize(d)) return null;
+  sym = getIconSymbol(d);
   if (sym) return getSymbolPartBox(sym, 0, 0);
   r = getIconRadius(d, type);
   if (!(r > 0)) return null;

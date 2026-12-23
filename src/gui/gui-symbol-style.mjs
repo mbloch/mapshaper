@@ -28,7 +28,7 @@ export var DEFAULT_SYMBOL_COLOR = '#333333';
 // width that only counts with a stroke (see getShownIconPaint()).
 export function getDefaultIconStyle() {
   return {shape: 'circle', size: 10, fill: DEFAULT_SYMBOL_COLOR, stroke: '',
-    strokeWidth: 0, rotation: 0};
+    strokeWidth: 0, rotation: 0, opacity: 1};
 }
 
 export function getDefaultCurveStyle() {
@@ -88,6 +88,7 @@ export function getAddIconOptions(style) {
     o.stroke = 'none';
   }
   if (style.rotation && shapeHasRotation(shape)) o.rotation = style.rotation;
+  if (style.opacity < 1) o.opacity = style.opacity;
   return o;
 }
 
@@ -128,8 +129,21 @@ export function getIconRotation(rec) {
   return rec && isNumber(rec['icon-rotation']) ? Number(rec['icon-rotation']) : 0;
 }
 
-// The panel style ({shape, size, fill, stroke, strokeWidth, rotation}) of the
-// symbol in @rec, or null for a symbol whose shape the panel does not offer
+// The opacity of the whole symbol, its fill and its stroke, 0-1. An icon with
+// none of its own is drawn with opacity=, which is where a circle's is.
+export function getIconOpacity(rec) {
+  var val = rec && rec.icon && isNumber(rec['icon-opacity']) ? rec['icon-opacity'] : rec && rec.opacity;
+  return isNumber(val) ? Math.max(0, Math.min(1, Number(val))) : 1;
+}
+
+// Whether a symbol has an opacity= that -symbols leaves on it, and that the
+// symbol it becomes would be drawn with
+export function hasLeftoverOpacity(rec) {
+  return !!rec && isNumber(rec.opacity) && Number(rec.opacity) != 1;
+}
+
+// The panel style ({shape, size, fill, stroke, strokeWidth, rotation,
+// opacity}) of the symbol in @rec, or null for a symbol whose shape the panel does not offer
 export function getIconStyle(rec) {
   var shape = getIconShape(rec);
   var paint;
@@ -137,7 +151,7 @@ export function getIconStyle(rec) {
   paint = getIconPaint(rec);
   return {shape: shape, size: getIconSize(rec) || getDefaultIconStyle().size,
     fill: paint.fill, stroke: paint.stroke, strokeWidth: paint.strokeWidth,
-    rotation: getIconRotation(rec)};
+    rotation: getIconRotation(rec), opacity: getIconOpacity(rec)};
 }
 
 // -symbols options that make the symbol in @rec again with the panel style
@@ -145,14 +159,14 @@ export function getIconStyle(rec) {
 // of a symbol's fields.
 //
 // -symbols leaves a circle's stroke= on a point that becomes another shape,
-// and the icon's stroke falls back to it, so no stroke is said, as "none".
-// What the panel has no control for is carried over: an icon's opacity, and a
-// star's number of points.
+// and the icon's stroke falls back to it, so no stroke is said, as "none". The
+// same goes for its opacity=, so full opacity is said if there is one. What
+// the panel has no control for is carried over: a star's number of points.
 export function getRestyleIconOptions(rec, style) {
   var o = getAddIconOptions(style);
   if (!('stroke' in o)) o.stroke = 'none';
   if (style.shape == 'star' && isNumber(rec['icon-points'])) o.points = Number(rec['icon-points']);
-  if (isNumber(rec['icon-opacity'])) o.opacity = Number(rec['icon-opacity']);
+  if (!('opacity' in o) && hasLeftoverOpacity(rec)) o.opacity = 1;
   return o;
 }
 

@@ -37,7 +37,7 @@ optional fill). Data-driven symbol layers are a separate, later panel.
   shows its knots. Any symbol can be dragged to move it; a selected curve's
   knots can be dragged to reshape it. Delete removes the selection.
 - **Panel.** Two sections, Icon (shape, fill and size, stroke color and
-  width, rotation) and Curve (color and width; for open curves the line
+  width, opacity, rotation) and Curve (color and width; for open curves the line
   panel's arrowhead controls, i.e. head shape and size, ends and fade, with
   glyphs shared through `gui-arrowhead-shapes.mjs`; fill for closed curves). With a selection, the sections for the kinds selected are
   shown and edits restyle it. With nothing selected, the panel sets the
@@ -93,9 +93,8 @@ optional fill). Data-driven symbol layers are a separate, later panel.
   its stroke is inside its size, whatever its width.
 - **Changing a selected icon's shape** makes it again as the new shape with
   `-symbols ids=`, which clears the old shape's symbol fields, keeping its
-  size, and its color as described under Fill and stroke. What the panel has
-  no control for is carried over: an icon's opacity and a star's number of
-  points.
+  size and opacity, and its color as described under Fill and stroke. What the
+  panel has no control for, a star's number of points, is carried over.
 - **Hit testing.** Icons are hit on their painted area (the SVG hit test).
   A curve is hard to hit on a 1px stroke, so the GUI draws each curve with a
   transparent 10px stroke under it, which is never exported. In a layer of
@@ -158,7 +157,7 @@ optional fill). Data-driven symbol layers are a separate, later panel.
 
 ## Later
 
-- Data-driven symbol layers (radius by field, arrows by direction and
-  length), in the point style panel.
+- Data-driven arrows (direction and length by field). Icons can already be
+  sized and colored by data from the panel (see `circle-style-design.md`).
 - More icons (shields), dashes for curves.
 - Moving several selected symbols together.

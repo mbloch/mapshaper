@@ -4263,7 +4263,7 @@ body.pan.panning .map-layers:not(.drawing) {
 
 /* In the narrow column beside the fill's colour (or a circle's radius), level
    with it and as wide as the fields in that column. */
-.label-split-cell > .layer-palettes-btn {
+.label-split-cell > .layer-palettes-btn:not(.hidden) {
 	display: flex;
 	justify-content: center;
 	width: 100%;
@@ -5517,10 +5517,12 @@ body.panning .frame-overlay-box.showing-content .frame-overlay-box-label {
 }
 
 /* The color scheme panel (gui-color-scheme-panel.mjs) opens in the polygon
-   style panel's place, and the size panel (gui-size-scale-panel.mjs) in the
-   circle style panel's, which is hidden until it closes. */
+   style panel's place, and it and the size panel (gui-size-scale-panel.mjs) in
+   the circle style panel's or the symbol panel's, which is hidden until they
+   close. */
 .layer-style-panel.replaced,
-.point-style-panel.replaced {
+.point-style-panel.replaced,
+.symbol-style-panel.replaced {
 	display: none;
 }
 

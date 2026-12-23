@@ -157,6 +157,19 @@ describe('gui-marker-style.mjs', function () {
       assert.equal(out[1]['icon-fill'], '#00aa00');
     });
 
+    it('a faded circle keeps its opacity under opaque text', async function () {
+      var cmd = base + ' -style opacity=0.5 ids=0';
+      var recs = await run(cmd);
+      var add = getAddMarkerTextCommand(text({text: '7'}),
+        groupRestyleOptions(recs, [0], getIconStyle), [], [0]);
+      var out = await run(cmd + ' ' + add);
+      assert.equal(out[0]['icon-opacity'], 0.5);
+      assert.equal(out[0].opacity, undefined);
+      var remove = getRemoveMarkerTextCommand(groupRestyleOptions(out, [0], getIconStyle));
+      out = await run(cmd + ' ' + add + ' ' + remove);
+      assert.equal(out[0].opacity, 0.5);
+    });
+
     it('taking the text off leaves the symbols as they were', async function () {
       var recs = await records();
       var add = getAddMarkerTextCommand(text({text: '7'}),

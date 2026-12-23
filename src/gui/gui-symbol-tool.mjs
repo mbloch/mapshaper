@@ -68,6 +68,7 @@ export function initSymbolTool(gui, ext, hit) {
     getMarkerTextStyle: getMarkerTextStyle,
     isCurve: isCurve,
     deselect: deselect,
+    disarm: function() { setArmed(null); },
     close: function() { setPanelShown(false); }
   });
 
@@ -172,6 +173,7 @@ export function initSymbolTool(gui, ext, hit) {
     if (armed == mode) return;
     if (drawingCurve()) abandonCurve();
     armed = mode;
+    if (mode) panel.closeDataPanels();
     updateButtons();
     showInstructions();
     panel.update();
@@ -311,14 +313,15 @@ export function initSymbolTool(gui, ext, hit) {
     panel.update();
   });
 
-  // A restyle or an undo changes the records of the selection
-  gui.model.on('update', function() {
-    if (active()) syncNewStyleToSelection();
-  });
+  // A restyle or an undo changes the records that the panel describes
+  gui.model.on('update', onRecordsChange);
+  gui.on('undo_redo_post', onRecordsChange);
 
-  gui.on('undo_redo_post', function() {
-    if (active()) syncNewStyleToSelection();
-  });
+  function onRecordsChange() {
+    if (!active()) return;
+    syncNewStyleToSelection();
+    panel.update();
+  }
 
   // The next symbol is placed in the style of the symbols last selected,
   // whether or not the panel is showing. With nothing selected the panel
@@ -510,6 +513,7 @@ export function initSymbolTool(gui, ext, hit) {
   }, null, 10);
 
   function selectAll() {
+    panel.closeDataPanels();
     hit.setSelectionIds(getAllSymbols());
   }
 

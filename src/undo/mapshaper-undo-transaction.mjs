@@ -102,16 +102,19 @@ UndoTransaction.prototype = {
 
   captureTableSchemaBefore: function(table, detail) {
     var key = unitKey('table-schema', table);
-    if (this._captured[key]) return;
-    this._captured[key] = true;
-    this.units.push({
-      type: 'table-schema',
-      target: table,
-      id: getUndoId(table),
-      revision: getUndoRevision(table),
-      detail: copyDetail(detail),
-      fields: table.getFields()
-    });
+    if (!this._captured[key]) {
+      this._captured[key] = true;
+      this.units.push({
+        type: 'table-schema',
+        target: table,
+        id: getUndoId(table),
+        revision: getUndoRevision(table),
+        detail: copyDetail(detail),
+        fields: table.getFields()
+      });
+    }
+    // The fields are captured even if the schema already has been: a command
+    // that deletes several fields one by one names a different one each time
     if (detail && (detail.field || detail.fields)) {
       this.captureTableFieldsBefore(table, {
         fields: detail.fields || [detail.field],
