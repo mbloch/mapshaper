@@ -10,6 +10,7 @@ import {
   getSliverFilter
 } from '../polygons/mapshaper-slivers';
 import { MosaicIndex } from '../polygons/mapshaper-mosaic-index';
+import { nextEdge, triangulateRing } from '../polygons/mapshaper-ring-triangulation';
 import { message, verbose } from '../utils/mapshaper-logging';
 import {
   markDatasetChanged,
@@ -18,7 +19,15 @@ import {
 import utils from '../utils/mapshaper-utils';
 
 var MIN_GAP_OWNERS = 3;
-var WIDTH_FACTOR = 4;
+// How far to look for the opposite side of a gap, as a multiple of its mean width
+var MAX_FACING_DISTANCE = 16;
+// Facing points this close together are combined (relative to the local width)
+var FACING_TOLERANCE = 0.25;
+// How far a dividing line may be from the middle of the gap, relative to the
+// local width (see straightenLine())
+var MAX_FACING_OFFSET = 0.12;
+var MAX_SLANTING_OFFSET = 0.3;
+var MAX_STRAIGHTENED_POINTS = 100;
 
 
 // Split enclosed sliver gaps that border three or more features along the lines
@@ -43,14 +52,10 @@ export function partitionPolygonMosaicGaps(lyr, dataset, nodes, opts) {
   var cuts = [];
   var partitioned = 0;
   gaps.forEach(function(gap) {
-    var result = buildGapPartitionCuts(gap, nodes.arcs, minWidth);
-    if (!result) return;
-    var before = cuts.length;
-    result.lines.forEach(function(line) {
-      if (line.length < 2) return;
-      cuts.push(line);
-    });
-    if (cuts.length > before) partitioned++;
+    var lines = buildGapPartitionCuts(gap, nodes.arcs, minWidth);
+    if (!lines) return;
+    lines.forEach(function(line) { cuts.push(line); });
+    partitioned++;
   });
   if (cuts.length === 0) return false;
 
@@ -85,24 +90,23 @@ function countOwners(boundary) {
   return Object.keys(owners).length;
 }
 
-// Divide a gap along the centerlines between the boundary runs that face each
-// other across it.
+// Divide a gap into the areas nearest to each of the features around it.
 //
-// The gap's boundary is a cyclic sequence of arcs, each owned by one adjacent
-// feature, so it decomposes into one run per owner. The dividing line between
-// two runs is the locus of points equidistant from both; taking the midpoint
-// between each run's vertices and its footpoint on the other run gives a line
-// that bends wherever either bank bends, and between two consecutive bends both
-// banks are straight, where the exact bisector is straight as well.
+// The gap is triangulated, using only points on its boundary. Each point belongs
+// to the feature on the other side of the boundary there, so a triangle edge
+// that connects two features crosses the gap from one to the other, and the
+// dividing line passes through its midpoint. A triangle with corners on three
+// features is a junction, where three dividing lines meet.
 //
-// Cost and output size track the boundary's own vertex count, so a gap that is
-// long and hairline costs no more than a compact one. (A sampled Voronoi medial
-// axis cannot make that promise: its circumcenters are only meaningful when the
-// sample spacing is finer than the channel is wide, so the work it takes grows
-// with the gap's length-to-width ratio.)
+// Following the triangles puts the midpoints in order, however the two sides of
+// the gap bend, and leads every line to a junction or to the point on the gap's
+// boundary where one feature gives way to the next.
+//
+// The number of triangles depends on the number of boundary vertices, so a gap
+// that is long and hairline costs no more than a compact one.
+//
+// Returns an array of lines, or null if the gap should not be divided
 export function buildGapPartitionCuts(gap, arcs, minWidth) {
-  var runs = getOwnerRuns(gap.boundary);
-  if (runs.length < MIN_GAP_OWNERS) return null;
   var ring = gap.tile[0];
   // Both measures must be planar even when the source CRS is geographic: the
   // cuts are built in source-coordinate space.
@@ -112,347 +116,406 @@ export function buildGapPartitionCuts(gap, arcs, minWidth) {
   // For a long narrow polygon, 2A/P approximates its width.
   var gapWidth = area / perimeter * 2;
   if (gapWidth < minWidth) return null;
-  // A modest multiplier gives facing banks enough reach where the gap is locally
-  // wider, e.g. at a junction.
-  var width = gapWidth * WIDTH_FACTOR;
-  var ringPoints = getPathPoints(ring, arcs);
-  var ringIndex = new SegmentIndex(ringPoints);
-  var banks = runs.map(function(run) {
-    return makeBank(getRunPoints(run.arcIds, arcs));
-  });
-  var lines = [];
-  for (var i = 0; i < banks.length; i++) {
-    for (var j = i + 1; j < banks.length; j++) {
-      var line = buildCenterlineBetweenBanks(banks[i], banks[j], width, ringIndex,
-        collectEndAnchors(banks, i, j, width));
-      if (line.length >= 2) lines.push(line);
-    }
-  }
-  if (lines.length === 0) return null;
-  return {lines: anchorCutLines(lines, width, ringPoints)};
+  var boundary = getGapBoundary(gap, arcs);
+  if (boundary.ring.length < 3) return null;
+  // Adding points can (rarely) make a very narrow gap cross itself, through
+  // rounding. The original vertices give a coarser division.
+  return divideGap(addFacingPoints(boundary, gapWidth * MAX_FACING_DISTANCE)) ||
+    divideGap(boundary);
 }
 
-function makeBank(points) {
-  return {
-    points: points,
-    index: points.length > 1 ? new SegmentIndex(points) : null
-  };
-}
-
-// Make a set of centerlines divide the gap: every line has to reach the gap's
-// boundary at each end, either directly or through a shared junction with other
-// lines, or the mosaic treats it as a dangling arc and ignores it.
-//
-// A line ending on a vertex of the boundary is already joined to it, that vertex
-// being a node of the mosaic. Anywhere else, including a point part way along a
-// boundary segment, the line has to be projected past the boundary to cross it:
-// starting an extension on the boundary rather than crossing it creates no node
-// at all, and the cut is ignored.
-function anchorCutLines(lines, width, ringPoints) {
-  var ringVertices = new Set(ringPoints.map(function(p) {
-    return p[0] + '|' + p[1];
-  }));
-  var ends = [];
-  lines.forEach(function(line, lineId) {
-    [line[0], line[line.length - 1]].forEach(function(point, side) {
-      ends.push({
-        lineId: lineId,
-        side: side,
-        point: point,
-        onBoundary: ringVertices.has(point[0] + '|' + point[1])
-      });
-    });
-  });
-  var connectors = [];
-  var joined = new Uint8Array(ends.length);
-  clusterCutEnds(ends, width * 3).forEach(function(cluster) {
-    var hub = [0, 0];
-    cluster.forEach(function(i) {
-      hub[0] += ends[i].point[0];
-      hub[1] += ends[i].point[1];
-    });
-    hub[0] /= cluster.length;
-    hub[1] /= cluster.length;
-    cluster.forEach(function(i) {
-      joined[i] = 1;
-      connectors.push([ends[i].point, hub]);
-    });
-  });
-  var anchored = lines.map(function(line, lineId) {
-    var out = line.concat();
-    ends.forEach(function(end, i) {
-      if (end.lineId !== lineId || joined[i] || end.onBoundary) return;
-      var inward = end.side ? out[out.length - 2] : out[1];
-      var beyond = projectPast(end.point, inward, width);
-      if (!beyond) return;
-      if (end.side) out.push(beyond);
-      else out.unshift(beyond);
-    });
-    return out;
-  });
-  return anchored.concat(connectors);
-}
-
-// Group line ends that meet in the interior of the gap, where three or more
-// centerlines converge on the point equidistant from three boundary runs. Ends
-// already on the boundary are not candidates, and neither is a pair of ends
-// from the same line.
-function clusterCutEnds(ends, maxDist) {
-  var used = new Uint8Array(ends.length);
-  var clusters = [];
-  ends.forEach(function(end, i) {
-    if (used[i] || end.onBoundary) return;
-    var cluster = [];
-    var stack = [i];
-    used[i] = 1;
-    while (stack.length) {
-      var id = stack.pop();
-      cluster.push(id);
-      ends.forEach(function(other, j) {
-        if (used[j] || other.onBoundary || other.lineId === ends[id].lineId) return;
-        if (geom.distance2D(ends[id].point[0], ends[id].point[1],
-          other.point[0], other.point[1]) <= maxDist) {
-          used[j] = 1;
-          stack.push(j);
-        }
-      });
-    }
-    var lineIds = {};
-    cluster.forEach(function(id) { lineIds[ends[id].lineId] = true; });
-    if (Object.keys(lineIds).length >= MIN_GAP_OWNERS) clusters.push(cluster);
-  });
-  return clusters;
-}
-
-// One run per owner, in ring order. The ring is cyclic, so a run split across
-// the array ends is rejoined.
-export function getOwnerRuns(boundary) {
-  var runs = [];
-  boundary.forEach(function(o) {
-    var last = runs[runs.length - 1];
-    if (last && last.shapeId === o.shapeId) {
-      last.arcIds.push(o.arcId);
-    } else {
-      runs.push({shapeId: o.shapeId, arcIds: [o.arcId]});
-    }
-  });
-  if (runs.length > 2 && runs[0].shapeId === runs[runs.length - 1].shapeId) {
-    runs[0].arcIds = runs.pop().arcIds.concat(runs[0].arcIds);
-  }
-  return runs;
-}
-
-function getPathPoints(ids, arcs) {
-  var points = [];
-  var iter = arcs.getShapeIter(ids);
-  while (iter.hasNext()) {
-    points.push([iter.x, iter.y]);
-  }
-  return points;
-}
-
-function getRunPoints(arcIds, arcs) {
-  var points = [];
-  arcIds.forEach(function(arcId) {
+// Returns
+//   points: distinct vertices {x, y, u, v, owners}; x, y are source coordinates;
+//     u, v are local coordinates with equal scale in both directions
+//   ring: ids of the points in boundary order
+//   segOwners: the feature bordering the segment that follows each ring point
+function getGapBoundary(gap, arcs) {
+  var bounds = arcs.getSimpleShapeBounds(gap.tile[0]);
+  var x0 = bounds.xmin, y0 = bounds.ymin;
+  var kx = arcs.isPlanar() ? 1 :
+    Math.cos((bounds.ymin + bounds.ymax) / 2 * Math.PI / 180);
+  var points = [], ring = [], segOwners = [];
+  var ids = new Map();
+  var arcOwners = new Map();
+  gap.boundary.forEach(function(o) { arcOwners.set(o.arcId, o.shapeId); });
+  var owner = gap.boundary[gap.boundary.length - 1].shapeId;
+  gap.tile[0].forEach(function(arcId) {
+    // an arc that no feature borders goes with the one before it
+    if (arcOwners.has(arcId)) owner = arcOwners.get(arcId);
     var iter = arcs.getArcIter(arcId);
     while (iter.hasNext()) {
-      var last = points[points.length - 1];
-      // consecutive arcs share their joining vertex
-      if (!last || last[0] !== iter.x || last[1] !== iter.y) {
-        points.push([iter.x, iter.y]);
+      var key = iter.x + ',' + iter.y;
+      if (!ids.has(key)) {
+        ids.set(key, points.length);
+        points.push({
+          x: iter.x, y: iter.y,
+          u: (iter.x - x0) * kx, v: iter.y - y0,
+          owners: []
+        });
+      }
+      var id = ids.get(key);
+      if (ring.length > 0 && ring[ring.length - 1] === id) {
+        segOwners[ring.length - 1] = owner; // first vertex of the next arc
+      } else {
+        ring.push(id);
+        segOwners.push(owner);
       }
     }
   });
-  return points;
-}
-
-function buildCenterlineBetweenBanks(bankA, bankB, maxDist, ringIndex, anchors) {
-  var events = [];
-  // Each vertex contributes a midpoint, positioned along bank A so that
-  // contributions from both banks interleave in one order.
-  bankA.points.forEach(function(p, i) {
-    var mid = crossGapMidpoint(p, bankB, maxDist, ringIndex);
-    if (mid) events.push({pos: i, point: mid.point});
-  });
-  bankB.points.forEach(function(p, i) {
-    var mid = crossGapMidpoint(p, bankA, maxDist, ringIndex);
-    if (mid) events.push({pos: mid.pos, point: mid.point});
-  });
-  anchors.forEach(function(event) { events.push(event); });
-  events.sort(function(a, b) { return a.pos - b.pos; });
-  var points = [];
-  events.forEach(function(o) {
-    var last = points[points.length - 1];
-    if (!last || last[0] !== o.point[0] || last[1] !== o.point[1]) {
-      points.push(o.point);
-    }
-  });
-  return points;
-}
-
-// Where the centerline between two boundary runs meets the ends of the gap.
-// Ordered outside bank A's own vertex positions, so they bracket the midpoints
-// between the two banks.
-//
-// Midpoints alone do not reach the ends: approaching one, a vertex's nearest point
-// on the facing bank swings round towards the end itself, and the midpoints stop
-// describing the middle of the gap. Taking the ends from the boundary is both
-// exact and what makes the cut divide the gap, since a cut has to reach the
-// boundary to have any effect.
-function collectEndAnchors(banks, i, j, maxDist) {
-  var points = banks[i].points;
-  var out = [];
-  // walking the boundary each way round from bank A: A's last vertex leads
-  // forwards, its first vertex backwards
-  [[j, points.length], [i, -1]].forEach(function(o) {
-    var between = runsBetween(banks, o[0] === j ? i : j, o[0]);
-    var point = null;
-    if (between.length === 0) {
-      // The two runs meet, pinching the gap shut, and their shared node is
-      // equidistant from both.
-      point = o[1] < 0 ? points[0] : points[points.length - 1];
-    } else if (between.length === 1 && pathLength(between[0].points) <= maxDist) {
-      // A single run short enough to be a cap rather than a third bank: the gap
-      // ends across it, midway along.
-      point = midpointOfPath(between[0].points);
-    }
-    if (point) out.push({pos: o[1], point: point});
-  });
-  return out;
-}
-
-// The runs lying between two others, walking the boundary forwards.
-function runsBetween(banks, from, to) {
-  var out = [];
-  for (var k = (from + 1) % banks.length; k !== to; k = (k + 1) % banks.length) {
-    out.push(banks[k]);
+  if (ring.length > 1 && ring[0] === ring[ring.length - 1]) {
+    ring.pop();
+    segOwners.pop();
   }
-  return out;
+  ring.forEach(function(id, i) {
+    addOwner(points[id], segOwners[i]);
+    addOwner(points[id], segOwners[(i || ring.length) - 1]);
+  });
+  return {points: points, ring: ring, segOwners: segOwners, facing: new Set()};
 }
 
-function pathLength(points) {
-  var len = 0;
-  for (var i = 1; i < points.length; i++) {
-    len += geom.distance2D(points[i - 1][0], points[i - 1][1],
-      points[i][0], points[i][1]);
-  }
-  return len;
+function addOwner(point, owner) {
+  if (!point.owners.includes(owner)) point.owners.push(owner);
 }
 
-function midpointOfPath(points) {
-  var half = pathLength(points) / 2;
-  var walked = 0;
-  for (var i = 1; i < points.length; i++) {
-    var seg = geom.distance2D(points[i - 1][0], points[i - 1][1],
-      points[i][0], points[i][1]);
-    if (walked + seg >= half) {
-      var t = seg > 0 ? (half - walked) / seg : 0;
-      return [
-        points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t,
-        points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t
-      ];
-    }
-    walked += seg;
-  }
-  return points[points.length - 1];
-}
-
-// The midpoint between a vertex of one boundary run and its footpoint on
-// another, where the two runs face each other across the gap.
-//
-// Two runs can instead meet at a node and carry on along the same side of the
-// gap. Those produce midpoints too, but ones lying on the boundary rather than
-// between two banks, and a cut along them shaves a hairline strip off one feature
-// to award it to another -- the very artifact partitioning exists to avoid. So a
-// midpoint counts only if it lies inside the gap, clear of the boundary by an
-// amount comparable to the separation it came from.
-function crossGapMidpoint(point, otherBank, maxDist, ringIndex) {
-  if (!otherBank.index) return null;
-  var foot = otherBank.index.closestPoint(point[0], point[1], maxDist);
-  if (!foot || !(foot.distSq > 0)) return null;
-  var mid = [(point[0] + foot.x) / 2, (point[1] + foot.y) / 2];
-  // Half the separation is what a midpoint between facing banks has. A quarter
-  // allows for a gap that narrows, bringing a third stretch of its boundary
-  // closer to the midpoint than the banks it came from.
-  if (ringIndex.hasSegmentWithin(mid[0], mid[1], Math.sqrt(foot.distSq) / 4)) {
-    return null;
-  }
-  // Two runs can also face each other across a feature, in a gap that bends back
-  // on itself.
-  if (!ringIndex.containsPoint(mid[0], mid[1])) return null;
-  return {point: mid, pos: foot.pos};
-}
-
-// The vertex tests above run once per boundary vertex, and the boundary of a long
-// gap in detailed data carries thousands of them, so each test has to examine a
-// bounded number of segments rather than the whole path. @points is an open
-// polyline, or a closed ring for containsPoint().
-function SegmentIndex(points) {
-  var n = points.length - 1;
+// Add the point directly across the gap from each vertex, so that the
+// triangulation connects opposite points even where one side of the gap has far
+// fewer vertices than the other. Connected pairs are recorded in @facing.
+function addFacingPoints(boundary, maxDist) {
+  var points = boundary.points.concat();
+  var facing = new Set();
+  var ring = boundary.ring;
+  var n = ring.length;
   var index = new Flatbush(n);
-  var xmax = -Infinity;
+  var additions = [];
   for (var i = 0; i < n; i++) {
-    var ax = points[i][0], ay = points[i][1];
-    var bx = points[i + 1][0], by = points[i + 1][1];
-    index.add(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by));
-    if (ax > xmax) xmax = ax;
-    if (bx > xmax) xmax = bx;
+    var a = points[ring[i]], b = points[ring[(i + 1) % n]];
+    index.add(Math.min(a.u, b.u), Math.min(a.v, b.v),
+      Math.max(a.u, b.u), Math.max(a.v, b.v));
+    additions.push([]);
   }
   index.finish();
+  ring.forEach(function(id, i) {
+    var foot = findFacingPoint(points[id], boundary, index, maxDist);
+    if (!foot) return;
+    additions[foot.seg].push({t: foot.t, dist: foot.dist, from: id});
+    if (points[id].owners.length < 2) return;
+    // Where two features meet, a point on either side keeps the triangles around
+    // this one (and the area that a feature at the end of a gap receives) compact.
+    var prev = (i || n) - 1;
+    var t = foot.dist / distance(points[id], points[ring[(i + 1) % n]]);
+    var t2 = foot.dist / distance(points[id], points[ring[prev]]);
+    if (t < 1) additions[i].push({t: t, dist: foot.dist, from: -1});
+    if (t2 < 1) additions[prev].push({t: 1 - t2, dist: foot.dist, from: -1});
+  });
+  var ring2 = [], segOwners2 = [];
+  additions.forEach(function(arr, i) {
+    var owner = boundary.segOwners[i];
+    var endId = ring[(i + 1) % n];
+    var a = points[ring[i]], b = points[endId];
+    var len = distance(a, b);
+    var prevId = ring[i], prevT = 0;
+    ring2.push(prevId);
+    segOwners2.push(owner);
+    arr.sort(function(a, b) { return a.t - b.t; });
+    arr.forEach(function(o) {
+      // use an existing point if there's one close by
+      var tolerance = o.dist * FACING_TOLERANCE;
+      if ((o.t - prevT) * len > tolerance) {
+        if ((1 - o.t) * len <= tolerance) {
+          if (o.from > -1) facing.add(getPairKey(o.from, endId));
+          return;
+        }
+        prevId = points.length;
+        prevT = o.t;
+        points.push({
+          x: a.x + (b.x - a.x) * o.t, y: a.y + (b.y - a.y) * o.t,
+          u: a.u + (b.u - a.u) * o.t, v: a.v + (b.v - a.v) * o.t,
+          owners: [owner]
+        });
+        ring2.push(prevId);
+        segOwners2.push(owner);
+      }
+      if (o.from > -1) facing.add(getPairKey(o.from, prevId));
+    });
+  });
+  return {points: points, ring: ring2, segOwners: segOwners2, facing: facing};
+}
 
-  // Nearest point on the path within @maxDist, with its position along the path
-  // (segment index plus the fraction into that segment) so that midpoints from
-  // either bank can be ordered on a common parameter. A segment within @maxDist
-  // of the point has its nearest point inside the query box, so its own bounding
-  // box meets that box: nothing near enough is missed.
-  this.closestPoint = function(x, y, maxDist) {
-    var ids = index.search(x - maxDist, y - maxDist, x + maxDist, y + maxDist);
-    var maxSq = maxDist * maxDist;
+// Find the nearest point on the part of the boundary that belongs to other
+// features. The search area starts small, so in a long gap each vertex is only
+// compared with the segments around it.
+function findFacingPoint(p, boundary, index, maxDist) {
+  var points = boundary.points, ring = boundary.ring;
+  for (var r = maxDist / 16; r <= maxDist; r *= 2) {
+    var ids = index.search(p.u - r, p.v - r, p.u + r, p.v + r);
     var best = null;
     for (var k = 0; k < ids.length; k++) {
       var i = ids[k];
-      var ax = points[i][0], ay = points[i][1];
-      var dx = points[i + 1][0] - ax, dy = points[i + 1][1] - ay;
-      var len2 = dx * dx + dy * dy;
-      var t = len2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / len2 : 0;
-      if (t < 0) t = 0;
-      if (t > 1) t = 1;
-      var fx = ax + t * dx, fy = ay + t * dy;
-      var distSq = (x - fx) * (x - fx) + (y - fy) * (y - fy);
-      if (distSq <= maxSq && (!best || distSq < best.distSq)) {
-        best = {x: fx, y: fy, distSq: distSq, pos: i + t};
+      if (p.owners.includes(boundary.segOwners[i])) continue;
+      var a = points[ring[i]], b = points[ring[(i + 1) % ring.length]];
+      var du = b.u - a.u, dv = b.v - a.v;
+      var t = ((p.u - a.u) * du + (p.v - a.v) * dv) / (du * du + dv * dv);
+      t = Math.max(0, Math.min(1, t));
+      var dist = Math.hypot(a.u + du * t - p.u, a.v + dv * t - p.v);
+      if (dist > 0 && dist <= r && (!best || dist < best.dist)) {
+        best = {seg: i, t: t, dist: dist};
       }
     }
-    return best;
-  };
+    if (best) return best;
+  }
+  return null;
+}
 
-  this.hasSegmentWithin = function(x, y, dist) {
-    var ids = index.search(x - dist, y - dist, x + dist, y + dist);
-    var distSq = dist * dist;
-    for (var k = 0; k < ids.length; k++) {
-      var i = ids[k];
-      if (geom.pointSegDistSq2(x, y, points[i][0], points[i][1],
-          points[i + 1][0], points[i + 1][1]) < distSq) {
-        return true;
+function getPairKey(a, b) {
+  return a < b ? a + ',' + b : b + ',' + a;
+}
+
+function distance(a, b) {
+  return Math.hypot(a.u - b.u, a.v - b.v);
+}
+
+function divideGap(boundary) {
+  var points = boundary.points;
+  var coords = new Float64Array(points.length * 2);
+  points.forEach(function(p, i) {
+    coords[i * 2] = p.u;
+    coords[i * 2 + 1] = p.v;
+  });
+  var mesh = triangulateRing(coords, boundary.ring);
+  if (!mesh) return null;
+  // The dividing lines as a graph. A node is a boundary point, the middle of a
+  // triangle edge ({a, b} are the ends of the edge) or a junction.
+  var graph = new Map();
+  // the features that the two halves of each triangle edge are assigned to
+  var halfOwners = new Int32Array(mesh.triangles.length * 2).fill(-1);
+  for (var t = 0; t < mesh.inside.length; t++) {
+    if (mesh.inside[t]) addTriangleCuts(graph, mesh, t, boundary, halfOwners);
+  }
+  addEdgeCuts(graph, mesh, boundary, halfOwners);
+  var lines = traceLines(graph).map(straightenLine);
+  return lines.length > 0 ? lines : null;
+}
+
+// Divide a triangle between the owners of its corners. A corner has more than one
+// owner if it's a place where features meet.
+function addTriangleCuts(graph, mesh, t, boundary, halfOwners) {
+  var points = boundary.points;
+  var ids = [0, 1, 2].map(function(i) { return mesh.triangles[t * 3 + i]; });
+  var corners = ids.map(function(id) { return points[id]; });
+  var common = getSharedOwner(corners);
+  if (common > -1) {
+    halfOwners.fill(common, t * 6, t * 6 + 6);
+    return;
+  }
+  // -1: the ends of the edge have different owners
+  var edgeOwners = corners.map(function(p, i) {
+    return getSharedOwner([p, corners[(i + 1) % 3]]);
+  });
+  var nodes = [];
+  corners.forEach(function(p, i) {
+    var prev = (i + 2) % 3;
+    var next = edgeOwners[i], last = edgeOwners[prev];
+    if (next === -1 && last === -1) {
+      next = last = getNearestOwner(p, corners, boundary);
+    } else if (next === -1) {
+      next = last;
+    } else if (last === -1) {
+      last = next;
+    }
+    halfOwners[(t * 3 + i) * 2] = next;
+    halfOwners[(t * 3 + prev) * 2 + 1] = last;
+    if (next !== last) nodes.push(addPointNode(graph, ids[i], boundary));
+    if (edgeOwners[i] === -1) nodes.push(addEdgeNode(graph, mesh, t * 3 + i, boundary));
+  });
+  if (nodes.length === 2) {
+    linkNodes(graph, nodes[0], nodes[1]);
+  } else {
+    var hub = 't' + t;
+    graph.set(hub, {point: getJunctionPoint(corners[0], corners[1], corners[2]), links: []});
+    nodes.forEach(function(key) { linkNodes(graph, hub, key); });
+  }
+}
+
+// Add cuts along the edges between triangles that are assigned to different
+// features. This happens where an edge leads out of a place where features meet.
+function addEdgeCuts(graph, mesh, boundary, halfOwners) {
+  for (var e = 0; e < mesh.triangles.length; e++) {
+    var twin = mesh.halfedges[e];
+    if (twin < e || halfOwners[e * 2] === -1 || halfOwners[twin * 2] === -1) continue;
+    var a = mesh.triangles[e], b = mesh.triangles[nextEdge(e)];
+    var cutA = halfOwners[e * 2] !== halfOwners[twin * 2 + 1];
+    var cutB = halfOwners[e * 2 + 1] !== halfOwners[twin * 2];
+    if (!cutA && !cutB) continue;
+    var nodeA = cutA && addPointNode(graph, a, boundary);
+    var nodeB = cutB && addPointNode(graph, b, boundary);
+    if (getSharedOwner([boundary.points[a], boundary.points[b]]) > -1) {
+      linkNodes(graph, nodeA, nodeB);
+    } else {
+      var mid = addEdgeNode(graph, mesh, e, boundary);
+      if (cutA) linkNodes(graph, nodeA, mid);
+      if (cutB) linkNodes(graph, nodeB, mid);
+    }
+  }
+}
+
+function getSharedOwner(points) {
+  var owners = points[0].owners;
+  for (var i = 0; i < owners.length; i++) {
+    if (points.every(function(p) { return p.owners.includes(owners[i]); })) {
+      return owners[i];
+    }
+  }
+  return -1;
+}
+
+// Which of the features that meet at a corner of a triangle is on the same side
+// as the triangle?
+function getNearestOwner(p, corners, boundary) {
+  if (p.owners.length === 1) return p.owners[0];
+  var center = {
+    u: (corners[0].u + corners[1].u + corners[2].u) / 3,
+    v: (corners[0].v + corners[1].v + corners[2].v) / 3
+  };
+  var ring = boundary.ring;
+  var best = -1, minDist = Infinity;
+  ring.forEach(function(id, i) {
+    if (boundary.points[id] !== p) return;
+    var prev = (i || ring.length) - 1;
+    [[ring[(i + 1) % ring.length], i], [ring[prev], prev]].forEach(function(o) {
+      var dist = distance(boundary.points[o[0]], center);
+      if (dist < minDist) {
+        minDist = dist;
+        best = boundary.segOwners[o[1]];
+      }
+    });
+  });
+  return best;
+}
+
+function addPointNode(graph, id, boundary) {
+  if (!graph.has(id)) graph.set(id, {point: boundary.points[id], links: []});
+  return id;
+}
+
+function addEdgeNode(graph, mesh, e, boundary) {
+  var key = 'e' + Math.max(e, mesh.halfedges[e]);
+  if (!graph.has(key)) {
+    var idA = mesh.triangles[e], idB = mesh.triangles[nextEdge(e)];
+    var a = boundary.points[idA], b = boundary.points[idB];
+    graph.set(key, {
+      point: {
+        x: (a.x + b.x) / 2, y: (a.y + b.y) / 2,
+        a: a, b: b,
+        facing: boundary.facing.has(getPairKey(idA, idB))
+      },
+      links: []
+    });
+  }
+  return key;
+}
+
+function linkNodes(graph, a, b) {
+  graph.get(a).links.push(b);
+  graph.get(b).links.push(a);
+}
+
+// The point equidistant from the corners of a triangle, or the centroid if that
+// point is outside the triangle or close to its edge.
+function getJunctionPoint(a, b, c) {
+  var a2 = Math.pow(distance(b, c), 2);
+  var b2 = Math.pow(distance(c, a), 2);
+  var c2 = Math.pow(distance(a, b), 2);
+  var wa = a2 * (b2 + c2 - a2);
+  var wb = b2 * (c2 + a2 - b2);
+  var wc = c2 * (a2 + b2 - c2);
+  var sum = wa + wb + wc;
+  if (!(Math.min(wa, wb, wc) > sum * 0.1)) {
+    wa = wb = wc = 1;
+    sum = 3;
+  }
+  return {
+    x: (a.x * wa + b.x * wb + c.x * wc) / sum,
+    y: (a.y * wa + b.y * wb + c.y * wc) / sum
+  };
+}
+
+// Convert the graph to lines that run between junctions and boundary points
+function traceLines(graph) {
+  var lines = [];
+  var used = new Set(); // each line can be followed from both ends
+  graph.forEach(function(node, key) {
+    if (isPartWay(node)) return;
+    node.links.forEach(function(next) {
+      if (used.has(key + '>' + next)) return;
+      var line = [node.point];
+      var prev = key;
+      var o = graph.get(next);
+      while (isPartWay(o)) {
+        line.push(o.point);
+        var following = o.links[0] === prev ? o.links[1] : o.links[0];
+        prev = next;
+        next = following;
+        o = graph.get(next);
+      }
+      line.push(o.point);
+      used.add(next + '>' + prev);
+      lines.push(line);
+    });
+  });
+  return lines;
+}
+
+function isPartWay(node) {
+  return !!node.point.a && node.links.length === 2;
+}
+
+// Remove kinks from a dividing line, by replacing parts of it with straight lines
+// that cross the same triangle edges close to the middle. More leeway is given
+// for edges that slant across the gap, because the middle of such an edge can be
+// nearer to one side of the gap than the other.
+function straightenLine(line) {
+  var out = [line[0]];
+  var stack = [[0, line.length - 1]];
+  while (stack.length > 0) {
+    var o = stack.pop();
+    // Dividing a long line first keeps the running time proportional to length
+    var worst = 1, worstId = o[1] - o[0] > MAX_STRAIGHTENED_POINTS ?
+      findMiddlePoint(line, o[0], o[1]) : -1;
+    for (var i = o[0] + 1; i < o[1] && o[1] - o[0] <= MAX_STRAIGHTENED_POINTS; i++) {
+      var offset = getCrossingOffset(line[o[0]], line[o[1]], line[i]) /
+        (line[i].facing ? MAX_FACING_OFFSET : MAX_SLANTING_OFFSET);
+      if (offset > worst) {
+        worst = offset;
+        worstId = i;
       }
     }
-    return false;
-  };
-
-  // Crossings of the ray running right from the point: odd means inside. A point
-  // on the ring counts as inside, as the linear test this replaces had it.
-  this.containsPoint = function(x, y) {
-    var ids = index.search(x, y, xmax, y);
-    var inside = false;
-    for (var k = 0; k < ids.length; k++) {
-      var i = ids[k];
-      var ay = points[i][1], by = points[i + 1][1];
-      if (ay > y === by > y) continue;
-      var ax = points[i][0], bx = points[i + 1][0];
-      if (ax + (y - ay) / (by - ay) * (bx - ax) > x) inside = !inside;
+    if (worstId > -1) {
+      stack.push([worstId, o[1]], [o[0], worstId]);
+    } else {
+      out.push(line[o[1]]);
     }
-    return inside;
-  };
+  }
+  return out.map(function(p) { return [p.x, p.y]; });
+}
+
+// Returns the most central point of a section of a line that is directly between
+// two facing points, or just the most central point if there isn't one.
+function findMiddlePoint(line, start, end) {
+  var mid = Math.floor((start + end) / 2);
+  for (var i = 0; mid - i > start && mid + i < end; i++) {
+    if (line[mid - i].facing) return mid - i;
+    if (line[mid + i].facing) return mid + i;
+  }
+  return mid;
+}
+
+// How far from the middle of a triangle edge does the line pq cross it?
+// 0 is the middle, 0.5 is either end.
+function getCrossingOffset(p, q, edge) {
+  var a = edge.a, b = edge.b;
+  var da = geom.orient2D(p.x, p.y, q.x, q.y, a.x, a.y);
+  var db = geom.orient2D(p.x, p.y, q.x, q.y, b.x, b.y);
+  return da * db < 0 ? Math.abs(da / (da - db) - 0.5) : Infinity;
 }
 
 // The narrowest gap worth dividing, in coordinate units: the automatic
@@ -480,15 +543,4 @@ export function getMinDivisibleGapWidth(lyr, arcs) {
   // are built in the source coordinate space. Converting it back with the same
   // test it was measured under keeps the two in step.
   return arcs.isPlanar() ? width : metersToDegrees(width);
-}
-
-function projectPast(from, toward, distance) {
-  var dx = from[0] - toward[0];
-  var dy = from[1] - toward[1];
-  var len = Math.sqrt(dx * dx + dy * dy);
-  if (!(len > 0)) return null;
-  return [
-    from[0] + dx / len * distance,
-    from[1] + dy / len * distance
-  ];
 }

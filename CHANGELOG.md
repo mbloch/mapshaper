@@ -1,3 +1,7 @@
+v0.8.27
+* [web] Added GUI panels for setting the color and size of circle symbols and icons from data values.
+* Improved the way -clean divides a gap that borders three or more polygons. This fixes two kinds of gap fill artifact: jagged boundaries and long, thin polygon extensions in the filled area.
+
 v0.8.26
 * Fixed several bugs that could cause -clip, -erase and -dissolve to lose polygons or return incorrect shapes.
 * Fixed many -buffer errors, including incorrect results for polygons with overlapping or adjoining parts and shapes that cross the antimeridian.

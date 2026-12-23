@@ -67,6 +67,16 @@ function getGapRemovalMessage(removed, retained, areaLabel) {
       removed, tot, utils.pluralSuffix(tot), areaLabel);
 }
 
+// Part of a divided gap can be wider than the gap as a whole (if the gap had a long
+// tail), so the parts are filled without testing them again.
+function getPartitionedGapFilter(filter, cutArcs) {
+  return function(ring) {
+    return filter(ring) || ring.some(function(arcId) {
+      return cutArcs[arcId < 0 ? ~arcId : arcId];
+    });
+  };
+}
+
 export function dissolvePolygonGroups2(groups, lyr, dataset, opts) {
   profileStart('dissolvePolygonGroups2');
   profileStart('dpg2.NodeCollection');
@@ -100,7 +110,9 @@ export function dissolvePolygonGroups2(groups, lyr, dataset, opts) {
       filterOpts.sliver_control = 1;
     }
     filterData = getSliverFilter(lyr, dataset, filterOpts);
-    cleanupData = mosaicIndex.removeGaps(filterData.filter);
+    cleanupData = mosaicIndex.removeGaps(opts._mosaic_cut_arcs ?
+      getPartitionedGapFilter(filterData.filter, opts._mosaic_cut_arcs) :
+      filterData.filter);
     profileEnd('dpg2.removeGaps');
   }
   profileStart('dpg2.dissolveTiles');
