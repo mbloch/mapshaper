@@ -9,6 +9,7 @@ import geom from '../geom/mapshaper-geom';
 import { getDatasetCRS } from '../crs/mapshaper-projections';
 import { convertAreaParam } from '../geom/mapshaper-units';
 import { getColumnType } from '../datatable/mapshaper-data-utils';
+import { parsePercent } from '../cli/mapshaper-option-parsing-utils';
 
 export function joinPolygonsViaMosaic(targetLyr, targetDataset, source, opts) {
   // merge source and target layers
@@ -255,7 +256,7 @@ function getPolygonToPolygonFunction(targetLyr, srcLyr, mosaicIndex, opts) {
     selectMaxOverlap = getMaxOverlapFunction(targetLyr, mosaicIndex);
   }
   if (opts.min_overlap_pct) {
-    minPctFilter = getMinPctFunction(opts.min_overlap_pct, targetLyr, mosaicIndex);
+    minPctFilter = getMinPctFunction(parsePercent(opts.min_overlap_pct), targetLyr, mosaicIndex);
   }
   if (opts.min_overlap_area) {
     minAreaFilter = getMinAreaFunction(opts.min_overlap_area, targetLyr, mosaicIndex);

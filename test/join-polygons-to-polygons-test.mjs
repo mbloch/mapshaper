@@ -102,6 +102,26 @@ describe('Polygons to polygons spatial joins', function () {
       }]
     };
 
+    it('min-overlap-pct accepts percentages and decimals', async function() {
+      function square(x, y, size) {
+        return {type: 'Polygon', coordinates: [[[x, y], [x, y + size], [x + size, y + size], [x + size, y], [x, y]]]};
+      }
+      // (x coordinates are out of the lat-long range, so areas are planar)
+      // 1/4 of the first polygon and 1/100 of the second polygon are covered
+      var target = {type: 'GeometryCollection', geometries: [square(1000, 0, 2), square(1010, 0, 10)]};
+      var source = {type: 'GeometryCollection', geometries: [square(1000, 0, 1), square(1010, 0, 1)]};
+      async function countMatches(pct) {
+        var cmd = `-i a.json -join b.json fields= output=matched min-overlap-pct=${pct} -o out.json`;
+        var out = await api.applyCommands(cmd, {'a.json': target, 'b.json': source});
+        return JSON.parse(out['out.json']).geometries.length;
+      }
+      assert.equal(await countMatches('0.5%'), 2);
+      assert.equal(await countMatches('20%'), 1);
+      assert.equal(await countMatches('0.2'), 1);
+      assert.equal(await countMatches('30%'), 0);
+      await assert.rejects(countMatches('20')); // expected 20% or 0.2
+    })
+
     it('min-overlap-pct', async function() {
       var one = {
         type: 'Feature',

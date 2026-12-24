@@ -6,6 +6,7 @@ v0.8.29
 * Fixed -filter-islands ignoring `min-vertices=` when `min-area=` is also used. Islands that fall below either threshold are now removed (issue #487).
 * Added the -filter-islands `filter-groups` option, for removing small groups of adjacent polygons (issue #464).
 * Changed the way -filter-islands handles holes: small islands are now removed together with their holes, and small holes in larger polygons are no longer removed (issue #464).
+* Fixed -join `min-overlap-pct=` not accepting percentages like `50%` (only decimal values like `0.5` worked; percentages prevented any features from being joined).
 
 v0.8.28
 * Added -alpha-shapes as an experimental command, for converting points to polygons that follow the outline of the points (concave hulls). The `interval=` option accepts distance units, e.g. `interval=2km` (issue #637).

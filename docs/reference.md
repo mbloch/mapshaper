@@ -1302,7 +1302,7 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `largest-overlap` (polygon-to-polygon joins only) selects a single polygon to join when multiple source polygons overlap a target polygon, based on largest area of overlap.
 
-`min-overlap-pct=` (polygon-to-polygon joins only) Only source features with at least this percentage overlap of the target feature (by area) get joined.
+`min-overlap-pct=` (polygon-to-polygon joins only) Only source features with at least this percentage overlap of the target feature (by area) get joined (e.g. `50%` or `0.5`).
 
 `min-overlap-area=` (polygon-to-polygon joins only) Only source features with at least this much areal overlap of the target feature get joined.
 
@@ -1375,6 +1375,14 @@ Keep only the polygons that have a matching record in a csv file.
 mapshaper areas.geojson \
   -join codes.csv keys=ID,ID output=matched \
   -o out.geojson
+```
+
+Keep only the ZIP Codes that overlap a district, without clipping them to the district boundary. `fields=` prevents data from being copied from the district layer. ZIP Codes that only touch the boundary are not included. If the boundaries of the two layers don't align exactly, use `min-overlap-pct=` to exclude ZIP Codes with very small overlaps.
+
+```bash
+mapshaper zipcodes.shp \
+  -join district.shp fields= output=matched min-overlap-pct=1% \
+  -o out.shp
 ```
 
 Split a layer into matched and unmatched features. This creates two files: areas.json and unmatched.json.
