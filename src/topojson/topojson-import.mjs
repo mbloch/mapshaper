@@ -13,12 +13,14 @@ import { DataTable } from '../datatable/mapshaper-data-table';
 import { cleanShapes } from '../paths/mapshaper-path-repair-utils';
 import { fixInconsistentFields } from '../datatable/mapshaper-data-utils';
 import { reversePath } from '../paths/mapshaper-path-utils';
+import { cutStitchedShapes } from '../topojson/topojson-antimeridian';
+import { buildTopology } from '../topology/mapshaper-topology';
 
 // Convert a TopoJSON topology into mapshaper's internal format
 // Side-effect: data in topology is modified
 //
 export function importTopoJSON(topology, opts) {
-  var dataset, arcs, layers;
+  var dataset, arcs, layers, cut;
 
   if (utils.isString(topology)) {
     topology = JSON.parse(topology);
@@ -34,6 +36,7 @@ export function importTopoJSON(topology, opts) {
       roundCoords(topology.arcs, opts.precision);
     }
 
+    cut = cutStitchedShapes(topology);
     arcs = new ArcCollection(topology.arcs);
   }
 
@@ -67,6 +70,9 @@ export function importTopoJSON(topology, opts) {
     arcs: arcs,
     info: {}
   };
+  if (cut) {
+    buildTopology(dataset); // (also removes the original arcs of the cut shapes)
+  }
   importCRS(dataset, topology);
   if (topology.metadata) {
     importMetadata(dataset, topology.metadata);
