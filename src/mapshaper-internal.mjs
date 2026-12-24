@@ -272,6 +272,7 @@ import * as RunCommands from './cli/mapshaper-run-commands';
 import * as SymbolCollisions from './points/mapshaper-symbol-collisions';
 import * as Scalebar from './commands/mapshaper-scalebar';
 import * as SegmentIntersection from './paths/mapshaper-segment-intersection';
+import * as Spikes from './paths/mapshaper-spikes';
 import * as SegmentIntersectionRepair from './paths/mapshaper-segment-intersection-repair';
 import * as SegmentGeom from './geom/mapshaper-segment-geom';
 import * as ShapeIter from './paths/mapshaper-shape-iter';
@@ -477,6 +478,7 @@ Object.assign(internal,
   Scalebar,
   SegmentGeom,
   SegmentIntersection,
+  Spikes,
   SegmentIntersectionRepair,
   ShapeIter,
   ShapeUtils,

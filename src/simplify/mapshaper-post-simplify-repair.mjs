@@ -1,11 +1,13 @@
 import { findSegmentIntersections, intersectSegments } from '../paths/mapshaper-segment-intersection';
 import { findNextRemovableVertex } from '../paths/mapshaper-path-utils';
 import { getHighPrecisionSnapInterval } from '../paths/mapshaper-snapping';
+import { findSpikes } from '../paths/mapshaper-spikes';
+import { getUsedArcTest } from '../dataset/mapshaper-layer-utils';
 import { message, error } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 
-// Remove line-segment intersections introduced by simplification by rolling
-// back simplification along intersecting segments.
+// Remove line-segment intersections and polygon spikes introduced by
+// simplification by rolling back simplification along the affected segments.
 //
 // This method can't remove intersections that are present in the original
 // dataset. If the unsimplified versions of two intersecting segments also
@@ -13,23 +15,30 @@ import utils from '../utils/mapshaper-utils';
 // original intersection onto an adjacent segment. This kind of intersection is
 // not recognized as original until some vertices have been restored.)
 //
-// arcFilter (optional): returns false for arcs to leave out, see
-//   findSegmentIntersections()
-export function postSimplifyRepair(arcs, arcFilter) {
-  var intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter}),
+export function postSimplifyRepair(dataset) {
+  var arcs = dataset.arcs,
+      arcFilter = getUsedArcTest(dataset), // unused arcs are left out
+      // Spikes are repaired first, because restoring a vertex could cause an
+      // intersection. Repairing intersections can't cause a spike.
+      spikeCount = repairSpikes(arcs, dataset.layers || []),
+      intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter}),
       remaining = repairIntersections(arcs, intersections, arcFilter);
-  if (intersections.length > 0) {
-    message(getRepairMessage(intersections.length, remaining.length));
+  if (intersections.length > 0 || spikeCount > 0) {
+    message(getRepairMessage(intersections.length, remaining.length, spikeCount));
   }
 }
 
 // (exported for testing)
-export function getRepairMessage(countPre, countPost) {
+export function getRepairMessage(countPre, countPost, spikeCount) {
   var countFixed = countPre - countPost,
       parts = [];
   if (countFixed > 0) {
     parts.push(utils.format("Repaired %'i intersection%s", countFixed,
         utils.pluralSuffix(countFixed)));
+  }
+  if (spikeCount > 0) {
+    parts.push(utils.format("Repaired %'i spike%s", spikeCount,
+        utils.pluralSuffix(spikeCount)));
   }
   if (countPost > 0) {
     parts.push(utils.format("%'i pre-existing intersection%s remain%s", countPost,
@@ -47,6 +56,68 @@ export function repairIntersections(arcs, intersections, arcFilter) {
     intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter});
   }
   return intersections;
+}
+
+// Restore a vertex along each doubled line that was caused by simplification, so
+// that the two sides of the line are no longer the same (see findSpikes()).
+// Returns the number of repairs
+// (export for GUI)
+export function repairSpikes(arcs, layers) {
+  var data = arcs.getVertexData(),
+      zlim = arcs.getRetainedInterval(),
+      count = 0;
+  if (!data.zz || !(zlim > 0)) return 0;
+  findSpikes(layers, arcs).forEach(function(o) {
+    // (there is no target if the same line has already been repaired, e.g. if it is
+    // part of several layers)
+    var target = getSpikeRepairTarget(o, zlim, data);
+    if (target == -1) return;
+    data.zz[target] = zlim;
+    count++;
+  });
+  return count;
+}
+
+// Test if repairSpikes() would be able to roll back any simplification
+// spikes: output from findSpikes()
+// (export for GUI)
+export function spikesAreRepairable(arcs, spikes) {
+  var data = arcs.getVertexData(),
+      zlim = arcs.getRetainedInterval();
+  return !!data.zz && zlim > 0 && spikes.some(function(o) {
+    return getSpikeRepairTarget(o, zlim, data) > -1;
+  });
+}
+
+// Returns the id of the most significant removed vertex along the two sides of a
+// spike, or -1 if the spike can't be repaired
+function getSpikeRepairTarget(o, zlim, data) {
+  var zz = data.zz, ai, bi;
+  if (!isSimplifiedSegment(o.a, zlim, zz) || !isSimplifiedSegment(o.b, zlim, zz) ||
+      originalPathsOverlap(o.a, o.b, data.xx, data.yy)) return -1;
+  ai = findNextRemovableVertex(zz, zlim, o.a[0], o.a[1]);
+  bi = findNextRemovableVertex(zz, zlim, o.b[0], o.b[1]);
+  return bi == -1 || ai != -1 && zz[ai] > zz[bi] ? ai : bi;
+}
+
+// Test if all the interior vertices in a section of path have been removed
+function isSimplifiedSegment(path, zlim, zz) {
+  for (var i=path[0]+1; i<path[1]; i++) {
+    if (zz[i] >= zlim) return false;
+  }
+  return true;
+}
+
+// Test if two sections of path have the same vertices, in either direction
+function originalPathsOverlap(a, b, xx, yy) {
+  var n = a[1] - a[0];
+  return n == b[1] - b[0] && (test(b[0], 1) || test(b[1], -1));
+  function test(j, step) {
+    for (var i=0; i<=n; i++) {
+      if (xx[a[0] + i] != xx[j + i * step] || yy[a[0] + i] != yy[j + i * step]) return false;
+    }
+    return true;
+  }
 }
 
 // Test if repairIntersections() would be able to roll back any simplification
