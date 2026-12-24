@@ -489,11 +489,18 @@ function convertFeatureRow(featureRow) {
     // skip feature if geometry can't be parsed
     return null;
   }
+  var booleanType = require('@ngageoint/geopackage').GeoPackageDataType.BOOLEAN;
   var geomColName = featureRow.geometryColumn && featureRow.geometryColumn.name;
+  var val;
   for (var key in featureRow.values) {
     if (Object.prototype.hasOwnProperty.call(featureRow.values, key) &&
         key !== geomColName) {
-      feature.properties[key] = featureRow.values[key];
+      val = featureRow.values[key];
+      // SQLite stores booleans as 0 and 1
+      if ((val === 0 || val === 1) && featureRow.getRowColumnTypeWithColumnName(key) === booleanType) {
+        val = val === 1;
+      }
+      feature.properties[key] = val;
     }
   }
   feature.id = featureRow.id;

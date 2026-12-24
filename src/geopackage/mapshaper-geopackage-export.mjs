@@ -63,7 +63,7 @@ async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
   // createFeatureTableFromProperties() hardcodes EPSG:4326
   await gpkg.createFeatureTable(tableName, null, columns, getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
   var featureDao = gpkg.getFeatureDao(tableName);
-  initMissingDates(featureDao);
+  disableValueConversion(featureDao);
   // addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs() assumes source
   // GeoJSON is EPSG:4326 and reprojects unless given EPSG:4326 metadata.
   // Mapshaper output coords are already in target CRS, so suppress reprojection.
@@ -90,12 +90,20 @@ async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
   }
 }
 
-// Missing dates are left out of exported features (see normalizeFeature()), and
-// receive the default value of their column. This is undefined unless it is set
-// here, and undefined values can't be inserted by the browser's SQLite library.
-function initMissingDates(featureDao) {
+// The GeoPackage library converts boolean and date values as it inserts them, but
+// it changes null booleans to false and throws an error if a date is null.
+// normalizeValue() converts these values to their database format, so here we
+// make the library treat them as ordinary numbers and strings. The types of the
+// columns in the database are not affected (the table has already been created).
+function disableValueConversion(featureDao) {
+  var types = require('@ngageoint/geopackage').GeoPackageDataType;
   featureDao.getFeatureTable().getUserColumns().getColumns().forEach(function(col) {
-    if (col.defaultValue === undefined) col.defaultValue = null;
+    var type = col.getDataType();
+    if (type == types.BOOLEAN) {
+      col.setDataType(types.INTEGER);
+    } else if (type == types.DATE || type == types.DATETIME) {
+      col.setDataType(types.TEXT);
+    }
   });
 }
 
@@ -250,11 +258,7 @@ function normalizeFeature(feature, fields) {
   fields.forEach(function(field) {
     var value = feature.properties && Object.prototype.hasOwnProperty.call(feature.properties, field.name) ?
       feature.properties[field.name] : null;
-    value = normalizeValue(value, field.type);
-    // The GeoPackage library calls a Date method on every value it receives for a
-    // date field, so null values have to be left out.
-    if (value === null && isDateType(field.type)) return;
-    props[field.name] = value;
+    props[field.name] = normalizeValue(value, field.type);
   });
   var output = {
     type: 'Feature',
@@ -475,6 +479,7 @@ function getSourceSrsWithoutReprojection(tableSrs, fallbackSrs) {
   };
 }
 
+// Convert a value to the format that is stored in the database
 function normalizeValue(value, type) {
   if (value === null || value === undefined) return null;
   if (type == 'TEXT' && utils.isDate(value)) { // field contains mixed types
@@ -491,14 +496,11 @@ function normalizeValue(value, type) {
   if (type == 'BOOLEAN') {
     return value ? 1 : 0;
   }
-  if (isDateType(type)) {
-    return isNaN(+value) ? null : value; // the GeoPackage library formats dates
+  if (type == 'DATE' || type == 'DATETIME') {
+    if (isNaN(+value)) return null;
+    return type == 'DATE' ? formatDateValue(value) : value.toISOString();
   }
   return value;
-}
-
-function isDateType(type) {
-  return type == 'DATE' || type == 'DATETIME';
 }
 
 function getOutputFilename(opts) {
@@ -514,7 +516,7 @@ function removeUndefinedValues(value) {
   if (Array.isArray(value)) {
     return value.map(removeUndefinedValues);
   }
-  if (value && typeof value == 'object' && !utils.isDate(value)) {
+  if (value && typeof value == 'object') {
     return Object.keys(value).reduce(function(memo, key) {
       var v = value[key];
       memo[key] = v === undefined ? null : removeUndefinedValues(v);

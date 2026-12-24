@@ -112,6 +112,18 @@ describe('geopackage export', function () {
     assert.deepEqual(records.map(rec => rec.invalid), [null, null, '2024-02-29']);
   });
 
+  it('boolean and null values are preserved in a BOOLEAN column', async function () {
+    var input = [{x: 0, y: 0, b: true, n: 1}, {x: 1, y: 1, b: false, n: 0}, {x: 2, y: 2, b: null, n: null}];
+    var output = await api.applyCommands('-i a.json -points -o a.gpkg', {'a.json': input});
+    var types = await readGeoPackageColumnTypes(output, 'a.gpkg', 'booleans');
+    var dataset = await importGeoPackageOutput(output, 'a.gpkg', 'booleans');
+    var records = dataset.layers[0].data.getRecords();
+    assert.equal(types.b, 'BOOLEAN');
+    assert.equal(types.n, 'INTEGER');
+    assert.deepStrictEqual(records.map(rec => rec.b), [true, false, null]);
+    assert.deepStrictEqual(records.map(rec => rec.n), [1, 0, null]);
+  });
+
   it('exports multiple layers to one .gpkg file', async function () {
     var a = {
       type: 'FeatureCollection',
