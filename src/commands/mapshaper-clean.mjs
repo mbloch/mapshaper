@@ -13,6 +13,8 @@ import { traversePaths } from '../paths/mapshaper-path-utils';
 import { rewindPolygons } from '../polygons/mapshaper-ring-nesting';
 import { buildTopology } from '../topology/mapshaper-topology';
 import { profileStart, profileEnd } from '../utils/mapshaper-profile';
+import { warn } from '../utils/mapshaper-logging';
+import geom from '../geom/mapshaper-geom';
 import utils from '../utils/mapshaper-utils';
 import cmd from '../mapshaper-cmd';
 import { featureIsCurve, featureIsLabel } from '../svg/svg-feature-utils';
@@ -110,7 +112,9 @@ export function cleanLayers(layers, dataset, optsArg) {
         }
         profileEnd('partitionPolygonMosaicGaps');
         profileStart('cleanPolygonLayerGeometry');
+        var reversedIds = opts.rewind || opts.quiet ? [] : findReversedPolygons(lyr, dataset.arcs);
         cleanPolygonLayerGeometry(lyr, dataset, opts);
+        reportRemovedPolygons(reversedIds, lyr);
         profileEnd('cleanPolygonLayerGeometry');
         delete opts._mosaic_cut_arcs;
       } else if (lyr.geometry_type == 'polyline') {
@@ -147,6 +151,23 @@ function cleanPolygonLayerGeometry(lyr, dataset, opts) {
   noteLayerWillChange(lyr, {operation: 'cleanPolygonLayerGeometry', unit: 'shapes'});
   lyr.shapes = dissolvePolygonGroups2(groups, lyr, dataset, opts);
   markLayerChanged(lyr, {operation: 'cleanPolygonLayerGeometry', unit: 'shapes'});
+}
+
+// Returns ids of polygons without any outer rings, according to their winding order
+function findReversedPolygons(lyr, arcs) {
+  return lyr.shapes.reduce(function(memo, shp, i) {
+    if (shp && shp.length > 0 && shp.every(ids => geom.getPlanarPathArea(ids, arcs) < 0)) {
+      memo.push(i);
+    }
+    return memo;
+  }, []);
+}
+
+function reportRemovedPolygons(ids, lyr) {
+  var n = ids.filter(id => !lyr.shapes[id]).length;
+  if (n === 0) return;
+  warn(utils.format('Removed the geometry of %,d polygon feature%s with incorrect winding order. ' +
+    'Use -clean rewind to fix the winding order instead.', n, utils.pluralSuffix(n)));
 }
 
 function collectArcIds(shapes) {

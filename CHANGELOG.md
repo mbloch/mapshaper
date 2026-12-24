@@ -13,6 +13,7 @@ v0.8.28
 * Fixed point-to-point joins assigning data from the wrong record if the source layer contains features with null geometry.
 * Fixed crashes when using -dissolve <field> and -explode on empty GeoJSON files, and made -erase accept an empty file as the erase layer (issue #374).
 * The `fix-geometry` option now prevents tiny polygon rings from being reversed by rounding, which could turn a small island into an invalid hole.
+* -clean now shows a warning when it removes polygons that have incorrect winding order. (Use -clean `rewind` to fix these polygons.)
 * Fixed -filter-points removing the wrong features if a layer contains null geometry, and removing points with the same coordinates as another point.
 * [web] Dates that are entered in the feature attribute popup are now interpreted as UTC dates, unless they include a time zone. Dates without times are displayed like this: 2024-02-29.
 

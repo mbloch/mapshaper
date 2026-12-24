@@ -837,7 +837,7 @@ Point features are cleaned by removing duplicate coordinates within the same fea
 
 `snap-interval=` Snap vertices within a given threshold before performing other kinds of geometry repair. Defaults to a very small threshold. Uses source units.
 
-`rewind` Fix errors in the winding order of polygon rings.
+`rewind` Fix errors in the winding order of polygon rings. Without this option, rings with incorrect winding order are removed, and a warning is shown if a polygon loses all of its geometry.
 
 `allow-empty`  Allow null geometries, which are removed by default.
 

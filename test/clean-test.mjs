@@ -1101,6 +1101,22 @@ describe('mapshaper-clean.js', function () {
   })
 
   describe('rewind option', function () {
+    it('polygon with a reversed outer ring is only retained if rewind is used', function() {
+      function clean(opts) {
+        var dataset = {
+          arcs: new api.internal.ArcCollection([
+            [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], // CCW
+            [[2, 0], [2, 1], [3, 1], [3, 0], [2, 0]]
+          ]),
+          layers: [{geometry_type: 'polygon', shapes: [[[0]], [[1]]]}]
+        };
+        api.cmd.cleanLayers(dataset.layers, dataset, opts);
+        return dataset.layers[0].shapes.length;
+      }
+      assert.equal(clean({}), 1);
+      assert.equal(clean({rewind: true}), 2);
+    })
+
     it('holes outside of rings are converted to rings', function (done) {
       var input = {
         type: 'Polygon',
