@@ -1,11 +1,13 @@
 import { getJoinCalc } from '../join/mapshaper-join-calc';
 import { requireDataField } from '../dataset/mapshaper-layer-utils';
 import { DataTable } from '../datatable/mapshaper-data-table';
+import { stop } from '../utils/mapshaper-logging';
 
 // Return a function to convert indexes of original features into indexes of grouped features
 // Uses categorical classification (a different id for each unique combination of values)
 export function getCategoryClassifier(fields, data) {
   if (!fields || fields.length === 0) return function() {return 0;};
+  if (!data) stop('Missing attribute data');
   fields.forEach(function(f) {
     requireDataField(data, f);
   });

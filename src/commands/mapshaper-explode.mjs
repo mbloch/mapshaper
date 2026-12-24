@@ -1,11 +1,11 @@
 import { reversePath } from '../paths/mapshaper-path-utils';
-import { getFeatureCount } from '../dataset/mapshaper-layer-utils';
+import { getFeatureCount, layerIsEmpty } from '../dataset/mapshaper-layer-utils';
 import { groupPolygonRings } from '../polygons/mapshaper-ring-nesting';
 import { getPathMetadata } from '../paths/mapshaper-path-utils';
 import { DataTable } from '../datatable/mapshaper-data-table';
 import cmd from '../mapshaper-cmd';
 import utils from '../utils/mapshaper-utils';
-import { message } from '../utils/mapshaper-logging';
+import { message, stop } from '../utils/mapshaper-logging';
 
 cmd.explodeFeatures = function(lyr, arcs, opts) {
   var properties = lyr.data ? lyr.data.getRecords() : null,
@@ -13,7 +13,11 @@ cmd.explodeFeatures = function(lyr, arcs, opts) {
       explodedShapes = [],
       explodedLyr = utils.extend({}, lyr);
 
-  lyr.shapes.forEach(function(shp, shpId) {
+  if (!lyr.shapes && !layerIsEmpty(lyr)) {
+    stop('Layer is missing geometry');
+  }
+
+  (lyr.shapes || []).forEach(function(shp, shpId) {
     var exploded;
     if (!shp) {
       explodedShapes.push(null);
@@ -36,7 +40,9 @@ cmd.explodeFeatures = function(lyr, arcs, opts) {
     }
   });
 
-  explodedLyr.shapes = explodedShapes;
+  if (lyr.shapes) {
+    explodedLyr.shapes = explodedShapes;
+  }
   if (explodedProperties !== null) {
     explodedLyr.data = new DataTable(explodedProperties);
   }

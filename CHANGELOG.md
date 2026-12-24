@@ -9,6 +9,7 @@ v0.8.28
 * Fixed CSV delimiter detection when using the csv-skip-lines= option. The delimiter is now detected from the first line after the skipped lines.
 * Fixed point-to-point joins with the -join max-distance= option not always selecting the closest source point when several points in a projected layer are within range (issue #286).
 * Fixed point-to-point joins assigning data from the wrong record if the source layer contains features with null geometry.
+* Fixed crashes when using -dissolve <field> and -explode on empty GeoJSON files, and made -erase accept an empty file as the erase layer (issue #374).
 * [web] Dates that are entered in the feature attribute popup are now interpreted as UTC dates, unless they include a time zone. Dates without times are displayed like this: 2024-02-29.
 
 v0.8.27

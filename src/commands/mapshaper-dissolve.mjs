@@ -1,4 +1,4 @@
-import { layerHasPaths, requireNotRasterLayer, getUsedArcTest } from '../dataset/mapshaper-layer-utils';
+import { layerHasPaths, layerIsEmpty, requireNotRasterLayer, getUsedArcTest } from '../dataset/mapshaper-layer-utils';
 import { cloneShapes } from '../paths/mapshaper-shape-utils';
 import { dissolvePointGeometry } from '../dissolve/mapshaper-point-dissolve';
 import { dissolvePolylineGeometry } from '../dissolve/mapshaper-polyline-dissolve';
@@ -79,6 +79,10 @@ function dissolveLayers(layers, dataset, optsArg) {
 }
 
 function dissolveOneLayer(lyr, dataset, opts) {
+  if (layerIsEmpty(lyr)) {
+    // (e.g. an empty GeoJSON FeatureCollection, which has no data fields)
+    return composeDissolveLayer(lyr, lyr.shapes && [], function() {return 0;}, opts);
+  }
   if (opts.where) {
     return dissolveLayerWithWhereClause(lyr, dataset, opts);
   }

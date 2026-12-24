@@ -2,7 +2,7 @@ import { filterClipSlivers } from '../commands/mapshaper-filter-slivers';
 import { clipPolylines } from '../clipping/mapshaper-polyline-clipping';
 import { clipPolygons } from '../clipping/mapshaper-polygon-clipping';
 import { clipPoints } from '../clipping/mapshaper-point-clipping';
-import { requirePolygonLayer, getLayerBounds, layerHasRaster } from '../dataset/mapshaper-layer-utils';
+import { requirePolygonLayer, getLayerBounds, layerHasRaster, layerIsEmpty } from '../dataset/mapshaper-layer-utils';
 import { addIntersectionCuts } from '../paths/mapshaper-intersection-cuts';
 import { mergeLayersForOverlay2, normalizeOverlaySource } from '../clipping/mapshaper-overlay-utils';
 import { divideDatasetByBBox } from '../clipping/mapshaper-bbox2-clipping';
@@ -74,6 +74,9 @@ export function clipLayers(targetLayers, clipSrc, targetDataset, type, opts) {
     return result;
   }
   clipDataset = normalizeOverlaySource(clipSrc, targetDataset, opts);
+  if (type == 'erase' && isEmptyUntypedLayer(clipDataset.layers[0])) {
+    clipDataset = getEmptyPolygonDataset(targetDataset);
+  }
   if (!opts.no_warn) {
     warnIfBoundsDontOverlap(targetLayers, targetDataset, clipDataset, type);
   }
@@ -127,6 +130,21 @@ export function clipLayers(targetLayers, clipSrc, targetDataset, type, opts) {
   markDatasetChanged(targetDataset, {operation: type, unit: 'arcs'});
   profileEnd('clipLayers');
   return result;
+}
+
+// Test for a layer with no features and no geometry type (e.g. an empty GeoJSON
+// FeatureCollection)
+function isEmptyUntypedLayer(lyr) {
+  return !lyr.geometry_type && layerIsEmpty(lyr);
+}
+
+// Erasing with a file that contains no features has no effect, like erasing with
+// an empty polygon layer.
+function getEmptyPolygonDataset(targetDataset) {
+  return utils.defaults({
+    layers: [{geometry_type: 'polygon', shapes: []}],
+    arcs: targetDataset.arcs || new ArcCollection([])
+  }, targetDataset);
 }
 
 function clipLayersByClipDataset(targetLayers, clipDataset, type, opts) {
