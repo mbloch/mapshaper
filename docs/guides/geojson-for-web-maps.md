@@ -252,4 +252,4 @@ Before filing a bug or debugging renderer code, check:
 - [Projections guide](/docs/guides/projections.html)
 - [Topology and cleaning](/docs/guides/topology.html)
 - [`-proj` reference](/docs/reference.html#-proj)
-- [`-o` reference](/docs/reference.html#-o)
+- [`-o` reference](/docs/reference.html#-o-output)

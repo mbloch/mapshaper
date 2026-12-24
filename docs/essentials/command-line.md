@@ -120,7 +120,7 @@ Command files offer a few conveniences over a shell script or Makefile:
 - Hash-delimited (`#`) comments, both on their own line and at the end of a line.
 - No need to escape `*` or other shell metacharacters; commands aren't passed through the shell.
 - Trailing-backslash line continuations are accepted but not required &mdash; lines that don't begin with `-` are joined onto the previous command.
-- Variable interpolation using `{{VAR}}` placeholders. See [variables](#variables) below.
+- Variable interpolation using `{{VAR}}` placeholders. See [variables](#variable-interpolation) below.
 
 (Support for running command files in the mapshaper web UI was added in v0.7.46.)
 
@@ -147,7 +147,7 @@ mapshaper \
 
 ### Running a command file
 
-The command for running a command file is [`-run`](#-run):
+The command for running a command file is [`-run`](/docs/reference.html#-run):
 
 ```bash
 mapshaper -run build.txt
@@ -165,8 +165,8 @@ Command files and command lines may contain `{{VAR}}` placeholders, which are su
 This syntax allows you to interpolate all or part of a command option. For example, `-simplify {{SIMPLIFY_METHOD}} resolution={{SIMPLIFY_RESOLUTION}}`.
 
 Variables can be set in several ways:
-- The [`-vars`](#-vars) command sets one or more variables, always overwriting any previous value.
-- The [`-defaults`](#-defaults) command set only those values that do not already exist.
+- The [`-vars`](/docs/reference.html#-vars) command sets one or more variables, always overwriting any previous value.
+- The [`-defaults`](/docs/reference.html#-defaults) command set only those values that do not already exist.
 - Assignments in `-calc` and `-define` expressions create new variables.
 - Assigning a property to the `global` object in an `-each` expression creates a new variable.
 

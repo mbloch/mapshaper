@@ -70,6 +70,7 @@ mapshaper states.geojson \
 [-clip](#-clip)
 [-colorizer](#-colorizer)
 [-dashlines](#-dashlines)
+[-define](#-define)
 [-densify](#-densify)
 [-dissolve](#-dissolve)
 [-divide](#-divide)
@@ -914,6 +915,22 @@ Split lines into sections, with or without a gap.
 `scaled`        Scale dashes and gaps to prevent partial dashes
 `planar`        Use planar geometry
 `where=`        Use a JS expression to select a subset of features.
+
+### -define
+
+Create variables and functions that can be used in the JavaScript expressions of later commands. Unlike most commands, `-define` can be used before any data is imported.
+
+`<expression>` or `expression=`  One or more assignments, separated by commas.
+
+Variables can also be used in [`{{VAR}}` interpolation](/docs/essentials/command-line.html#variable-interpolation). To load longer functions from a file, use [`-include`](#-include) or [`-require`](#-require). See [JavaScript expressions](/docs/guides/expressions.html#loading-helpers) for more information.
+
+```bash
+# Example: define a constant and a function
+mapshaper routes.geojson \
+  -define 'KM_PER_MILE = 1.609344, toKm = function(mi) {return mi * KM_PER_MILE}' \
+  -each 'KM = toKm(MILES)' \
+  -o out.geojson
+```
 
 ### -densify
 
@@ -2795,7 +2812,7 @@ Inhibit console messages.
 
 ### -vars
 
-Define variables for [`{{VAR}}` interpolation](#variables). Each argument is either an inline assignment (`KEY=value`) or a path to a JSON file containing a flat object whose keys are variable names and whose values are strings, numbers or booleans.
+Define variables for [`{{VAR}}` interpolation](/docs/essentials/command-line.html#variable-interpolation). Each argument is either an inline assignment (`KEY=value`) or a path to a JSON file containing a flat object whose keys are variable names and whose values are strings, numbers or booleans.
 
 `-vars` can be used on the command line, inside a command file, or anywhere else a command is accepted. Each invocation writes to the templating-scope variable store, overwriting any previously defined value. Use [`-defaults`](#-defaults) instead if you want set-if-unset behavior.
 

@@ -1413,7 +1413,7 @@ export function getOptionParser() {
     .option('target', targetOpt);
 
   parser.command('define')
-    // .describe('define expression variables')
+    .describe('create variables and functions for use in JS expressions')
     .option('expression', {
       DEFAULT: true,
       describe: 'one or more assignment expressions (comma-sep.)'
