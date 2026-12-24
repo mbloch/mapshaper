@@ -129,7 +129,7 @@ describe('mapshaper-buffer.js', function () {
 
     it('restores on undo for a geodesic buffer of projected data', async function () {
       // Project to web mercator first (no transaction), so the geodesic buffer
-      // takes the reproject-clone path (buildGeodesicProjectedBufferDataset).
+      // takes the reproject-clone path (runCommandInLatLng).
       var r = await runBufferWithUndo(square, '-buffer 50000 geodesic',
         {prep: '-proj webmercator'});
       assertBufferUndoRestores(r);

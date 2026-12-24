@@ -1103,6 +1103,34 @@ export function getOptionParser() {
     .option('target', targetOpt)
     .option('no-replace', noReplaceOpt);
 
+  parser.command('circles')
+    .describe('create a circle around each feature or around a layer')
+    .option('single', {
+      describe: 'create one circle around all the features in a layer',
+      type: 'flag'
+    })
+    .option('radius', {
+      describe: 'radius as a distance or expression (default encloses each feature)'
+    })
+    .option('center', {
+      describe: 'create a circle at x,y (requires radius=)',
+      type: 'numbers'
+    })
+    .option('offset', {
+      describe: 'padding as a distance or a percentage of the diameter'
+    })
+    .option('geodesic', {
+      describe: '[projected data] create circles using geodesic distances',
+      type: 'flag'
+    })
+    .option('vertices', {
+      describe: 'number of vertices in each circle (default is 72, or 360 for a single circle)',
+      type: 'integer'
+    })
+    .option('name', nameOpt)
+    .option('target', targetOpt)
+    .option('no-replace', noReplaceOpt);
+
   parser.command('classify')
     // .describe('apply sequential or categorical classification')
     .describe('assign colors or values using one of several methods')

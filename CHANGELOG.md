@@ -9,6 +9,7 @@ v0.8.29
 * Fixed -join `min-overlap-pct=` not accepting percentages like `50%` (only decimal values like `0.5` worked; percentages prevented any features from being joined).
 * The -join command now supports joining lines to polygons and polygons to lines based on overlap. Previously, the `point-method` option was required, which only tests the midpoint of each line (issue #224).
 * Added the `allow-missing` option to -filter-fields and -rename-fields, for skipping fields that don't exist instead of stopping with an error (issue #379).
+* Added the -circles command, for creating circles around features. By default, each feature gets the smallest circle that encloses it. The `single` option creates one circle around a whole layer, and `center=` with `radius=` creates a circle at a given location, e.g. for clipping (issue #446).
 * Fixed importing TopoJSON files containing polygons and lines that cross the antimeridian without being cut, like Russia, Fiji and Antarctica in the world-atlas files. These shapes are now divided at the antimeridian. Previously, they had incorrect areas and were drawn with lines across the map (issue #20).
 * Fixed a crash when a command writes more than one .msx snapshot file (a bug introduced in v0.8.18).
 

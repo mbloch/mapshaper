@@ -106,7 +106,7 @@ export function procCommandOutput(output, input, catalog, opts) {
       // some operations leave unreferenced arcs that should be cleaned up
       // TODO: detect arc changes automatically
       if ((name == 'clip' || name == 'erase' || name == 'rectangle' ||
-          name == 'rectangles' || name == 'filter' && opts.cleanup) && !opts.no_cleanup) {
+          name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup) && !opts.no_cleanup) {
         dissolveArcs(inputTarget.dataset);
       }
     }

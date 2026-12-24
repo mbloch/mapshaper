@@ -102,6 +102,7 @@ import '../commands/mapshaper-polygons';
 import '../commands/mapshaper-print';
 import '../commands/mapshaper-proj';
 import '../commands/mapshaper-rectangle';
+import '../commands/mapshaper-circles';
 import '../commands/mapshaper-rename-layers';
 import '../commands/mapshaper-repel';
 import '../commands/mapshaper-require';
@@ -147,6 +148,9 @@ function commandRunsPerTargetDataset(name, opts) {
   if (name == 'labels' || name == 'symbols') {
     return !('coordinates' in opts);
   }
+  if (name == 'circles') {
+    return !opts.center;
+  }
   return [
     'affine', 'alpha-shapes', 'blend', 'blur', 'buffer', 'calc', 'check-geometry',
     'classify', 'clean', 'clip', 'cluster', 'contours', 'copy', 'dashlines', 'data-fill',
@@ -164,6 +168,9 @@ function commandRunsPerTargetDataset(name, opts) {
 function commandAcceptsEmptyTarget(name, opts) {
   if (name == 'labels' || name == 'symbols') {
     return 'coordinates' in opts;
+  }
+  if (name == 'circles') {
+    return !!opts.center;
   }
   return name == 'graticule' || name == 'i' || name == 'help' ||
     name == 'point-grid' || name == 'shape' || name == 'rectangle' || name == 'frame' ||
@@ -635,6 +642,16 @@ export async function runCommand(command, job) {
       job.resumeCommand();
       cmd.projTargets(targets, job.catalog, opts);
 
+    } else if (name == 'circles') {
+      if (opts.center) {
+        let circleTarget = targets?.[0];
+        let circleDataset = cmd.circle(circleTarget, opts);
+        inheritFrameRef(circleDataset, circleTarget ? [circleTarget.dataset] : []);
+        job.catalog.addDataset(circleDataset);
+      } else {
+        outputLayers = applyCommandToEachLayer(cmd.circles, targetLayers, targetDataset, opts);
+      }
+
     } else if (name == 'rectangle') {
       if (source || opts.bbox || targets.length === 0) {
         let rectSource = source || targets?.[0];
@@ -1064,5 +1081,5 @@ function commandNeedsArcDissolve(name, targetLayers, opts) {
   if (name == 'clip' || name == 'erase') {
     return utils.some(targetLayers || [], layerHasPaths);
   }
-  return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
+  return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
 }

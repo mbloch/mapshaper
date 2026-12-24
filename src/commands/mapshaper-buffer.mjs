@@ -99,8 +99,10 @@ function buildAndMergeBuffer(lyr, dataset, opts) {
   if (opts.geodesic && !isLatLngCRS(getDatasetCRS(dataset))) {
     // Geodesic buffer of projected data: reproject the source paths through
     // WGS84 lng/lat, run the ordinary (spherical) buffer pipeline, then
-    // reproject the result back to the source CRS (see buildGeodesicProjectedBufferDataset).
-    dataset2 = buildGeodesicProjectedBufferDataset(lyr, dataset, opts);
+    // reproject the result back to the source CRS (see runCommandInLatLng()).
+    dataset2 = runCommandInLatLng(lyr, dataset, function(lyr2, dataset2) {
+      return buildBufferDataset(lyr2, dataset2, opts);
+    });
   } else {
     dataset2 = buildBufferDataset(lyr, dataset, opts);
   }
@@ -147,10 +149,12 @@ function makePolylineBufferWithTopology(lyr, dataset, opts) {
 //      pre-projection clip/clamp handles buffer geometry that exceeds the
 //      destination projection's valid extent; any remaining unprojectable
 //      vertices are dropped (and counted) by projectArcs2/projectPointLayer.
-function buildGeodesicProjectedBufferDataset(lyr, dataset, opts) {
+// build: function(lyr, dataset) that returns the output dataset (-circles uses
+//   this function too)
+export function runCommandInLatLng(lyr, dataset, build) {
   var srcInfo = getDatasetCrsInfo(dataset);
   if (!srcInfo.crs) {
-    stop('Unable to buffer -- source coordinate system is unknown');
+    stop('The geodesic option requires a known coordinate system');
   }
   if (!isInvertibleCRS(srcInfo.crs)) {
     stop('The geodesic option requires a source projection with an inverse');
@@ -163,7 +167,7 @@ function buildGeodesicProjectedBufferDataset(lyr, dataset, opts) {
   };
   projectDataset(clone, srcInfo.crs, wgs84.crs, {});
   setDatasetCrsInfo(clone, wgs84);
-  var dataset2 = buildBufferDataset(clone.layers[0], clone, opts);
+  var dataset2 = build(clone.layers[0], clone);
   projectDataset(dataset2, wgs84.crs, srcInfo.crs, {});
   setDatasetCrsInfo(dataset2, srcInfo);
   return dataset2;

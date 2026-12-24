@@ -65,6 +65,7 @@ mapshaper states.geojson \
 [-add-shape](#-add-shape)
 [-affine](#-affine)
 [-buffer](#-buffer)
+[-circles](#-circles)
 [-classify](#-classify)
 [-clean](#-clean)
 [-clip](#-clip)
@@ -669,6 +670,39 @@ mapshaper counties.shp -buffer 100m topological -o counties_buffer.geojson
 
 # Fill inlets and enclosed holes up to 500m wide without growing the coastline
 mapshaper land.shp -buffer 500m fill-gaps -o land_filled.geojson
+```
+
+### -circles
+
+Create a circle around each feature in a layer, around all of a layer's features or at a given location.
+
+By default, each feature is replaced by the smallest circle that encloses it. Attribute data is retained. To draw circles around points, use `radius=` (or the [-buffer](#-buffer) command).
+
+Circles in lat-long datasets are geodesic. They are divided if they cross the antimeridian and extended to the pole if they contain one. Features that extend across more than half of the globe can't be enclosed. In projected datasets, circles are drawn in projected coordinates, unless the `geodesic` option is used.
+
+`single`          Create one circle around all the features in a layer.
+
+`radius=`         Radius of the circles, as a distance (e.g. `50km`) or a JS expression. Circles are centered on the smallest circle that encloses each feature.
+
+`center=<x,y>`    Create a circle at these coordinates, in a new layer. Requires `radius=`. This option works without a target layer, in which case coordinates that look like longitude and latitude are treated as such. If there is a target layer, the coordinates should use the same coordinate system as the target.
+
+`offset=`         Padding to add to the radius, as a distance or as a percentage of the diameter.
+
+`geodesic`        (projected data) Create circles with a constant distance on the ground, instead of on the map.
+
+`vertices=`       Number of vertices in each circle. The default is 72, or 360 for circles made with `single` or `center=`.
+
+Common options: `name=` `+` `target=`
+
+```bash
+# Example: Clip a layer of countries to a circle around Paris.
+mapshaper countries.geojson \
+  -circles center=2.35,48.85 radius=2000km name=circle \
+  -clip target=countries circle \
+  -o target=countries out.geojson
+
+# Example: Create a circle around all the features in a layer, with some padding.
+mapshaper islands.shp -circles single offset=5% -o circle.shp
 ```
 
 ### -classify
