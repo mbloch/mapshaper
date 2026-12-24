@@ -1177,6 +1177,8 @@ Delete fields in an attribute table, by listing the fields to retain. If no file
 
 `invert`  Invert the filter -- delete the listed fields instead of retaining them.
 
+`allow-missing`  Skip any listed fields that don't exist, instead of stopping with an error. Useful for processing several files or layers that have different fields.
+
 Common options: `target=`
 
 ```bash
@@ -1742,6 +1744,8 @@ Create a new layer containing a rectangular polygon for each feature in the laye
 Rename data fields. To rename a field from A to B, use the assignment operator: B=A.
 
 `<fields>` or `fields=`  List of fields to rename as a comma-separated list. 
+
+`allow-missing`  Skip any listed fields that don't exist, instead of stopping with an error. Useful for processing several files or layers that have different fields.
 
 Common options: `target=`
 

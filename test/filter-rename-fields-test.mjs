@@ -1,5 +1,6 @@
 import api from '../mapshaper.js';
 import assert from 'assert';
+import { captureLogCallsAsync } from './helpers';
 
 var format = api.utils.format;
 var states_shp = "test/data/shapefile/two_states.shp";
@@ -31,6 +32,59 @@ describe('mapshaper-filter-rename-fields.js', function () {
         done();
       })
 
+    })
+  })
+
+  describe('issue #379 allow-missing option', function () {
+    var csv = 'a,b,c\n1,2,3';
+
+    async function run(cmd) {
+      var out = await api.applyCommands(`-i data.csv ${cmd} -o`, {'data.csv': csv});
+      return String(out['data.csv']);
+    }
+
+    it('missing fields are errors by default', async function() {
+      await assert.rejects(run('-filter-fields c,d'), /missing one or more fields/);
+      await assert.rejects(run('-rename-fields x=a,y=d'), /missing one or more fields/);
+    })
+
+    it('-filter-fields skips missing fields', async function() {
+      assert.equal(await run('-filter-fields c,d,a allow-missing'), 'c,a\n3,1');
+      assert.equal(await run('-filter-fields b,d invert allow-missing'), 'a,c\n1,3');
+    })
+
+    it('-filter-fields removes all fields if none of the listed fields exist', async function() {
+      var out = await api.applyCommands('-i a.json -filter-fields x,y allow-missing -o',
+        {'a.json': [{a: 1}, {a: 2}]});
+      assert.deepEqual(JSON.parse(out['a.json']), [{}, {}]);
+    })
+
+    it('-rename-fields skips missing fields', async function() {
+      assert.equal(await run('-rename-fields x=a,y=d allow-missing'), 'x,b,c\n1,2,3');
+      assert.equal(await run('-rename-fields y=d allow-missing'), csv);
+    })
+
+    it('several layers with different fields', async function() {
+      var geojson = {type: 'Point', coordinates: [0, 0]}; // no attribute data
+      var getRecords = (json) => JSON.parse(json).features.map(feat => feat.properties);
+      var getFiles = () => ({'a.json': [{id: 1, foo: 2}], 'b.json': [{id: 3, bar: 4}], 'c.json': geojson});
+      var out = await api.applyCommands(
+        '-i a.json b.json c.json combine-files -filter-fields id,foo allow-missing target=* -o target=*', getFiles());
+      assert.deepEqual(getRecords(out['a.json']), [{id: 1, foo: 2}]);
+      assert.deepEqual(getRecords(out['b.json']), [{id: 3}]);
+      assert.deepEqual(JSON.parse(out['c.json']).geometries, [geojson]);
+      out = await api.applyCommands(
+        '-i a.json b.json c.json combine-files -rename-fields baz=foo allow-missing target=* -o target=*', getFiles());
+      assert.deepEqual(getRecords(out['a.json']), [{id: 1, baz: 2}]);
+      assert.deepEqual(getRecords(out['b.json']), [{id: 3, bar: 4}]);
+    })
+
+    it('a message lists the skipped fields', async function() {
+      var capture = await captureLogCallsAsync(function() {
+        return run('-filter-fields a,d,e allow-missing');
+      });
+      assert(JSON.stringify(capture.log).includes('Skipped missing fields in layer \\"data\\": d, e'),
+        JSON.stringify(capture.log));
     })
   })
 

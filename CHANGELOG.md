@@ -8,6 +8,7 @@ v0.8.29
 * Changed the way -filter-islands handles holes: small islands are now removed together with their holes, and small holes in larger polygons are no longer removed (issue #464).
 * Fixed -join `min-overlap-pct=` not accepting percentages like `50%` (only decimal values like `0.5` worked; percentages prevented any features from being joined).
 * The -join command now supports joining lines to polygons and polygons to lines based on overlap. Previously, the `point-method` option was required, which only tests the midpoint of each line (issue #224).
+* Added the `allow-missing` option to -filter-fields and -rename-fields, for skipping fields that don't exist instead of stopping with an error (issue #379).
 
 v0.8.28
 * Added -alpha-shapes as an experimental command, for converting points to polygons that follow the outline of the points (concave hulls). The `interval=` option accepts distance units, e.g. `interval=2km` (issue #637).

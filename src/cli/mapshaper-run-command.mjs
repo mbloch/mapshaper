@@ -649,7 +649,7 @@ export async function runCommand(command, job) {
       outputLayers = applyCommandToEachLayer(cmd.rectangles, targetLayers, targetDataset, opts);
 
     } else if (name == 'rename-fields') {
-      applyCommandToEachLayer(cmd.renameFields, targetLayers, opts.fields);
+      applyCommandToEachLayer(cmd.renameFields, targetLayers, opts.fields, opts);
 
     } else if (name == 'rename-layers') {
       cmd.renameLayers(targetLayers, opts.names);

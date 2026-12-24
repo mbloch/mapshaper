@@ -1649,6 +1649,10 @@ export function getOptionParser() {
       type: 'flag',
       describe: 'retain only fields that would have been deleted'
     })
+    .option('allow-missing', {
+      type: 'flag',
+      describe: 'skip fields that don\'t exist, instead of stopping'
+    })
     .option('target', targetOpt);
 
   parser.command('filter-geom')
@@ -2184,6 +2188,10 @@ export function getOptionParser() {
       DEFAULT: true,
       type: 'strings',
       describe: 'list of replacements (comma-sep.), e.g. \'fips=STATE_FIPS,st=state\''
+    })
+    .option('allow-missing', {
+      type: 'flag',
+      describe: 'skip fields that don\'t exist, instead of stopping'
     })
     .option('target', targetOpt);
 
