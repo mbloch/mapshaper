@@ -8,7 +8,8 @@ import utils from '../utils/mapshaper-utils';
 
 // Read Shapefile data from a file, ArrayBuffer or Buffer
 // @shp, @shx: filename or buffer
-export function importShp(shp, shx, opts) {
+// @deletedRows: (optional) Set of (0-based) positions of records to skip
+export function importShp(shp, shx, opts, deletedRows) {
   var reader = new ShpReader(shp, shx),
       shpType = reader.type(),
       type = translateShapefileType(shpType),
@@ -16,7 +17,8 @@ export function importShp(shp, shx, opts) {
         type: type,
         reserved_points: Math.round(reader.header().byteLength / 16)
       }, opts),
-      importer = new PathImporter(importOpts);
+      importer = new PathImporter(importOpts),
+      recordIdx = 0;
 
   if (!isSupportedShapefileType(shpType)) {
     stop("Unsupported Shapefile type:", shpType);
@@ -29,6 +31,7 @@ export function importShp(shp, shx, opts) {
 
   // TODO: test cases: null shape; non-null shape with no valid parts
   reader.forEachShape(function(shp) {
+    if (deletedRows && deletedRows.has(recordIdx++)) return;
     importer.startShape();
     if (shp.isNull) {
       // skip

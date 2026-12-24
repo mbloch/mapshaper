@@ -164,18 +164,24 @@ export default function DbfReader(src, encodingArg) {
   };
   var dbfFile = utils.isString(src) ? new FileReader(src, opts) : new BufferReader(src);
   var header = readHeader(dbfFile);
+  var deletedRows = findDeletedRows();
+  var rowIds = deletedRows.size > 0 ? getUndeletedRowIds() : null;
 
   // encoding and fields are set on first access
   var fields;
   var encoding;
 
-  this.size = function() {return header.recordCount;};
+  // Number of rows, not counting deleted rows
+  this.size = function() {return rowIds ? rowIds.length : header.recordCount;};
 
   this.readRow = function(i) {
     // create record reader on-the-fly
     // (delays encoding detection until we need to read data)
-    return getRecordReader()(i);
+    return getRecordReader()(getRowId(i));
   };
+
+  // Returns a Set containing the (0-based) positions of deleted rows in the file
+  this.getDeletedRows = function() {return deletedRows;};
 
   this.getFields = getFieldNames;
   this.getEncoding = getEncoding;
@@ -196,7 +202,7 @@ export default function DbfReader(src, encodingArg) {
     var reader = getRecordReader();
     var data = [];
     for (var r=0, n=this.size(); r<n; r++) {
-      data.push(reader(r));
+      data.push(reader(getRowId(r)));
     }
     return data;
   };
@@ -287,6 +293,34 @@ export default function DbfReader(src, encodingArg) {
 
   function getRowOffset(r) {
     return header.dataOffset + header.recordSize * r;
+  }
+
+  // Deleting a row from a DBF file sets a flag in the first byte of the row. The
+  // row stays in the file (and its shape stays in the .shp file) until the file
+  // is packed.
+  function findDeletedRows() {
+    var ids = new Set();
+    var offs;
+    for (var r=0; r<header.recordCount; r++) {
+      offs = getRowOffset(r);
+      if (offs >= dbfFile.size()) break; // incomplete file; handled when reading data
+      if (dbfFile.readToBinArray(offs, 1).peek() == 0x2A) {
+        ids.add(r);
+      }
+    }
+    return ids;
+  }
+
+  function getUndeletedRowIds() {
+    var ids = [];
+    for (var r=0; r<header.recordCount; r++) {
+      if (!deletedRows.has(r)) ids.push(r);
+    }
+    return ids;
+  }
+
+  function getRowId(i) {
+    return rowIds ? rowIds[i] : i;
   }
 
   function initEncoding() {
