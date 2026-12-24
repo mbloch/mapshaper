@@ -16,7 +16,9 @@ export function importDbfTable(src, o) {
 //
 export function ShapefileTable(src, encoding) {
   var reader = new DbfReader(src, encoding),
-      altered = false,
+      deletedRows = reader.getDeletedRows(),
+      // the original dbf bytes can't be reused if they contain deleted rows
+      altered = deletedRows.size > 0,
       table;
 
   function getTable() {
@@ -55,6 +57,10 @@ export function ShapefileTable(src, encoding) {
       return reader.getEncoding();
     }
     return opts.encoding || 'utf8';
+  };
+
+  this.getDeletedRows = function() {
+    return deletedRows;
   };
 
   this.getReadOnlyRecordAt = function(i) {

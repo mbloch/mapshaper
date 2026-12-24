@@ -46,6 +46,36 @@ describe('dbf-reader.js', function () {
     });
   });
 
+  describe('deleted rows', function() {
+    // Marks rows of a DBF file as deleted
+    function importRows(records, deleted) {
+      var buf = Buffer.from(Dbf.exportRecords(records));
+      deleted.forEach(function(i) {
+        buf[buf.readUInt16LE(8) + i * buf.readUInt16LE(10)] = 0x2a;
+      });
+      return api.internal.importDbfTable(buf);
+    }
+
+    it('are not imported', function() {
+      var table = importRows([{id: 1}, {id: 2}, {id: 3}, {id: 4}], [0, 2]);
+      assert.equal(table.size(), 2);
+      assert.deepEqual(table.getReadOnlyRecordAt(1), {id: 4});
+      assert.deepEqual(table.getRecords(), [{id: 2}, {id: 4}]);
+    });
+
+    it('are not exported', function() {
+      var buf = importRows([{id: 1}, {id: 2}, {id: 3}], [1]).exportAsDbf({});
+      assert.deepEqual(api.internal.importDbfTable(buf).getRecords(), [{id: 1}, {id: 3}]);
+      assert.equal(Buffer.from(buf).readUInt32LE(4), 2);
+    });
+
+    it('all rows are deleted', function() {
+      var table = importRows([{id: 1}, {id: 2}], [0, 1]);
+      assert.equal(table.isEmpty(), true);
+      assert.deepEqual(table.getRecords(), []);
+    });
+  });
+
   function importRecords(path, encoding) {
     path = fixPath("data/" + path);
     var opts = encoding ? {encoding: encoding} : undefined;
