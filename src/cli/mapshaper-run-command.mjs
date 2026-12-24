@@ -73,7 +73,6 @@ import '../commands/mapshaper-filter';
 import '../commands/mapshaper-filter-detail';
 import '../commands/mapshaper-filter-geom';
 import '../commands/mapshaper-filter-islands';
-import '../commands/mapshaper-filter-islands2';
 import '../commands/mapshaper-filter-rename-fields';
 import '../commands/mapshaper-filter-points';
 import '../commands/mapshaper-filter-slivers';
@@ -154,7 +153,7 @@ function commandRunsPerTargetDataset(name, opts) {
     'densify', 'deshadow', 'dissolve', 'dissolve2', 'divide', 'dots', 'each', 'erase',
     'explode', 'filter',
     'filter-detail', 'filter-fields', 'filter-geom', 'filter-islands',
-    'filter-islands2', 'filter-points', 'filter-slivers', 'grid', 'grid2',
+    'filter-points', 'filter-slivers', 'grid', 'grid2',
     'fuzzy-join', 'hillshade', 'ignore', 'inlay', 'innerlines', 'inspect', 'join',
     'lines', 'mosaic', 'points', 'polygons', 'rectangles', 'rename-fields',
     'repel', 'resample', 'shapes', 'sharpen', 'simplify', 'slice', 'smooth', 'smooth-terrain', 'sort', 'split',
@@ -517,9 +516,6 @@ export async function runCommand(command, job) {
 
     } else if (name == 'filter-islands') {
       applyCommandToEachLayer(cmd.filterIslands, targetLayers, targetDataset, opts);
-
-    } else if (name == 'filter-islands2') {
-      applyCommandToEachLayer(cmd.filterIslands2, targetLayers, targetDataset, opts);
 
     } else if (name == 'filter-points') {
       applyCommandToEachLayer(cmd.filterPoints, targetLayers, targetDataset, opts);
