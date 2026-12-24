@@ -12,6 +12,7 @@ import * as flatbuffers from 'flatbuffers';
 import { fromByteBuffer } from 'flatgeobuf/lib/mjs/header-meta.js';
 import { calcTreeSize } from 'flatgeobuf/lib/mjs/packedrtree.js';
 import { Feature } from 'flatgeobuf/lib/mjs/flat-geobuf/feature.js';
+import utils from '../utils/mapshaper-utils';
 
 
 // bytes: Uint8Array
@@ -248,6 +249,9 @@ function normalizeProperties(properties, columns) {
   properties = properties || {};
   columns.forEach(function(column) {
     var val = properties[column.name];
+    if (utils.isDate(val)) {
+      val = val.toJSON(); // dates are stored as ISO strings
+    }
     copy[column.name] = val === undefined ? null : val;
   });
   return copy;

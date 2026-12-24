@@ -69,6 +69,7 @@ function getFlatGeobufColumnType(name, records) {
   var type = getColumnType(name, records);
   if (type == 'boolean') return 2; // ColumnType.Bool
   if (type == 'number') return getFlatGeobufNumberType(name, records);
+  if (type == 'date') return 13; // ColumnType.DateTime
   if (type == 'object') return 12; // ColumnType.Json
   return 11; // ColumnType.String
 }

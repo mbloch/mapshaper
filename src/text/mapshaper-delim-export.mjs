@@ -98,6 +98,8 @@ export function getDelimValueFormatter(delim, opts) {
       s = formatString(val);
     } else if (utils.isNumber(val)) {
       s = decimalComma ? utils.formatIntlNumber(val) : utils.formatNumber(val);
+    } else if (utils.isDate(val)) {
+      s = val.toJSON() || ''; // ISO string; invalid dates are left empty
     } else if (utils.isObject(val)) {
       s = formatString(JSON.stringify(val));
     } else {

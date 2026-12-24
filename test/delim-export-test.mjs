@@ -102,6 +102,23 @@ describe('mapshaper-delim-export.js', function() {
       assert.equal(csv, target);
     })
 
+    it('dates are exported as ISO strings without extra quotes', function() {
+      var data = new DataTable([{d: new Date(Date.UTC(2024, 1, 29))}, {d: null}, {d: new Date('')}]);
+      assert.equal(exportLayerAsDSV({data: data}, ','), 'd\n2024-02-29T00:00:00.000Z\n\n');
+      assert.equal(exportLayerAsDSV({data: data}, ' '),
+        ['d', '2024-02-29T00:00:00.000Z', '', ''].map(s => s.padEnd(24)).join('\n'));
+    })
+
+    it('DBF date fields are exported to CSV and JSON as the same text', async function() {
+      var csv = 'id,date\n1,2024-02-29\n2,1999-12-31';
+      var dbf = await api.applyCommands('-i data.csv -each "date = new Date(date)" -o data.dbf', {'data.csv': csv});
+      var out = await api.applyCommands('-i data.dbf -o data.csv -o data.json', {'data.dbf': dbf['data.dbf']});
+      assert.equal(out['data.csv'].toString(),
+        'id,date\n1,2024-02-29T00:00:00.000Z\n2,1999-12-31T00:00:00.000Z');
+      assert.deepEqual(JSON.parse(out['data.json']).features.map(feat => feat.properties.date),
+        ['2024-02-29T00:00:00.000Z', '1999-12-31T00:00:00.000Z']);
+    })
+
     it('arrays are exported as JSON', function() {
       var data = new DataTable([{foo: [], bar: ["a", "b"]}]);
       var csv = exportLayerAsDSV({data: data}, ',');
