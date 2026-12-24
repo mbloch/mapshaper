@@ -1282,7 +1282,7 @@ mapshaper states.shp -filter 'STATE=="OR" || STATE=="WA"' -innerlines -o out.shp
 
 ### -join
 
-Join attribute data from a source layer or file to a target layer. If the `keys=` option is used, Mapshaper will join records by matching the values of key fields. If the `keys=` option is missing, Mapshaper will perform a polygon-to-polygon, point-to-polygon, polygon-to-point or point-to-point spatial join. A raster source can be joined to a polygon layer (see [Joining a raster](#joining-a-raster) below).
+Join attribute data from a source layer or file to a target layer. If the `keys=` option is used, Mapshaper will join records by matching the values of key fields. If the `keys=` option is missing, Mapshaper will perform a spatial join. Polygons can be joined to polygons, lines or points, and lines or points can be joined to polygons. Points can also be joined to points. A line is joined to a polygon if part of it is inside the polygon or follows its boundary (lines that only touch the boundary at a point are not joined). A raster source can be joined to a polygon layer (see [Joining a raster](#joining-a-raster) below).
 
 `<file|layer>` or `source=` File or layer containing data records to join, or a raster.
 
@@ -1298,7 +1298,7 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `interpolate=`  (polygon-to-polygon joins only) A list of fields to interpolate/reaggregate based on area of overlap. Interpolates fields containing count data, such as population counts or vote counts. Treats data as being uniformly distributed within polygon areas. Also interpolates string fields containing categorical data. The value associated with the largest area of overlap between source and target polygons gets copied to the target feature.
 
-`point-method` (polygon-to-polygon and raster joins only) When joining a raster, join each pixel to the polygons that contain its center, instead of weighting pixels by area. When joining two polygon layers, use an alternate method. The default polygon-polygon join method detects areas of overlap between two polygon layers by compositing the two layers internally. This method is simpler -- it generates a temporary point layer from the source layer with the greater number of features (using the same inner-point method as the `-points inner` command), and then performs a point-to-polygon or polygon-to-point join. This method does not support the `interpolate=` option.
+`point-method` (polygon-to-polygon, line and raster joins only) When joining a raster, join each pixel to the polygons that contain its center, instead of weighting pixels by area. When joining lines and polygons, only test the midpoint of each line, instead of the entire line. When joining two polygon layers, use an alternate method. The default polygon-polygon join method detects areas of overlap between two polygon layers by compositing the two layers internally. This method is simpler -- it generates a temporary point layer from the source layer with the greater number of features (using the same inner-point method as the `-points inner` command), and then performs a point-to-polygon or polygon-to-point join. This method does not support the `interpolate=` option.
 
 `largest-overlap` (polygon-to-polygon joins only) selects a single polygon to join when multiple source polygons overlap a target polygon, based on largest area of overlap.
 
@@ -1382,6 +1382,15 @@ Keep only the ZIP Codes that overlap a district, without clipping them to the di
 ```bash
 mapshaper zipcodes.shp \
   -join district.shp fields= output=matched min-overlap-pct=1% \
+  -o out.shp
+```
+
+Get a list of the countries that each river flows through.
+
+```bash
+mapshaper rivers.shp \
+  -join countries.shp calc='COUNTRIES = collect(NAME)' \
+  -each 'COUNTRIES = COUNTRIES ? COUNTRIES.join(", ") : ""' \
   -o out.shp
 ```
 

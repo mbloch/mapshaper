@@ -1876,7 +1876,7 @@ export function getOptionParser() {
       type: 'strings'
     })
     .option('point-method', {
-      describe: '(polygon join) join polygons via inner points, pixels via centers',
+      describe: '(polygon join) join via inner points, line midpoints or pixel centers',
       type: 'flag'
     })
     .option('largest-overlap', {
