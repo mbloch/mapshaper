@@ -6,7 +6,7 @@ import {
   magicbytes,
   SIZE_PREFIX_LEN
 } from '../flatgeobuf/mapshaper-flatgeobuf-lib';
-import { getColumnType } from '../datatable/mapshaper-data-utils';
+import { getColumnType, getValueType } from '../datatable/mapshaper-data-utils';
 import { stop, message } from '../utils/mapshaper-logging';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
 import {
@@ -69,9 +69,17 @@ function getFlatGeobufColumnType(name, records) {
   var type = getColumnType(name, records);
   if (type == 'boolean') return 2; // ColumnType.Bool
   if (type == 'number') return getFlatGeobufNumberType(name, records);
-  if (type == 'date') return 13; // ColumnType.DateTime
+  if (type == 'date' && fieldContainsOnlyDates(name, records)) return 13; // ColumnType.DateTime
   if (type == 'object') return 12; // ColumnType.Json
   return 11; // ColumnType.String
+}
+
+// Some software discards the values in a DateTime column that aren't dates
+function fieldContainsOnlyDates(name, records) {
+  return records.every(function(rec) {
+    var type = getValueType(rec ? rec[name] : null);
+    return type === null || type == 'date';
+  });
 }
 
 function getFlatGeobufNumberType(name, records) {

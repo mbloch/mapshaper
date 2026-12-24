@@ -1,6 +1,7 @@
 import { getFormattedStringify, stringifyAsNDJSON } from '../geojson/mapshaper-stringify';
 import { fixInconsistentFields } from '../datatable/mapshaper-data-utils';
 import { DataTable } from '../datatable/mapshaper-data-table';
+import { formatLayerDates } from '../datatable/mapshaper-date-format';
 
 export function importJSONTable(arr) {
   fixInconsistentFields(arr);
@@ -26,7 +27,7 @@ export function exportJSON(dataset, opts) {
 
 export function exportJSONTable(lyr, opts) {
   opts = opts || {};
-  var records = lyr.data.getRecords();
+  var records = formatLayerDates(lyr).data.getRecords();
   if (opts.ndjson) {
     return records.map(stringifyAsNDJSON).join('\n');
   }

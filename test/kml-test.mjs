@@ -25,7 +25,7 @@ describe('kml i/o', function () {
     var input = {type: 'Feature', properties: {name: 'foo'}, geometry: {type: 'Point', coordinates: [1, 2]}};
     var cmd = '-i a.json -each "date = new Date(Date.UTC(2024, 1, 29))" -o a.kml';
     var out = await api.applyCommands(cmd, {'a.json': input});
-    assert(out['a.kml'].includes('<value>2024-02-29T00:00:00.000Z</value>'));
+    assert(out['a.kml'].includes('<value>2024-02-29</value>'));
   })
 
   it('-o foo.kmz produces zipped KML and round-trips', async function() {

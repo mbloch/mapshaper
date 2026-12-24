@@ -47,6 +47,25 @@ async function readGeoPackageTableInfo(output, filename, name) {
   }
 }
 
+async function readGeoPackageColumnTypes(output, filename, name) {
+  var tmpPath = getTmpGeoPackagePath(name + '-types');
+  fs.writeFileSync(tmpPath, Buffer.from(output[filename]));
+  try {
+    var gpkg = await GeoPackageAPI.open(tmpPath);
+    try {
+      var table = gpkg.getFeatureTables()[0];
+      return gpkg.connection.all('PRAGMA table_info("' + table + '")').reduce(function(memo, col) {
+        memo[col.name] = col.type;
+        return memo;
+      }, {});
+    } finally {
+      gpkg.close();
+    }
+  } finally {
+    fs.unlinkSync(tmpPath);
+  }
+}
+
 describe('geopackage export', function () {
   it('exports GeoPackage and round-trips via async import', async function () {
     var input = {
@@ -73,6 +92,24 @@ describe('geopackage export', function () {
     assert.equal(dataset.layers[0].geometry_type, 'point');
     assert.equal(dataset.layers[0].shapes.length, 2);
     assert.deepEqual(dataset.layers[0].data.getRecords().map(rec => rec.name), ['alpha', 'beta']);
+  });
+
+  it('exports dates to DATE and DATETIME columns', async function () {
+    var csv = 'x,y,d,t,mixed,invalid\n0,0,2024-02-29,2024-02-29,2024-02-29,\n1,1,,,n/a,\n2,2,1999-12-31,1999-12-31T23:30:00Z,,2024-02-29';
+    var cmd = `-i a.csv -points -each "d = d ? new Date(d) : null, t = t ? new Date(t) : null,
+      mixed = mixed > '2' && mixed < '3' ? new Date(mixed) : mixed, invalid = new Date(invalid)" -o a.gpkg`;
+    var output = await api.applyCommands(cmd, {'a.csv': csv});
+    var types = await readGeoPackageColumnTypes(output, 'a.gpkg', 'dates');
+    var dataset = await importGeoPackageOutput(output, 'a.gpkg', 'dates');
+    var records = dataset.layers[0].data.getRecords();
+    assert.equal(types.d, 'DATE');
+    assert.equal(types.t, 'DATETIME');
+    assert.equal(types.mixed, 'TEXT');
+    assert.equal(types.invalid, 'DATE');
+    assert.deepEqual(records.map(rec => rec.d), ['2024-02-29', null, '1999-12-31']);
+    assert.deepEqual(records.map(rec => rec.t), ['2024-02-29T00:00:00.000Z', null, '1999-12-31T23:30:00.000Z']);
+    assert.deepEqual(records.map(rec => rec.mixed), ['2024-02-29', 'n/a', '']);
+    assert.deepEqual(records.map(rec => rec.invalid), [null, null, '2024-02-29']);
   });
 
   it('exports multiple layers to one .gpkg file', async function () {

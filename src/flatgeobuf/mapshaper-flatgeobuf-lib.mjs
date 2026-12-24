@@ -12,6 +12,7 @@ import * as flatbuffers from 'flatbuffers';
 import { fromByteBuffer } from 'flatgeobuf/lib/mjs/header-meta.js';
 import { calcTreeSize } from 'flatgeobuf/lib/mjs/packedrtree.js';
 import { Feature } from 'flatgeobuf/lib/mjs/flat-geobuf/feature.js';
+import { formatDateValue } from '../datatable/mapshaper-date-format';
 import utils from '../utils/mapshaper-utils';
 
 
@@ -250,7 +251,9 @@ function normalizeProperties(properties, columns) {
   columns.forEach(function(column) {
     var val = properties[column.name];
     if (utils.isDate(val)) {
-      val = val.toJSON(); // dates are stored as ISO strings
+      // DateTime columns contain ISO timestamps; dates can also occur in String
+      // columns, if a field contains mixed types
+      val = column.type == 13 ? val.toJSON() : formatDateValue(val);
     }
     copy[column.name] = val === undefined ? null : val;
   });

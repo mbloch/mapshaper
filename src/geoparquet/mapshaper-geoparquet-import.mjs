@@ -160,6 +160,7 @@ export function normalizeGeoParquetValue(val, fieldName) {
       return normalizeGeoParquetValue(item, fieldName);
     });
   }
+  if (utils.isDate(val)) return val;
   if (val && utils.isObject(val)) {
     var out = {};
     for (var key in val) {

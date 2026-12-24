@@ -3,6 +3,7 @@ import { parseCrsString, parsePrj } from '../crs/mapshaper-projections';
 import { runningInBrowser } from '../mapshaper-env';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
 import { stop, warn } from '../utils/mapshaper-logging';
+import { formatDateValue, isMidnightUTC } from '../datatable/mapshaper-date-format';
 import utils from '../utils/mapshaper-utils';
 import require from '../mapshaper-require';
 
@@ -191,6 +192,9 @@ function inferColumnType(properties, name) {
       if ((type == 'INT32' || type == 'DOUBLE') &&
           (valueType == 'INT32' || valueType == 'DOUBLE')) {
         type = 'DOUBLE';
+      } else if ((type == 'DATE' || type == 'TIMESTAMP') &&
+          (valueType == 'DATE' || valueType == 'TIMESTAMP')) {
+        type = 'TIMESTAMP';
       } else {
         return 'STRING';
       }
@@ -210,7 +214,10 @@ function inferValueType(value) {
     return 'DOUBLE';
   }
   if (typeof value == 'bigint') return 'STRING';
-  if (value instanceof Date) return 'TIMESTAMP';
+  if (utils.isDate(value)) {
+    if (isNaN(+value)) return null; // invalid dates are exported as null
+    return isMidnightUTC(value) ? 'DATE' : 'TIMESTAMP';
+  }
   if (value instanceof Uint8Array) return 'BYTE_ARRAY';
   if (typeof Buffer == 'function' && Buffer.isBuffer(value)) return 'BYTE_ARRAY';
   if (Array.isArray(value) || utils.isObject(value)) return 'JSON';
@@ -220,7 +227,11 @@ function inferValueType(value) {
 function normalizeFieldValue(value, type) {
   if (value === undefined) return null;
   if (value === null) return null;
-  if (type == 'TIMESTAMP') return value instanceof Date ? value : new Date(value);
+  if (utils.isDate(value)) {
+    if (isNaN(+value)) return null;
+    // (dates are converted to strings if a field contains mixed types)
+    return type == 'DATE' || type == 'TIMESTAMP' ? value : formatDateValue(value);
+  }
   if (type == 'BYTE_ARRAY') {
     if (value instanceof Uint8Array) return value;
     if (typeof Buffer == 'function' && Buffer.isBuffer(value)) {
@@ -381,12 +392,22 @@ function validateRowGroupSize(rowgroup) {
 function buildSchema(writer, fields, hasGeometry, crs) {
   var columnData = hasGeometry ?
     [{name: GEOMETRY_COLUMN, type: 'GEOMETRY'}] : [];
-  var overrides;
+  var overrides = {};
   fields.forEach(function(field) {
-    columnData.push({name: field.name, type: field.type});
+    if (field.type == 'DATE') {
+      // DATE is not one of the writer's basic types
+      overrides[field.name] = {
+        name: field.name,
+        type: 'INT32',
+        converted_type: 'DATE',
+        repetition_type: 'OPTIONAL'
+      };
+      columnData.push({name: field.name});
+    } else {
+      columnData.push({name: field.name, type: field.type});
+    }
   });
   if (hasGeometry && crs) {
-    overrides = {};
     overrides[GEOMETRY_COLUMN] = {
       name: GEOMETRY_COLUMN,
       type: 'BYTE_ARRAY',

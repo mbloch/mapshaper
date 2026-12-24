@@ -1,5 +1,6 @@
 import { encodingIsUtf8, encodeString } from '../text/mapshaper-encodings';
 import { findFieldNames } from '../datatable/mapshaper-data-utils';
+import { formatDateFields } from '../datatable/mapshaper-date-format';
 import utils from '../utils/mapshaper-utils';
 import { Buffer } from '../utils/mapshaper-node-buffer';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
@@ -26,6 +27,7 @@ export function exportLayerAsDSV(lyr, delim, optsArg) {
   var encoding = opts.encoding || 'utf8';
   var records = lyr.data.getRecords();
   var fields = findFieldNames(records, opts.field_order);
+  records = formatDateFields(records, fields);
   if (delim == ' ') {
     return exportRecordsAsFixedWidthString(fields, records, opts);
   }
@@ -98,8 +100,6 @@ export function getDelimValueFormatter(delim, opts) {
       s = formatString(val);
     } else if (utils.isNumber(val)) {
       s = decimalComma ? utils.formatIntlNumber(val) : utils.formatNumber(val);
-    } else if (utils.isDate(val)) {
-      s = val.toJSON() || ''; // ISO string; invalid dates are left empty
     } else if (utils.isObject(val)) {
       s = formatString(JSON.stringify(val));
     } else {

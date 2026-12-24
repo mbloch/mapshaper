@@ -1,3 +1,8 @@
+v0.8.28
+* Dates without times (e.g. from Shapefile date fields) are now exported to text formats like this: 2024-02-29. Previously, GeoJSON, TopoJSON and JSON files contained timestamps like 2024-02-29T00:00:00.000Z. Fields that contain times are still exported as timestamps.
+* Fixed incorrectly formatted dates in CSV, KML, FlatGeobuf and SVG output, including dates that were off by one day in some time zones (PR #724).
+* Fixed GeoPackage export failing on fields containing dates, and GeoParquet import losing dates. Dates without times are now exported to date-type columns in both formats.
+
 v0.8.27
 * [web] Added GUI panels for setting the color and size of circle symbols and icons from data values.
 * Improved the way -clean divides a gap that borders three or more polygons. This fixes two kinds of gap fill artifact: jagged boundaries and long, thin polygon extensions in the filled area.

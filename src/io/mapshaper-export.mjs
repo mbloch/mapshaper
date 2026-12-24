@@ -10,6 +10,7 @@ import { exportShapefile } from '../shapefile/shp-export';
 import { exportTopoJSON } from '../topojson/topojson-export';
 import { exportGeoJSON } from '../geojson/geojson-export';
 import { exportJSON } from '../datatable/mapshaper-json-table';
+import { formatLayerDates } from '../datatable/mapshaper-date-format';
 import { exportFlatGeobuf } from '../flatgeobuf/mapshaper-flatgeobuf-export';
 import { exportGeoPackage } from '../geopackage/mapshaper-geopackage-export';
 import { exportGeoParquet } from '../geoparquet/mapshaper-geoparquet-export';
@@ -488,7 +489,7 @@ function exportDataTables(layers, opts) {
   layers.forEach(function(lyr) {
     if (lyr.data) {
       tables.push({
-        content: JSON.stringify(lyr.data),
+        content: JSON.stringify(formatLayerDates(lyr).data),
         filename: (lyr.name ? lyr.name + '-' : '') + 'table.json'
       });
     }

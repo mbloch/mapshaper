@@ -39,8 +39,6 @@ function formatFixedWidthValue(val, opts) {
     s = val; // TODO: handle wide characters, newlines etc.
   } else if (utils.isNumber(val)) {
     s = opts.decimal_comma ? utils.formatIntlNumber(val) : utils.formatNumber(val);
-  } else if (utils.isDate(val)) {
-    s = val.toJSON() || '';
   } else if (utils.isObject(val)) {
     s = JSON.stringify(val);
   } else {

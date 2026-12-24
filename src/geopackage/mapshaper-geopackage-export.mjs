@@ -7,6 +7,8 @@ import { probablyDecimalDegreeBounds } from '../geom/mapshaper-latlon';
 import { getDatasetBounds } from '../dataset/mapshaper-dataset-utils';
 import { getLayerBounds } from '../dataset/mapshaper-layer-utils';
 import { crsToPrj, tryParseCrsString } from '../crs/mapshaper-projections';
+import { formatDateValue, isMidnightUTC } from '../datatable/mapshaper-date-format';
+import utils from '../utils/mapshaper-utils';
 
 export async function exportGeoPackage(dataset, opts) {
   var geopackage = require('@ngageoint/geopackage');
@@ -61,6 +63,7 @@ async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
   // createFeatureTableFromProperties() hardcodes EPSG:4326
   await gpkg.createFeatureTable(tableName, null, columns, getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
   var featureDao = gpkg.getFeatureDao(tableName);
+  initMissingDates(featureDao);
   // addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs() assumes source
   // GeoJSON is EPSG:4326 and reprojects unless given EPSG:4326 metadata.
   // Mapshaper output coords are already in target CRS, so suppress reprojection.
@@ -85,6 +88,15 @@ async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
     }
     featureIndex++;
   }
+}
+
+// Missing dates are left out of exported features (see normalizeFeature()), and
+// receive the default value of their column. This is undefined unless it is set
+// here, and undefined values can't be inserted by the browser's SQLite library.
+function initMissingDates(featureDao) {
+  featureDao.getFeatureTable().getUserColumns().getColumns().forEach(function(col) {
+    if (col.defaultValue === undefined) col.defaultValue = null;
+  });
 }
 
 // Returns undefined for a layer without bounds, so the library falls back to
@@ -212,7 +224,10 @@ function useFeatureProperties(fields, opts) {
 
 function inferValueType(value) {
   if (value === null || value === undefined) return null;
-  if (value instanceof Date) return 'DATETIME';
+  if (utils.isDate(value)) {
+    if (isNaN(+value)) return null; // invalid dates are exported as null
+    return isMidnightUTC(value) ? 'DATE' : 'DATETIME';
+  }
   if (typeof value == 'boolean') return 'BOOLEAN';
   if (typeof value == 'number') return Number.isInteger(value) ? 'INTEGER' : 'REAL';
   if (typeof value == 'string') return 'TEXT';
@@ -224,6 +239,9 @@ function mergeFieldTypes(a, b) {
   if (a == 'INTEGER' && b == 'REAL' || a == 'REAL' && b == 'INTEGER') {
     return 'REAL';
   }
+  if (a == 'DATE' && b == 'DATETIME' || a == 'DATETIME' && b == 'DATE') {
+    return 'DATETIME';
+  }
   return 'TEXT';
 }
 
@@ -232,7 +250,11 @@ function normalizeFeature(feature, fields) {
   fields.forEach(function(field) {
     var value = feature.properties && Object.prototype.hasOwnProperty.call(feature.properties, field.name) ?
       feature.properties[field.name] : null;
-    props[field.name] = normalizeValue(value, field.type);
+    value = normalizeValue(value, field.type);
+    // The GeoPackage library calls a Date method on every value it receives for a
+    // date field, so null values have to be left out.
+    if (value === null && isDateType(field.type)) return;
+    props[field.name] = value;
   });
   var output = {
     type: 'Feature',
@@ -455,6 +477,9 @@ function getSourceSrsWithoutReprojection(tableSrs, fallbackSrs) {
 
 function normalizeValue(value, type) {
   if (value === null || value === undefined) return null;
+  if (type == 'TEXT' && utils.isDate(value)) { // field contains mixed types
+    return formatDateValue(value);
+  }
   if (type == 'TEXT' && typeof value != 'string') {
     var str = JSON.stringify(value);
     return str === undefined ? String(value) : str;
@@ -466,11 +491,14 @@ function normalizeValue(value, type) {
   if (type == 'BOOLEAN') {
     return value ? 1 : 0;
   }
-  if (type == 'DATETIME') {
-    var dateStr = value instanceof Date ? value.toISOString() : String(value);
-    return dateStr == 'Invalid Date' ? null : dateStr;
+  if (isDateType(type)) {
+    return isNaN(+value) ? null : value; // the GeoPackage library formats dates
   }
   return value;
+}
+
+function isDateType(type) {
+  return type == 'DATE' || type == 'DATETIME';
 }
 
 function getOutputFilename(opts) {
@@ -486,7 +514,7 @@ function removeUndefinedValues(value) {
   if (Array.isArray(value)) {
     return value.map(removeUndefinedValues);
   }
-  if (value && typeof value == 'object') {
+  if (value && typeof value == 'object' && !utils.isDate(value)) {
     return Object.keys(value).reduce(function(memo, key) {
       var v = value[key];
       memo[key] = v === undefined ? null : removeUndefinedValues(v);

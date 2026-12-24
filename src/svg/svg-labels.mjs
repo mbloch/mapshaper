@@ -3,6 +3,7 @@ import { applyStyleAttributes, resolveLabelPosition, getLabelPositionAnchor,
 import { getAlignmentShift } from '../svg/svg-label-align';
 import { applyLabelHalo } from '../svg/svg-label-halo';
 import { parseBoldMarkup, getBoldRuns, applyRunsToSvgObject } from '../svg/svg-label-markup';
+import { formatDateValue } from '../datatable/mapshaper-date-format';
 import utils from '../utils/mapshaper-utils';
 
 // Accepting \n (two chars) as an alternative to the newline character
@@ -89,6 +90,8 @@ export function getLineHeightDy(val) {
 }
 
 export function toLabelString(val) {
+  // (exported labels are already strings; this is for labels drawn in the GUI)
+  if (utils.isDate(val)) return formatDateValue(val) || '';
   if (val || val === 0 || val === false) return String(val);
   return '';
 }

@@ -8,6 +8,7 @@ import { getFormattedStringify, stringifyAsNDJSON } from '../geojson/mapshaper-s
 import { mergeLayerNames } from '../commands/mapshaper-merge-layers';
 import { copyDatasetForExport, datasetIsEmpty } from '../dataset/mapshaper-dataset-utils';
 import { encodeString } from '../text/mapshaper-encodings';
+import { formatLayerDates } from '../datatable/mapshaper-date-format';
 import GeoJSON from '../geojson/geojson-common';
 import { message, error, stop } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
@@ -90,9 +91,11 @@ export function getFeatureCursor(lyr, dataset, opts, asFeatures) {
 }
 
 // Return an array of Features or Geometries as objects or strings
+// Dates are only converted to strings if features are output as strings (JS
+// expressions can access features as objects, and should receive Date values)
 //
 export function exportLayerAsGeoJSON(lyr, dataset, opts, asFeatures, ofmt) {
-  var cursor = getFeatureCursor(lyr, dataset, opts, asFeatures),
+  var cursor = getFeatureCursor(ofmt ? formatLayerDates(lyr) : lyr, dataset, opts, asFeatures),
       items = [],
       stringify, obj, i;
 
@@ -205,7 +208,8 @@ export function exportDatasetAsGeoJSON(dataset, opts, ofmt) {
   }
 
   collection = layers.reduce(function(memo, lyr, i) {
-    var items = exportLayerAsGeoJSON(lyr, dataset, opts, useFeatures, ofmt);
+    // (if ofmt is given, exportLayerAsGeoJSON() converts dates)
+    var items = exportLayerAsGeoJSON(ofmt ? lyr : formatLayerDates(lyr), dataset, opts, useFeatures, ofmt);
     return memo.length > 0 ? memo.concat(items) : items;
   }, []);
 

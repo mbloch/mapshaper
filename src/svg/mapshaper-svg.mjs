@@ -5,6 +5,7 @@ import { getFrameData, fitDatasetToFrame, isFrameLayer } from '../furniture/maps
 import { setCoordinatePrecision } from '../geom/mapshaper-rounding';
 import { getScalebarLayer } from '../commands/mapshaper-scalebar';
 import { copyDataset } from '../dataset/mapshaper-dataset-utils';
+import { formatDateFields } from '../datatable/mapshaper-date-format';
 import utils from '../utils/mapshaper-utils';
 import { message, warn, error, stop } from '../utils/mapshaper-logging';
 import { stringify, stringifyProperties } from '../svg/svg-stringify';
@@ -649,7 +650,7 @@ export function exportDataAttributesForSVG(records, fields) {
     message("Unable to add data-* attributes for field(s):", invalidFields.join(', '));
     message("data-* names should match pattern [a-z_][a-z0-9_-]*");
   }
-  return records.map(function(rec) {
+  return formatDateFields(records, validFields).map(function(rec) {
     var obj = {};
     for (var i=0; i<validFields.length; i++) {
       obj['data-' + validFields[i].toLowerCase()] =
@@ -662,8 +663,7 @@ export function exportDataAttributesForSVG(records, fields) {
 function validDataAttributeValue(val) {
   // TODO: consider converting some falsy values to empty strings
   // (e.g. null, undefined, NaN)
-  // String(date) would give the local time, which can fall on the previous day
-  return String(utils.isDate(val) ? val.toJSON() : val);
+  return String(val);
 }
 
 // internal.validDataAttributeNames = function(names) {

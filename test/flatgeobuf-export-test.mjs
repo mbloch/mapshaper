@@ -309,6 +309,18 @@ describe('flatgeobuf export', function () {
     assert.deepEqual(records.map(rec => rec.date || null), [null, '2024-02-29T00:00:00.000Z', null]);
   });
 
+  it('a field containing dates and strings is exported to a String column', async function() {
+    var input = [{x: 0, y: 0, date: '2024-02-29'}, {x: 1, y: 1, date: 'n/a'}];
+    var cmd = '-i in.json -points -each "if (date != \'n/a\') date = new Date(date)" -o out.fgb';
+    var output = await api.applyCommands(cmd, {'in.json': input});
+    var columns = getHeaderMeta(output['out.fgb']).columns;
+    var roundtrip = await api.internal.importContentAsync({
+      fgb: {filename: 'out.fgb', content: output['out.fgb']}
+    }, {});
+    assert.equal(columns.find(col => col.name == 'date').type, 11); // ColumnType.String
+    assert.deepEqual(roundtrip.layers[0].data.getRecords().map(rec => rec.date), ['2024-02-29', 'n/a']);
+  });
+
   it('preserves EPSG code from dataset.info.flatgeobuf_crs on export', async function () {
     var src = fixPath('data/flatgeobuf/countries.fgb');
     var imported = await api.internal.importFileAsync(src, {});

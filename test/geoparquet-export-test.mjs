@@ -38,6 +38,30 @@ describe('geoparquet export', function() {
     assert.deepEqual(dataset.layers[0].data.getRecords().map(rec => rec.value), [3, 7]);
   });
 
+  it('dates are exported to DATE and TIMESTAMP columns and imported as Dates', async function() {
+    var csv = 'x,y,d,t,mixed,invalid\n0,0,2024-02-29,2024-02-29,2024-02-29,\n1,1,,,n/a,\n2,2,1950-12-31,1950-12-31T23:30:00Z,,2024-02-29';
+    var cmd = `-i a.csv -points -each "d = d ? new Date(d) : null, t = t ? new Date(t) : null,
+      mixed = mixed > '2' && mixed < '3' ? new Date(mixed) : mixed, invalid = new Date(invalid)" -o a.parquet`;
+    var output = await api.applyCommands(cmd, {'a.csv': csv});
+    var metadata = await parquetMetadataAsync(toArrayBuffer(output['a.parquet']));
+    var types = metadata.schema.reduce(function(memo, col) {
+      memo[col.name] = col.converted_type;
+      return memo;
+    }, {});
+    var dataset = await api.internal.importContentAsync({
+      parquet: {filename: 'a.parquet', content: output['a.parquet']}
+    }, {});
+    var records = dataset.layers[0].data.getRecords();
+    assert.equal(types.d, 'DATE');
+    assert.equal(types.t, 'TIMESTAMP_MILLIS');
+    assert.equal(types.mixed, 'UTF8');
+    assert.equal(types.invalid, 'DATE');
+    assert.deepEqual(records.map(rec => rec.d), [new Date('2024-02-29'), null, new Date('1950-12-31')]);
+    assert.deepEqual(records.map(rec => rec.t), [new Date('2024-02-29'), null, new Date('1950-12-31T23:30:00Z')]);
+    assert.deepEqual(records.map(rec => rec.mixed), ['2024-02-29', 'n/a', '']);
+    assert.deepEqual(records.map(rec => rec.invalid), [null, null, new Date('2024-02-29')]);
+  });
+
   it('accepts format=parquet as an alias', async function() {
     var input = {
       type: 'FeatureCollection',

@@ -11,6 +11,7 @@ import { filterEmptyArcs, getAvgSegment2 } from '../paths/mapshaper-path-utils';
 import { getFeatureCount, transformPointsInLayer, layerHasPoints, getUsedArcTest } from '../dataset/mapshaper-layer-utils';
 import { exportIds } from '../geojson/geojson-export';
 import { exportProperties } from '../geojson/geojson-export';
+import { formatLayerDates } from '../datatable/mapshaper-date-format';
 import { dissolveArcs } from '../paths/mapshaper-arc-dissolve';
 import { setCoordinatePrecision } from '../geom/mapshaper-rounding';
 import { getFrameData, fitDatasetToFrame } from '../furniture/mapshaper-frame-utils';
@@ -286,7 +287,7 @@ TopoJSON.exportLayer = function(lyr, arcs, opts) {
     }
   }
   if (lyr.data) {
-    TopoJSON.exportProperties(geometries, lyr.data, opts);
+    TopoJSON.exportProperties(geometries, formatLayerDates(lyr).data, opts);
   }
   return {
     type: "GeometryCollection",
