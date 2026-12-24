@@ -4362,16 +4362,32 @@
     return str;
   }
 
+  // Parse a date string, using UTC if the string doesn't include a time zone. (By
+  // default, JS uses the computer's time zone to parse most strings of this kind).
+  // Returns null if the string can't be parsed
+  function parseDateAsUTC(raw) {
+    var str = raw.trim();
+    var isoTime = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(:\d\d(\.\d+)?)?)$/i.exec(str);
+    var isoDate = /^\d{4}(-\d\d){0,2}$/.test(str); // JS parses these as UTC
+    var hasZone = /(\b|\d)(Z|UTC?|GMT|[ECMP][SD]T)$|:\d\d.*[+-]\d\d(:?\d\d)?$/i
+      .test(str.replace(/\s*\([^)]*\)$/, '')); // remove time zone name, e.g. (Eastern Standard Time)
+    var d;
+    if (isoTime) {
+      str = isoTime[1] + 'T' + isoTime[2] + 'Z';
+    } else if (!isoDate && !hasZone) {
+      str += ' UTC';
+    }
+    d = new Date(str);
+    return isNaN(+d) ? null : d;
+  }
+
   // used by GUI data editing
   function getInputParser(type) {
     return inputParsers[type || 'multiple'];
   }
 
   var inputParsers = {
-    date: function(raw) {
-      var d = new Date(raw);
-      return isNaN(+d) ? null : d;
-    },
+    date: parseDateAsUTC,
     string: function(raw) {
       return raw;
     },
@@ -4422,6 +4438,7 @@
     getUniqFieldValues: getUniqFieldValues,
     getValueType: getValueType,
     isInvalidFieldName: isInvalidFieldName,
+    parseDateAsUTC: parseDateAsUTC,
     parseUnknownType: parseUnknownType
   });
 
@@ -20998,7 +21015,7 @@
       var largerRing;
       while (--j >= 0) {
         largerRing = ringData[j];
-        if (testRingInRing(ring, largerRing, arcs)) {
+        if (testRingInRing$1(ring, largerRing, arcs)) {
           // set to opposite of containing ring
           shouldBeCW = largerRing.area > 0 ? false : true;
           break;
@@ -21019,7 +21036,7 @@
   }
 
   // a, b: two ring data objects (from getPathMetadata);
-  function testRingInRing(a, b, arcs) {
+  function testRingInRing$1(a, b, arcs) {
     if (b.bounds.contains(a.bounds) === false) return false;
     // Don't test with first point -- this may return false if a hole intersects
     // the containing ring at the first vertex.
@@ -21090,7 +21107,7 @@
         ring = groups[ringId][0];
         ringArea = ring.area * sign;
         isContained = ring.bounds.contains(hole.bounds) && ringArea > holeArea;
-        if (isContained && candidates.length > 1 && !testRingInRing(hole, ring, arcs)) {
+        if (isContained && candidates.length > 1 && !testRingInRing$1(hole, ring, arcs)) {
           // Using a more precise ring-in-ring test in the unusual case that
           // this hole is contained within the bounding box of multiple rings.
           // TODO: consider doing a ring-in-ring test even when there is only one
@@ -22177,18 +22194,20 @@
   // arcs: ArcCollection containing original coordinates
   // arcFilter (optional): returns false for arcs to leave out, see
   //   findSegmentIntersections()
-  function getRepairFunction(arcs, arcFilter) {
+  // layers (optional): layers that use the arcs, for repairing polygon rings that
+  //   get reversed (e.g. when a tiny ring is rounded)
+  function getRepairFunction(arcs, arcFilter, layers) {
     var arcsOrig = arcs.getCopy();
     // updatedArcs: same ArcCollection, with snapped or rounded coords
     return function(updatedArcs) {
-      repairSegmentIntersections(updatedArcs, arcsOrig, arcFilter);
+      repairSegmentIntersections(updatedArcs, arcsOrig, arcFilter, layers);
     };
   }
 
   // TODO: test with duplicate coordinates
   // arcs: modified arcs (rounded coordinates)
   // arcsOrig: original, unmodified arcs
-  function repairSegmentIntersections(arcs, arcsOrig, arcFilter) {
+  function repairSegmentIntersections(arcs, arcsOrig, arcFilter, layers) {
     var opts = {arcFilter: arcFilter};
     // Check for intersections in the original data
     var xxOrig = findSegmentIntersections(arcsOrig, opts);
@@ -22196,12 +22215,17 @@
       message('Original layer contains intersections -- unable to repair.');
       return;
     }
+    var findReversedRings = getReversedRingFinder(layers || [], arcsOrig);
     var intersections = findSegmentIntersections(arcs, opts);
+    var reversedRings = findReversedRings(arcs);
     var maxLoops = 10;
     var startCount = intersections.length;
-    for (var i=0; i<maxLoops && intersections.length > 0; i++) {
+    var reversedCount = reversedRings.length;
+    for (var i=0; i<maxLoops && (intersections.length > 0 || reversedRings.length > 0); i++) {
       revertIntersectionCoordinates(intersections, arcs, arcsOrig);
+      revertRingCoordinates(reversedRings, arcs, arcsOrig);
       intersections = findSegmentIntersections(arcs, opts);
+      reversedRings = findReversedRings(arcs);
     }
     var finalCount = intersections.length;
     if (finalCount > 0) {
@@ -22209,6 +22233,42 @@
     } else if (startCount > 0) {
       message('Fix-geometry removed', startCount,  `intersection${startCount > 1 ? 's' : ''}`);
     }
+    if (reversedCount > reversedRings.length) {
+      reversedCount -= reversedRings.length;
+      message('Fix-geometry restored', reversedCount, `reversed polygon ring${reversedCount > 1 ? 's' : ''}`);
+    }
+  }
+
+  // Returns a function for finding polygon rings with a different winding direction
+  // than in the original data. An outer ring that is reversed becomes a hole, and is
+  // lost or misinterpreted by other software.
+  function getReversedRingFinder(layers, arcsOrig) {
+    var rings = [];
+    layers.forEach(function(lyr) {
+      if (lyr.geometry_type != 'polygon') return;
+      lyr.shapes.forEach(function(shp) {
+        (shp || []).forEach(function(ids) {
+          rings.push({ids: ids, area: geom.getPlanarPathArea(ids, arcsOrig)});
+        });
+      });
+    });
+    return function(arcs) {
+      return rings.filter(function(ring) {
+        return ring.area * geom.getPlanarPathArea(ring.ids, arcs) < 0;
+      });
+    };
+  }
+
+  function revertRingCoordinates(rings, arcs, arcsOrig) {
+    var data = arcs.getVertexData();
+    rings.forEach(function(ring) {
+      ring.ids.forEach(function(id) {
+        var arcId = absArcId(id);
+        for (var i=0, n=data.nn[arcId]; i<n; i++) {
+          replaceVertexCoords(data.ii[arcId] + i, arcs, arcsOrig);
+        }
+      });
+    });
   }
 
   // arcs: modified (rounded) coords
@@ -22426,7 +22486,7 @@
   function setCoordinatePrecision(dataset, precision, fixGeom) {
     var round = getRoundingFunction(precision);
     var repairArcs = dataset.arcs && fixGeom ?
-      getRepairFunction(dataset.arcs, getUsedArcTest(dataset)) : null;
+      getRepairFunction(dataset.arcs, getUsedArcTest(dataset), dataset.layers) : null;
     transformPoints(dataset, function(x, y) {
       return [round(x), round(y)];
     });
@@ -25507,6 +25567,7 @@
   // Uses categorical classification (a different id for each unique combination of values)
   function getCategoryClassifier(fields, data) {
     if (!fields || fields.length === 0) return function() {return 0;};
+    if (!data) stop$1('Missing attribute data');
     fields.forEach(function(f) {
       requireDataField(data, f);
     });
@@ -30618,7 +30679,9 @@
           }
           profileEnd('partitionPolygonMosaicGaps');
           profileStart('cleanPolygonLayerGeometry');
+          var reversedIds = opts.rewind || opts.quiet ? [] : findReversedPolygons(lyr, dataset.arcs);
           cleanPolygonLayerGeometry(lyr, dataset, opts);
+          reportRemovedPolygons(reversedIds, lyr);
           profileEnd('cleanPolygonLayerGeometry');
           delete opts._mosaic_cut_arcs;
         } else if (lyr.geometry_type == 'polyline') {
@@ -30657,6 +30720,23 @@
     markLayerChanged(lyr, {operation: 'cleanPolygonLayerGeometry', unit: 'shapes'});
   }
 
+  // Returns ids of polygons without any outer rings, according to their winding order
+  function findReversedPolygons(lyr, arcs) {
+    return lyr.shapes.reduce(function(memo, shp, i) {
+      if (shp && shp.length > 0 && shp.every(ids => geom.getPlanarPathArea(ids, arcs) < 0)) {
+        memo.push(i);
+      }
+      return memo;
+    }, []);
+  }
+
+  function reportRemovedPolygons(ids, lyr) {
+    var n = ids.filter(id => !lyr.shapes[id]).length;
+    if (n === 0) return;
+    warn(utils.format('Removed the geometry of %,d polygon feature%s with incorrect winding order. ' +
+      'Use -clean rewind to fix the winding order instead.', n, utils.pluralSuffix(n)));
+  }
+
   function collectArcIds(shapes) {
     var ids = {};
     traversePaths(shapes, function(o) {
@@ -30678,7 +30758,7 @@
       if (shp.length == 1) {
         return shp; // single part
       }
-      if (records && featureHasKnots(records[i])) {
+      if (records && featureHasKnots$1(records[i])) {
         // the points of a curve or a path label are its knots, in order: a
         // closed curve repeats its first knot as its last
         return shp;
@@ -30702,7 +30782,7 @@
     }
   }
 
-  function featureHasKnots(rec) {
+  function featureHasKnots$1(rec) {
     return featureIsCurve(rec) || featureIsLabel(rec);
   }
 
@@ -30844,6 +30924,94 @@
     }, null) || '';
   }
 
+  // Functions for writing Date values to text formats. Dates are always written in
+  // UTC, so output doesn't depend on the time zone of the user's computer.
+  //
+  // A Date can't tell us if it came from a source without times, like a DBF date
+  // field. If every date in a field is at midnight UTC, the field is assumed to
+  // contain dates without times, and is written like this: 2024-02-29. Otherwise,
+  // the entire field is written as timestamps, so a field never has both formats.
+
+  // Convert the Date values in an array of data records to strings (or to null, if
+  // a date is invalid). Returns the original array if there are no dates, or an
+  // array of copied records; source records are not modified.
+  // fields: names of the fields to convert
+  function formatDateFields(records, fields) {
+    var formatters = {};
+    var dateFields = fields.filter(function(name) {
+      var type = getDateFieldType(records, name);
+      if (type) formatters[name] = type == 'date' ? formatDateOnly : formatTimestamp;
+      return !!type;
+    });
+    if (dateFields.length === 0) return records;
+    return records.map(function(rec) {
+      if (!rec) return rec;
+      var copy = Object.assign({}, rec);
+      dateFields.forEach(function(name) {
+        if (utils.isDate(rec[name])) {
+          copy[name] = formatters[name](rec[name]);
+        }
+      });
+      return copy;
+    });
+  }
+
+  // Returns the original layer if it contains no dates, or a shallow copy with
+  // dates converted to strings
+  function formatLayerDates(lyr) {
+    if (!lyr.data) return lyr;
+    var records = lyr.data.getRecords();
+    var formatted = formatDateFields(records, lyr.data.getFields());
+    return formatted == records ? lyr :
+      Object.assign({}, lyr, {data: new DataTable(formatted)});
+  }
+
+  // Format a date without reference to the other values in its field
+  function formatDateValue(d) {
+    return isMidnightUTC(d) ? formatDateOnly(d) : formatTimestamp(d);
+  }
+
+  // Format a date for display and editing in the GUI
+  function formatDateForDisplay(d) {
+    if (!utils.isDate(d) || isNaN(+d)) return '';
+    return isMidnightUTC(d) ? formatDateOnly(d) : utils.formatDateISO(d);
+  }
+
+  // Returns 'date', 'datetime' or null (if the field contains no Date values)
+  function getDateFieldType(records, name) {
+    var type = null, val;
+    for (var i=0, n=records.length; i<n; i++) {
+      val = records[i] ? records[i][name] : null;
+      // (typeof test avoids a slower test on most values)
+      if (typeof val != 'object' || !utils.isDate(val)) continue;
+      if (!isNaN(+val) && !isMidnightUTC(val)) return 'datetime';
+      type = 'date';
+    }
+    return type;
+  }
+
+  function isMidnightUTC(d) {
+    return +d % 864e5 === 0;
+  }
+
+  function formatDateOnly(d) {
+    var str = formatTimestamp(d);
+    return str && str.split('T')[0];
+  }
+
+  function formatTimestamp(d) {
+    return d.toJSON(); // null if date is invalid
+  }
+
+  var DateFormat = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    formatDateFields: formatDateFields,
+    formatDateForDisplay: formatDateForDisplay,
+    formatDateValue: formatDateValue,
+    formatLayerDates: formatLayerDates,
+    isMidnightUTC: isMidnightUTC
+  });
+
   var GeoJSON = {};
 
   GeoJSON.ID_FIELD = "FID"; // default field name of imported *JSON feature ids
@@ -30952,9 +31120,11 @@
   }
 
   // Return an array of Features or Geometries as objects or strings
+  // Dates are only converted to strings if features are output as strings (JS
+  // expressions can access features as objects, and should receive Date values)
   //
   function exportLayerAsGeoJSON(lyr, dataset, opts, asFeatures, ofmt) {
-    var cursor = getFeatureCursor(lyr, dataset, opts, asFeatures),
+    var cursor = getFeatureCursor(ofmt ? formatLayerDates(lyr) : lyr, dataset, opts, asFeatures),
         items = [],
         stringify, obj, i;
 
@@ -31067,7 +31237,8 @@
     }
 
     collection = layers.reduce(function(memo, lyr, i) {
-      var items = exportLayerAsGeoJSON(lyr, dataset, opts, useFeatures, ofmt);
+      // (if ofmt is given, exportLayerAsGeoJSON() converts dates)
+      var items = exportLayerAsGeoJSON(ofmt ? lyr : formatLayerDates(lyr), dataset, opts, useFeatures, ofmt);
       return memo.length > 0 ? memo.concat(items) : items;
     }, []);
 
@@ -33992,6 +34163,8 @@
   }
 
   function toLabelString(val) {
+    // (exported labels are already strings; this is for labels drawn in the GUI)
+    if (utils.isDate(val)) return formatDateValue(val) || '';
     if (val || val === 0 || val === false) return String(val);
     return '';
   }
@@ -41058,7 +41231,7 @@ ${svg}
       message("Unable to add data-* attributes for field(s):", invalidFields.join(', '));
       message("data-* names should match pattern [a-z_][a-z0-9_-]*");
     }
-    return records.map(function(rec) {
+    return formatDateFields(records, validFields).map(function(rec) {
       var obj = {};
       for (var i=0; i<validFields.length; i++) {
         obj['data-' + validFields[i].toLowerCase()] =
@@ -47184,6 +47357,7 @@ ${css.join('\n')}
     var encoding = opts.encoding || 'utf8';
     var records = lyr.data.getRecords();
     var fields = findFieldNames(records, opts.field_order);
+    records = formatDateFields(records, fields);
     if (delim == ' ') {
       return exportRecordsAsFixedWidthString(fields, records, opts);
     }
@@ -47609,7 +47783,11 @@ ${css.join('\n')}
         explodedShapes = [],
         explodedLyr = utils.extend({}, lyr);
 
-    lyr.shapes.forEach(function(shp, shpId) {
+    if (!lyr.shapes && !layerIsEmpty(lyr)) {
+      stop$1('Layer is missing geometry');
+    }
+
+    (lyr.shapes || []).forEach(function(shp, shpId) {
       var exploded;
       if (!shp) {
         explodedShapes.push(null);
@@ -47632,7 +47810,9 @@ ${css.join('\n')}
       }
     });
 
-    explodedLyr.shapes = explodedShapes;
+    if (lyr.shapes) {
+      explodedLyr.shapes = explodedShapes;
+    }
     if (explodedProperties !== null) {
       explodedLyr.data = new DataTable(explodedProperties);
     }
@@ -47783,7 +47963,7 @@ ${css.join('\n')}
     if (dataset.arcs && opts.fix_geometry) {
       // try to repair intersections caused by quantization
       dataset.arcs.transformPoints(quantizer.transform);
-      repairArcs = getRepairFunction(dataset.arcs, getUsedArcTest(dataset));
+      repairArcs = getRepairFunction(dataset.arcs, getUsedArcTest(dataset), dataset.layers);
       dataset.arcs.transformPoints(function(x, y) {
         return [Math.round(x), Math.round(y)];
       });
@@ -47952,7 +48132,7 @@ ${css.join('\n')}
       }
     }
     if (lyr.data) {
-      TopoJSON.exportProperties(geometries, lyr.data, opts);
+      TopoJSON.exportProperties(geometries, formatLayerDates(lyr).data, opts);
     }
     return {
       type: "GeometryCollection",
@@ -48032,7 +48212,7 @@ ${css.join('\n')}
 
   function exportJSONTable(lyr, opts) {
     opts = opts || {};
-    var records = lyr.data.getRecords();
+    var records = formatLayerDates(lyr).data.getRecords();
     if (opts.ndjson) {
       return records.map(stringifyAsNDJSON).join('\n');
     }
@@ -50026,6 +50206,11 @@ ${css.join('\n')}
     properties = properties || {};
     columns.forEach(function(column) {
       var val = properties[column.name];
+      if (utils.isDate(val)) {
+        // DateTime columns contain ISO timestamps; dates can also occur in String
+        // columns, if a field contains mixed types
+        val = column.type == 13 ? val.toJSON() : formatDateValue(val);
+      }
       copy[column.name] = val === undefined ? null : val;
     });
     return copy;
@@ -50122,8 +50307,17 @@ ${css.join('\n')}
     var type = getColumnType(name, records);
     if (type == 'boolean') return 2; // ColumnType.Bool
     if (type == 'number') return getFlatGeobufNumberType(name, records);
+    if (type == 'date' && fieldContainsOnlyDates(name, records)) return 13; // ColumnType.DateTime
     if (type == 'object') return 12; // ColumnType.Json
     return 11; // ColumnType.String
+  }
+
+  // Some software discards the values in a DateTime column that aren't dates
+  function fieldContainsOnlyDates(name, records) {
+    return records.every(function(rec) {
+      var type = getValueType(rec ? rec[name] : null);
+      return type === null || type == 'date';
+    });
   }
 
   function getFlatGeobufNumberType(name, records) {
@@ -50320,6 +50514,7 @@ ${css.join('\n')}
     // createFeatureTableFromProperties() hardcodes EPSG:4326
     await gpkg.createFeatureTable(tableName, null, columns, getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
     var featureDao = gpkg.getFeatureDao(tableName);
+    disableValueConversion(featureDao);
     // addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs() assumes source
     // GeoJSON is EPSG:4326 and reprojects unless given EPSG:4326 metadata.
     // Mapshaper output coords are already in target CRS, so suppress reprojection.
@@ -50344,6 +50539,23 @@ ${css.join('\n')}
       }
       featureIndex++;
     }
+  }
+
+  // The GeoPackage library converts boolean and date values as it inserts them, but
+  // it changes null booleans to false and throws an error if a date is null.
+  // normalizeValue() converts these values to their database format, so here we
+  // make the library treat them as ordinary numbers and strings. The types of the
+  // columns in the database are not affected (the table has already been created).
+  function disableValueConversion(featureDao) {
+    var types = require$1('@ngageoint/geopackage').GeoPackageDataType;
+    featureDao.getFeatureTable().getUserColumns().getColumns().forEach(function(col) {
+      var type = col.getDataType();
+      if (type == types.BOOLEAN) {
+        col.setDataType(types.INTEGER);
+      } else if (type == types.DATE || type == types.DATETIME) {
+        col.setDataType(types.TEXT);
+      }
+    });
   }
 
   // Returns undefined for a layer without bounds, so the library falls back to
@@ -50471,7 +50683,10 @@ ${css.join('\n')}
 
   function inferValueType$1(value) {
     if (value === null || value === undefined) return null;
-    if (value instanceof Date) return 'DATETIME';
+    if (utils.isDate(value)) {
+      if (isNaN(+value)) return null; // invalid dates are exported as null
+      return isMidnightUTC(value) ? 'DATE' : 'DATETIME';
+    }
     if (typeof value == 'boolean') return 'BOOLEAN';
     if (typeof value == 'number') return Number.isInteger(value) ? 'INTEGER' : 'REAL';
     if (typeof value == 'string') return 'TEXT';
@@ -50482,6 +50697,9 @@ ${css.join('\n')}
     if (a == b) return a;
     if (a == 'INTEGER' && b == 'REAL' || a == 'REAL' && b == 'INTEGER') {
       return 'REAL';
+    }
+    if (a == 'DATE' && b == 'DATETIME' || a == 'DATETIME' && b == 'DATE') {
+      return 'DATETIME';
     }
     return 'TEXT';
   }
@@ -50712,8 +50930,12 @@ ${css.join('\n')}
     };
   }
 
+  // Convert a value to the format that is stored in the database
   function normalizeValue(value, type) {
     if (value === null || value === undefined) return null;
+    if (type == 'TEXT' && utils.isDate(value)) { // field contains mixed types
+      return formatDateValue(value);
+    }
     if (type == 'TEXT' && typeof value != 'string') {
       var str = JSON.stringify(value);
       return str === undefined ? String(value) : str;
@@ -50725,9 +50947,9 @@ ${css.join('\n')}
     if (type == 'BOOLEAN') {
       return value ? 1 : 0;
     }
-    if (type == 'DATETIME') {
-      var dateStr = value instanceof Date ? value.toISOString() : String(value);
-      return dateStr == 'Invalid Date' ? null : dateStr;
+    if (type == 'DATE' || type == 'DATETIME') {
+      if (isNaN(+value)) return null;
+      return type == 'DATE' ? formatDateValue(value) : value.toISOString();
     }
     return value;
   }
@@ -50986,6 +51208,9 @@ ${css.join('\n')}
         if ((type == 'INT32' || type == 'DOUBLE') &&
             (valueType == 'INT32' || valueType == 'DOUBLE')) {
           type = 'DOUBLE';
+        } else if ((type == 'DATE' || type == 'TIMESTAMP') &&
+            (valueType == 'DATE' || valueType == 'TIMESTAMP')) {
+          type = 'TIMESTAMP';
         } else {
           return 'STRING';
         }
@@ -51005,7 +51230,10 @@ ${css.join('\n')}
       return 'DOUBLE';
     }
     if (typeof value == 'bigint') return 'STRING';
-    if (value instanceof Date) return 'TIMESTAMP';
+    if (utils.isDate(value)) {
+      if (isNaN(+value)) return null; // invalid dates are exported as null
+      return isMidnightUTC(value) ? 'DATE' : 'TIMESTAMP';
+    }
     if (value instanceof Uint8Array) return 'BYTE_ARRAY';
     if (typeof Buffer == 'function' && Buffer.isBuffer(value)) return 'BYTE_ARRAY';
     if (Array.isArray(value) || utils.isObject(value)) return 'JSON';
@@ -51015,7 +51243,11 @@ ${css.join('\n')}
   function normalizeFieldValue(value, type) {
     if (value === undefined) return null;
     if (value === null) return null;
-    if (type == 'TIMESTAMP') return value instanceof Date ? value : new Date(value);
+    if (utils.isDate(value)) {
+      if (isNaN(+value)) return null;
+      // (dates are converted to strings if a field contains mixed types)
+      return type == 'DATE' || type == 'TIMESTAMP' ? value : formatDateValue(value);
+    }
     if (type == 'BYTE_ARRAY') {
       if (value instanceof Uint8Array) return value;
       if (typeof Buffer == 'function' && Buffer.isBuffer(value)) {
@@ -51176,12 +51408,22 @@ ${css.join('\n')}
   function buildSchema(writer, fields, hasGeometry, crs) {
     var columnData = hasGeometry ?
       [{name: GEOMETRY_COLUMN, type: 'GEOMETRY'}] : [];
-    var overrides;
+    var overrides = {};
     fields.forEach(function(field) {
-      columnData.push({name: field.name, type: field.type});
+      if (field.type == 'DATE') {
+        // DATE is not one of the writer's basic types
+        overrides[field.name] = {
+          name: field.name,
+          type: 'INT32',
+          converted_type: 'DATE',
+          repetition_type: 'OPTIONAL'
+        };
+        columnData.push({name: field.name});
+      } else {
+        columnData.push({name: field.name, type: field.type});
+      }
     });
     if (hasGeometry && crs) {
-      overrides = {};
       overrides[GEOMETRY_COLUMN] = {
         name: GEOMETRY_COLUMN,
         type: 'BYTE_ARRAY',
@@ -53399,7 +53641,7 @@ ${css.join('\n')}
     layers.forEach(function(lyr) {
       if (lyr.data) {
         tables.push({
-          content: JSON.stringify(lyr.data),
+          content: JSON.stringify(formatLayerDates(lyr).data),
           filename: (lyr.name ? lyr.name + '-' : '') + 'table.json'
         });
       }
@@ -53975,6 +54217,30 @@ ${css.join('\n')}
     }
   }
 
+  // Returns the byte offset of the line that follows @linesToSkip lines, using the
+  // same rule for quoted line breaks as readDelimRows() (which doesn't depend on
+  // the delimiter).
+  // Always reads from the start of the text, because a TranscodingReader can't
+  // move backwards when the text is read again.
+  function findLineOffset(input, linesToSkip) {
+    var parser = getDelimLineParser(',', input.encoding),
+        size = 2000,
+        offset = 0,
+        isLast = false,
+        buf, remaining;
+    if (linesToSkip > 0 === false) return 0;
+    do {
+      remaining = linesToSkip;
+      buf = input.reader.readSync(0, size);
+      isLast = buf.length < size;
+      offset = parser.parseLines(buf, isLast, function() {
+        return --remaining > 0;
+      });
+      size *= 2;
+    } while (remaining > 0 && !isLast);
+    return offset;
+  }
+
   // Read chunks of bytes and parse the complete lines in each chunk.
   // onLine(values, count) receives the values of each line; it returns false to stop reading.
   function readLines(input, parser, chunkSize, onLine) {
@@ -54195,6 +54461,7 @@ ${css.join('\n')}
 
   var DelimReader = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    findLineOffset: findLineOffset,
     getDelimFieldFilter: getDelimFieldFilter,
     getRowConverter: getRowConverter,
     openDelimReader: openDelimReader,
@@ -54215,7 +54482,7 @@ ${css.join('\n')}
     var readFromFile = !data.content && data.content !== '',
         content = data.content,
         encoding = opts && opts.encoding,
-        reader, input, records, delimiter, table;
+        reader, input, records, delimiter, table, headerOffset;
     opts = opts || {};
 
     if (readFromFile) {
@@ -54235,9 +54502,10 @@ ${css.join('\n')}
     }
 
     input = openDelimReader(reader, encoding, opts);
-    delimiter = guessDelimiter(bufferToString(input.reader.readSync(0, 2000)));
+    headerOffset = findLineOffset(input, opts.csv_skip_lines);
+    delimiter = guessDelimiter(bufferToString(input.reader.readSync(0, headerOffset + 2000).subarray(headerOffset)));
     if (delimiter == ' ') {
-      records = readFixedWidthRecordsFromString(readAllText(input));
+      records = readFixedWidthRecordsFromString(readTextFrom(input, headerOffset));
       adjustRecordTypes(records, opts);
     } else {
       records = readTypedDelimRecords(input, delimiter, opts);
@@ -54253,8 +54521,8 @@ ${css.join('\n')}
     };
   }
 
-  function readAllText(input) {
-    return bufferToString(input.reader.readSync(0, Infinity), input.encoding);
+  function readTextFrom(input, offset) {
+    return bufferToString(input.reader.readSync(0, Infinity).subarray(offset), input.encoding);
   }
 
   // Read records from delimited text, converting numeric fields to numbers.
@@ -54357,18 +54625,23 @@ ${css.join('\n')}
   }
 
   function guessDelimiter(content) {
+    var separators = new Set(),
+        inQuotes = false,
+        c;
+    // Match the reader's quote handling, including doubled quotes and line
+    // breaks inside a quoted field. Keep the existing delimiter priority.
+    for (var i = 0; i < content.length; i++) {
+      c = content[i];
+      if (c == '"') {
+        inQuotes = !inQuotes;
+      } else if (!inQuotes) {
+        if (c == '\r' || c == '\n') break;
+        if (i > 0 && isSupportedDelimiter(c)) separators.add(c);
+      }
+    }
     return utils.find(supportedDelimiters, function(delim) {
-      var rxp = getDelimiterRxp(delim);
-      return rxp.test(content);
+      return separators.has(delim);
     }) || ',';
-  }
-
-  // Get RegExp to test for a delimiter before first line break of a string
-  // Assumes that the first line does not contain alternate delim chars (this will
-  // be true if the first line has field headers composed of word characters).
-  function getDelimiterRxp(delim) {
-    var rxp = "^[^\\n\\r]+" + utils.regexEscape(delim);
-    return new RegExp(rxp);
   }
 
   function getFieldTypeHints(opts) {
@@ -57030,7 +57303,7 @@ ${css.join('\n')}
       .option('target', targetOpt);
 
     parser.command('define')
-      // .describe('define expression variables')
+      .describe('create variables and functions for use in JS expressions')
       .option('expression', {
         DEFAULT: true,
         describe: 'one or more assignment expressions (comma-sep.)'
@@ -57545,6 +57818,10 @@ ${css.join('\n')}
       .option('force', {
         describe: 'replace values from same-named fields',
         type: 'flag'
+      })
+      .option('output', {
+        describe: 'list of layers to output (default is all): all, matched, unmatched, unjoined',
+        type: 'strings'
       })
       .option('unjoined', {
         describe: 'copy unjoined records from source table to "unjoined" layer',
@@ -58859,24 +59136,34 @@ ${css.join('\n')}
       .option('target', targetOpt);
 
     parser.command('alpha-shapes')
-      // .describe('convert points to alpha shapes (aka concave hulls)')
+      .describe('convert points to polygons that follow their outline')
       .option('interval', {
-        describe: 'alpha parameter',
-        type: 'number'
-      })
-      .option('keep-points', {
-        // describe: 'replace single points with tiny triangles',
-        type: 'flag'
+        describe: 'max distance between connected points (e.g. 2km)',
+        type: 'distance'
       })
       .option('name', nameOpt)
       .option('target', targetOpt)
       .option('no-replace', noReplaceOpt);
 
     parser.command('check-geometry')
-      // .describe()
+      .describe('check a layer for geometry issues')
+      .option('detect', {
+        describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, winding, duplicates',
+        type: 'strings'
+      })
       .option('strict', {
-        describe: 'stops the program if any errors are found',
+        describe: 'stop with an error if any detect= issues are found',
         type: 'flag'
+      })
+      .option('name', {
+        describe: 'name of the layer created by the + option'
+      })
+      .option('target', targetOpt)
+      .option('no-replace', {
+        alias: '+',
+        type: 'flag',
+        label: '+, no-replace',
+        describe: 'create a point layer showing the location of each issue'
       });
 
     parser.command('cluster')
@@ -59397,18 +59684,24 @@ ${css.join('\n')}
     };
     var dbfFile = utils.isString(src) ? new FileReader(src, opts) : new BufferReader(src);
     var header = readHeader(dbfFile);
+    var deletedRows = findDeletedRows();
+    var rowIds = deletedRows.size > 0 ? getUndeletedRowIds() : null;
 
     // encoding and fields are set on first access
     var fields;
     var encoding;
 
-    this.size = function() {return header.recordCount;};
+    // Number of rows, not counting deleted rows
+    this.size = function() {return rowIds ? rowIds.length : header.recordCount;};
 
     this.readRow = function(i) {
       // create record reader on-the-fly
       // (delays encoding detection until we need to read data)
-      return getRecordReader()(i);
+      return getRecordReader()(getRowId(i));
     };
+
+    // Returns a Set containing the (0-based) positions of deleted rows in the file
+    this.getDeletedRows = function() {return deletedRows;};
 
     this.getFields = getFieldNames;
     this.getEncoding = getEncoding;
@@ -59429,7 +59722,7 @@ ${css.join('\n')}
       var reader = getRecordReader();
       var data = [];
       for (var r=0, n=this.size(); r<n; r++) {
-        data.push(reader(r));
+        data.push(reader(getRowId(r)));
       }
       return data;
     };
@@ -59520,6 +59813,34 @@ ${css.join('\n')}
 
     function getRowOffset(r) {
       return header.dataOffset + header.recordSize * r;
+    }
+
+    // Deleting a row from a DBF file sets a flag in the first byte of the row. The
+    // row stays in the file (and its shape stays in the .shp file) until the file
+    // is packed.
+    function findDeletedRows() {
+      var ids = new Set();
+      var offs;
+      for (var r=0; r<header.recordCount; r++) {
+        offs = getRowOffset(r);
+        if (offs >= dbfFile.size()) break; // incomplete file; handled when reading data
+        if (dbfFile.readToBinArray(offs, 1).peek() == 0x2A) {
+          ids.add(r);
+        }
+      }
+      return ids;
+    }
+
+    function getUndeletedRowIds() {
+      var ids = [];
+      for (var r=0; r<header.recordCount; r++) {
+        if (!deletedRows.has(r)) ids.push(r);
+      }
+      return ids;
+    }
+
+    function getRowId(i) {
+      return rowIds ? rowIds[i] : i;
     }
 
     function initEncoding() {
@@ -59703,7 +60024,9 @@ ${css.join('\n')}
   //
   function ShapefileTable(src, encoding) {
     var reader = new DbfReader(src, encoding),
-        altered = false,
+        deletedRows = reader.getDeletedRows(),
+        // the original dbf bytes can't be reused if they contain deleted rows
+        altered = deletedRows.size > 0,
         table;
 
     function getTable() {
@@ -59742,6 +60065,10 @@ ${css.join('\n')}
         return reader.getEncoding();
       }
       return opts.encoding || 'utf8';
+    };
+
+    this.getDeletedRows = function() {
+      return deletedRows;
     };
 
     this.getReadOnlyRecordAt = function(i) {
@@ -60519,7 +60846,8 @@ ${css.join('\n')}
 
   // Read Shapefile data from a file, ArrayBuffer or Buffer
   // @shp, @shx: filename or buffer
-  function importShp(shp, shx, opts) {
+  // @deletedRows: (optional) Set of (0-based) positions of records to skip
+  function importShp(shp, shx, opts, deletedRows) {
     var reader = new ShpReader(shp, shx),
         shpType = reader.type(),
         type = translateShapefileType(shpType),
@@ -60527,7 +60855,8 @@ ${css.join('\n')}
           type: type,
           reserved_points: Math.round(reader.header().byteLength / 16)
         }, opts),
-        importer = new PathImporter(importOpts);
+        importer = new PathImporter(importOpts),
+        recordIdx = 0;
 
     if (!isSupportedShapefileType(shpType)) {
       stop$1("Unsupported Shapefile type:", shpType);
@@ -60540,6 +60869,7 @@ ${css.join('\n')}
 
     // TODO: test cases: null shape; non-null shape with no valid parts
     reader.forEachShape(function(shp) {
+      if (deletedRows && deletedRows.has(recordIdx++)) return;
       importer.startShape();
       if (shp.isNull) ; else if (type == 'point') {
         importer.importPoints(shp.readPoints());
@@ -62372,11 +62702,18 @@ ${css.join('\n')}
       // skip feature if geometry can't be parsed
       return null;
     }
+    var booleanType = require$1('@ngageoint/geopackage').GeoPackageDataType.BOOLEAN;
     var geomColName = featureRow.geometryColumn && featureRow.geometryColumn.name;
+    var val;
     for (var key in featureRow.values) {
       if (Object.prototype.hasOwnProperty.call(featureRow.values, key) &&
           key !== geomColName) {
-        feature.properties[key] = featureRow.values[key];
+        val = featureRow.values[key];
+        // SQLite stores booleans as 0 and 1
+        if ((val === 0 || val === 1) && featureRow.getRowColumnTypeWithColumnName(key) === booleanType) {
+          val = val === 1;
+        }
+        feature.properties[key] = val;
       }
     }
     feature.id = featureRow.id;
@@ -62570,6 +62907,7 @@ ${css.join('\n')}
         return normalizeGeoParquetValue(item, fieldName);
       });
     }
+    if (utils.isDate(val)) return val;
     if (val && utils.isObject(val)) {
       var out = {};
       for (var key in val) {
@@ -70709,11 +71047,11 @@ ${css.join('\n')}
   function importShapefile(obj, opts) {
     var shpSrc = obj.shp.content || obj.shp.filename, // read from a file if (binary) content is missing
         shxSrc = obj.shx ? obj.shx.content || obj.shx.filename : null,
-        dataset = importShp(shpSrc, shxSrc, opts),
-        lyr = dataset.layers[0],
-        dbf;
-    if (obj.dbf) {
-      dbf = importDbf(obj, opts);
+        dbf = obj.dbf ? importDbf(obj, opts) : null,
+        deletedRows = dbf ? dbf.layers[0].data.getDeletedRows() : null,
+        dataset = importShp(shpSrc, shxSrc, opts, deletedRows),
+        lyr = dataset.layers[0];
+    if (dbf) {
       utils.extend(dataset.info, dbf.info);
       lyr.data = dbf.layers[0].data;
       if (lyr.shapes && lyr.data.size() != lyr.shapes.length) {
@@ -70742,12 +71080,16 @@ ${css.join('\n')}
   }
 
   function importDbf(input, opts) {
-    var table;
+    var table, deleted;
     opts = utils.extend({}, opts);
     if (input.cpg && !opts.encoding) {
       opts.encoding = input.cpg.content;
     }
     table = importDbfTable(input.dbf.content || input.dbf.filename, opts);
+    deleted = table.getDeletedRows().size;
+    if (deleted > 0) {
+      message(utils.format("Skipped %,d deleted record%s in the .dbf file.", deleted, utils.pluralSuffix(deleted)));
+    }
     return {
       info: {},
       layers: [{data: table}]
@@ -72066,6 +72408,564 @@ ${css.join('\n')}
     getShapePixelCoverage: getShapePixelCoverage
   });
 
+  // Returns a function for filtering multiple source-table records
+  // (used by -join command)
+  function getJoinFilter(data, exp) {
+    var test = getJoinFilterTestFunction(exp, data);
+    var calc = null;
+    if (expressionHasCalcFunction(exp)) {
+      calc = getJoinFilterCalcFunction(exp, data);
+    }
+
+    return function(srcIds, destRec) {
+      var d = calc ? calc(srcIds) : null;
+      var filtered = [],
+          retn, i;
+      for (i=0; i<srcIds.length; i++) {
+        retn = test(srcIds[i], destRec, d);
+        requireBooleanResult(retn, '"where" expression must return true or false');
+        if (retn === true) {
+          filtered.push(srcIds[i]);
+        }
+      }
+      return filtered;
+    };
+  }
+
+  function expressionHasCalcFunction(exp) {
+    return utils.some(['isMax', 'isMin', 'isMode'], function(name) {
+      return exp.indexOf(name) > -1;
+    });
+  }
+
+
+  function getJoinFilterCalcFunction(exp, data) {
+    var values, max, min, context, calc;
+
+    context = {
+      isMax: function(val) {
+        if (val > max) max = val;
+      },
+      isMin: function(val) {
+        if (val < min) min = val;
+      },
+      isMode: function(val) {
+        if (!values) {
+          values = [];
+        }
+        values.push(val);
+      }
+    };
+
+    calc = compileFeatureExpression(exp, {data: data}, null, {context: context, no_return: true});
+
+    function reset() {
+      max = -Infinity;
+      min = Infinity;
+      values = null;
+    }
+
+    return function(ids) {
+      var mode;
+      reset();
+      for (var i=0; i<ids.length; i++) {
+        calc(ids[i]);
+      }
+      mode = values ? getModeData(values) : null;
+      return {
+        max: max,
+        min: min,
+        modes: mode ? mode.modes : null,
+        margin: mode ? mode.margin : null
+      };
+    };
+  }
+
+
+  function getJoinFilterTestFunction(exp, data) {
+    var test, calcRec, destRec;
+    var context = {
+      isMax: function(val) {
+        return val === calcRec.max;
+      },
+      isMin: function(val) {
+        return val === calcRec.min;
+      },
+      isMode: function(val) {
+        return calcRec.modes.indexOf(val) > -1;
+      }
+    };
+    // 'target' property is an accessor function,
+    // so the object it references can be updated.
+    Object.defineProperty(context, 'target', {
+      get: function() {
+        return destRec;
+      },
+      enumerable: true // so it can be mixed-in to the actual expression context
+    });
+
+    test = compileFeatureExpression(exp, {data: data}, null, {context: context});
+
+    // calcR: results from calculation phase, or null
+    return function(srcId, destR, calcR) {
+      calcRec = calcR;
+      destRec = destR;
+      return test(srcId);
+    };
+  }
+
+  var JoinFilter = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    getJoinFilter: getJoinFilter
+  });
+
+  // Join data from @src table to records in @dest table
+  function joinTables(dest, src, join, opts) {
+    return joinTableToLayer({data: dest}, src, join, opts);
+  }
+
+  // Join data from @src table to records in @destLyr layer.
+  // @join function
+  //    Receives index of one record in the dest table
+  //    Returns array of matching records in src table, or null if no matches
+  // Returns an object
+  //    unmatched, unjoined: layers requested with the flags of the same names
+  //    duplicated_ids: ids of the target features that were copied and appended to
+  //      the layer, in order (if the duplication option is used)
+  //    unmatched_ids, unmatched_records, source_counts: see applyJoinOutput()
+  //      (if the output option is used)
+  //
+  function joinTableToLayer(destLyr, src, join, opts) {
+    var dest = destLyr.data;
+
+    if (src == dest) {
+      // self-join... duplicate source records to prevent assignment problems
+      // (in calc= expressions and possibly elsewhere)
+      src = src.clone();
+    }
+
+    var useDuplication = !!opts.duplication,
+        srcRecords = src.getRecords(),
+        destRecords = dest.getRecords(),
+        prefix = opts.prefix || '',
+        unmatchedRecords = [],
+        joinFields = getFieldsToJoin(dest.getFields(), src.getFields(), opts),
+        sumFields = opts.sum_fields || [],
+        calculatedFields = sumFields.concat(opts.interpolate || []),
+        // copy data from fields that are not calculated
+        // (todo: use calc() expressions for interpolation and summing)
+        copyFields = utils.difference(joinFields, calculatedFields),
+        joinCounts = new Uint32Array(srcRecords.length),
+        matchCount = 0,
+        collisionCount = 0,
+        collisionFields = [],
+        skipCount = 0,
+        retn = {},
+        destKey = opts.keys ? opts.keys[0] : null,
+        srcKey = opts.keys ? opts.keys[1] : null,
+        // Key-based joins (opts.keys present) collect the *full* set of
+        // distinct unmatched key values from each side. We sort and sample
+        // from the complete set when formatting the post-join message.
+        unmatchedTargetKeys = new Set(),
+        unusedSourceKeys = new Set(),
+        srcRec, srcId, destRec, joinIds, count, filter, calc, i, j, n, m;
+
+    // support for duplication of destination records for many-to-one joins
+    var duplicateRecords, destShapes;
+    // ids and original records of unmatched features, for the output= option
+    var unmatchedIds = [], unmatchedOutput = [];
+    if (useDuplication) {
+      if (opts.calc) stop$1('duplication and calc options cannot be used together');
+      duplicateRecords = dest.clone().getRecords();
+      destShapes = destLyr.shapes || [];
+      retn.duplicated_ids = [];
+    }
+
+    if (opts.where) {
+      filter = getJoinFilter(src, opts.where);
+    }
+
+    if (opts.calc) {
+      calc = getJoinCalc(src, opts.calc);
+    }
+
+    if (useDuplication) {
+      noteLayerWillChange(destLyr, {operation: 'join', duplication: true});
+    } else if (opts.calc) {
+      dest.captureTableBefore({operation: 'join', calc: true});
+    } else {
+      dest.captureSchemaBefore({
+        operation: 'join',
+        fields: copyFields.concat(sumFields).map(function(field) {
+          return prefix + field;
+        })
+      });
+    }
+
+    // join source records to target records
+    n = destRecords.length;
+    for (i=0; i<n; i++) {
+      destRec = destRecords[i];
+      joinIds = join(i);
+      if (joinIds && filter) {
+        skipCount += joinIds.length;
+        joinIds = filter(joinIds, destRec);
+        skipCount -= joinIds.length;
+      }
+      for (j=0, count=0, m=joinIds ? joinIds.length : 0; j<m; j++) {
+        srcId = joinIds[j];
+        srcRec = srcRecords[srcId];
+        // duplication mode: many-to-one joins add new features to the target layer.
+        if (count > 0 && useDuplication) {
+          destRec = copyRecord(duplicateRecords[i]);
+          destRecords.push(destRec);
+          destShapes.push(cloneShape(destShapes[i]));
+          retn.duplicated_ids.push(i);
+        }
+        if (count === 0 || useDuplication) {
+          if (copyFields.length > 0) {
+            // only copying the first match
+            joinByCopy(destRec, srcRec, copyFields, prefix);
+          }
+        } else if (count == 1) {
+          if (copyFields.length > 0 && !prefix) {
+            findCollisionFields(destRec, srcRec, copyFields, collisionFields);
+          }
+          collisionCount++; // count target records with multiple joins
+        }
+        if (sumFields.length > 0) {
+          joinBySum(destRec, srcRec, sumFields, prefix);
+        }
+        joinCounts[srcId]++;
+        count++;
+      }
+      if (calc) {
+        calc(joinIds, destRec);
+      }
+      if (count === 0 && opts.output) {
+        unmatchedIds.push(i);
+        unmatchedOutput.push(copyRecord(destRec));
+      }
+      if (count > 0) {
+        matchCount++;
+      } else if (destRec) {
+        if (opts.unmatched) {
+          // Save a copy of unmatched record, before null values from join fields
+          // are added.
+          unmatchedRecords.push(utils.extend({}, destRec));
+        }
+        collectKeySample(unmatchedTargetKeys, destRec, destKey);
+        updateUnmatchedRecord(destRec, copyFields, sumFields, prefix);
+      }
+    }
+
+    if (srcKey) {
+      for (var si = 0; si < srcRecords.length; si++) {
+        if (joinCounts[si] === 0) {
+          collectKeySample(unusedSourceKeys, srcRecords[si], srcKey);
+        }
+      }
+    }
+
+    // Opt-in summary logging. Some commands (e.g. -divide) reuse this join
+    // helper internally and don't want user-facing join diagnostics.
+    if (opts.show_join_message) {
+      printJoinMessage({
+        matches: matchCount,
+        n: n,
+        joins: countJoins(joinCounts),
+        m: srcRecords.length,
+        skipped: skipCount,
+        collisions: collisionCount,
+        collisionFields: collisionFields,
+        destKey: destKey,
+        srcKey: srcKey,
+        unmatchedTargetKeys: takeSampleKeys(unmatchedTargetKeys),
+        unusedSourceKeys: takeSampleKeys(unusedSourceKeys),
+        opts: opts
+      });
+    }
+
+    if (opts.unjoined) {
+      retn.unjoined = {
+        name: 'unjoined',
+        data: new DataTable(srcRecords.filter(function(o, i) {
+          return joinCounts[i] === 0;
+        }))
+      };
+    }
+    if (opts.unmatched) {
+      retn.unmatched = {
+        name: 'unmatched',
+        data: new DataTable(unmatchedRecords)
+      };
+    }
+    if (opts.output) {
+      retn.unmatched_ids = unmatchedIds;
+      retn.unmatched_records = unmatchedOutput;
+      retn.source_counts = joinCounts;
+    }
+    if (useDuplication) {
+      markLayerChanged(destLyr, {operation: 'join', duplication: true});
+    } else if (opts.calc) {
+      dest.markChanged({operation: 'join', calc: true});
+    } else {
+      dest.markSchemaChanged({operation: 'join'});
+    }
+    return retn;
+  }
+
+  function validateFieldNames(arr) {
+    arr.forEach(function(name) {
+      if (/:(str|num)/.test(name)) {
+        stop$1("Unsupported use of type hints. Use string-fields= or field-types= options instead");
+      }
+    });
+  }
+
+
+  function countJoins(counts) {
+    var joinCount = 0;
+    for (var i=0, n=counts.length; i<n; i++) {
+      if (counts[i] > 0) {
+        joinCount++;
+      }
+    }
+    return joinCount;
+  }
+
+  // Unset fields of unmatched records get null/empty values
+  function updateUnmatchedRecord(rec, copyFields, sumFields, prefix) {
+    joinByCopy(rec, {}, copyFields, prefix);
+    joinBySum(rec, {}, sumFields, prefix);
+  }
+
+  /*
+  internal.getCountFieldName = function(fields) {
+    var uniq = internal.getUniqFieldNames(fields.concat("joins"));
+    return uniq.pop();
+  };
+  */
+
+  function joinByCopy(dest, src, fields, prefix) {
+    var f, f2;
+    prefix = prefix || '';
+    for (var i=0, n=fields.length; i<n; i++) {
+      // dest[fields[i]] = src[fields[i]];
+      // Use null when the source record is missing an expected value
+      // TODO: think some more about whether this is desirable
+      f = fields[i];
+      f2 = prefix + f;
+      if (Object.prototype.hasOwnProperty.call(src, f)) {
+        dest[f2] = src[f];
+      } else if (!Object.prototype.hasOwnProperty.call(dest, f2)) {
+        dest[f2] = null;
+      }
+    }
+  }
+
+  function joinBySum(dest, src, fields, prefix) {
+    var f, f2;
+    prefix = prefix || '';
+    for (var j=0; j<fields.length; j++) {
+      f = fields[j];
+      f2 = prefix + f;
+      dest[f2] = (dest[f2] || 0) + (src[f] || 0);
+    }
+  }
+
+  function findCollisionFields(dest, src, fields, collisionFields) {
+    var f;
+    for (var i=0, n=fields.length; i<n; i++) {
+      f = fields[i];
+      if (dest[f] !== src[f] && collisionFields.indexOf(f) === -1) {
+        collisionFields.push(f);
+      }
+    }
+  }
+
+  // Cap displayed samples at this many distinct values per side; small enough
+  // to stay scannable, large enough to reveal a pattern.
+  var KEY_SAMPLE_LIMIT = 5;
+
+  // Add a key value (drawn from `rec[key]`) to a Set of distinct orphan keys.
+  // No-op if `key` is falsy or `rec` is missing.
+  function collectKeySample(samples, rec, key) {
+    if (!key || !rec) return;
+    samples.add(rec[key]);
+  }
+
+  // Convert a Set of distinct orphan keys into a sorted, capped array for
+  // display. Sorting *before* capping is what makes the two sides line up:
+  // both lists show the alphabetically-first KEY_SAMPLE_LIMIT keys, so any
+  // shared (modulo whitespace / case / leading zeros) entries land at the
+  // same display index regardless of the order they appeared in the data.
+  function takeSampleKeys(set) {
+    return Array.from(set).sort(compareKeys).slice(0, KEY_SAMPLE_LIMIT);
+  }
+
+  // Build a single, scannable summary of join results and emit it as one log
+  // call. We promote to warn() for cases that usually indicate a problem
+  // (no matches, or many-to-one with conflicting field values), so the GUI
+  // inbox / in-app console highlight them; in the CLI, warn() and message()
+  // render identically.
+  function printJoinMessage(p) {
+    var unmatched = p.n - p.matches;
+    var unused = p.m - p.joins;
+    var lines = [formatJoinHeadline(p.matches, p.n, p.joins, p.m)];
+    var detail = [];
+    if (p.matches > 0 && (unmatched > 0 || unused > 0)) {
+      detail.push(formatGapDetail(unmatched, unused));
+    }
+    if (p.skipped > 0) {
+      detail.push(utils.format("%'d source%s skipped by where=", p.skipped, utils.pluralSuffix(p.skipped)));
+    }
+    if (p.collisions > 0) {
+      var line = utils.format("%'d target%s had multiple source matches", p.collisions, utils.pluralSuffix(p.collisions));
+      if (p.collisionFields.length > 0) {
+        line += utils.format('; conflicting values in [%s] (kept first)', p.collisionFields.join(','));
+      }
+      detail.push(line);
+    }
+    // Only show sample keys when *both* sides have orphans -- a one-sided
+    // gap is the expected shape of a subset/superset join and the samples
+    // would just be noise.
+    if (unmatched > 0 && unused > 0 && p.destKey && p.srcKey) {
+      if (p.unmatchedTargetKeys.length > 0) {
+        detail.push(formatKeySampleLine('unmatched target', p.destKey, p.unmatchedTargetKeys));
+      }
+      if (p.unusedSourceKeys.length > 0) {
+        detail.push(formatKeySampleLine('unused source', p.srcKey, p.unusedSourceKeys));
+      }
+    }
+    var hint = formatOutputHint(unmatched, unused, p.opts);
+    if (hint) detail.push(hint);
+    for (var i = 0; i < detail.length; i++) {
+      lines.push('  ' + detail[i]);
+    }
+    var msg = lines.join('\n');
+    if (p.matches === 0 || p.collisionFields.length > 0) {
+      warn(msg);
+    } else {
+      message(msg);
+    }
+  }
+
+  function formatJoinHeadline(matches, n, joins, m) {
+    if (matches === 0) {
+      return utils.format("Join: 0/%'d targets matched (no records joined)", n);
+    }
+    return utils.format('Join: %s, %s',
+        formatRatio$1(matches, n, 'target'),
+        formatRatio$1(joins, m, 'source', 'used'));
+  }
+
+  // e.g. "850/1000 targets matched (85%)" or "1000/1000 targets matched"
+  function formatRatio$1(num, total, noun, verb) {
+    verb = verb || 'matched';
+    var s = utils.format("%'d/%'d %s%s %s", num, total, noun, utils.pluralSuffix(total), verb);
+    if (num < total) {
+      s += ' (' + Math.round(100 * num / total) + '%)';
+    }
+    return s;
+  }
+
+  function formatGapDetail(unmatched, unused) {
+    var parts = [];
+    if (unmatched > 0) parts.push(utils.format("%'d target%s unmatched", unmatched, utils.pluralSuffix(unmatched)));
+    if (unused > 0) parts.push(utils.format("%'d source%s unused", unused, utils.pluralSuffix(unused)));
+    return parts.join(', ');
+  }
+
+  // e.g. Sample unmatched target keys (NAME): "Bar ", "Baz ", "Foo "
+  // `samples` is already sorted+capped by takeSampleKeys().
+  function formatKeySampleLine(label, fieldName, samples) {
+    return utils.format('Sample %s keys (%s): %s',
+        label, fieldName, samples.map(formatKeyValue).join(', '));
+  }
+
+  // Reproducible cross-environment compare: numeric ordering for numbers,
+  // plain code-point string compare otherwise.
+  function compareKeys(a, b) {
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    var sa = String(a), sb = String(b);
+    return sa < sb ? -1 : sa > sb ? 1 : 0;
+  }
+
+  // JSON-quote strings so trailing whitespace, empty strings, etc. are visible.
+  // Other types stringify to their JSON form (numbers, null, booleans).
+  function formatKeyValue(v) {
+    if (v === undefined) return 'undefined';
+    var s = JSON.stringify(v);
+    if (typeof v === 'string' && s.length > 42) {
+      s = s.slice(0, 39) + '..."';
+    }
+    return s;
+  }
+
+  // Suggest the output= option, unless the user has already chosen what to do
+  // with the unmatched targets and unused sources
+  function formatOutputHint(unmatched, unused, opts) {
+    var needUnmatched = unmatched > 0 && !opts.unmatched;
+    var needUnjoined = unused > 0 && !opts.unjoined;
+    if (opts.output) return null;
+    if (needUnmatched && needUnjoined) {
+      return 'Add output=all,unmatched,unjoined to also save these as separate layers';
+    }
+    if (needUnmatched) {
+      return 'Add output=all,unmatched to also save unmatched targets as a separate layer';
+    }
+    if (needUnjoined) {
+      return 'Add output=all,unjoined to also save unused sources as a separate layer';
+    }
+    return null;
+  }
+
+  function getFieldsToJoin(destFields, srcFields, opts) {
+    var joinFields;
+    if (opts.fields) {
+      if (opts.fields.indexOf('*') > -1) {
+        joinFields = srcFields;
+      } else {
+        joinFields = opts.fields;
+        validateFieldNames(joinFields);
+      }
+    } else if (opts.calc) {
+      // presence of calc= option suggests a many-to-one or many-to-many join;
+      // it usually doesn't make sense to join all fields by default
+      joinFields = [];
+    } else {
+      // If a list of fields to join is not given, try to join all of the
+      // source fields
+      joinFields = srcFields;
+      // exclude source key field from key-based join (if fields are not given explicitly)
+      if (opts.keys) {
+        joinFields = utils.difference(joinFields, [opts.keys[1]]);
+      }
+    }
+    if (!opts.force && !opts.prefix) {
+      // overwrite existing fields if the "force" option is set.
+      // prefix also overwrites... TODO: consider changing this
+      var duplicateFields = utils.intersection(joinFields, destFields);
+      if (duplicateFields.length > 0) {
+        message('Same-named fields not joined without the "force" flag:', duplicateFields);
+        joinFields = utils.difference(joinFields, duplicateFields);
+      }
+    }
+    return joinFields;
+  }
+
+  var JoinTables = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    findCollisionFields: findCollisionFields,
+    formatOutputHint: formatOutputHint,
+    getFieldsToJoin: getFieldsToJoin,
+    joinTableToLayer: joinTableToLayer,
+    joinTables: joinTables,
+    updateUnmatchedRecord: updateUnmatchedRecord,
+    validateFieldNames: validateFieldNames
+  });
+
   var PIXELS_PER_ROW_BAND = 1 << 22;
   var pixelsPerRowBand = PIXELS_PER_ROW_BAND;
   var UNSUPPORTED_OPTIONS = ['keys', 'fields', 'prefix', 'interpolate', 'duplication',
@@ -72098,6 +72998,7 @@ ${css.join('\n')}
     var bandNames, usedBands, pixelRec, pixelLyr, calc, filter, windows, states, counts;
     var destTable, destRecords, stats, retn = {};
     var unmatchedRecords = [];
+    var unmatchedIds = [];
     var matchCount = 0;
 
     validateRasterJoin(targetLyr, raster, grid, opts);
@@ -72139,8 +73040,9 @@ ${css.join('\n')}
     shapes.forEach(function(shp, i) {
       if (counts[i] > 0) {
         matchCount++;
-      } else if (opts.unmatched) {
+      } else if (opts.unmatched || opts.output) {
         unmatchedRecords.push(utils.extend({}, destRecords[i]));
+        unmatchedIds.push(i);
       }
     });
     if (opts.show_join_message) {
@@ -72151,6 +73053,10 @@ ${css.join('\n')}
         name: 'unmatched',
         data: new DataTable(unmatchedRecords)
       };
+    }
+    if (opts.output) {
+      retn.unmatched_ids = unmatchedIds;
+      retn.unmatched_records = unmatchedRecords.map(copyRecord);
     }
     return retn;
 
@@ -72430,21 +73336,20 @@ ${css.join('\n')}
   // If rows of the raster that no target crosses weren't read, the pixel count
   // covers only the rows that were.
   function printRasterJoinMessage(matches, n, stats, opts) {
-    var msg;
+    var msg, hint;
     if (matches === 0) {
       warn(utils.format("Join: 0/%'d targets matched (no pixel%s the target polygons)", n,
         opts.point_method ? ' centers are inside' : 's overlap'));
       return;
     }
-    msg = utils.format('Join: %s, %s', formatRatio$1(matches, n, 'target', 'matched'),
-      formatRatio$1(stats.used, stats.valid, 'pixel', stats.skippedRows ? 'in the rows under the targets used' : 'used'));
-    if (matches < n && !opts.unmatched) {
-      msg += '\n  Add the unmatched flag to keep unmatched targets as a separate layer';
-    }
+    msg = utils.format('Join: %s, %s', formatRatio(matches, n, 'target', 'matched'),
+      formatRatio(stats.used, stats.valid, 'pixel', stats.skippedRows ? 'in the rows under the targets used' : 'used'));
+    hint = formatOutputHint(n - matches, 0, opts);
+    if (hint) msg += '\n  ' + hint;
     message(msg);
   }
 
-  function formatRatio$1(num, total, noun, verb) {
+  function formatRatio(num, total, noun, verb) {
     var s = utils.format("%'d/%'d %s%s %s", num, total, noun, utils.pluralSuffix(total), verb);
     if (num < total) {
       s += ' (' + Math.round(100 * num / total) + '%)';
@@ -72459,6 +73364,518 @@ ${css.join('\n')}
     joinRasterToPolygons: joinRasterToPolygons,
     setRasterJoinBandPixels: setRasterJoinBandPixels
   });
+
+  // Insert cutting points in arcs, where bbox intersects other shapes
+  // Return a polygon layer containing the bounding box vectors, divided at cutting points.
+  function divideDatasetByBBox(dataset, bbox) {
+    var arcs = dataset.arcs;
+    var data = findBBoxCutPoints(arcs, bbox);
+    var map = insertCutPoints(data.cutPoints, arcs);
+    arcs.dedupCoords();
+    remapDividedArcs(dataset, map);
+    // merge bbox dataset with target dataset,
+    // so arcs are shared between target layers and bbox layer
+    var clipDataset = bboxPointsToClipDataset(data.bboxPoints);
+    var mergedDataset = mergeDatasets([dataset, clipDataset]);
+    // TODO: detect if we need to rebuild topology (unlikely), like with the full clip command
+    // buildTopology(mergedDataset);
+    var clipLyr = mergedDataset.layers.pop();
+    dataset.arcs = mergedDataset.arcs;
+    dataset.layers = mergedDataset.layers;
+    return clipLyr;
+  }
+
+  function bboxPointsToClipDataset(arr) {
+    var arcs = [];
+    var shape = [];
+    var layer = {geometry_type: 'polygon', shapes: [[shape]]};
+    var p1, p2;
+    for (var i=0, n=arr.length - 1; i<n; i++) {
+      p1 = arr[i];
+      p2 = arr[i+1];
+      arcs.push([[p1.x, p1.y], [p2.x, p2.y]]);
+      shape.push(i);
+    }
+    return {
+      arcs: new ArcCollection(arcs),
+      layers: [layer]
+    };
+  }
+
+  function findBBoxCutPoints(arcs, bbox) {
+    var left = bbox[0],
+        bottom = bbox[1],
+        right = bbox[2],
+        top = bbox[3];
+
+    // arrays of intersection points along each bbox edge
+    var tt = [],
+        rr = [],
+        bb = [],
+        ll = [];
+
+    arcs.forEachSegment(function(i, j, xx, yy) {
+      var ax = xx[i],
+          ay = yy[i],
+          bx = xx[j],
+          by = yy[j];
+      var hit;
+      if (segmentOutsideBBox(ax, ay, bx, by, left, bottom, right, top)) return;
+      if (segmentInsideBBox(ax, ay, bx, by, left, bottom, right, top)) return;
+
+      hit = geom.segmentIntersection(left, top, right, top, ax, ay, bx, by);
+      if (hit) addHit(tt, hit, i, j, xx, yy);
+
+      hit = geom.segmentIntersection(left, bottom, right, bottom, ax, ay, bx, by);
+      if (hit) addHit(bb, hit, i, j, xx, yy);
+
+      hit = geom.segmentIntersection(left, bottom, left, top, ax, ay, bx, by);
+      if (hit) addHit(ll, hit, i, j, xx, yy);
+
+      hit = geom.segmentIntersection(right, bottom, right, top, ax, ay, bx, by);
+      if (hit) addHit(rr, hit, i, j, xx, yy);
+    });
+
+    return {
+      cutPoints: ll.concat(bb, rr, tt),
+      bboxPoints: getDividedBBoxPoints(bbox, ll, tt, rr, bb)
+    };
+
+    function addHit(arr, hit, i, j, xx, yy) {
+      if (!hit) return;
+      arr.push(formatHit(hit[0], hit[1], i, j, xx, yy));
+      if (hit.length == 4) {
+        arr.push(formatHit(hit[2], hit[3], i, j, xx, yy));
+      }
+    }
+
+    function formatHit(x, y, i, j, xx, yy) {
+      var ids = formatIntersectingSegment(x, y, i, j, xx, yy);
+      return getCutPoint(x, y, ids[0], ids[1]);
+    }
+  }
+
+  function segmentOutsideBBox(ax, ay, bx, by, xmin, ymin, xmax, ymax) {
+    return ax < xmin && bx < xmin || ax > xmax && bx > xmax ||
+        ay < ymin && by < ymin || ay > ymax && by > ymax;
+  }
+
+  function segmentInsideBBox(ax, ay, bx, by, xmin, ymin, xmax, ymax) {
+    return ax > xmin && bx > xmin && ax < xmax && bx < xmax &&
+        ay > ymin && by > ymin && ay < ymax && by < ymax;
+  }
+
+  // Returns an array of points representing the vertices in
+  // the bbox with cutting points inserted.
+  function getDividedBBoxPoints(bbox, ll, tt, rr, bb) {
+    var bl = {x: bbox[0], y: bbox[1]},
+        tl = {x: bbox[0], y: bbox[3]},
+        tr = {x: bbox[2], y: bbox[3]},
+        br = {x: bbox[2], y: bbox[1]};
+    ll = utils.sortOn(ll.concat([bl, tl]), 'y', true);
+    tt = utils.sortOn(tt.concat([tl, tr]), 'x', true);
+    rr = utils.sortOn(rr.concat([tr, br]), 'y', false);
+    bb = utils.sortOn(bb.concat([br, bl]), 'x', false);
+    return ll.concat(tt, rr, bb).reduce(function(memo, p2) {
+      var p1 = memo.length > 0 ? memo[memo.length-1] : null;
+      if (p1 === null || p1.x != p2.x || p1.y != p2.y) memo.push(p2);
+      return memo;
+    }, []);
+  }
+
+  var Bbox2Clipping = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    divideDatasetByBBox: divideDatasetByBBox,
+    segmentInsideBBox: segmentInsideBBox,
+    segmentOutsideBBox: segmentOutsideBBox
+  });
+
+  cmd.filterGeom = function(lyr, arcs, opts) {
+    if (!layerHasGeometry$1(lyr)) {
+      stop$1("Layer is missing geometry");
+    }
+    if (opts.bbox) {
+      filterByBoundsIntersection(lyr, arcs, opts);
+    }
+    cmd.filterFeatures(lyr, arcs, {remove_empty: true, verbose: false});
+  };
+
+  function filterByBoundsIntersection(lyr, arcs, opts) {
+    var filter = getBoundsIntersectionFilter(opts.bbox, lyr, arcs);
+    noteLayerWillChange(lyr, {operation: 'filter-geom', unit: 'shapes'});
+    editShapes(lyr.shapes, filter);
+    markLayerChanged(lyr, {operation: 'filter-geom', unit: 'shapes'});
+  }
+
+  function getBoundsIntersectionFilter(bbox, lyr, arcs) {
+    var bounds = new Bounds(bbox);
+    var filter = lyr.geometry_type == 'point' ?
+          getPointInBoundsTest(bounds) :
+          getPathBoundsIntersectionTest(bounds, arcs);
+    return filter;
+  }
+
+  function getPointInBoundsTest(bounds) {
+    return function(xy) {
+      var contains =  bounds.containsPoint(xy[0], xy[1]);
+      return contains ? xy : null;
+    };
+  }
+
+  // V1 too-simple test: bounding-box intersection
+  // internal.getPathBoundsIntersectionTest = function(bounds, arcs) {
+  //   return function(path) {
+  //     return bounds.intersects(arcs.getSimpleShapeBounds(path)) ? path : null;
+  //   };
+  // };
+
+  function getPathBoundsIntersectionTest(bounds, arcs) {
+    var bbox = bounds.toArray(),
+      left = bbox[0],
+      bottom = bbox[1],
+      right = bbox[2],
+      top = bbox[3];
+
+    return function(path) {
+      // case: bounding boxes don't intersect -> the path doesn't intersect the box
+      if (!bounds.intersects(arcs.getSimpleShapeBounds(path))) {
+        return null;
+      }
+      var intersects = false;
+      var ax, ay, bx, by;
+      var iter = arcs.getShapeIter(path);
+
+      if (iter.hasNext()) {
+        ax = iter.x;
+        ay = iter.y;
+      }
+      while (iter.hasNext()) {
+        bx = ax;
+        by = ay;
+        ax = iter.x;
+        ay = iter.y;
+        if (segmentOutsideBBox(ax, ay, bx, by, left, bottom, right, top)) continue;
+        if (segmentInsideBBox(ax, ay, bx, by, left, bottom, right, top)) {
+          intersects = true;
+          break;
+        }
+        if (geom.segmentIntersection(left, top, right, top, ax, ay, bx, by) ||
+            geom.segmentIntersection(left, bottom, right, bottom, ax, ay, bx, by) ||
+            geom.segmentIntersection(left, bottom, left, top, ax, ay, bx, by) ||
+            geom.segmentIntersection(right, bottom, right, top, ax, ay, bx, by)) {
+          intersects = true;
+          break;
+        }
+      }
+
+      // case: bbox is entirely inside this ring
+      if (!intersects && geom.testPointInRing(left, bottom, path, arcs)) {
+        intersects = true;
+      }
+      return intersects ? path : null;
+    };
+  }
+
+  // Return a function for testing if a shape (path or point) intersects a bounding box
+  // TODO: move this function to a different file
+  function getBBoxIntersectionTest(bbox, lyr, arcs) {
+    var filter = getBoundsIntersectionFilter(bbox, lyr, arcs);
+    return function(shapeId) {
+      var shp = lyr.shapes[shapeId];
+      if (!shp) return false;
+      for (var i=0; i<shp.length; i++) {
+        if (filter(shp[i])) return true;
+      }
+      return false;
+    };
+  }
+
+  // return array of shape ids
+  function findShapesIntersectingBBox(bbox, lyr, arcs) {
+    var test = getBBoxIntersectionTest(bbox, lyr, arcs);
+    var ids = [];
+    for (var i=0; i<lyr.shapes.length; i++) {
+      if (test(i)) ids.push(i);
+    }
+    return ids;
+  }
+
+  var FilterGeom = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    findShapesIntersectingBBox: findShapesIntersectingBBox,
+    getBBoxIntersectionTest: getBBoxIntersectionTest
+  });
+
+  cmd.filterFeatures = function(lyr, arcs, opts) {
+    var records = lyr.data ? lyr.data.getRecords() : null,
+        shapes = lyr.shapes || null,
+        n = getFeatureCount(lyr),
+        filteredShapes = shapes ? [] : null,
+        filteredRecords = records ? [] : null,
+        filteredLyr = getOutputLayer(lyr, opts),
+        invert = !!opts.invert,
+        filter;
+
+    if (opts.expression) {
+      filter = compileFeatureExpression(opts.expression, lyr, arcs);
+    }
+
+    if (opts.ids) {
+      filter = combineFilters(filter, getIdFilter(opts.ids));
+    }
+
+    if (opts.remove_empty) {
+      filter = combineFilters(filter, getNullGeometryFilter(lyr, arcs));
+    }
+
+    if (opts.bbox) {
+      filter = combineFilters(filter, getBBoxIntersectionTest(opts.bbox, lyr, arcs));
+    }
+
+    if (!filter) {
+      stop$1("Missing a filter criterion");
+    }
+
+    utils.repeat(n, function(shapeId) {
+      var result = filter(shapeId);
+      requireBooleanResult(result);
+      if (invert) result = !result;
+      if (result === true) {
+        if (shapes) filteredShapes.push(shapes[shapeId] || null);
+        if (records) filteredRecords.push(records[shapeId] || null);
+      }
+    });
+
+    if (filteredLyr == lyr) {
+      noteLayerWillChange(lyr, {operation: 'filter'});
+    }
+    filteredLyr.shapes = filteredShapes;
+    filteredLyr.data = filteredRecords ? new DataTable(filteredRecords) : null;
+    if (filteredLyr == lyr) {
+      markLayerChanged(lyr, {operation: 'filter'});
+    }
+    if (opts.no_replace) {
+      // if adding a layer, don't share objects between source and filtered layer
+      filteredLyr = copyLayer(filteredLyr);
+    }
+
+    if (opts.verbose !== false && !opts.quiet) {
+      message(utils.format('Retained %,d of %,d features', getFeatureCount(filteredLyr), n));
+    }
+
+    return filteredLyr;
+  };
+
+  // TODO: update filter command to use this function
+  function filterLayerInPlace(lyr, filter, invert) {
+    var records = lyr.data ? lyr.data.getRecords() : null,
+        shapes = lyr.shapes || null,
+        n = getFeatureCount(lyr),
+        filteredShapes = shapes ? [] : null,
+        filteredRecords = records ? [] : null;
+    utils.repeat(n, function(shapeId) {
+      var result = filter(shapeId);
+      requireBooleanResult(result);
+      if (result === true) {
+        if (shapes) filteredShapes.push(shapes[shapeId] || null);
+        if (records) filteredRecords.push(records[shapeId] || null);
+      }
+    });
+    noteLayerWillChange(lyr, {operation: 'filterLayerInPlace'});
+    lyr.shapes = filteredShapes;
+    lyr.data = filteredRecords ? new DataTable(filteredRecords) : null;
+    markLayerChanged(lyr, {operation: 'filterLayerInPlace'});
+  }
+
+  function getIdFilter(ids) {
+    var set = new Set(ids);
+    return function(i) {
+      return set.has(i);
+    };
+  }
+
+  function getNullGeometryFilter(lyr, arcs) {
+    var shapes = lyr.shapes;
+    if (lyr.geometry_type == 'polygon') {
+      return getEmptyPolygonFilter(shapes, arcs);
+    }
+    return function(i) {return !!shapes[i];};
+  }
+
+  function getEmptyPolygonFilter(shapes, arcs) {
+    return function(i) {
+      var shp = shapes[i];
+      return !!shp && geom.getPlanarShapeArea(shapes[i], arcs) > 0;
+    };
+  }
+
+  function combineFilters(a, b) {
+    return a && b ? function(id) {
+        return a(id) && b(id);
+      } : (a || b);
+  }
+
+  // Values of the -join output= option, a list of the layers to output:
+  //   all        every target feature (same as omitting output=)
+  //   matched    target features that received data
+  //   unmatched  target features that did not receive data
+  //   unjoined   source features that were not joined to any target feature
+  // "all" and "matched" are the target layer itself; the others are new layers.
+  // The target layer is removed if neither one is listed.
+  var OUTPUT_TYPES = ['all', 'matched', 'unmatched', 'unjoined'];
+
+  function validateJoinOutput(src, opts) {
+    var output = opts.output;
+    if (!output) return;
+    output.forEach(function(name) {
+      if (!OUTPUT_TYPES.includes(name)) {
+        stop$1(`Unknown output= value: "${name}". Available values:`, OUTPUT_TYPES.join(', '));
+      }
+    });
+    if (output.includes('all') && output.includes('matched')) {
+      stop$1('output= accepts either "all" or "matched", not both');
+    }
+    ['unmatched', 'unjoined'].forEach(function(name) {
+      if (opts[name] && output.includes(name)) {
+        stop$1(`The ${name} flag can't be combined with output=${name}`);
+      }
+    });
+    if (output.includes('unjoined') && layerHasRaster(src.layer)) {
+      stop$1('output=unjoined is not supported when joining a raster');
+    }
+  }
+
+  // Apply output= to one target layer, after its data has been joined.
+  // joined: return value of a join function
+  //   unmatched_ids: ids of target features that did not receive data
+  //   unmatched_records: copies of their data records, without the empty values
+  //     that the target layer gets in joined fields
+  //   source_counts: number of times each source record was joined
+  //   merged_source: (optional) source layer, if its paths have been merged into
+  //     the target dataset
+  // Returns an array of new layers, as [{layer, dataset}]. A layer that belongs
+  // to an existing dataset has been added to it, so its arc ids are kept up to
+  // date if other target layers are joined.
+  function applyJoinOutput(targetLyr, targetDataset, src, joined, opts) {
+    var added = [];
+    var unmatched;
+    if (opts.output.includes('unmatched')) {
+      added.push({
+        layer: getUnmatchedLayer(targetLyr, joined),
+        dataset: targetDataset
+      });
+    }
+    if (opts.output.includes('unjoined')) {
+      added.push(getUnjoinedOutput(targetDataset, src, joined));
+    }
+    if (opts.output.includes('matched')) {
+      unmatched = new Set(joined.unmatched_ids);
+      filterLayerInPlace(targetLyr, function(i) { return !unmatched.has(i); });
+    }
+    added.forEach(function(o) {
+      if (o.dataset.layers.includes(o.layer)) return; // in a new dataset
+      noteDatasetWillChange(o.dataset, {operation: 'join', unit: 'layers'});
+      o.dataset.layers = o.dataset.layers.concat(o.layer);
+      markDatasetChanged(o.dataset, {operation: 'join', unit: 'layers'});
+    });
+    return added;
+  }
+
+  // Update the catalog after all the target layers have been joined
+  // added: new layers from applyJoinOutput()
+  function integrateJoinOutput(catalog, targetLayers, targetDataset, added, opts) {
+    var keepTargets = opts.output.includes('all') || opts.output.includes('matched');
+    var newLayers = utils.pluck(added, 'layer');
+    var replacements;
+    added.forEach(function(o) {
+      if (!catalog.getDatasets().includes(o.dataset)) {
+        catalog.insertDatasetAfter(o.dataset, targetDataset);
+      }
+    });
+    if (!keepTargets) {
+      replacements = targetDataset.layers.filter(function(lyr) { return newLayers.includes(lyr); });
+      if (replacements.length > 0) {
+        noteDatasetWillChange(targetDataset, {operation: 'join', unit: 'layers'});
+        targetDataset.layers = targetDataset.layers.filter(function(lyr) {
+          return !replacements.includes(lyr);
+        });
+        replaceLayers(targetDataset, targetLayers, replacements);
+      } else {
+        targetLayers.concat().forEach(function(lyr) {
+          catalog.deleteLayer(lyr, targetDataset);
+        });
+      }
+      catalog.setDefaultTargets(groupByDataset(added));
+    }
+    message('Output:', (keepTargets ? targetLayers : []).concat(newLayers).map(formatLayer).join(', '));
+  }
+
+  function getUnmatchedLayer(targetLyr, joined) {
+    var lyr = {
+      name: 'unmatched',
+      data: new DataTable(joined.unmatched_records)
+    };
+    copyGeometry(lyr, targetLyr, joined.unmatched_ids);
+    return lyr;
+  }
+
+  function getUnjoinedOutput(targetDataset, src, joined) {
+    var srcLyr = joined.merged_source || src.layer;
+    var records = srcLyr.data.getRecords();
+    var ids = utils.range(records.length).filter(function(i) {
+      return joined.source_counts[i] === 0;
+    });
+    var lyr = {
+      name: 'unjoined',
+      data: new DataTable(ids.map(function(i) { return copyRecord(records[i]); }))
+    };
+    copyGeometry(lyr, srcLyr, ids);
+    return {layer: lyr, dataset: getUnjoinedDataset(lyr, targetDataset, src, joined)};
+  }
+
+  // The arcs of the source layer are not in the target dataset (unless they were
+  // merged during the join), and in a join by key, the source may have a
+  // different CRS. So a layer with geometry is added to the source's own dataset.
+  // A file source isn't in the catalog, so its layer gets a new dataset.
+  function getUnjoinedDataset(lyr, targetDataset, src, joined) {
+    var dataset;
+    if (!lyr.geometry_type || joined.merged_source) return targetDataset;
+    if (!src.disposable) return src.dataset;
+    dataset = {
+      info: Object.assign({}, src.dataset.info),
+      layers: [lyr]
+    };
+    if (layerHasPaths(lyr)) {
+      // use a copy, because the source may be joined to other target layers
+      dataset.arcs = src.dataset.arcs.getCopy();
+      buildTopology(dataset); // source files are imported without topology
+    }
+    return dataset;
+  }
+
+  function copyGeometry(dest, src, ids) {
+    if (!src.geometry_type || !src.shapes) return;
+    dest.geometry_type = src.geometry_type;
+    dest.shapes = ids.map(function(i) {
+      return cloneShape(src.shapes[i]);
+    });
+  }
+
+  function groupByDataset(arr) {
+    return utils.uniq(utils.pluck(arr, 'dataset')).map(function(dataset) {
+      return {
+        dataset: dataset,
+        layers: arr.filter(function(o) { return o.dataset == dataset; })
+          .map(function(o) { return o.layer; })
+      };
+    });
+  }
+
+  function formatLayer(lyr) {
+    var n = getFeatureCount(lyr);
+    return utils.format("%s (%'d %s%s)", lyr.name || '[unnamed layer]', n,
+      lyr.geometry_type ? 'feature' : 'record', utils.pluralSuffix(n));
+  }
 
   // For commands that measure the band values of a raster source
   // ({dataset, layer}) rather than display them. Returns a source whose raster
@@ -73334,356 +74751,6 @@ ${css.join('\n')}
       delete d['label-pos'];
     }
     return d;
-  }
-
-  // Insert cutting points in arcs, where bbox intersects other shapes
-  // Return a polygon layer containing the bounding box vectors, divided at cutting points.
-  function divideDatasetByBBox(dataset, bbox) {
-    var arcs = dataset.arcs;
-    var data = findBBoxCutPoints(arcs, bbox);
-    var map = insertCutPoints(data.cutPoints, arcs);
-    arcs.dedupCoords();
-    remapDividedArcs(dataset, map);
-    // merge bbox dataset with target dataset,
-    // so arcs are shared between target layers and bbox layer
-    var clipDataset = bboxPointsToClipDataset(data.bboxPoints);
-    var mergedDataset = mergeDatasets([dataset, clipDataset]);
-    // TODO: detect if we need to rebuild topology (unlikely), like with the full clip command
-    // buildTopology(mergedDataset);
-    var clipLyr = mergedDataset.layers.pop();
-    dataset.arcs = mergedDataset.arcs;
-    dataset.layers = mergedDataset.layers;
-    return clipLyr;
-  }
-
-  function bboxPointsToClipDataset(arr) {
-    var arcs = [];
-    var shape = [];
-    var layer = {geometry_type: 'polygon', shapes: [[shape]]};
-    var p1, p2;
-    for (var i=0, n=arr.length - 1; i<n; i++) {
-      p1 = arr[i];
-      p2 = arr[i+1];
-      arcs.push([[p1.x, p1.y], [p2.x, p2.y]]);
-      shape.push(i);
-    }
-    return {
-      arcs: new ArcCollection(arcs),
-      layers: [layer]
-    };
-  }
-
-  function findBBoxCutPoints(arcs, bbox) {
-    var left = bbox[0],
-        bottom = bbox[1],
-        right = bbox[2],
-        top = bbox[3];
-
-    // arrays of intersection points along each bbox edge
-    var tt = [],
-        rr = [],
-        bb = [],
-        ll = [];
-
-    arcs.forEachSegment(function(i, j, xx, yy) {
-      var ax = xx[i],
-          ay = yy[i],
-          bx = xx[j],
-          by = yy[j];
-      var hit;
-      if (segmentOutsideBBox(ax, ay, bx, by, left, bottom, right, top)) return;
-      if (segmentInsideBBox(ax, ay, bx, by, left, bottom, right, top)) return;
-
-      hit = geom.segmentIntersection(left, top, right, top, ax, ay, bx, by);
-      if (hit) addHit(tt, hit, i, j, xx, yy);
-
-      hit = geom.segmentIntersection(left, bottom, right, bottom, ax, ay, bx, by);
-      if (hit) addHit(bb, hit, i, j, xx, yy);
-
-      hit = geom.segmentIntersection(left, bottom, left, top, ax, ay, bx, by);
-      if (hit) addHit(ll, hit, i, j, xx, yy);
-
-      hit = geom.segmentIntersection(right, bottom, right, top, ax, ay, bx, by);
-      if (hit) addHit(rr, hit, i, j, xx, yy);
-    });
-
-    return {
-      cutPoints: ll.concat(bb, rr, tt),
-      bboxPoints: getDividedBBoxPoints(bbox, ll, tt, rr, bb)
-    };
-
-    function addHit(arr, hit, i, j, xx, yy) {
-      if (!hit) return;
-      arr.push(formatHit(hit[0], hit[1], i, j, xx, yy));
-      if (hit.length == 4) {
-        arr.push(formatHit(hit[2], hit[3], i, j, xx, yy));
-      }
-    }
-
-    function formatHit(x, y, i, j, xx, yy) {
-      var ids = formatIntersectingSegment(x, y, i, j, xx, yy);
-      return getCutPoint(x, y, ids[0], ids[1]);
-    }
-  }
-
-  function segmentOutsideBBox(ax, ay, bx, by, xmin, ymin, xmax, ymax) {
-    return ax < xmin && bx < xmin || ax > xmax && bx > xmax ||
-        ay < ymin && by < ymin || ay > ymax && by > ymax;
-  }
-
-  function segmentInsideBBox(ax, ay, bx, by, xmin, ymin, xmax, ymax) {
-    return ax > xmin && bx > xmin && ax < xmax && bx < xmax &&
-        ay > ymin && by > ymin && ay < ymax && by < ymax;
-  }
-
-  // Returns an array of points representing the vertices in
-  // the bbox with cutting points inserted.
-  function getDividedBBoxPoints(bbox, ll, tt, rr, bb) {
-    var bl = {x: bbox[0], y: bbox[1]},
-        tl = {x: bbox[0], y: bbox[3]},
-        tr = {x: bbox[2], y: bbox[3]},
-        br = {x: bbox[2], y: bbox[1]};
-    ll = utils.sortOn(ll.concat([bl, tl]), 'y', true);
-    tt = utils.sortOn(tt.concat([tl, tr]), 'x', true);
-    rr = utils.sortOn(rr.concat([tr, br]), 'y', false);
-    bb = utils.sortOn(bb.concat([br, bl]), 'x', false);
-    return ll.concat(tt, rr, bb).reduce(function(memo, p2) {
-      var p1 = memo.length > 0 ? memo[memo.length-1] : null;
-      if (p1 === null || p1.x != p2.x || p1.y != p2.y) memo.push(p2);
-      return memo;
-    }, []);
-  }
-
-  var Bbox2Clipping = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    divideDatasetByBBox: divideDatasetByBBox,
-    segmentInsideBBox: segmentInsideBBox,
-    segmentOutsideBBox: segmentOutsideBBox
-  });
-
-  cmd.filterGeom = function(lyr, arcs, opts) {
-    if (!layerHasGeometry$1(lyr)) {
-      stop$1("Layer is missing geometry");
-    }
-    if (opts.bbox) {
-      filterByBoundsIntersection(lyr, arcs, opts);
-    }
-    cmd.filterFeatures(lyr, arcs, {remove_empty: true, verbose: false});
-  };
-
-  function filterByBoundsIntersection(lyr, arcs, opts) {
-    var filter = getBoundsIntersectionFilter(opts.bbox, lyr, arcs);
-    noteLayerWillChange(lyr, {operation: 'filter-geom', unit: 'shapes'});
-    editShapes(lyr.shapes, filter);
-    markLayerChanged(lyr, {operation: 'filter-geom', unit: 'shapes'});
-  }
-
-  function getBoundsIntersectionFilter(bbox, lyr, arcs) {
-    var bounds = new Bounds(bbox);
-    var filter = lyr.geometry_type == 'point' ?
-          getPointInBoundsTest(bounds) :
-          getPathBoundsIntersectionTest(bounds, arcs);
-    return filter;
-  }
-
-  function getPointInBoundsTest(bounds) {
-    return function(xy) {
-      var contains =  bounds.containsPoint(xy[0], xy[1]);
-      return contains ? xy : null;
-    };
-  }
-
-  // V1 too-simple test: bounding-box intersection
-  // internal.getPathBoundsIntersectionTest = function(bounds, arcs) {
-  //   return function(path) {
-  //     return bounds.intersects(arcs.getSimpleShapeBounds(path)) ? path : null;
-  //   };
-  // };
-
-  function getPathBoundsIntersectionTest(bounds, arcs) {
-    var bbox = bounds.toArray(),
-      left = bbox[0],
-      bottom = bbox[1],
-      right = bbox[2],
-      top = bbox[3];
-
-    return function(path) {
-      // case: bounding boxes don't intersect -> the path doesn't intersect the box
-      if (!bounds.intersects(arcs.getSimpleShapeBounds(path))) {
-        return null;
-      }
-      var intersects = false;
-      var ax, ay, bx, by;
-      var iter = arcs.getShapeIter(path);
-
-      if (iter.hasNext()) {
-        ax = iter.x;
-        ay = iter.y;
-      }
-      while (iter.hasNext()) {
-        bx = ax;
-        by = ay;
-        ax = iter.x;
-        ay = iter.y;
-        if (segmentOutsideBBox(ax, ay, bx, by, left, bottom, right, top)) continue;
-        if (segmentInsideBBox(ax, ay, bx, by, left, bottom, right, top)) {
-          intersects = true;
-          break;
-        }
-        if (geom.segmentIntersection(left, top, right, top, ax, ay, bx, by) ||
-            geom.segmentIntersection(left, bottom, right, bottom, ax, ay, bx, by) ||
-            geom.segmentIntersection(left, bottom, left, top, ax, ay, bx, by) ||
-            geom.segmentIntersection(right, bottom, right, top, ax, ay, bx, by)) {
-          intersects = true;
-          break;
-        }
-      }
-
-      // case: bbox is entirely inside this ring
-      if (!intersects && geom.testPointInRing(left, bottom, path, arcs)) {
-        intersects = true;
-      }
-      return intersects ? path : null;
-    };
-  }
-
-  // Return a function for testing if a shape (path or point) intersects a bounding box
-  // TODO: move this function to a different file
-  function getBBoxIntersectionTest(bbox, lyr, arcs) {
-    var filter = getBoundsIntersectionFilter(bbox, lyr, arcs);
-    return function(shapeId) {
-      var shp = lyr.shapes[shapeId];
-      if (!shp) return false;
-      for (var i=0; i<shp.length; i++) {
-        if (filter(shp[i])) return true;
-      }
-      return false;
-    };
-  }
-
-  // return array of shape ids
-  function findShapesIntersectingBBox(bbox, lyr, arcs) {
-    var test = getBBoxIntersectionTest(bbox, lyr, arcs);
-    var ids = [];
-    for (var i=0; i<lyr.shapes.length; i++) {
-      if (test(i)) ids.push(i);
-    }
-    return ids;
-  }
-
-  var FilterGeom = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    findShapesIntersectingBBox: findShapesIntersectingBBox,
-    getBBoxIntersectionTest: getBBoxIntersectionTest
-  });
-
-  cmd.filterFeatures = function(lyr, arcs, opts) {
-    var records = lyr.data ? lyr.data.getRecords() : null,
-        shapes = lyr.shapes || null,
-        n = getFeatureCount(lyr),
-        filteredShapes = shapes ? [] : null,
-        filteredRecords = records ? [] : null,
-        filteredLyr = getOutputLayer(lyr, opts),
-        invert = !!opts.invert,
-        filter;
-
-    if (opts.expression) {
-      filter = compileFeatureExpression(opts.expression, lyr, arcs);
-    }
-
-    if (opts.ids) {
-      filter = combineFilters(filter, getIdFilter(opts.ids));
-    }
-
-    if (opts.remove_empty) {
-      filter = combineFilters(filter, getNullGeometryFilter(lyr, arcs));
-    }
-
-    if (opts.bbox) {
-      filter = combineFilters(filter, getBBoxIntersectionTest(opts.bbox, lyr, arcs));
-    }
-
-    if (!filter) {
-      stop$1("Missing a filter criterion");
-    }
-
-    utils.repeat(n, function(shapeId) {
-      var result = filter(shapeId);
-      requireBooleanResult(result);
-      if (invert) result = !result;
-      if (result === true) {
-        if (shapes) filteredShapes.push(shapes[shapeId] || null);
-        if (records) filteredRecords.push(records[shapeId] || null);
-      }
-    });
-
-    if (filteredLyr == lyr) {
-      noteLayerWillChange(lyr, {operation: 'filter'});
-    }
-    filteredLyr.shapes = filteredShapes;
-    filteredLyr.data = filteredRecords ? new DataTable(filteredRecords) : null;
-    if (filteredLyr == lyr) {
-      markLayerChanged(lyr, {operation: 'filter'});
-    }
-    if (opts.no_replace) {
-      // if adding a layer, don't share objects between source and filtered layer
-      filteredLyr = copyLayer(filteredLyr);
-    }
-
-    if (opts.verbose !== false && !opts.quiet) {
-      message(utils.format('Retained %,d of %,d features', getFeatureCount(filteredLyr), n));
-    }
-
-    return filteredLyr;
-  };
-
-  // TODO: update filter command to use this function
-  function filterLayerInPlace(lyr, filter, invert) {
-    var records = lyr.data ? lyr.data.getRecords() : null,
-        shapes = lyr.shapes || null,
-        n = getFeatureCount(lyr),
-        filteredShapes = shapes ? [] : null,
-        filteredRecords = records ? [] : null;
-    utils.repeat(n, function(shapeId) {
-      var result = filter(shapeId);
-      requireBooleanResult(result);
-      if (result === true) {
-        if (shapes) filteredShapes.push(shapes[shapeId] || null);
-        if (records) filteredRecords.push(records[shapeId] || null);
-      }
-    });
-    noteLayerWillChange(lyr, {operation: 'filterLayerInPlace'});
-    lyr.shapes = filteredShapes;
-    lyr.data = filteredRecords ? new DataTable(filteredRecords) : null;
-    markLayerChanged(lyr, {operation: 'filterLayerInPlace'});
-  }
-
-  function getIdFilter(ids) {
-    var set = new Set(ids);
-    return function(i) {
-      return set.has(i);
-    };
-  }
-
-  function getNullGeometryFilter(lyr, arcs) {
-    var shapes = lyr.shapes;
-    if (lyr.geometry_type == 'polygon') {
-      return getEmptyPolygonFilter(shapes, arcs);
-    }
-    return function(i) {return !!shapes[i];};
-  }
-
-  function getEmptyPolygonFilter(shapes, arcs) {
-    return function(i) {
-      var shp = shapes[i];
-      return !!shp && geom.getPlanarShapeArea(shapes[i], arcs) > 0;
-    };
-  }
-
-  function combineFilters(a, b) {
-    return a && b ? function(id) {
-        return a(id) && b(id);
-      } : (a || b);
   }
 
   // The icon names accepted by the icon= property of the -style command.
@@ -76559,21 +77626,40 @@ ${css.join('\n')}
     return id;
   }
 
+  // Convert a point layer to a single polygon feature that follows the outline of
+  // the points (a concave hull). Points are connected if they belong to a Delaunay
+  // triangle with no side longer than the interval= distance.
+  // Known limitation: the triangulation is planar, so points on opposite sides of
+  // the antimeridian are not connected.
   cmd.alphaShapes = function(pointLyr, targetDataset, opts) {
     requirePointLayer$2(pointLyr);
-    if (opts.interval > 0 === false) {
-      stop$1('Expected a non-negative interval parameter');
+    var interval = getIntervalParam(targetDataset, opts);
+    var filter = getAlphaDistanceFilter(targetDataset, interval);
+    var points = getPointsInLayer(pointLyr);
+    var triangles = findAlphaTriangles(points, filter);
+    var lyr = triangles.length > 0 ?
+      addPolygonLayer(targetDataset, points, triangles, opts) : null;
+    if (lyr) {
+      printResultMessage(lyr, targetDataset.arcs, points, triangles);
+    } else {
+      lyr = {geometry_type: 'polygon', shapes: []};
+      message(getEmptyResultMessage(points));
     }
-    var filter = getAlphaDistanceFilter(targetDataset, opts.interval);
-    var dataset = getPolygonDataset$2(pointLyr, filter, opts);
-    var merged = mergeDatasets([targetDataset, dataset]);
-    var lyr = merged.layers.pop();
-    noteDatasetWillChange(targetDataset, {operation: 'alpha-shapes', unit: 'arcs'});
-    targetDataset.arcs = merged.arcs;
-    markDatasetChanged(targetDataset, {operation: 'alpha-shapes', unit: 'arcs'});
     setOutputLayerName(lyr, pointLyr, null, opts);
     return lyr;
   };
+
+  // Returns a distance in meters (lat-long datasets) or in the units of the CRS
+  function getIntervalParam(dataset, opts) {
+    if (opts.interval === undefined) {
+      stop$1('Command requires an interval= parameter');
+    }
+    var interval = convertDistanceParam(opts.interval, getDatasetCRS(dataset));
+    if (interval > 0 === false) {
+      stop$1('Expected interval= to be greater than 0');
+    }
+    return interval;
+  }
 
   function getAlphaDistanceFilter(dataset, interval) {
     return isLatLngDataset(dataset) ? getSphericalFilter(interval) : getPlanarFilter(interval);
@@ -76585,68 +77671,85 @@ ${css.join('\n')}
     };
   }
 
-  // TODO: switch to real distance metric (don't assume meters, use CRS data)
+  // interval: distance in meters
   function getSphericalFilter(interval) {
     return function(a, b) {
       return greatCircleDistance(a[0], a[1], b[0], b[1]) <= interval;
     };
   }
 
-
-  function getTriangleDataset(lyr, filter, opts) {
-    var points = getPointsInLayer(lyr);
-    var del = Delaunator.from(points);
-    var index = opts.keep_points ? new Uint8Array(points.length) : null;
-    var triangles = del.triangles;
-    var geojson = {
-      type: 'MultiPolygon',
-      coordinates: []
-    };
-    var a, b, c, ai, bi, ci;
-    for (var i=0, n=triangles.length; i<n; i+=3) {
-      // a, b, c: triangle verticies in CCW order
-      ai = triangles[i];
-      bi = triangles[i+1];
-      ci = triangles[i+2];
-      a = points[ai];
-      b = points[bi];
-      c = points[ci];
-      if (!(filter(a, b) && filter(b, c) && filter(a, c))) continue;
-      geojson.coordinates.push([[c, b, a, c]]);
-      if (index) {
-        index[ai] = 1;
-        index[bi] = 1;
-        index[ci] = 1;
+  // Returns an array of point ids; each group of three ids is a triangle in CCW order
+  function findAlphaTriangles(points, filter) {
+    var ids = Delaunator.from(points).triangles;
+    var retained = [];
+    var a, b, c;
+    for (var i=0, n=ids.length; i<n; i+=3) {
+      a = points[ids[i]];
+      b = points[ids[i+1]];
+      c = points[ids[i+2]];
+      if (filter(a, b) && filter(b, c) && filter(a, c)) {
+        retained.push(ids[i], ids[i+1], ids[i+2]);
       }
     }
-    if (index) {
-      addPointSymbols(geojson, points, index);
-    }
-    return importGeoJSON(geojson);
+    return retained;
   }
 
-  function addPointSymbols(geom, points, index) {
-    for (var i=0, n=index.length; i<n; i++) {
-      if (index[i] === 0) {
-        geom.coordinates.push(getPointSymbolCoords(points[i]));
-      }
-    }
-  }
-
-  function getPointSymbolCoords(p) {
-    var d = 0.0001,
-        x = p[0],
-        y = p[1];
-    return [[[x, y], [x, y+d], [x+d, y+d], [x+d, y], [x, y]]];
-  }
-
-  function getPolygonDataset$2(lyr, filter, opts) {
-    var dataset = getTriangleDataset(lyr, filter, opts);
+  // Merge the triangles into a polygon and add its arcs to the target dataset
+  // Returns a layer with one feature, or null if the triangles have collapsed
+  function addPolygonLayer(targetDataset, points, triangles, opts) {
+    var dataset = importGeoJSON(getTriangleGeometry(points, triangles));
     buildTopology(dataset);
     if (!opts.debug) {
-      cleanLayers(dataset.layers, dataset, {quiet: true});
+      // allow_empty prevents a message about the number of retained features
+      cleanLayers(dataset.layers, dataset, {quiet: true, allow_empty: true});
     }
-    return dataset;
+    if (!dataset.layers[0].shapes?.[0]) return null;
+    var merged = mergeDatasets([targetDataset, dataset]);
+    noteDatasetWillChange(targetDataset, {operation: 'alpha-shapes', unit: 'arcs'});
+    targetDataset.arcs = merged.arcs;
+    markDatasetChanged(targetDataset, {operation: 'alpha-shapes', unit: 'arcs'});
+    return merged.layers.pop();
+  }
+
+  function getTriangleGeometry(points, triangles) {
+    var coordinates = [];
+    var a, b, c;
+    for (var i=0, n=triangles.length; i<n; i+=3) {
+      a = points[triangles[i]];
+      b = points[triangles[i+1]];
+      c = points[triangles[i+2]];
+      coordinates.push([[c, b, a, c]]);
+    }
+    return {type: 'MultiPolygon', coordinates: coordinates};
+  }
+
+  function printResultMessage(lyr, arcs, points, triangles) {
+    var parts = groupPolygonRings(exportPathData(lyr.shapes[0], arcs, 'polygon').pathData, arcs).length;
+    var outside = countOutsidePoints(points, triangles);
+    message(utils.format('Created %,d polygon%s from %,d point%s', parts,
+      utils.pluralSuffix(parts), points.length, utils.pluralSuffix(points.length)) +
+      (outside > 0 ? utils.format(' (%,d point%s left out)', outside, outside == 1 ? ' was' : 's were') : ''));
+  }
+
+  function getEmptyResultMessage(points) {
+    return points.length < 3 ?
+      'No polygons were created: at least three points are needed' :
+      'No polygons were created: try a larger interval= value (points on a straight line cannot form a polygon)';
+  }
+
+  // Count points that are not a vertex of any triangle
+  function countOutsidePoints(points, triangles) {
+    var used = new Uint8Array(points.length);
+    triangles.forEach(function(id) {used[id] = 1;});
+    if (!used.includes(0)) return 0;
+    // the triangulation uses only one of a group of duplicate points
+    var index = new Set();
+    points.forEach(function(p, i) {
+      if (used[i]) index.add(p[0] + ',' + p[1]);
+    });
+    return points.filter(function(p, i) {
+      return !used[i] && !index.has(p[0] + ',' + p[1]);
+    }).length;
   }
 
   // Dissolve options shared by clean-outline polygon grow and two-sided line
@@ -85047,6 +86150,9 @@ ${css.join('\n')}
       return result;
     }
     clipDataset = normalizeOverlaySource(clipSrc, targetDataset, opts);
+    if (type == 'erase' && isEmptyUntypedLayer(clipDataset.layers[0])) {
+      clipDataset = getEmptyPolygonDataset(targetDataset);
+    }
     if (!opts.no_warn) {
       warnIfBoundsDontOverlap(targetLayers, targetDataset, clipDataset, type);
     }
@@ -85100,6 +86206,21 @@ ${css.join('\n')}
     markDatasetChanged(targetDataset, {operation: type, unit: 'arcs'});
     profileEnd('clipLayers');
     return result;
+  }
+
+  // Test for a layer with no features and no geometry type (e.g. an empty GeoJSON
+  // FeatureCollection)
+  function isEmptyUntypedLayer(lyr) {
+    return !lyr.geometry_type && layerIsEmpty(lyr);
+  }
+
+  // Erasing with a file that contains no features has no effect, like erasing with
+  // an empty polygon layer.
+  function getEmptyPolygonDataset(targetDataset) {
+    return utils.defaults({
+      layers: [{geometry_type: 'polygon', shapes: []}],
+      arcs: targetDataset.arcs || new ArcCollection([])
+    }, targetDataset);
   }
 
   function clipLayersByClipDataset(targetLayers, clipDataset, type, opts) {
@@ -90120,22 +91241,291 @@ ${css.join('\n')}
     return dataset2;
   }
 
-  // currently undocumented, used in tests
-  cmd.checkGeometry = function(targetLayer, dataset, opts) {
-    if (!dataset.arcs) return;
-
-    // TODO: only check the target layer for intersections
-    var intersections = findSegmentIntersections(dataset.arcs, {arcFilter: getUsedArcTest(dataset)});
-    if (intersections.length > 0) {
-      handleError(`Found ${intersections.length} intersection${intersections.length > 1 ? 's' : ''}.`, opts);
-    }
-
-    // TODO: look for other geometry errors
+  // Names used by the detect= option and by the "issue" field of the output layer,
+  // with the layer types that each check applies to
+  var CHECKS = {
+    'nulls': ['polygon', 'polyline', 'point'],
+    'self-intersections': ['polygon', 'polyline'],
+    'crossings': ['polygon', 'polyline'],
+    'winding': ['polygon'],
+    'duplicates': ['polygon', 'polyline', 'point']
   };
 
-  function handleError(msg, opts) {
-    var report = opts.strict ? stop$1 : message;
-    report(msg);
+  // Report geometry issues in a layer, without modifying it.
+  // Returns a layer containing the location of each issue if the no_replace (+)
+  // option is used.
+  // There is no general definition of invalid geometry, so the strict option
+  // requires the user to list the issues that should be treated as errors.
+  cmd.checkGeometry = function(lyr, dataset, opts) {
+    var label = lyr.name ? ` in layer "${lyr.name}"` : '';
+    var selected = getSelectedChecks(opts);
+    // A file containing only null geometry is imported as a layer with no geometry
+    // type, like a data table. If the user is looking for nulls, all of the records
+    // in this kind of layer are reported.
+    var allNull = !lyr.geometry_type && getFeatureCount(lyr) > 0 && !!opts.detect &&
+      selected.includes('nulls');
+    if (!lyr.geometry_type && !allNull) {
+      message(`Nothing to check${label}: layer has no geometry`);
+      return null;
+    }
+    var checks = allNull ? ['nulls'] :
+      selected.filter(name => CHECKS[name].includes(lyr.geometry_type));
+    if (checks.length === 0) {
+      message(`Nothing to check${label}: ${selected.join(', ')} cannot be detected in a ${lyr.geometry_type} layer`);
+      return null;
+    }
+    var issues = findGeometryIssues(lyr, dataset.arcs, checks);
+    if (issues.length > 0) {
+      (opts.strict ? stop$1 : message)(formatIssues(issues, lyr.geometry_type, label));
+    } else {
+      message(`No geometry issues were found${label}` + (opts.detect ? ` (checked for ${checks.join(', ')})` : ''));
+    }
+    return opts.no_replace ? getIssueLayer(issues, lyr, opts) : null;
+  };
+
+  function getSelectedChecks(opts) {
+    var names = Object.keys(CHECKS);
+    if (!opts.detect) {
+      if (opts.strict) {
+        stop$1('The strict option requires a list of issues, e.g. detect=nulls,self-intersections. Available issues:', names.join(', '));
+      }
+      return names;
+    }
+    opts.detect.forEach(function(name) {
+      if (!names.includes(name)) {
+        stop$1(`Unknown issue: "${name}". Available issues:`, names.join(', '));
+      }
+    });
+    return names.filter(name => opts.detect.includes(name));
+  }
+
+  // checks: names of the issues to look for (see CHECKS)
+  // Returns an array of objects with these properties:
+  //   type: name of the issue
+  //   point: [x, y] location of the issue, or null
+  //   ids: ids of the affected features, in ascending order
+  function findGeometryIssues(lyr, arcs, checks) {
+    var hasPaths = layerHasPaths(lyr); // false if all features have null geometry
+    var issues = [];
+    var intersections = null;
+    if (checks.includes('nulls')) {
+      issues = issues.concat(findNullShapes(lyr));
+    }
+    if (hasPaths && checks.includes('self-intersections')) {
+      issues = issues.concat(getIntersections().selfIntersections);
+    }
+    if (hasPaths && checks.includes('crossings')) {
+      issues = issues.concat(getIntersections().crossings);
+    }
+    if (hasPaths && lyr.geometry_type == 'polygon' && checks.includes('winding')) {
+      issues = issues.concat(findWindingErrors(lyr, arcs, getIntersections));
+    }
+    if (hasPaths && checks.includes('duplicates')) {
+      issues = issues.concat(findDuplicateShapes(lyr, arcs));
+    } else if (layerHasPoints(lyr) && checks.includes('duplicates')) {
+      issues = issues.concat(findDuplicatePoints(lyr));
+    }
+    return issues;
+
+    function getIntersections() {
+      if (!intersections) intersections = findIntersections(lyr, arcs);
+      return intersections;
+    }
+  }
+
+  function findNullShapes(lyr) {
+    var issues = [];
+    for (var i=0, n=getFeatureCount(lyr); i<n; i++) {
+      if (!lyr.shapes?.[i]?.length) {
+        issues.push({type: 'nulls', point: null, ids: [i]});
+      }
+    }
+    return issues;
+  }
+
+  // Returns an object with these properties:
+  //   selfIntersections: issues affecting one feature (or several features that
+  //      share the same paths)
+  //   crossings: issues affecting the paths of different features
+  //   selfIntersectingArcs: Set of the arcs that intersect the same feature
+  // An intersection can be of both types, if it involves the shared boundary of two
+  // features.
+  function findIntersections(lyr, arcs) {
+    // The default tolerance is used, because with zero tolerance, several segments
+    // that meet at one location can give points with slightly different coordinates
+    var intersections = findSegmentIntersections(arcs, {
+      arcFilter: getArcPresenceTest2([lyr], arcs)
+    });
+    var ii = arcs.getVertexData().ii;
+    var selfIntersectingArcs = new Set();
+    // intersections with the same coordinates are combined
+    var selfGroups = new Map();
+    var crossingGroups = new Map();
+    var shapeIndex = new Map(); // ids of the shapes that use each intersecting arc
+    var pairs = intersections.map(function(o) {
+      var pair = [findArcIdFromVertexId(o.a[0], ii), findArcIdFromVertexId(o.b[0], ii)];
+      shapeIndex.set(pair[0], new Set()).set(pair[1], new Set());
+      return pair;
+    });
+    if (pairs.length > 0) {
+      lyr.shapes.forEach(function(shp, shpId) {
+        forEachArcId(shp || [], function(arcId) {
+          shapeIndex.get(absArcId(arcId))?.add(shpId);
+        });
+      });
+    }
+    intersections.forEach(function(o, i) {
+      var idsA = Array.from(shapeIndex.get(pairs[i][0]));
+      var idsB = Array.from(shapeIndex.get(pairs[i][1]));
+      var shared = idsA.filter(id => idsB.includes(id));
+      var key = o.x + ',' + o.y;
+      if (shared.length > 0) {
+        selfIntersectingArcs.add(pairs[i][0]).add(pairs[i][1]);
+        addToGroup(selfGroups, key, [o.x, o.y], shared);
+      }
+      if (idsA.some(a => idsB.some(b => a != b))) {
+        addToGroup(crossingGroups, key, [o.x, o.y], idsA.concat(idsB));
+      }
+    });
+    return {
+      selfIntersections: getGroupedIssues(selfGroups, 'self-intersections'),
+      crossings: getGroupedIssues(crossingGroups, 'crossings'),
+      selfIntersectingArcs: selfIntersectingArcs
+    };
+  }
+
+  // Outer rings should be clockwise (in mapshaper's internal representation), and
+  // nested rings should have the opposite direction to the ring that contains them.
+  function findWindingErrors(lyr, arcs, getIntersections) {
+    var issues = [];
+    lyr.shapes.forEach(function(shp, shpId) {
+      var rings = getPathMetadata(shp || [], arcs, 'polygon');
+      var index = rings.length > 1 ?
+        new PathIndex(shp.map(function(ids) {return [ids];}), arcs) : null;
+      rings.forEach(function(ring) {
+        if (!ringIsReversed(ring, rings, index)) return;
+        // whether a ring is nested is not well-defined if it crosses another ring
+        if (index && ringIsIntersected(ring)) return;
+        var p = arcs.getVertex(ring.ids[0], 0);
+        issues.push({type: 'winding', point: [p.x, p.y], ids: [shpId]});
+      });
+    });
+    return issues;
+
+    function ringIsIntersected(ring) {
+      var index = getIntersections().selfIntersectingArcs;
+      return ring.ids.some(id => index.has(absArcId(id)));
+    }
+
+    function ringIsReversed(ring, rings, index) {
+      var containerId = index ? index.findSmallestEnclosingPolygon(ring.ids) : -1;
+      if (containerId == -1) return ring.area < 0;
+      var container = rings[containerId];
+      // PathIndex can mistake an adjacent ring for a nested ring if they share an
+      // edge, so checking that the ring is really inside its container
+      return container.area > 0 == ring.area > 0 &&
+        testRingInRing(ring.ids, container.ids, arcs);
+    }
+  }
+
+  // Assumes that the rings do not cross
+  function testRingInRing(ids, containerIds, arcs) {
+    var iter = arcs.getShapeIter(ids);
+    var x, y, hit;
+    iter.hasNext();
+    x = iter.x;
+    y = iter.y;
+    while (iter.hasNext()) {
+      hit = geom.testPointInRing((x + iter.x) / 2, (y + iter.y) / 2, containerIds, arcs);
+      if (hit != -1) return hit == 1;
+      // segment is on the edge of the container; try the next one
+      x = iter.x;
+      y = iter.y;
+    }
+    return false;
+  }
+
+  // Find groups of polygons or polylines that are made of the same arcs
+  function findDuplicateShapes(lyr, arcs) {
+    var groups = new Map();
+    lyr.shapes.forEach(function(shp, shpId) {
+      if (!shp || shp.length === 0) return;
+      var ids = [];
+      forEachArcId(shp, function(id) {ids.push(absArcId(id));});
+      var p = arcs.getVertex(shp[0][0], 0);
+      addToGroup(groups, ids.sort((a, b) => a - b).join(','), [p.x, p.y], [shpId]);
+    });
+    return getGroupedIssues(groups, 'duplicates', 2);
+  }
+
+  function findDuplicatePoints(lyr) {
+    var records = lyr.data ? lyr.data.getRecords() : [];
+    var groups = new Map();
+    lyr.shapes.forEach(function(shp, shpId) {
+      if (!shp || shp.length > 1 && featureHasKnots(records[shpId])) return;
+      shp.forEach(function(p) {
+        addToGroup(groups, p[0] + ',' + p[1], [p[0], p[1]], [shpId]);
+      });
+    });
+    return getGroupedIssues(groups, 'duplicates', 2);
+  }
+
+  // The points of a curve or path label are its knots; closed curves repeat a knot
+  function featureHasKnots(rec) {
+    return !!rec && (featureIsCurve(rec) || featureIsLabel(rec));
+  }
+
+  function addToGroup(groups, key, point, ids) {
+    var group = groups.get(key);
+    if (!group) {
+      groups.set(key, group = {point: point, ids: new Set(), count: 0});
+    }
+    group.count++;
+    ids.forEach(function(id) {group.ids.add(id);});
+  }
+
+  function getGroupedIssues(groups, type, minCount) {
+    var issues = [];
+    groups.forEach(function(group) {
+      if (minCount && group.count < minCount) return;
+      issues.push({
+        type: type,
+        point: group.point,
+        ids: Array.from(group.ids).sort((a, b) => a - b)
+      });
+    });
+    return issues;
+  }
+
+  function formatIssues(issues, geometryType, label) {
+    var duplicates = geometryType == 'point' ? 'points with identical coordinates' :
+      'identical ' + geometryType + 's';
+    var counts = [
+      formatCount('nulls', '%,d feature%s with no geometry'),
+      formatCount('self-intersections', '%,d self-intersection%s'),
+      formatCount('crossings', '%,d crossing%s between features'),
+      formatCount('winding', '%,d polygon ring%s with incorrect winding order'),
+      formatCount('duplicates', '%,d group%s of ' + duplicates)
+    ].filter(Boolean);
+    // -clean without the rewind option removes these rings
+    var hint = issues.some(o => o.type == 'winding') ?
+      '. Use -clean rewind to fix the winding order' : '';
+    return 'Found ' + counts.join(', ') + label + hint;
+
+    function formatCount(type, fmt) {
+      var n = issues.filter(o => o.type == type).length;
+      return n > 0 ? utils.format(fmt, n, utils.pluralSuffix(n)) : '';
+    }
+  }
+
+  function getIssueLayer(issues, lyr, opts) {
+    var output = {
+      geometry_type: 'point',
+      shapes: issues.map(o => o.point ? [o.point] : null),
+      data: new DataTable(issues.map(o => ({issue: o.type, ids: o.ids.join(',')})))
+    };
+    setOutputLayerName(output, lyr, 'issues', opts);
+    return output;
   }
 
   function getCategoricalClassifier(classValues, nullVal, opts) {
@@ -101899,6 +103289,10 @@ ${css.join('\n')}
   }
 
   function dissolveOneLayer(lyr, dataset, opts) {
+    if (layerIsEmpty(lyr)) {
+      // (e.g. an empty GeoJSON FeatureCollection, which has no data fields)
+      return composeDissolveLayer(lyr, lyr.shapes && [], function() {return 0;}, opts);
+    }
     if (opts.where) {
       return dissolveLayerWithWhereClause(lyr, dataset, opts);
     }
@@ -102035,541 +103429,6 @@ ${css.join('\n')}
     }
     return cmd.dissolve(layers, dataset, opts);
   };
-
-  // Returns a function for filtering multiple source-table records
-  // (used by -join command)
-  function getJoinFilter(data, exp) {
-    var test = getJoinFilterTestFunction(exp, data);
-    var calc = null;
-    if (expressionHasCalcFunction(exp)) {
-      calc = getJoinFilterCalcFunction(exp, data);
-    }
-
-    return function(srcIds, destRec) {
-      var d = calc ? calc(srcIds) : null;
-      var filtered = [],
-          retn, i;
-      for (i=0; i<srcIds.length; i++) {
-        retn = test(srcIds[i], destRec, d);
-        requireBooleanResult(retn, '"where" expression must return true or false');
-        if (retn === true) {
-          filtered.push(srcIds[i]);
-        }
-      }
-      return filtered;
-    };
-  }
-
-  function expressionHasCalcFunction(exp) {
-    return utils.some(['isMax', 'isMin', 'isMode'], function(name) {
-      return exp.indexOf(name) > -1;
-    });
-  }
-
-
-  function getJoinFilterCalcFunction(exp, data) {
-    var values, max, min, context, calc;
-
-    context = {
-      isMax: function(val) {
-        if (val > max) max = val;
-      },
-      isMin: function(val) {
-        if (val < min) min = val;
-      },
-      isMode: function(val) {
-        if (!values) {
-          values = [];
-        }
-        values.push(val);
-      }
-    };
-
-    calc = compileFeatureExpression(exp, {data: data}, null, {context: context, no_return: true});
-
-    function reset() {
-      max = -Infinity;
-      min = Infinity;
-      values = null;
-    }
-
-    return function(ids) {
-      var mode;
-      reset();
-      for (var i=0; i<ids.length; i++) {
-        calc(ids[i]);
-      }
-      mode = values ? getModeData(values) : null;
-      return {
-        max: max,
-        min: min,
-        modes: mode ? mode.modes : null,
-        margin: mode ? mode.margin : null
-      };
-    };
-  }
-
-
-  function getJoinFilterTestFunction(exp, data) {
-    var test, calcRec, destRec;
-    var context = {
-      isMax: function(val) {
-        return val === calcRec.max;
-      },
-      isMin: function(val) {
-        return val === calcRec.min;
-      },
-      isMode: function(val) {
-        return calcRec.modes.indexOf(val) > -1;
-      }
-    };
-    // 'target' property is an accessor function,
-    // so the object it references can be updated.
-    Object.defineProperty(context, 'target', {
-      get: function() {
-        return destRec;
-      },
-      enumerable: true // so it can be mixed-in to the actual expression context
-    });
-
-    test = compileFeatureExpression(exp, {data: data}, null, {context: context});
-
-    // calcR: results from calculation phase, or null
-    return function(srcId, destR, calcR) {
-      calcRec = calcR;
-      destRec = destR;
-      return test(srcId);
-    };
-  }
-
-  var JoinFilter = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    getJoinFilter: getJoinFilter
-  });
-
-  // Join data from @src table to records in @dest table
-  function joinTables(dest, src, join, opts) {
-    return joinTableToLayer({data: dest}, src, join, opts);
-  }
-
-  // Join data from @src table to records in @destLyr layer.
-  // @join function
-  //    Receives index of one record in the dest table
-  //    Returns array of matching records in src table, or null if no matches
-  //
-  function joinTableToLayer(destLyr, src, join, opts) {
-    var dest = destLyr.data;
-
-    if (src == dest) {
-      // self-join... duplicate source records to prevent assignment problems
-      // (in calc= expressions and possibly elsewhere)
-      src = src.clone();
-    }
-
-    var useDuplication = !!opts.duplication,
-        srcRecords = src.getRecords(),
-        destRecords = dest.getRecords(),
-        prefix = opts.prefix || '',
-        unmatchedRecords = [],
-        joinFields = getFieldsToJoin(dest.getFields(), src.getFields(), opts),
-        sumFields = opts.sum_fields || [],
-        calculatedFields = sumFields.concat(opts.interpolate || []),
-        // copy data from fields that are not calculated
-        // (todo: use calc() expressions for interpolation and summing)
-        copyFields = utils.difference(joinFields, calculatedFields),
-        joinCounts = new Uint32Array(srcRecords.length),
-        matchCount = 0,
-        collisionCount = 0,
-        collisionFields = [],
-        skipCount = 0,
-        retn = {},
-        destKey = opts.keys ? opts.keys[0] : null,
-        srcKey = opts.keys ? opts.keys[1] : null,
-        // Key-based joins (opts.keys present) collect the *full* set of
-        // distinct unmatched key values from each side. We sort and sample
-        // from the complete set when formatting the post-join message.
-        unmatchedTargetKeys = new Set(),
-        unusedSourceKeys = new Set(),
-        srcRec, srcId, destRec, joinIds, count, filter, calc, i, j, n, m;
-
-    // support for duplication of destination records for many-to-one joins
-    var duplicateRecords, destShapes;
-    if (useDuplication) {
-      if (opts.calc) stop$1('duplication and calc options cannot be used together');
-      duplicateRecords = dest.clone().getRecords();
-      destShapes = destLyr.shapes || [];
-    }
-
-    if (opts.where) {
-      filter = getJoinFilter(src, opts.where);
-    }
-
-    if (opts.calc) {
-      calc = getJoinCalc(src, opts.calc);
-    }
-
-    if (useDuplication) {
-      noteLayerWillChange(destLyr, {operation: 'join', duplication: true});
-    } else if (opts.calc) {
-      dest.captureTableBefore({operation: 'join', calc: true});
-    } else {
-      dest.captureSchemaBefore({
-        operation: 'join',
-        fields: copyFields.concat(sumFields).map(function(field) {
-          return prefix + field;
-        })
-      });
-    }
-
-    // join source records to target records
-    n = destRecords.length;
-    for (i=0; i<n; i++) {
-      destRec = destRecords[i];
-      joinIds = join(i);
-      if (joinIds && filter) {
-        skipCount += joinIds.length;
-        joinIds = filter(joinIds, destRec);
-        skipCount -= joinIds.length;
-      }
-      for (j=0, count=0, m=joinIds ? joinIds.length : 0; j<m; j++) {
-        srcId = joinIds[j];
-        srcRec = srcRecords[srcId];
-        // duplication mode: many-to-one joins add new features to the target layer.
-        if (count > 0 && useDuplication) {
-          destRec = copyRecord(duplicateRecords[i]);
-          destRecords.push(destRec);
-          destShapes.push(cloneShape(destShapes[i]));
-        }
-        if (count === 0 || useDuplication) {
-          if (copyFields.length > 0) {
-            // only copying the first match
-            joinByCopy(destRec, srcRec, copyFields, prefix);
-          }
-        } else if (count == 1) {
-          if (copyFields.length > 0 && !prefix) {
-            findCollisionFields(destRec, srcRec, copyFields, collisionFields);
-          }
-          collisionCount++; // count target records with multiple joins
-        }
-        if (sumFields.length > 0) {
-          joinBySum(destRec, srcRec, sumFields, prefix);
-        }
-        joinCounts[srcId]++;
-        count++;
-      }
-      if (calc) {
-        calc(joinIds, destRec);
-      }
-      if (count > 0) {
-        matchCount++;
-      } else if (destRec) {
-        if (opts.unmatched) {
-          // Save a copy of unmatched record, before null values from join fields
-          // are added.
-          unmatchedRecords.push(utils.extend({}, destRec));
-        }
-        collectKeySample(unmatchedTargetKeys, destRec, destKey);
-        updateUnmatchedRecord(destRec, copyFields, sumFields, prefix);
-      }
-    }
-
-    if (srcKey) {
-      for (var si = 0; si < srcRecords.length; si++) {
-        if (joinCounts[si] === 0) {
-          collectKeySample(unusedSourceKeys, srcRecords[si], srcKey);
-        }
-      }
-    }
-
-    // Opt-in summary logging. Some commands (e.g. -divide) reuse this join
-    // helper internally and don't want user-facing join diagnostics.
-    if (opts.show_join_message) {
-      printJoinMessage({
-        matches: matchCount,
-        n: n,
-        joins: countJoins(joinCounts),
-        m: srcRecords.length,
-        skipped: skipCount,
-        collisions: collisionCount,
-        collisionFields: collisionFields,
-        destKey: destKey,
-        srcKey: srcKey,
-        unmatchedTargetKeys: takeSampleKeys(unmatchedTargetKeys),
-        unusedSourceKeys: takeSampleKeys(unusedSourceKeys),
-        opts: opts
-      });
-    }
-
-    if (opts.unjoined) {
-      retn.unjoined = {
-        name: 'unjoined',
-        data: new DataTable(srcRecords.filter(function(o, i) {
-          return joinCounts[i] === 0;
-        }))
-      };
-    }
-    if (opts.unmatched) {
-      retn.unmatched = {
-        name: 'unmatched',
-        data: new DataTable(unmatchedRecords)
-      };
-    }
-    if (useDuplication) {
-      markLayerChanged(destLyr, {operation: 'join', duplication: true});
-    } else if (opts.calc) {
-      dest.markChanged({operation: 'join', calc: true});
-    } else {
-      dest.markSchemaChanged({operation: 'join'});
-    }
-    return retn;
-  }
-
-  function validateFieldNames(arr) {
-    arr.forEach(function(name) {
-      if (/:(str|num)/.test(name)) {
-        stop$1("Unsupported use of type hints. Use string-fields= or field-types= options instead");
-      }
-    });
-  }
-
-
-  function countJoins(counts) {
-    var joinCount = 0;
-    for (var i=0, n=counts.length; i<n; i++) {
-      if (counts[i] > 0) {
-        joinCount++;
-      }
-    }
-    return joinCount;
-  }
-
-  // Unset fields of unmatched records get null/empty values
-  function updateUnmatchedRecord(rec, copyFields, sumFields, prefix) {
-    joinByCopy(rec, {}, copyFields, prefix);
-    joinBySum(rec, {}, sumFields, prefix);
-  }
-
-  /*
-  internal.getCountFieldName = function(fields) {
-    var uniq = internal.getUniqFieldNames(fields.concat("joins"));
-    return uniq.pop();
-  };
-  */
-
-  function joinByCopy(dest, src, fields, prefix) {
-    var f, f2;
-    prefix = prefix || '';
-    for (var i=0, n=fields.length; i<n; i++) {
-      // dest[fields[i]] = src[fields[i]];
-      // Use null when the source record is missing an expected value
-      // TODO: think some more about whether this is desirable
-      f = fields[i];
-      f2 = prefix + f;
-      if (Object.prototype.hasOwnProperty.call(src, f)) {
-        dest[f2] = src[f];
-      } else if (!Object.prototype.hasOwnProperty.call(dest, f2)) {
-        dest[f2] = null;
-      }
-    }
-  }
-
-  function joinBySum(dest, src, fields, prefix) {
-    var f, f2;
-    prefix = prefix || '';
-    for (var j=0; j<fields.length; j++) {
-      f = fields[j];
-      f2 = prefix + f;
-      dest[f2] = (dest[f2] || 0) + (src[f] || 0);
-    }
-  }
-
-  function findCollisionFields(dest, src, fields, collisionFields) {
-    var f;
-    for (var i=0, n=fields.length; i<n; i++) {
-      f = fields[i];
-      if (dest[f] !== src[f] && collisionFields.indexOf(f) === -1) {
-        collisionFields.push(f);
-      }
-    }
-  }
-
-  // Cap displayed samples at this many distinct values per side; small enough
-  // to stay scannable, large enough to reveal a pattern.
-  var KEY_SAMPLE_LIMIT = 5;
-
-  // Add a key value (drawn from `rec[key]`) to a Set of distinct orphan keys.
-  // No-op if `key` is falsy or `rec` is missing.
-  function collectKeySample(samples, rec, key) {
-    if (!key || !rec) return;
-    samples.add(rec[key]);
-  }
-
-  // Convert a Set of distinct orphan keys into a sorted, capped array for
-  // display. Sorting *before* capping is what makes the two sides line up:
-  // both lists show the alphabetically-first KEY_SAMPLE_LIMIT keys, so any
-  // shared (modulo whitespace / case / leading zeros) entries land at the
-  // same display index regardless of the order they appeared in the data.
-  function takeSampleKeys(set) {
-    return Array.from(set).sort(compareKeys).slice(0, KEY_SAMPLE_LIMIT);
-  }
-
-  // Build a single, scannable summary of join results and emit it as one log
-  // call. We promote to warn() for cases that usually indicate a problem
-  // (no matches, or many-to-one with conflicting field values), so the GUI
-  // inbox / in-app console highlight them; in the CLI, warn() and message()
-  // render identically.
-  function printJoinMessage(p) {
-    var unmatched = p.n - p.matches;
-    var unused = p.m - p.joins;
-    var lines = [formatJoinHeadline(p.matches, p.n, p.joins, p.m)];
-    var detail = [];
-    if (p.matches > 0 && (unmatched > 0 || unused > 0)) {
-      detail.push(formatGapDetail(unmatched, unused));
-    }
-    if (p.skipped > 0) {
-      detail.push(utils.format("%'d source%s skipped by where=", p.skipped, utils.pluralSuffix(p.skipped)));
-    }
-    if (p.collisions > 0) {
-      var line = utils.format("%'d target%s had multiple source matches", p.collisions, utils.pluralSuffix(p.collisions));
-      if (p.collisionFields.length > 0) {
-        line += utils.format('; conflicting values in [%s] (kept first)', p.collisionFields.join(','));
-      }
-      detail.push(line);
-    }
-    // Only show sample keys when *both* sides have orphans -- a one-sided
-    // gap is the expected shape of a subset/superset join and the samples
-    // would just be noise.
-    if (unmatched > 0 && unused > 0 && p.destKey && p.srcKey) {
-      if (p.unmatchedTargetKeys.length > 0) {
-        detail.push(formatKeySampleLine('unmatched target', p.destKey, p.unmatchedTargetKeys));
-      }
-      if (p.unusedSourceKeys.length > 0) {
-        detail.push(formatKeySampleLine('unused source', p.srcKey, p.unusedSourceKeys));
-      }
-    }
-    var hint = formatFlagHint(unmatched, unused, p.opts);
-    if (hint) detail.push(hint);
-    for (var i = 0; i < detail.length; i++) {
-      lines.push('  ' + detail[i]);
-    }
-    var msg = lines.join('\n');
-    if (p.matches === 0 || p.collisionFields.length > 0) {
-      warn(msg);
-    } else {
-      message(msg);
-    }
-  }
-
-  function formatJoinHeadline(matches, n, joins, m) {
-    if (matches === 0) {
-      return utils.format("Join: 0/%'d targets matched (no records joined)", n);
-    }
-    return utils.format('Join: %s, %s',
-        formatRatio(matches, n, 'target'),
-        formatRatio(joins, m, 'source', 'used'));
-  }
-
-  // e.g. "850/1000 targets matched (85%)" or "1000/1000 targets matched"
-  function formatRatio(num, total, noun, verb) {
-    verb = verb || 'matched';
-    var s = utils.format("%'d/%'d %s%s %s", num, total, noun, utils.pluralSuffix(total), verb);
-    if (num < total) {
-      s += ' (' + Math.round(100 * num / total) + '%)';
-    }
-    return s;
-  }
-
-  function formatGapDetail(unmatched, unused) {
-    var parts = [];
-    if (unmatched > 0) parts.push(utils.format("%'d target%s unmatched", unmatched, utils.pluralSuffix(unmatched)));
-    if (unused > 0) parts.push(utils.format("%'d source%s unused", unused, utils.pluralSuffix(unused)));
-    return parts.join(', ');
-  }
-
-  // e.g. Sample unmatched target keys (NAME): "Bar ", "Baz ", "Foo "
-  // `samples` is already sorted+capped by takeSampleKeys().
-  function formatKeySampleLine(label, fieldName, samples) {
-    return utils.format('Sample %s keys (%s): %s',
-        label, fieldName, samples.map(formatKeyValue).join(', '));
-  }
-
-  // Reproducible cross-environment compare: numeric ordering for numbers,
-  // plain code-point string compare otherwise.
-  function compareKeys(a, b) {
-    if (typeof a === 'number' && typeof b === 'number') return a - b;
-    var sa = String(a), sb = String(b);
-    return sa < sb ? -1 : sa > sb ? 1 : 0;
-  }
-
-  // JSON-quote strings so trailing whitespace, empty strings, etc. are visible.
-  // Other types stringify to their JSON form (numbers, null, booleans).
-  function formatKeyValue(v) {
-    if (v === undefined) return 'undefined';
-    var s = JSON.stringify(v);
-    if (typeof v === 'string' && s.length > 42) {
-      s = s.slice(0, 39) + '..."';
-    }
-    return s;
-  }
-
-  function formatFlagHint(unmatched, unused, opts) {
-    var needUnmatched = unmatched > 0 && !opts.unmatched;
-    var needUnjoined = unused > 0 && !opts.unjoined;
-    if (needUnmatched && needUnjoined) {
-      return 'Add the unmatched and/or unjoined flag to keep these records as separate layers';
-    }
-    if (needUnmatched) {
-      return 'Add the unmatched flag to keep unmatched targets as a separate layer';
-    }
-    if (needUnjoined) {
-      return 'Add the unjoined flag to keep unused sources as a separate layer';
-    }
-    return null;
-  }
-
-  function getFieldsToJoin(destFields, srcFields, opts) {
-    var joinFields;
-    if (opts.fields) {
-      if (opts.fields.indexOf('*') > -1) {
-        joinFields = srcFields;
-      } else {
-        joinFields = opts.fields;
-        validateFieldNames(joinFields);
-      }
-    } else if (opts.calc) {
-      // presence of calc= option suggests a many-to-one or many-to-many join;
-      // it usually doesn't make sense to join all fields by default
-      joinFields = [];
-    } else {
-      // If a list of fields to join is not given, try to join all of the
-      // source fields
-      joinFields = srcFields;
-      // exclude source key field from key-based join (if fields are not given explicitly)
-      if (opts.keys) {
-        joinFields = utils.difference(joinFields, [opts.keys[1]]);
-      }
-    }
-    if (!opts.force && !opts.prefix) {
-      // overwrite existing fields if the "force" option is set.
-      // prefix also overwrites... TODO: consider changing this
-      var duplicateFields = utils.intersection(joinFields, destFields);
-      if (duplicateFields.length > 0) {
-        message('Same-named fields not joined without the "force" flag:', duplicateFields);
-        joinFields = utils.difference(joinFields, duplicateFields);
-      }
-    }
-    return joinFields;
-  }
-
-  var JoinTables = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    findCollisionFields: findCollisionFields,
-    getFieldsToJoin: getFieldsToJoin,
-    joinTableToLayer: joinTableToLayer,
-    joinTables: joinTables,
-    updateUnmatchedRecord: updateUnmatchedRecord,
-    validateFieldNames: validateFieldNames
-  });
 
   cmd.divide = function(targetLayers, targetDataset, source, opts) {
     targetLayers.forEach(requirePolylineLayer);
@@ -110655,6 +111514,7 @@ ${css.join('\n')}
   // };
 
   // Removes points that are far from other points
+  // Features with null geometry are also removed
   cmd.filterPoints = function(lyr, dataset, opts) {
     requireSinglePointLayer(lyr);
     if (opts.group_interval > 0 === false) {
@@ -110663,10 +111523,21 @@ ${css.join('\n')}
 
     // TODO: remove duplication with mapshaper-alpha-shapes.js
     var alphaFilter = getAlphaDistanceFilter(dataset, opts.group_interval);
-    var points = getPointsInLayer(lyr);
+    var points = [];
+    var pointIds = []; // point index of each feature (or -1)
+    var index = {}; // the triangulation uses only one of a group of identical points
+    lyr.shapes.forEach(function(shp) {
+      var p = shp && shp[0];
+      var key = p ? p[0] + ',' + p[1] : '';
+      if (p && key in index === false) {
+        index[key] = points.length;
+        points.push(p);
+      }
+      pointIds.push(p ? index[key] : -1);
+    });
     var del = Delaunator.from(points);
     var triangles = del.triangles;
-    var index = new Uint8Array(points.length);
+    var retained = new Uint8Array(points.length);
     var a, b, c, ai, bi, ci;
     for (var i=0, n=triangles.length; i<n; i+=3) {
       // a, b, c: triangle vertices in CCW order
@@ -110677,13 +111548,13 @@ ${css.join('\n')}
       b = points[bi];
       c = points[ci];
       if (alphaFilter(a, b) && alphaFilter(b, c) && alphaFilter(a, c)) {
-        index[ai] = 1;
-        index[bi] = 1;
-        index[ci] = 1;
+        retained[ai] = 1;
+        retained[bi] = 1;
+        retained[ci] = 1;
       }
     }
     filterLayerInPlace(lyr, function(shpId) {
-      return index[shpId] == 1;
+      return pointIds[shpId] > -1 && retained[pointIds[shpId]] == 1;
     });
   };
 
@@ -110708,6 +111579,19 @@ ${css.join('\n')}
     if (!srcLyr.data) {
       stop$1("Can't join a layer that is missing attribute data");
     }
+  }
+
+  // Transfer the result of a join from a temporary point layer to the path layer
+  // that the points were derived from.
+  // joined: return value of the join function
+  function applyPointLayerJoin(targetLyr, pointLyr, joined) {
+    noteLayerWillChange(targetLyr, {operation: 'join'});
+    targetLyr.data = pointLyr.data;
+    // features that the duplication option added to the point layer
+    (joined.duplicated_ids || []).forEach(function(i) {
+      targetLyr.shapes.push(cloneShape(targetLyr.shapes[i]));
+    });
+    markLayerChanged(targetLyr, {operation: 'join'});
   }
 
   function getPolygonToPointsFunction(polygonLyr, arcs, pointLyr, opts) {
@@ -110751,6 +111635,7 @@ ${css.join('\n')}
 
   var PointPolygonJoin = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    applyPointLayerJoin: applyPointLayerJoin,
     getPolygonToPointsFunction: getPolygonToPointsFunction,
     joinPointsToPolygons: joinPointsToPolygons,
     joinPolygonsToPoints: joinPolygonsToPoints,
@@ -118640,6 +119525,7 @@ ${css.join('\n')}
       if (opts.duplication) stop$1('duplication and interpolate options cannot be used together');
       interpolateFieldsByArea(targetLyr, sourceLyr, mosaicIndex, opts);
     }
+    retn.merged_source = sourceLyr; // shares arcs with the target dataset
     return retn;
   }
 
@@ -119313,7 +120199,7 @@ ${css.join('\n')}
       // convert target polygons to points, then join source data to points
       pointLyr = pointsFromPolygonsForJoin(targetLyr, targetDataset);
       retn = joinPolygonsToPoints(pointLyr, sourceLyr, sourceDataset.arcs, opts);
-      targetLyr.data = pointLyr.data;
+      applyPointLayerJoin(targetLyr, pointLyr, retn);
     } else {
       // convert source polygons to points, then join points to target polygons
       pointLyr = pointsFromPolygonsForJoin(sourceLyr, sourceDataset);
@@ -119371,7 +120257,7 @@ ${css.join('\n')}
     validateOpts(opts);
     var pointLyr = pointsFromPolylinesForJoin(targetLyr, targetDataset);
     var retn = joinPolygonsToPoints(pointLyr, source.layer, source.dataset.arcs, opts);
-    targetLyr.data = pointLyr.data;
+    applyPointLayerJoin(targetLyr, pointLyr, retn);
     return retn;
   }
 
@@ -119561,25 +120447,35 @@ ${css.join('\n')}
 
   function PointIndex(srcLyr, crs, opts) {
     requireSinglePointLayer(srcLyr);
-    var points = getPointsInLayer(srcLyr);
+    var points = [];
+    var featureIds = []; // point ids differ from feature ids if there are null shapes
+    forEachPoint(srcLyr.shapes, function(p, shpId) {
+      points.push(p);
+      featureIds.push(shpId);
+    });
     var maxDist = opts.max_distance ? convertDistanceParam(opts.max_distance, crs) : 1e-3;
     var kdbush = require$1('kdbush');
     var index = new kdbush(points);
     var lookup = getLookupFunction(index, crs, maxDist);
-    var uniqIndex = new IdTestIndex(points.length);
+    var getDistance = crs && isLatLngCRS(crs) ? geom.greatCircleDistance : geom.distance2D;
 
+    // Returns ids of matching source features, sorted from nearest to farthest
+    // (distance is measured from the closest point of a multipoint shape)
     this.lookupByMultiPoint = function(shape) {
-      var hits = [], p, i, j, n;
-      for (i=0, n=shape ? shape.length : 0; i<n; i++) {
-        p = shape[i];
-        hits = lookup(p);
-        for (j=0; j<hits.length; j++) {
-          uniqIndex.setId(hits[j]);
-        }
-      }
-      hits = uniqIndex.getIds();
-      uniqIndex.clear();
-      return hits;
+      var distances = new Map();
+      (shape || []).forEach(function(p) {
+        lookup(p).forEach(function(pointId) {
+          var p2 = points[pointId];
+          var id = featureIds[pointId];
+          var dist = getDistance(p[0], p[1], p2[0], p2[1]);
+          if (!distances.has(id) || dist < distances.get(id)) {
+            distances.set(id, dist);
+          }
+        });
+      });
+      return Array.from(distances.keys()).sort(function(a, b) {
+        return distances.get(a) - distances.get(b) || a - b;
+      });
     };
   }
 
@@ -119612,6 +120508,8 @@ ${css.join('\n')}
     };
   }
 
+  // Returns an array of the layers created by the output= option, as
+  // [{layer, dataset}] (see applyJoinOutput())
   cmd.join = async function(targetLyr, targetDataset, src, opts) {
     // Opt in to the post-join summary emitted by joinTableToLayer().
     // Other commands can reuse the helper without showing this message.
@@ -119620,6 +120518,7 @@ ${css.join('\n')}
     if (!src || !src.dataset) {
       stop$1("Missing a joinable data source");
     }
+    validateJoinOutput(src, opts);
     if (layerHasRaster(src.layer)) {
       requireOverlaySourceCRS(targetDataset, src.dataset);
       retn = await joinRasterToPolygons(targetLyr, targetDataset, src, opts);
@@ -119661,12 +120560,13 @@ ${css.join('\n')}
       }
     }
 
-    if (retn.unmatched) {
-      targetDataset.layers.push(retn.unmatched);
+    if (retn.unmatched || retn.unjoined) {
+      noteDatasetWillChange(targetDataset, {operation: 'join', unit: 'layers'});
+      if (retn.unmatched) targetDataset.layers.push(retn.unmatched);
+      if (retn.unjoined) targetDataset.layers.push(retn.unjoined);
+      markDatasetChanged(targetDataset, {operation: 'join', unit: 'layers'});
     }
-    if (retn.unjoined) {
-      targetDataset.layers.push(retn.unjoined);
-    }
+    return opts.output ? applyJoinOutput(targetLyr, targetDataset, src, retn, opts) : [];
   };
 
   function joinAttributesToFeatures(destLyr, srcTable, opts) {
@@ -124430,7 +125330,7 @@ ${css.join('\n')}
     arcs.flatten(); // bake in any simplification
     deleteUnusedArcs(dataset); // unused arcs would pull in the vertices near them
     if (opts.fix_geometry) {
-      repairArcs = arcs && getRepairFunction(arcs);
+      repairArcs = arcs && getRepairFunction(arcs, null, dataset.layers);
     }
     if (opts.precision) {
       setCoordinatePrecision(dataset, opts.precision);
@@ -125723,7 +126623,7 @@ ${css.join('\n')}
         if (opts.to_layer) opts = Object.assign({}, opts, {no_replace: true});
 
       } else if (name == 'check-geometry') {
-        applyCommandToEachLayer(cmd.checkGeometry, targetLayers, targetDataset, opts);
+        outputLayers = applyCommandToEachLayer(cmd.checkGeometry, targetLayers, targetDataset, opts);
 
       } else if (name == 'classify') {
         applyCommandToEachLayer(cmd.classify, targetLayers, targetDataset, opts);
@@ -125938,8 +126838,15 @@ ${css.join('\n')}
         outputLayers = applyCommandToEachLayer(cmd.innerlines, targetLayers, arcs, opts);
 
       } else if (name == 'join') {
+        let joinOutput = [];
         for (let lyr of targetLayers) {
-          await cmd.join(lyr, targetDataset, source, opts);
+          // the last target can use a file source directly; see getSourceForTarget()
+          let isLast = lyr == targetLayers[targetLayers.length - 1];
+          let joinSource = getSourceForTarget(source, {layers: [lyr]}, name, isLast, opts);
+          joinOutput = joinOutput.concat(await cmd.join(lyr, targetDataset, joinSource, opts));
+        }
+        if (opts.output) {
+          integrateJoinOutput(job.catalog, targetLayers, targetDataset, joinOutput, opts);
         }
 
       } else if (name == 'lines') {
@@ -126420,7 +127327,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.27";
+  var version = "0.8.28";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
@@ -128909,6 +129816,7 @@ ${css.join('\n')}
     {getSequentialBreaks, getInterpolatedValueGetter, resolvePercentBreaks},
     DatasetUtils,
     DataUtils,
+    DateFormat,
     DbfImport,
     DelimExport,
     DelimImport,

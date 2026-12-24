@@ -131,7 +131,7 @@ The hillshade's tones run from a **Shadow** color through a **Base** color, whic
 
 #### Fetch imagery
 
-With the map frame in place (see [put elevation data into a map frame](#step-one-put-elevation-data-into-a-map-frame)), run `-fetch` with the name of an imagery source, or import your own imagery.
+With the map frame in place (see [put elevation data into a map frame](#first-step-put-elevation-data-into-a-map-frame)), run `-fetch` with the name of an imagery source, or import your own imagery.
 
 ```bash
 -fetch naip
@@ -182,7 +182,7 @@ A **hypsometric tint** uses a color ramp to vary color by elevation. The example
 
 ![A map of northern Scotland, with hypsometric tints blended with a hillshade](/docs/images/shaded-relief-tint-scotland.jpg)
 
-First, make a hillshade (see [create a hillshade from the elevation layer](#step-two-create-a-hillshade-from-the-elevation-layer)), then choose **color palette** from the DEM's options menu and pick a hypsometric color ramp from the **Elevation** tab. To fit the colors to the terrain of your map, click **Customize** to open the **Elevations and colors** dialog, where you can move, add, remove and recolor the color stops.
+First, make a hillshade (see [create a hillshade from the elevation layer](#next-use-the-hillshade-panel-to-create-a-hillshade)), then choose **color palette** from the DEM's options menu and pick a hypsometric color ramp from the **Elevation** tab. To fit the colors to the terrain of your map, click **Customize** to open the **Elevations and colors** dialog, where you can move, add, remove and recolor the color stops.
 
 ![The Elevations and colors dialog, with a histogram of elevations, a column of color stops with editable break values and the share of land pixels in each band, beside a mountain range tinted from tan valleys to white peaks](/docs/images/shaded-relief-elevation-breaks.jpg)
 
@@ -194,7 +194,7 @@ A hillshade can also be blended with a layer of colored polygons.
 
 ![A geologic map of the Olympic Peninsula, Washington, with colored map units blended with a hillshade](/docs/images/shaded-relief-polygons.jpg)
 
-Start with a hillshade and a polygon layer in the same map frame (see [create a hillshade from the elevation layer](#step-two-create-a-hillshade-from-the-elevation-layer)). The polygons need colors of their own, which you can give them with the **style/edit polygons** panel. Select the hillshade layer, choose **blend** from its options menu, choose the polygon layer under **Blend with**, and adjust the settings as in [blend the hillshade with the image](#step-two-blend-the-hillshade-with-the-image). For polygon layers the panel has two more settings:
+Start with a hillshade and a polygon layer in the same map frame (see [create a hillshade from the elevation layer](#next-use-the-hillshade-panel-to-create-a-hillshade)). The polygons need colors of their own, which you can give them with the **style/edit polygons** panel. Select the hillshade layer, choose **blend** from its options menu, choose the polygon layer under **Blend with**, and adjust the settings as in [blend the hillshade with the image](#step-two-blend-the-hillshade-with-the-image). For polygon layers the panel has two more settings:
 
 - **Output** sets what the blend makes. **Image** (the default) replaces the polygons with a blended image. **Overlay** keeps the polygons as vector shapes and replaces the hillshade with a transparent layer that gives the blended appearance when it is overlaid on the polygons.
 - **Clip to polygons** removes the portion of the hillshade outside the polygons.

@@ -70,6 +70,7 @@ mapshaper states.geojson \
 [-clip](#-clip)
 [-colorizer](#-colorizer)
 [-dashlines](#-dashlines)
+[-define](#-define)
 [-densify](#-densify)
 [-dissolve](#-dissolve)
 [-divide](#-divide)
@@ -124,6 +125,8 @@ mapshaper states.geojson \
 
 **Experimental**
 
+[-alpha-shapes](#-alpha-shapes)
+[-check-geometry](#-check-geometry)
 [-cluster](#-cluster)
 [-data-fill](#-data-fill)
 [-fuzzy-join](#-fuzzy-join)
@@ -285,7 +288,7 @@ The `html` format writes a map as an HTML fragment and an image, in the manner o
 
 `precision=`  Round all coordinates to a specified precision, e.g. `precision=0.001`. Useful for reducing the size of GeoJSON files. In quantized TopoJSON output, `precision=` sets the size of the quantization grid, which is anchored at the origin (0, 0). Files exported with the same precision share a grid, so the same point gets the same coordinates in each file &mdash; useful for map tiles. This option is ignored if `quantization=` or `topojson-precision=` is also given.
 
-`fix-geometry` Remove segment intersections caused by rounding (via the `precision=` option) or TopoJSON quantization, by reverting intersecting areas to the original coordinates. In the case of quantized TopoJSON output, this option produces delta-encoded arcs that contain some decimal numbers. Be sure to test your software for compatibility. Note that this option is only applied if the original paths are free of intersections. Also, some kinds of invalid geometry, like spikes, do not get fixed.
+`fix-geometry` Remove segment intersections caused by rounding (via the `precision=` option) or TopoJSON quantization, by reverting intersecting areas to the original coordinates. In the case of quantized TopoJSON output, this option produces delta-encoded arcs that contain some decimal numbers. Be sure to test your software for compatibility. Note that this option is only applied if the original paths are free of intersections. Tiny polygon rings that would be reversed by rounding are also reverted to the original coordinates. Some kinds of invalid geometry, like spikes, do not get fixed.
 
 `bbox-index`  Export a JSON file containing bounding boxes of each output layer.
 
@@ -835,7 +838,7 @@ Point features are cleaned by removing duplicate coordinates within the same fea
 
 `snap-interval=` Snap vertices within a given threshold before performing other kinds of geometry repair. Defaults to a very small threshold. Uses source units.
 
-`rewind` Fix errors in the winding order of polygon rings.
+`rewind` Fix errors in the winding order of polygon rings. Without this option, rings with incorrect winding order are removed, and a warning is shown if a polygon loses all of its geometry.
 
 `allow-empty`  Allow null geometries, which are removed by default.
 
@@ -912,6 +915,22 @@ Split lines into sections, with or without a gap.
 `scaled`        Scale dashes and gaps to prevent partial dashes
 `planar`        Use planar geometry
 `where=`        Use a JS expression to select a subset of features.
+
+### -define
+
+Create variables and functions that can be used in the JavaScript expressions of later commands. Unlike most commands, `-define` can be used before any data is imported.
+
+`<expression>` or `expression=`  One or more assignments, separated by commas.
+
+Variables can also be used in [`{{VAR}}` interpolation](/docs/essentials/command-line.html.md#variable-interpolation). To load longer functions from a file, use [`-include`](#-include) or [`-require`](#-require). See [JavaScript expressions](/docs/guides/expressions.html.md#loading-helpers) for more information.
+
+```bash
+# Example: define a constant and a function
+mapshaper routes.geojson \
+  -define 'KM_PER_MILE = 1.609344, toKm = function(mi) {return mi * KM_PER_MILE}' \
+  -each 'KM = toKm(MILES)' \
+  -o out.geojson
+```
 
 ### -densify
 
@@ -1281,7 +1300,7 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `min-overlap-area=` (polygon-to-polygon joins only) Only source features with at least this much areal overlap of the target feature get joined.
 
-`max-distance=` (point-to-point joins only) Join source layer points within this distance of a target layer point.
+`max-distance=` (point-to-point joins only) Join source layer points within this distance of a target layer point. If several source points are within range, the closest one is used, unless you use `calc=` to combine data from all of them.
 
 `duplication`  Create duplicate features in the target layer on many-to-one joins.
 
@@ -1293,9 +1312,18 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `force`  Allow values in the target data table to be overwritten by values in the source table when both tables contain identically named fields.
 
-`unjoined`  Copy unjoined records from the source table to a layer named "unjoined".
+`output=`  A comma-separated list of the layers to output. By default, the target layer is output with all of its features. Only the listed layers are output, so the target layer is removed if the list doesn't include `all` or `matched`. Layers in the output include geometry, if the original layers have geometry.
 
-`unmatched`  Copy unmatched records from the destination table to a layer named "unmatched".
+- `all` The target layer, including features that did not receive any data (default).
+- `matched` The target layer, with only the features that received data from the source. This is similar to an inner join in SQL, except that a target feature is not repeated if it matches several source records, unless the `duplication` option is used.
+- `unmatched` A layer named "unmatched", containing the target features that did not receive data.
+- `unjoined` A layer named "unjoined", containing the source features or records that were not joined to any target feature.
+
+The next command is applied to the target layer if it is included in the output (`all` or `matched`), or to the other listed layers if not. Use `-o target=*` to export all the layers.
+
+`unjoined`  Copy unjoined records from the source table to a layer named "unjoined". This layer contains attribute data only. Use `output=` to include geometry.
+
+`unmatched`  Copy unmatched records from the destination table to a layer named "unmatched". This layer contains attribute data only. Use `output=` to include geometry.
 
 Other options: `encoding=` `target=`
 
@@ -1305,7 +1333,7 @@ When the source is a raster layer or file (such as a GeoTIFF) and the target is 
 
 By default, each pixel is treated as a rectangle and weighted by the fraction of its area inside the polygon. Aggregate functions use the weights: `sum()` is the weighted sum, which apportions count data like population between polygons; `mean()` is the weighted mean, suitable for measurements like elevation; `count()` is the total weight (the number of pixels covered, which can be fractional); `median()` and `quantile()` are weighted quantiles; and `mode()` returns the value covering the largest area. `min()`, `max()` and `collect()` ignore the weights. The weight is also available as `coverage`, e.g. `where='coverage > 0.5'`. With `point-method`, pixels are joined to the polygons that contain their centers, and every weight is 1.
 
-`where=` filters pixels, and can refer to the target record as `target`. Only the `calc=`, `where=`, `point-method`, `unmatched` and `target=` options apply. The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.
+`where=` filters pixels, and can refer to the target record as `target`. Only the `calc=`, `where=`, `point-method`, `output=`, `unmatched` and `target=` options apply (except for `output=unjoined`). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.
 
 **Examples**
 
@@ -1333,6 +1361,22 @@ Copy data from a csv file to the attribute table of a Shapefile by matching valu
 mapshaper states.shp \
   -join demographics.txt keys=STATE_FIPS,FIPS string-fields=FIPS \
   -o out.shp
+```
+
+Keep only the polygons that have a matching record in a csv file.
+
+```bash
+mapshaper areas.geojson \
+  -join codes.csv keys=ID,ID output=matched \
+  -o out.geojson
+```
+
+Split a layer into matched and unmatched features. This creates two files: areas.json and unmatched.json.
+
+```bash
+mapshaper areas.geojson \
+  -join codes.csv keys=ID,ID output=matched,unmatched \
+  -o output/ target=* format=geojson
 ```
 
 ### -labels
@@ -1876,7 +1920,7 @@ Snap together nearby vertices
 
 `precision=`  Round all coordinates to a given decimal precision (e.g. 0.000001).
 
-`fix-geometry` Remove segment intersections caused by rounding or snapping by reverting intersecting areas to original coordinates. This option is only applied if the original paths are free of intersections.
+`fix-geometry` Remove segment intersections caused by rounding or snapping by reverting intersecting areas to original coordinates. Tiny polygon rings that would be reversed are also reverted. This option is only applied if the original paths are free of intersections.
 
 [`target=`](#common-options)
 
@@ -2362,6 +2406,77 @@ Common options: `name=` `target=` `+`
 
 These commands may give unexpected results.
 
+### -alpha-shapes
+
+Convert a point layer to polygons that follow the outline of the points (also known as a concave hull). Useful for finding the area covered by dense groups of points, such as address points or GPS locations.
+
+The points are connected to form triangles, and triangles with a side longer than `interval=` are removed. The remaining triangles are merged into a single multipart feature. Smaller intervals give more detailed outlines, with more holes and separate parts. Points that are not part of a triangle are left out.
+
+`interval=`  (required) Maximum distance between connected points, e.g. `interval=2km`. If the distance unit is omitted, meters are used. For projected layers with an unknown projection, distances are in the units of the coordinates and cannot have a unit.
+
+Common options: `name=` `+` `target=`
+
+Attribute data is not retained. To make a separate shape for each group of points, first divide the layer using `-split`.
+
+Points on opposite sides of the antimeridian are not connected.
+
+**Example**
+```bash
+# Outline groups of points that are within 500 meters of each other
+mapshaper points.geojson -alpha-shapes interval=500m -o outline.geojson
+
+# Make one feature for each value of the "region" field
+mapshaper points.geojson \
+  -split region \
+  -alpha-shapes target='*' interval=2km \
+  -each target='*' 'region = this.layer_name' \
+  -merge-layers target='*' \
+  -o outlines.geojson
+```
+
+### -check-geometry
+
+Check a layer for geometry issues and report how many are found. The layer is not modified.
+
+`detect=`  Comma-separated list of issues to look for. The default is to look for all of the issues that apply to the layer's geometry type.
+
+- `nulls`  Features with no geometry. If `nulls` is included in the `detect=` list, all the records of a layer with no geometry (such as a CSV table) are reported.
+- `self-intersections`  [polygons, polylines] Places where a feature crosses itself, or touches itself at a location that is not a vertex of both paths.
+- `crossings`  [polygons, polylines] Places where the paths of different features cross, or touch at a location that is not a vertex of both paths. Crossings are normal in some layers (e.g. roads), but often indicate an error in a layer of adjacent polygons.
+- `winding`  [polygons] Outer rings and holes that have the wrong direction, including holes that are outside their polygon and polygons that are nested inside another part of the same feature.
+- `duplicates`  Groups of polygons or polylines that have the same geometry, or groups of points with identical coordinates.
+
+`strict`  Stop with an error if any of the issues in the `detect=` list are found. This option requires `detect=`, because the kinds of geometry that should be treated as errors depend on how the data will be used.
+
+`+`  Create a point layer containing the location of each issue. The layer has two data fields: `issue` (a name from the list above) and `ids`, a comma-separated list of the ids of the affected features. Ids start at 0, like `this.id` in [JavaScript expressions](/docs/guides/expressions.html.md). `nulls` issues have null geometry.
+
+`name=`  Name of the layer created by the `+` option (default is "issues").
+
+Common options: `target=`
+
+Use [`-clean`](#-clean) to repair polygons with intersections, and `-clean rewind` to fix polygons with incorrect winding order. (Without the `rewind` option, `-clean` removes rings that have the wrong direction.)
+
+GeoJSON and TopoJSON polygon rings are given a consistent direction when they are imported, so a ring that only has the wrong direction in the original file is not reported.
+
+Several layers can be checked with one command, e.g. `target='*'`. Each layer is checked separately, so crossings between different layers are not reported.
+
+**Example**
+```bash
+# Look for all kinds of issue
+mapshaper counties.shp -check-geometry
+
+# Save the locations of intersections
+mapshaper counties.shp \
+  -check-geometry + detect=self-intersections,crossings \
+  -o issues.geojson
+
+# Report duplicates, but only stop if there are self-intersections or null geometry
+mapshaper counties.shp -simplify 10% \
+  -check-geometry detect=duplicates \
+  -check-geometry detect=nulls,self-intersections strict \
+  -o simplified.shp
+```
+
 ### -cluster
 
 Assign a cluster id to each polygon, grouping nearby polygons into compact clusters that can be merged with `-dissolve`. Results are approximate, e.g. for creating levels of detail on interactive maps.
@@ -2722,7 +2837,7 @@ Inhibit console messages.
 
 ### -vars
 
-Define variables for [`{{VAR}}` interpolation](#variables). Each argument is either an inline assignment (`KEY=value`) or a path to a JSON file containing a flat object whose keys are variable names and whose values are strings, numbers or booleans.
+Define variables for [`{{VAR}}` interpolation](/docs/essentials/command-line.html.md#variable-interpolation). Each argument is either an inline assignment (`KEY=value`) or a path to a JSON file containing a flat object whose keys are variable names and whose values are strings, numbers or booleans.
 
 `-vars` can be used on the command line, inside a command file, or anywhere else a command is accepted. Each invocation writes to the templating-scope variable store, overwriting any previously defined value. Use [`-defaults`](#-defaults) instead if you want set-if-unset behavior.
 

@@ -11,13 +11,13 @@ This is a curated list of recently added features. For the full list of changes,
 
 <div class="whats-new-entry">
 
-**Fetch imagery and DEMs.** Download elevation data or imagery for the area of a map frame from sources such as Mapterhorn, Copernicus, USGS 3DEP, NAIP, Sentinel-2, Landsat and Blue Marble. → See [`-fetch`](/docs/reference.html.md#-fetch), and the sections of the Shaded relief guide on [elevation data](/docs/guides/shaded-relief.html.md#step-one-put-elevation-data-into-a-map-frame) and [imagery](/docs/guides/shaded-relief.html.md#fetch-imagery).
+**Fetch imagery and DEMs.** Download elevation data or imagery for the area of a map frame from sources such as Mapterhorn, Copernicus, USGS 3DEP, NAIP, Sentinel-2, Landsat and Blue Marble. → See [`-fetch`](/docs/reference.html.md#-fetch), and the sections of the Shaded relief guide on [elevation data](/docs/guides/shaded-relief.html.md#first-step-put-elevation-data-into-a-map-frame) and [imagery](/docs/guides/shaded-relief.html.md#fetch-imagery).
 
 </div>
 
 <div class="whats-new-entry">
 
-**Hillshades.** Convert an elevation raster to shaded relief, with control over light direction and other settings. → See [`-hillshade`](/docs/reference.html.md#-hillshade) and [Create a hillshade from the elevation layer](/docs/guides/shaded-relief.html.md#step-two-create-a-hillshade-from-the-elevation-layer) in the Shaded relief guide.
+**Hillshades.** Convert an elevation raster to shaded relief, with control over light direction and other settings. → See [`-hillshade`](/docs/reference.html.md#-hillshade) and [Create a hillshade from the elevation layer](/docs/guides/shaded-relief.html.md#next-use-the-hillshade-panel-to-create-a-hillshade) in the Shaded relief guide.
 
 - `smoothing=` (0-4) removes minor terrain detail while keeping larger landforms distinct.
 - `ambient=` darkens terrain with a partially occluded view of the sky, such as valleys and canyons, for a more three-dimensional look.
@@ -106,7 +106,7 @@ Exporting several map frames of different widths creates a single HTML file that
 
 Maps can also be exported as PNG or JPEG images, labels included.
 
-→ See [`-o`](/docs/reference.html.md#-o) for the `format=html`, `format=png` and `format=jpg` output options.
+→ See [`-o`](/docs/reference.html.md#-o-output) for the `format=html`, `format=png` and `format=jpg` output options.
 </div>
 
 ## September 2026
@@ -178,7 +178,7 @@ Maps can also be exported as PNG or JPEG images, labels included.
 
 **Saving rasters as GeoTIFF files.** Raster layers can now be exported to a `.tif` GeoTIFF file. Files are compressed by default.
 
-→ See [File formats](/docs/formats/overview.html.md) and [`-o`](/docs/reference.html.md#-o).
+→ See [File formats](/docs/formats/overview.html.md) and [`-o`](/docs/reference.html.md#-o-output).
 </div>
 
 <div class="whats-new-entry">

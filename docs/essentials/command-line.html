@@ -124,7 +124,7 @@ mapshaper provinces.shp \
 <li>Hash-delimited (<code>#</code>) comments, both on their own line and at the end of a line.</li>
 <li>No need to escape <code>*</code> or other shell metacharacters; commands aren&#39;t passed through the shell.</li>
 <li>Trailing-backslash line continuations are accepted but not required &mdash; lines that don&#39;t begin with <code>-</code> are joined onto the previous command.</li>
-<li>Variable interpolation using <code>{{VAR}}</code> placeholders. See <a href="#variables">variables</a> below.</li>
+<li>Variable interpolation using <code>{{VAR}}</code> placeholders. See <a href="#variable-interpolation">variables</a> below.</li>
 </ul>
 <p>(Support for running command files in the mapshaper web UI was added in v0.7.46.)</p>
 <h3 id="file-format">File format</h3>
@@ -142,7 +142,7 @@ mapshaper provinces.shp \
 -o precision=0.00001 output.geojson
 </code></pre>
 <h3 id="running-a-command-file">Running a command file</h3>
-<p>The command for running a command file is <a href="#-run"><code>-run</code></a>:</p>
+<p>The command for running a command file is <a href="/docs/reference.html#-run"><code>-run</code></a>:</p>
 <pre><code class="hljs language-bash">mapshaper -run build.txt
 </code></pre>
 <p><code>mapshaper commands.txt</code> is a shortcut for <code>mapshaper -run commands.txt</code>.</p>
@@ -155,8 +155,8 @@ mapshaper provinces.shp \
 <p>This syntax allows you to interpolate all or part of a command option. For example, <code class="is-wrappable">-simplify {{SIMPLIFY_METHOD}} resolution={{SIMPLIFY_RESOLUTION}}</code>.</p>
 <p>Variables can be set in several ways:</p>
 <ul>
-<li>The <a href="#-vars"><code>-vars</code></a> command sets one or more variables, always overwriting any previous value.</li>
-<li>The <a href="#-defaults"><code>-defaults</code></a> command set only those values that do not already exist.</li>
+<li>The <a href="/docs/reference.html#-vars"><code>-vars</code></a> command sets one or more variables, always overwriting any previous value.</li>
+<li>The <a href="/docs/reference.html#-defaults"><code>-defaults</code></a> command set only those values that do not already exist.</li>
 <li>Assignments in <code>-calc</code> and <code>-define</code> expressions create new variables.</li>
 <li>Assigning a property to the <code>global</code> object in an <code>-each</code> expression creates a new variable.</li>
 </ul>

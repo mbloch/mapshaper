@@ -11406,6 +11406,15 @@
     return "'" + String(str).replace(/'/g, "\\'") + "'";
   }
 
+  // Get a command for setting the value of a data field in one or more features
+  function getDataEditCommand(ids, field, value) {
+    var valueStr = JSON.stringify(value);
+    if (value instanceof Date) {
+      valueStr = 'new Date(' + valueStr + ')';
+    }
+    return `-each 'd[${JSON.stringify(field)}] = ${valueStr}' ids=${ids.join(',')}`;
+  }
+
   // Turns the layer panel's "Draw" links into the commands they run, as pure
   // functions so that they can be tested without a DOM. Layer creation goes
   // through -add-layer for the same reason every label edit goes through a
@@ -12193,8 +12202,7 @@
     };
 
     this.dataValueUpdated = function(ids, field, value) {
-      var cmd = `-each 'd[${JSON.stringify(field)}] = ${JSON.stringify(value)}' ids=${ids.join(",")}`;
-      addCommand(cmd);
+      addCommand(getDataEditCommand(ids, field, value));
     };
 
     this.layersExported = function(ids, optStr) {
@@ -38576,7 +38584,7 @@
   function formatInspectorValue(val, type) {
     var str;
     if (type == 'date') {
-      str = utils.formatDateISO(val);
+      str = internal.formatDateForDisplay(val);
     } else if (type == 'object') {
       str = val ? JSON.stringify(val) : "";
     } else {

@@ -51,8 +51,8 @@
       <h1 id="whats-new">What&#39;s new</h1>
 <p>This is a curated list of recently added features. For the full list of changes, including bug fixes and internal work, see the <a href="https://github.com/mbloch/mapshaper/blob/master/CHANGELOG.md">changelog</a> on GitHub.</p>
 <h2 id="november-2026">November 2026</h2>
-<div class="whats-new-entry"><p><strong>Fetch imagery and DEMs.</strong> Download elevation data or imagery for the area of a map frame from sources such as Mapterhorn, Copernicus, USGS 3DEP, NAIP, Sentinel-2, Landsat and Blue Marble. → See <a href="/docs/reference.html#-fetch"><code>-fetch</code></a>, and the sections of the Shaded relief guide on <a href="/docs/guides/shaded-relief.html#step-one-put-elevation-data-into-a-map-frame">elevation data</a> and <a href="/docs/guides/shaded-relief.html#fetch-imagery">imagery</a>.</p>
-</div><div class="whats-new-entry"><p><strong>Hillshades.</strong> Convert an elevation raster to shaded relief, with control over light direction and other settings. → See <a href="/docs/reference.html#-hillshade"><code>-hillshade</code></a> and <a href="/docs/guides/shaded-relief.html#step-two-create-a-hillshade-from-the-elevation-layer">Create a hillshade from the elevation layer</a> in the Shaded relief guide.</p>
+<div class="whats-new-entry"><p><strong>Fetch imagery and DEMs.</strong> Download elevation data or imagery for the area of a map frame from sources such as Mapterhorn, Copernicus, USGS 3DEP, NAIP, Sentinel-2, Landsat and Blue Marble. → See <a href="/docs/reference.html#-fetch"><code>-fetch</code></a>, and the sections of the Shaded relief guide on <a href="/docs/guides/shaded-relief.html#first-step-put-elevation-data-into-a-map-frame">elevation data</a> and <a href="/docs/guides/shaded-relief.html#fetch-imagery">imagery</a>.</p>
+</div><div class="whats-new-entry"><p><strong>Hillshades.</strong> Convert an elevation raster to shaded relief, with control over light direction and other settings. → See <a href="/docs/reference.html#-hillshade"><code>-hillshade</code></a> and <a href="/docs/guides/shaded-relief.html#next-use-the-hillshade-panel-to-create-a-hillshade">Create a hillshade from the elevation layer</a> in the Shaded relief guide.</p>
 <ul>
 <li><code>smoothing=</code> (0-4) removes minor terrain detail while keeping larger landforms distinct.</li>
 <li><code>ambient=</code> darkens terrain with a partially occluded view of the sky, such as valleys and canyons, for a more three-dimensional look.</li>
@@ -95,7 +95,7 @@
 <p>Maps can now be exported as an HTML fragment plus an image, in the manner of the <a href="https://github.com/newsdev/ai2html">ai2html</a> script for Adobe Illustrator. Options control the image format and resolution, whether the map has a fixed size or fills the width of its container, and whether labels are rendered in SVG or HTML.</p>
 <p>Exporting several map frames of different widths creates a single HTML file that displays whichever frame best fits the width of its container, like ai2html&#39;s artboards.</p>
 <p>Maps can also be exported as PNG or JPEG images, labels included.</p>
-<p>→ See <a href="/docs/reference.html#-o"><code>-o</code></a> for the <code>format=html</code>, <code>format=png</code> and <code>format=jpg</code> output options.</p>
+<p>→ See <a href="/docs/reference.html#-o-output"><code>-o</code></a> for the <code>format=html</code>, <code>format=png</code> and <code>format=jpg</code> output options.</p>
 </div><h2 id="september-2026">September 2026</h2>
 <!-- <div class="whats-new-entry">
 
@@ -124,7 +124,7 @@
 </div><div class="whats-new-entry"><p><strong>Snip tool.</strong> The web UI has a snip mode for cutting polyline features apart. Hover over a line to see its vertices, then click a vertex or a point along a segment to divide it in two. The shorter piece becomes a new feature, so on a multipart feature the rest stays connected. Rings take two clicks, since one cut leaves them in one piece.</p>
 </div><h2 id="july-2026">July 2026</h2>
 <div class="whats-new-entry"><p><strong>Saving rasters as GeoTIFF files.</strong> Raster layers can now be exported to a <code>.tif</code> GeoTIFF file. Files are compressed by default.</p>
-<p>→ See <a href="/docs/formats/overview.html">File formats</a> and <a href="/docs/reference.html#-o"><code>-o</code></a>.</p>
+<p>→ See <a href="/docs/formats/overview.html">File formats</a> and <a href="/docs/reference.html#-o-output"><code>-o</code></a>.</p>
 </div><div class="whats-new-entry"><p><strong>Contour lines from rasters.</strong> The <code>-contours</code> command traces contour lines from a raster layer &mdash; typically elevation contours from a digital elevation model. Mapshaper picks a sensible spacing between lines from the data itself, or you can set your own with <code>interval=</code> or a list of <code>levels=</code>. Add <code>+</code> to keep the raster layer.</p>
 <p>→ See <a href="/docs/reference.html#-contours"><code>-contours</code></a>.</p>
 </div><div class="whats-new-entry"><p><strong>Blur command.</strong> The <code>-blur</code> command takes a radius either in pixels (<code>-blur 5px</code>) or as a real-world distance (<code>-blur 500m</code>). Slightly blurring an elevation model before running <code>-contours</code> is an effective way to get smoother, more generalized contour lines.</p>

@@ -102,6 +102,7 @@ mapshaper states.geojson \
 <a href="#-clip">-clip</a>
 <a href="#-colorizer">-colorizer</a>
 <a href="#-dashlines">-dashlines</a>
+<a href="#-define">-define</a>
 <a href="#-densify">-densify</a>
 <a href="#-dissolve">-dissolve</a>
 <a href="#-divide">-divide</a>
@@ -152,7 +153,9 @@ mapshaper states.geojson \
 <a href="#-smooth-terrain">-smooth-terrain</a>
 <a href="#-tone">-tone</a></p>
 <p><strong>Experimental</strong></p>
-<p><a href="#-cluster">-cluster</a>
+<p><a href="#-alpha-shapes">-alpha-shapes</a>
+<a href="#-check-geometry">-check-geometry</a>
+<a href="#-cluster">-cluster</a>
 <a href="#-data-fill">-data-fill</a>
 <a href="#-fuzzy-join">-fuzzy-join</a>
 <a href="#-shape">-shape</a>
@@ -247,7 +250,7 @@ mapshaper countries_wgs84.shp encoding=latin1 -info
 <p><code>cut-table</code>  Detach attribute data from shapes and save as a JSON file.</p>
 <p><code>drop-table</code>  Remove attribute data from output.</p>
 <p><code>precision=</code>  Round all coordinates to a specified precision, e.g. <code>precision=0.001</code>. Useful for reducing the size of GeoJSON files. In quantized TopoJSON output, <code>precision=</code> sets the size of the quantization grid, which is anchored at the origin (0, 0). Files exported with the same precision share a grid, so the same point gets the same coordinates in each file &mdash; useful for map tiles. This option is ignored if <code>quantization=</code> or <code>topojson-precision=</code> is also given.</p>
-<p><code>fix-geometry</code> Remove segment intersections caused by rounding (via the <code>precision=</code> option) or TopoJSON quantization, by reverting intersecting areas to the original coordinates. In the case of quantized TopoJSON output, this option produces delta-encoded arcs that contain some decimal numbers. Be sure to test your software for compatibility. Note that this option is only applied if the original paths are free of intersections. Also, some kinds of invalid geometry, like spikes, do not get fixed.</p>
+<p><code>fix-geometry</code> Remove segment intersections caused by rounding (via the <code>precision=</code> option) or TopoJSON quantization, by reverting intersecting areas to the original coordinates. In the case of quantized TopoJSON output, this option produces delta-encoded arcs that contain some decimal numbers. Be sure to test your software for compatibility. Note that this option is only applied if the original paths are free of intersections. Tiny polygon rings that would be reversed by rounding are also reverted to the original coordinates. Some kinds of invalid geometry, like spikes, do not get fixed.</p>
 <p><code>bbox-index</code>  Export a JSON file containing bounding boxes of each output layer.</p>
 <p><code>encoding=</code> (Shapefile/CSV) Encoding of input text (by default, Shapefile encoding is auto-detected and CSV files are assumed to be UTF-8).</p>
 <p><code>field-order=</code> (Shapefile/CSV) <code>field-order=ascending</code> sorts data fields in alphabetical order of field names (A-Z, case-insensitive).</p>
@@ -645,7 +648,7 @@ mapshaper counties.shp \
 <p><code>overlap-rule=</code> (polygons) Assign overlapping polygon areas to one of the overlapping features based on this rule. Possible options are: min-id, max-id, min-area, max-area (default is max-area).</p>
 <p><code>allow-overlaps</code> Allow features to overlap each other. The default behavior is to remove overlaps.</p>
 <p><code>snap-interval=</code> Snap vertices within a given threshold before performing other kinds of geometry repair. Defaults to a very small threshold. Uses source units.</p>
-<p><code>rewind</code> Fix errors in the winding order of polygon rings.</p>
+<p><code>rewind</code> Fix errors in the winding order of polygon rings. Without this option, rings with incorrect winding order are removed, and a warning is shown if a polygon loses all of its geometry.</p>
 <p><code>allow-empty</code>  Allow null geometries, which are removed by default.</p>
 <p>Common options: <code>target=</code></p>
 </section>
@@ -696,6 +699,17 @@ mapshaper data.json \
 <code>scaled</code>        Scale dashes and gaps to prevent partial dashes
 <code>planar</code>        Use planar geometry
 <code>where=</code>        Use a JS expression to select a subset of features.</p>
+</section>
+<section class="cmd-section" data-id="-define" data-name="-define" data-options="expression"><h3 id="-define">-define</h3>
+<p>Create variables and functions that can be used in the JavaScript expressions of later commands. Unlike most commands, <code>-define</code> can be used before any data is imported.</p>
+<p><code>&lt;expression&gt;</code> or <code>expression=</code>  One or more assignments, separated by commas.</p>
+<p>Variables can also be used in <a href="/docs/essentials/command-line.html#variable-interpolation"><code>{{VAR}}</code> interpolation</a>. To load longer functions from a file, use <a href="#-include"><code>-include</code></a> or <a href="#-require"><code>-require</code></a>. See <a href="/docs/guides/expressions.html#loading-helpers">JavaScript expressions</a> for more information.</p>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Example: define a constant and a function</span>
+mapshaper routes.geojson \
+  -define <span class="hljs-string">&#x27;KM_PER_MILE = 1.609344, toKm = function(mi) {return mi * KM_PER_MILE}&#x27;</span> \
+  -each <span class="hljs-string">&#x27;KM = toKm(MILES)&#x27;</span> \
+  -o out.geojson
+</code></pre>
 </section>
 <section class="cmd-section" data-id="-densify" data-name="-densify" data-options="geodesic planar interval rhumb"><h3 id="-densify">-densify</h3>
 <p>Add vertices along the segments of polyline and polygon features, so that no
@@ -918,7 +932,7 @@ mapshaper states.shp -filter-fields FID,NAME -o out.shp
 mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quot; || STATE==&quot;WA&quot;&#x27;</span> -innerlines -o out.shp
 </code></pre>
 </section>
-<section class="cmd-section" data-id="-join" data-name="-join" data-options="keys source calc where fields prefix interpolate point-method largest-overlap min-overlap-pct min-overlap-area max-distance duplication sum-fields string-fields field-types force unjoined unmatched encoding target band1 band2 coverage"><h3 id="-join">-join</h3>
+<section class="cmd-section" data-id="-join" data-name="-join" data-options="keys source calc where fields prefix interpolate point-method largest-overlap min-overlap-pct min-overlap-area max-distance duplication sum-fields string-fields field-types force output all matched unmatched unjoined encoding target band1 band2 coverage"><h3 id="-join">-join</h3>
 <p>Join attribute data from a source layer or file to a target layer. If the <code>keys=</code> option is used, Mapshaper will join records by matching the values of key fields. If the <code>keys=</code> option is missing, Mapshaper will perform a polygon-to-polygon, point-to-polygon, polygon-to-point or point-to-point spatial join. A raster source can be joined to a polygon layer (see <a href="#joining-a-raster">Joining a raster</a> below).</p>
 <p><code>&lt;file|layer&gt;</code> or <code>source=</code> File or layer containing data records to join, or a raster.</p>
 <p><code>keys=</code>  Names of two fields to use as join keys, separated by a comma. The key field from the destination table is followed by the key field from the source table. If the <code>keys=</code> option is missing, mapshaper performs a spatial join.</p>
@@ -931,19 +945,27 @@ mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quo
 <p><code>largest-overlap</code> (polygon-to-polygon joins only) selects a single polygon to join when multiple source polygons overlap a target polygon, based on largest area of overlap.</p>
 <p><code>min-overlap-pct=</code> (polygon-to-polygon joins only) Only source features with at least this percentage overlap of the target feature (by area) get joined.</p>
 <p><code>min-overlap-area=</code> (polygon-to-polygon joins only) Only source features with at least this much areal overlap of the target feature get joined.</p>
-<p><code>max-distance=</code> (point-to-point joins only) Join source layer points within this distance of a target layer point.</p>
+<p><code>max-distance=</code> (point-to-point joins only) Join source layer points within this distance of a target layer point. If several source points are within range, the closest one is used, unless you use <code>calc=</code> to combine data from all of them.</p>
 <p><code>duplication</code>  Create duplicate features in the target layer on many-to-one joins.</p>
 <p><code>sum-fields=</code> (deprecated) A comma-separated list of fields to sum when several source records match the same target record. This option is equivalent to using the <code>sum()</code> function inside a <code>calc=</code> expression like this: <code>calc=&#39;FIELD = sum(FIELD)&#39;</code>.</p>
 <p><code>string-fields=</code> A comma-separated list of fields in source CSV file to import as strings (e.g. FIPS,ZIPCODE).</p>
 <p><code>field-types=</code> A comma-separated list of type hints (when joining a CSV file or other delimited text file). See <code>-i field-types=</code> above.</p>
 <p><code>force</code>  Allow values in the target data table to be overwritten by values in the source table when both tables contain identically named fields.</p>
-<p><code>unjoined</code>  Copy unjoined records from the source table to a layer named &quot;unjoined&quot;.</p>
-<p><code>unmatched</code>  Copy unmatched records from the destination table to a layer named &quot;unmatched&quot;.</p>
+<p><code>output=</code>  A comma-separated list of the layers to output. By default, the target layer is output with all of its features. Only the listed layers are output, so the target layer is removed if the list doesn&#39;t include <code>all</code> or <code>matched</code>. Layers in the output include geometry, if the original layers have geometry.</p>
+<ul>
+<li><code>all</code> The target layer, including features that did not receive any data (default).</li>
+<li><code>matched</code> The target layer, with only the features that received data from the source. This is similar to an inner join in SQL, except that a target feature is not repeated if it matches several source records, unless the <code>duplication</code> option is used.</li>
+<li><code>unmatched</code> A layer named &quot;unmatched&quot;, containing the target features that did not receive data.</li>
+<li><code>unjoined</code> A layer named &quot;unjoined&quot;, containing the source features or records that were not joined to any target feature.</li>
+</ul>
+<p>The next command is applied to the target layer if it is included in the output (<code>all</code> or <code>matched</code>), or to the other listed layers if not. Use <code>-o target=*</code> to export all the layers.</p>
+<p><code>unjoined</code>  Copy unjoined records from the source table to a layer named &quot;unjoined&quot;. This layer contains attribute data only. Use <code>output=</code> to include geometry.</p>
+<p><code>unmatched</code>  Copy unmatched records from the destination table to a layer named &quot;unmatched&quot;. This layer contains attribute data only. Use <code>output=</code> to include geometry.</p>
 <p>Other options: <code>encoding=</code> <code>target=</code></p>
 <h4 id="joining-a-raster">Joining a raster</h4>
 <p>When the source is a raster layer or file (such as a GeoTIFF) and the target is a polygon layer, <code>calc=</code> is required, and it aggregates the values of the pixels that overlap each polygon. Band values are available as <code>band1</code>, <code>band2</code>, etc., numbered after the bands of the source file. Nodata is tested band by band: a band value equal to the nodata value (or NaN) is ignored by <code>sum()</code>, <code>mean()</code>, <code>median()</code>, <code>min()</code>, <code>max()</code> and the other numeric functions, and by <code>mode()</code>, while <code>count()</code> counts every pixel that has a valid value in some band. Pixels that are nodata in every band, or outside the area covered by a projected or clipped raster, are skipped.</p>
 <p>By default, each pixel is treated as a rectangle and weighted by the fraction of its area inside the polygon. Aggregate functions use the weights: <code>sum()</code> is the weighted sum, which apportions count data like population between polygons; <code>mean()</code> is the weighted mean, suitable for measurements like elevation; <code>count()</code> is the total weight (the number of pixels covered, which can be fractional); <code>median()</code> and <code>quantile()</code> are weighted quantiles; and <code>mode()</code> returns the value covering the largest area. <code>min()</code>, <code>max()</code> and <code>collect()</code> ignore the weights. The weight is also available as <code>coverage</code>, e.g. <code>where=&#39;coverage &gt; 0.5&#39;</code>. With <code>point-method</code>, pixels are joined to the polygons that contain their centers, and every weight is 1.</p>
-<p><code>where=</code> filters pixels, and can refer to the target record as <code>target</code>. Only the <code>calc=</code>, <code>where=</code>, <code>point-method</code>, <code>unmatched</code> and <code>target=</code> options apply. The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.</p>
+<p><code>where=</code> filters pixels, and can refer to the target record as <code>target</code>. Only the <code>calc=</code>, <code>where=</code>, <code>point-method</code>, <code>output=</code>, <code>unmatched</code> and <code>target=</code> options apply (except for <code>output=unjoined</code>). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.</p>
 <p><strong>Examples</strong></p>
 <p>Sum population counts from a population grid.</p>
 <pre><code class="hljs language-bash">mapshaper counties.shp \
@@ -961,6 +983,16 @@ mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quo
 <pre><code class="hljs language-bash">mapshaper states.shp \
   -<span class="hljs-built_in">join</span> demographics.txt keys=STATE_FIPS,FIPS string-fields=FIPS \
   -o out.shp
+</code></pre>
+<p>Keep only the polygons that have a matching record in a csv file.</p>
+<pre><code class="hljs language-bash">mapshaper areas.geojson \
+  -<span class="hljs-built_in">join</span> codes.csv keys=ID,ID output=matched \
+  -o out.geojson
+</code></pre>
+<p>Split a layer into matched and unmatched features. This creates two files: areas.json and unmatched.json.</p>
+<pre><code class="hljs language-bash">mapshaper areas.geojson \
+  -<span class="hljs-built_in">join</span> codes.csv keys=ID,ID output=matched,unmatched \
+  -o output/ target=* format=geojson
 </code></pre>
 </section>
 <section class="cmd-section" data-id="-labels" data-name="-labels" data-options="coordinates text label-text where ids font-size font-family font-weight font-style font-stretch letter-spacing line-height label-pos ne se nw sw text-anchor label-align left center right dominant-baseline dx dy label-side label-start-offset label-width fill opacity halo-width halo-color halo-opacity callout line elbow curve callout-end arrow wide-arrow open-arrow ring none callout-end-size callout-via callout-attach callout-gap callout-padding callout-color callout-width callout-opacity icon icon-size icon-color icon-opacity css style class properties name target"><h3 id="-labels">-labels</h3>
@@ -1308,7 +1340,7 @@ mapshaper counties.shp -smooth 500m no-corners -o smoothed.json
 <p><code>interval</code> Snap tolerance (default is small).</p>
 <p><code>endpoints</code> Only snap endpoints of polyline features.</p>
 <p><code>precision=</code>  Round all coordinates to a given decimal precision (e.g. 0.000001).</p>
-<p><code>fix-geometry</code> Remove segment intersections caused by rounding or snapping by reverting intersecting areas to original coordinates. This option is only applied if the original paths are free of intersections.</p>
+<p><code>fix-geometry</code> Remove segment intersections caused by rounding or snapping by reverting intersecting areas to original coordinates. Tiny polygon rings that would be reversed are also reverted. This option is only applied if the original paths are free of intersections.</p>
 <p><a href="#common-options"><code>target=</code></a></p>
 </section>
 <section class="cmd-section" data-id="-sort" data-name="-sort" data-options="expression ascending descending target"><h3 id="-sort">-sort</h3>
@@ -1618,6 +1650,59 @@ mapshaper dem.tif -proj EPSG:5070 -smooth-terrain 2 -hillshade + -contours targe
 </section>
 <h2 id="experimental-commands" class="cmd-category">Experimental Commands</h2>
 <p>These commands may give unexpected results.</p>
+<section class="cmd-section" data-id="-alpha-shapes" data-name="-alpha-shapes" data-options="interval name target"><h3 id="-alpha-shapes">-alpha-shapes</h3>
+<p>Convert a point layer to polygons that follow the outline of the points (also known as a concave hull). Useful for finding the area covered by dense groups of points, such as address points or GPS locations.</p>
+<p>The points are connected to form triangles, and triangles with a side longer than <code>interval=</code> are removed. The remaining triangles are merged into a single multipart feature. Smaller intervals give more detailed outlines, with more holes and separate parts. Points that are not part of a triangle are left out.</p>
+<p><code>interval=</code>  (required) Maximum distance between connected points, e.g. <code>interval=2km</code>. If the distance unit is omitted, meters are used. For projected layers with an unknown projection, distances are in the units of the coordinates and cannot have a unit.</p>
+<p>Common options: <code>name=</code> <code>+</code> <code>target=</code></p>
+<p>Attribute data is not retained. To make a separate shape for each group of points, first divide the layer using <code>-split</code>.</p>
+<p>Points on opposite sides of the antimeridian are not connected.</p>
+<p><strong>Example</strong></p>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Outline groups of points that are within 500 meters of each other</span>
+mapshaper points.geojson -alpha-shapes interval=500m -o outline.geojson
+
+<span class="hljs-comment"># Make one feature for each value of the &quot;region&quot; field</span>
+mapshaper points.geojson \
+  -<span class="hljs-built_in">split</span> region \
+  -alpha-shapes target=<span class="hljs-string">&#x27;*&#x27;</span> interval=2km \
+  -each target=<span class="hljs-string">&#x27;*&#x27;</span> <span class="hljs-string">&#x27;region = this.layer_name&#x27;</span> \
+  -merge-layers target=<span class="hljs-string">&#x27;*&#x27;</span> \
+  -o outlines.geojson
+</code></pre>
+</section>
+<section class="cmd-section" data-id="-check-geometry" data-name="-check-geometry" data-options="detect nulls self-intersections crossings winding duplicates strict issue ids name target rewind"><h3 id="-check-geometry">-check-geometry</h3>
+<p>Check a layer for geometry issues and report how many are found. The layer is not modified.</p>
+<p><code>detect=</code>  Comma-separated list of issues to look for. The default is to look for all of the issues that apply to the layer&#39;s geometry type.</p>
+<ul>
+<li><code>nulls</code>  Features with no geometry. If <code>nulls</code> is included in the <code>detect=</code> list, all the records of a layer with no geometry (such as a CSV table) are reported.</li>
+<li><code>self-intersections</code>  [polygons, polylines] Places where a feature crosses itself, or touches itself at a location that is not a vertex of both paths.</li>
+<li><code>crossings</code>  [polygons, polylines] Places where the paths of different features cross, or touch at a location that is not a vertex of both paths. Crossings are normal in some layers (e.g. roads), but often indicate an error in a layer of adjacent polygons.</li>
+<li><code>winding</code>  [polygons] Outer rings and holes that have the wrong direction, including holes that are outside their polygon and polygons that are nested inside another part of the same feature.</li>
+<li><code>duplicates</code>  Groups of polygons or polylines that have the same geometry, or groups of points with identical coordinates.</li>
+</ul>
+<p><code>strict</code>  Stop with an error if any of the issues in the <code>detect=</code> list are found. This option requires <code>detect=</code>, because the kinds of geometry that should be treated as errors depend on how the data will be used.</p>
+<p><code>+</code>  Create a point layer containing the location of each issue. The layer has two data fields: <code>issue</code> (a name from the list above) and <code>ids</code>, a comma-separated list of the ids of the affected features. Ids start at 0, like <code>this.id</code> in <a href="/docs/guides/expressions.html">JavaScript expressions</a>. <code>nulls</code> issues have null geometry.</p>
+<p><code>name=</code>  Name of the layer created by the <code>+</code> option (default is &quot;issues&quot;).</p>
+<p>Common options: <code>target=</code></p>
+<p>Use <a href="#-clean"><code>-clean</code></a> to repair polygons with intersections, and <code>-clean rewind</code> to fix polygons with incorrect winding order. (Without the <code>rewind</code> option, <code>-clean</code> removes rings that have the wrong direction.)</p>
+<p>GeoJSON and TopoJSON polygon rings are given a consistent direction when they are imported, so a ring that only has the wrong direction in the original file is not reported.</p>
+<p>Several layers can be checked with one command, e.g. <code>target=&#39;*&#39;</code>. Each layer is checked separately, so crossings between different layers are not reported.</p>
+<p><strong>Example</strong></p>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Look for all kinds of issue</span>
+mapshaper counties.shp -check-geometry
+
+<span class="hljs-comment"># Save the locations of intersections</span>
+mapshaper counties.shp \
+  -check-geometry + detect=self-intersections,crossings \
+  -o issues.geojson
+
+<span class="hljs-comment"># Report duplicates, but only stop if there are self-intersections or null geometry</span>
+mapshaper counties.shp -simplify 10% \
+  -check-geometry detect=duplicates \
+  -check-geometry detect=nulls,self-intersections strict \
+  -o simplified.shp
+</code></pre>
+</section>
 <section class="cmd-section" data-id="-cluster" data-name="-cluster" data-options="id-field pct max-width max-height max-area group-by target"><h3 id="-cluster">-cluster</h3>
 <p>Assign a cluster id to each polygon, grouping nearby polygons into compact clusters that can be merged with <code>-dissolve</code>. Results are approximate, e.g. for creating levels of detail on interactive maps.</p>
 <p><code>id-field=</code>  Name of the field for cluster ids (default is &quot;cluster&quot;).</p>
@@ -1950,7 +2035,7 @@ mapshaper cities.json \
 <p>Inhibit console messages.</p>
 </section>
 <section class="cmd-section" data-id="-vars" data-name="-vars" data-options=""><h3 id="-vars">-vars</h3>
-<p>Define variables for <a href="#variables"><code>{{VAR}}</code> interpolation</a>. Each argument is either an inline assignment (<code>KEY=value</code>) or a path to a JSON file containing a flat object whose keys are variable names and whose values are strings, numbers or booleans.</p>
+<p>Define variables for <a href="/docs/essentials/command-line.html#variable-interpolation"><code>{{VAR}}</code> interpolation</a>. Each argument is either an inline assignment (<code>KEY=value</code>) or a path to a JSON file containing a flat object whose keys are variable names and whose values are strings, numbers or booleans.</p>
 <p><code>-vars</code> can be used on the command line, inside a command file, or anywhere else a command is accepted. Each invocation writes to the templating-scope variable store, overwriting any previously defined value. Use <a href="#-defaults"><code>-defaults</code></a> instead if you want set-if-unset behavior.</p>
 <p>Values set by <code>-vars</code> are visible to <code>{{X}}</code> substitution but <strong>not</strong> by bare name in JS expressions (<code>-each</code>, <code>-filter</code>, <code>-define</code>, etc.). If you want a value usable from both, set it once with <a href="#-define"><code>-define</code></a> &mdash; <code>{{X}}</code> substitution falls back to the expression scope when a name isn&#39;t in the templating scope.</p>
 <p><strong>Options</strong></p>
@@ -1988,7 +2073,7 @@ mapshaper -vars YEAR=2030 -run build.txt
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#command-line-syntax">Command line syntax</a></li><li class="lvl-3"><a href="#command-options-can-take-three-forms">Command options can take three forms:</a></li><li class="lvl-3"><a href="#common-options">Common options</a></li><li class="lvl-2"><a href="#index-of-commands">Index of commands</a></li><li class="lvl-2"><a href="#i-o-commands">I/O Commands</a></li><li class="lvl-3"><a href="#-i-input">-i (input)</a></li><li class="lvl-3"><a href="#-o-output">-o (output)</a></li><li class="lvl-3"><a href="#-fetch">-fetch</a></li><li class="lvl-2"><a href="#layer-commands">Layer Commands</a></li><li class="lvl-3"><a href="#-add-layer">-add-layer</a></li><li class="lvl-3"><a href="#-copy">-copy</a></li><li class="lvl-3"><a href="#-drop">-drop</a></li><li class="lvl-3"><a href="#-frame">-frame</a></li><li class="lvl-3"><a href="#-merge-layers">-merge-layers</a></li><li class="lvl-3"><a href="#-rename-layers">-rename-layers</a></li><li class="lvl-3"><a href="#-target">-target</a></li><li class="lvl-2"><a href="#editing-commands">Editing Commands</a></li><li class="lvl-3"><a href="#-add-shape">-add-shape</a></li><li class="lvl-3"><a href="#-affine">-affine</a></li><li class="lvl-3"><a href="#-buffer">-buffer</a></li><li class="lvl-3"><a href="#-classify">-classify</a></li><li class="lvl-3"><a href="#-clean">-clean</a></li><li class="lvl-3"><a href="#-clip">-clip</a></li><li class="lvl-3"><a href="#-colorizer">-colorizer</a></li><li class="lvl-3"><a href="#-dashlines">-dashlines</a></li><li class="lvl-3"><a href="#-densify">-densify</a></li><li class="lvl-3"><a href="#-dissolve">-dissolve</a></li><li class="lvl-3"><a href="#-dissolve2">-dissolve2</a></li><li class="lvl-3"><a href="#-divide">-divide</a></li><li class="lvl-3"><a href="#-dots">-dots</a></li><li class="lvl-3"><a href="#-each">-each</a></li><li class="lvl-3"><a href="#-erase">-erase</a></li><li class="lvl-3"><a href="#-explode">-explode</a></li><li class="lvl-3"><a href="#-filter">-filter</a></li><li class="lvl-3"><a href="#-filter-fields">-filter-fields</a></li><li class="lvl-3"><a href="#-filter-islands">-filter-islands</a></li><li class="lvl-3"><a href="#-filter-slivers">-filter-slivers</a></li><li class="lvl-3"><a href="#-graticule">-graticule</a></li><li class="lvl-3"><a href="#-grid">-grid</a></li><li class="lvl-3"><a href="#-include">-include</a></li><li class="lvl-3"><a href="#-inlay">-inlay</a></li><li class="lvl-3"><a href="#-innerlines">-innerlines</a></li><li class="lvl-3"><a href="#-join">-join</a></li><li class="lvl-3"><a href="#-labels">-labels</a></li><li class="lvl-3"><a href="#-lines">-lines</a></li><li class="lvl-3"><a href="#-mosaic">-mosaic</a></li><li class="lvl-3"><a href="#-point-grid">-point-grid</a></li><li class="lvl-3"><a href="#-points">-points</a></li><li class="lvl-3"><a href="#-polygons">-polygons</a></li><li class="lvl-3"><a href="#-proj">-proj</a></li><li class="lvl-3"><a href="#-rectangle">-rectangle</a></li><li class="lvl-3"><a href="#-rectangles">-rectangles</a></li><li class="lvl-3"><a href="#-rename-fields">-rename-fields</a></li><li class="lvl-3"><a href="#-repel">-repel</a></li><li class="lvl-3"><a href="#-require">-require</a></li><li class="lvl-3"><a href="#-scalebar">-scalebar</a></li><li class="lvl-3"><a href="#-simplify">-simplify</a></li><li class="lvl-3"><a href="#-smooth">-smooth</a></li><li class="lvl-3"><a href="#-snap">-snap</a></li><li class="lvl-3"><a href="#-sort">-sort</a></li><li class="lvl-3"><a href="#-split">-split</a></li><li class="lvl-3"><a href="#-style">-style</a></li><li class="lvl-3"><a href="#-symbols">-symbols</a></li><li class="lvl-3"><a href="#-union">-union</a></li><li class="lvl-3"><a href="#-uniq">-uniq</a></li><li class="lvl-2"><a href="#raster-commands">Raster Commands</a></li><li class="lvl-3"><a href="#-blend">-blend</a></li><li class="lvl-3"><a href="#-blur">-blur</a></li><li class="lvl-3"><a href="#-contours">-contours</a></li><li class="lvl-3"><a href="#-deshadow">-deshadow</a></li><li class="lvl-3"><a href="#-hillshade">-hillshade</a></li><li class="lvl-3"><a href="#-resample">-resample</a></li><li class="lvl-3"><a href="#-sharpen">-sharpen</a></li><li class="lvl-3"><a href="#-smooth-terrain">-smooth-terrain</a></li><li class="lvl-3"><a href="#-tone">-tone</a></li><li class="lvl-2"><a href="#experimental-commands">Experimental Commands</a></li><li class="lvl-3"><a href="#-cluster">-cluster</a></li><li class="lvl-3"><a href="#-data-fill">-data-fill</a></li><li class="lvl-3"><a href="#-fuzzy-join">-fuzzy-join</a></li><li class="lvl-3"><a href="#-shape">-shape</a></li><li class="lvl-3"><a href="#-split-on-grid">-split-on-grid</a></li><li class="lvl-3"><a href="#-subdivide">-subdivide</a></li><li class="lvl-2"><a href="#control-flow-commands">Control Flow Commands</a></li><li class="lvl-3"><a href="#-if">-if</a></li><li class="lvl-3"><a href="#-elif">-elif</a></li><li class="lvl-3"><a href="#-else">-else</a></li><li class="lvl-3"><a href="#-endif">-endif</a></li><li class="lvl-3"><a href="#-run">-run</a></li><li class="lvl-3"><a href="#-stop">-stop</a></li><li class="lvl-2"><a href="#informational-commands">Informational Commands</a></li><li class="lvl-3"><a href="#-calc">-calc</a></li><li class="lvl-3"><a href="#-colors">-colors</a></li><li class="lvl-3"><a href="#-comment">-comment</a></li><li class="lvl-3"><a href="#-encodings">-encodings</a></li><li class="lvl-3"><a href="#-help">-help</a></li><li class="lvl-3"><a href="#-info">-info</a></li><li class="lvl-3"><a href="#-inspect">-inspect</a></li><li class="lvl-3"><a href="#-print">-print</a></li><li class="lvl-3"><a href="#-projections">-projections</a></li><li class="lvl-3"><a href="#-quiet">-quiet</a></li><li class="lvl-3"><a href="#-vars">-vars</a></li><li class="lvl-3"><a href="#-defaults">-defaults</a></li><li class="lvl-3"><a href="#-verbose">-verbose</a></li><li class="lvl-3"><a href="#-version">-version</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#command-line-syntax">Command line syntax</a></li><li class="lvl-3"><a href="#command-options-can-take-three-forms">Command options can take three forms:</a></li><li class="lvl-3"><a href="#common-options">Common options</a></li><li class="lvl-2"><a href="#index-of-commands">Index of commands</a></li><li class="lvl-2"><a href="#i-o-commands">I/O Commands</a></li><li class="lvl-3"><a href="#-i-input">-i (input)</a></li><li class="lvl-3"><a href="#-o-output">-o (output)</a></li><li class="lvl-3"><a href="#-fetch">-fetch</a></li><li class="lvl-2"><a href="#layer-commands">Layer Commands</a></li><li class="lvl-3"><a href="#-add-layer">-add-layer</a></li><li class="lvl-3"><a href="#-copy">-copy</a></li><li class="lvl-3"><a href="#-drop">-drop</a></li><li class="lvl-3"><a href="#-frame">-frame</a></li><li class="lvl-3"><a href="#-merge-layers">-merge-layers</a></li><li class="lvl-3"><a href="#-rename-layers">-rename-layers</a></li><li class="lvl-3"><a href="#-target">-target</a></li><li class="lvl-2"><a href="#editing-commands">Editing Commands</a></li><li class="lvl-3"><a href="#-add-shape">-add-shape</a></li><li class="lvl-3"><a href="#-affine">-affine</a></li><li class="lvl-3"><a href="#-buffer">-buffer</a></li><li class="lvl-3"><a href="#-classify">-classify</a></li><li class="lvl-3"><a href="#-clean">-clean</a></li><li class="lvl-3"><a href="#-clip">-clip</a></li><li class="lvl-3"><a href="#-colorizer">-colorizer</a></li><li class="lvl-3"><a href="#-dashlines">-dashlines</a></li><li class="lvl-3"><a href="#-define">-define</a></li><li class="lvl-3"><a href="#-densify">-densify</a></li><li class="lvl-3"><a href="#-dissolve">-dissolve</a></li><li class="lvl-3"><a href="#-dissolve2">-dissolve2</a></li><li class="lvl-3"><a href="#-divide">-divide</a></li><li class="lvl-3"><a href="#-dots">-dots</a></li><li class="lvl-3"><a href="#-each">-each</a></li><li class="lvl-3"><a href="#-erase">-erase</a></li><li class="lvl-3"><a href="#-explode">-explode</a></li><li class="lvl-3"><a href="#-filter">-filter</a></li><li class="lvl-3"><a href="#-filter-fields">-filter-fields</a></li><li class="lvl-3"><a href="#-filter-islands">-filter-islands</a></li><li class="lvl-3"><a href="#-filter-slivers">-filter-slivers</a></li><li class="lvl-3"><a href="#-graticule">-graticule</a></li><li class="lvl-3"><a href="#-grid">-grid</a></li><li class="lvl-3"><a href="#-include">-include</a></li><li class="lvl-3"><a href="#-inlay">-inlay</a></li><li class="lvl-3"><a href="#-innerlines">-innerlines</a></li><li class="lvl-3"><a href="#-join">-join</a></li><li class="lvl-3"><a href="#-labels">-labels</a></li><li class="lvl-3"><a href="#-lines">-lines</a></li><li class="lvl-3"><a href="#-mosaic">-mosaic</a></li><li class="lvl-3"><a href="#-point-grid">-point-grid</a></li><li class="lvl-3"><a href="#-points">-points</a></li><li class="lvl-3"><a href="#-polygons">-polygons</a></li><li class="lvl-3"><a href="#-proj">-proj</a></li><li class="lvl-3"><a href="#-rectangle">-rectangle</a></li><li class="lvl-3"><a href="#-rectangles">-rectangles</a></li><li class="lvl-3"><a href="#-rename-fields">-rename-fields</a></li><li class="lvl-3"><a href="#-repel">-repel</a></li><li class="lvl-3"><a href="#-require">-require</a></li><li class="lvl-3"><a href="#-scalebar">-scalebar</a></li><li class="lvl-3"><a href="#-simplify">-simplify</a></li><li class="lvl-3"><a href="#-smooth">-smooth</a></li><li class="lvl-3"><a href="#-snap">-snap</a></li><li class="lvl-3"><a href="#-sort">-sort</a></li><li class="lvl-3"><a href="#-split">-split</a></li><li class="lvl-3"><a href="#-style">-style</a></li><li class="lvl-3"><a href="#-symbols">-symbols</a></li><li class="lvl-3"><a href="#-union">-union</a></li><li class="lvl-3"><a href="#-uniq">-uniq</a></li><li class="lvl-2"><a href="#raster-commands">Raster Commands</a></li><li class="lvl-3"><a href="#-blend">-blend</a></li><li class="lvl-3"><a href="#-blur">-blur</a></li><li class="lvl-3"><a href="#-contours">-contours</a></li><li class="lvl-3"><a href="#-deshadow">-deshadow</a></li><li class="lvl-3"><a href="#-hillshade">-hillshade</a></li><li class="lvl-3"><a href="#-resample">-resample</a></li><li class="lvl-3"><a href="#-sharpen">-sharpen</a></li><li class="lvl-3"><a href="#-smooth-terrain">-smooth-terrain</a></li><li class="lvl-3"><a href="#-tone">-tone</a></li><li class="lvl-2"><a href="#experimental-commands">Experimental Commands</a></li><li class="lvl-3"><a href="#-alpha-shapes">-alpha-shapes</a></li><li class="lvl-3"><a href="#-check-geometry">-check-geometry</a></li><li class="lvl-3"><a href="#-cluster">-cluster</a></li><li class="lvl-3"><a href="#-data-fill">-data-fill</a></li><li class="lvl-3"><a href="#-fuzzy-join">-fuzzy-join</a></li><li class="lvl-3"><a href="#-shape">-shape</a></li><li class="lvl-3"><a href="#-split-on-grid">-split-on-grid</a></li><li class="lvl-3"><a href="#-subdivide">-subdivide</a></li><li class="lvl-2"><a href="#control-flow-commands">Control Flow Commands</a></li><li class="lvl-3"><a href="#-if">-if</a></li><li class="lvl-3"><a href="#-elif">-elif</a></li><li class="lvl-3"><a href="#-else">-else</a></li><li class="lvl-3"><a href="#-endif">-endif</a></li><li class="lvl-3"><a href="#-run">-run</a></li><li class="lvl-3"><a href="#-stop">-stop</a></li><li class="lvl-2"><a href="#informational-commands">Informational Commands</a></li><li class="lvl-3"><a href="#-calc">-calc</a></li><li class="lvl-3"><a href="#-colors">-colors</a></li><li class="lvl-3"><a href="#-comment">-comment</a></li><li class="lvl-3"><a href="#-encodings">-encodings</a></li><li class="lvl-3"><a href="#-help">-help</a></li><li class="lvl-3"><a href="#-info">-info</a></li><li class="lvl-3"><a href="#-inspect">-inspect</a></li><li class="lvl-3"><a href="#-print">-print</a></li><li class="lvl-3"><a href="#-projections">-projections</a></li><li class="lvl-3"><a href="#-quiet">-quiet</a></li><li class="lvl-3"><a href="#-vars">-vars</a></li><li class="lvl-3"><a href="#-defaults">-defaults</a></li><li class="lvl-3"><a href="#-verbose">-verbose</a></li><li class="lvl-3"><a href="#-version">-version</a></li></ul>
   </aside>
 
 </div>
