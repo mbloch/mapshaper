@@ -148,11 +148,11 @@ function denormalizeImportedDatasets(datasets) {
 function importShapefile(obj, opts) {
   var shpSrc = obj.shp.content || obj.shp.filename, // read from a file if (binary) content is missing
       shxSrc = obj.shx ? obj.shx.content || obj.shx.filename : null,
-      dataset = importShp(shpSrc, shxSrc, opts),
-      lyr = dataset.layers[0],
-      dbf;
-  if (obj.dbf) {
-    dbf = importDbf(obj, opts);
+      dbf = obj.dbf ? importDbf(obj, opts) : null,
+      deletedRows = dbf ? dbf.layers[0].data.getDeletedRows() : null,
+      dataset = importShp(shpSrc, shxSrc, opts, deletedRows),
+      lyr = dataset.layers[0];
+  if (dbf) {
     utils.extend(dataset.info, dbf.info);
     lyr.data = dbf.layers[0].data;
     if (lyr.shapes && lyr.data.size() != lyr.shapes.length) {
@@ -181,12 +181,16 @@ function getAuxCrsInfo(content) {
 }
 
 function importDbf(input, opts) {
-  var table;
+  var table, deleted;
   opts = utils.extend({}, opts);
   if (input.cpg && !opts.encoding) {
     opts.encoding = input.cpg.content;
   }
   table = importDbfTable(input.dbf.content || input.dbf.filename, opts);
+  deleted = table.getDeletedRows().size;
+  if (deleted > 0) {
+    message(utils.format("Skipped %,d deleted record%s in the .dbf file.", deleted, utils.pluralSuffix(deleted)));
+  }
   return {
     info: {},
     layers: [{data: table}]

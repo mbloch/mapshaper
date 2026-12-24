@@ -1,5 +1,6 @@
 import api from '../mapshaper.js';
 import assert from 'assert';
+import fs from 'fs';
 import { fixPath } from './helpers';
 
 describe('mapshaper-shapefile.js', function () {
@@ -35,6 +36,39 @@ describe('mapshaper-shapefile.js', function () {
       done();
     });
   })
+
+  describe('records marked as deleted in the .dbf file', function() {
+    function getInput(name, deletedRow) {
+      var input = {};
+      ['shp', 'shx', 'dbf'].forEach(function(ext) {
+        input['a.' + ext] = fs.readFileSync(`test/data/shapefile/${name}.${ext}`);
+      });
+      var dbf = input['a.dbf'];
+      dbf[dbf.readUInt16LE(8) + deletedRow * dbf.readUInt16LE(10)] = 0x2a;
+      return input;
+    }
+
+    it('point features are not imported', async function() {
+      var out = await api.applyCommands('-i a.shp -o a.json', getInput('three_points', 1));
+      var features = JSON.parse(out['a.json']).features;
+      assert.deepEqual(features.map(f => f.properties.name), ['Niagara Falls', 'Iguazu Falls']);
+      assert.deepEqual(features.map(f => Math.round(f.geometry.coordinates[1])), [43, -26]);
+    });
+
+    it('polygon features are not imported', async function() {
+      var out = await api.applyCommands('-i a.shp -o a.json', getInput('six_counties', 0));
+      var all = await api.applyCommands('-i test/data/shapefile/six_counties.shp -o a.json', {});
+      assert.deepEqual(JSON.parse(out['a.json']).features, JSON.parse(all['a.json']).features.slice(1));
+    });
+
+    it('.shp and .dbf output contain the same number of records', async function() {
+      var out = await api.applyCommands('-i a.shp -o b.shp', getInput('three_points', 1));
+      assert.equal(out['b.dbf'].readUInt32LE(4), 2);
+      assert.equal(out['b.shx'].length, 100 + 2 * 8);
+      var out2 = await api.applyCommands('-i b.shp -o b.json', out);
+      assert.deepEqual(JSON.parse(out2['b.json']).features.map(f => f.properties.name), ['Niagara Falls', 'Iguazu Falls']);
+    });
+  });
 
   describe('.prj tests', function() {
 
