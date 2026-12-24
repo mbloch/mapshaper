@@ -320,7 +320,7 @@ The `html` format writes a map as an HTML fragment and an image, in the manner o
 
 `reverse-winding`  (GeoJSON) Reverse the winding order of GeoJSON polygon rings on export, so outer rings have clockwise order and holes have counter-clockwise order. This option will usually generate d3-compatible GeoJSON files, but it doesn't apply special spherical-geometry rules for very large polygons or ocean polygons.
 
-`combine-layers`  (GeoJSON) Combine multiple output layers into a single GeoJSON file.
+`combine-layers`  (GeoJSON) Combine multiple output layers into a single GeoJSON file. All layers are included by default, even if a different target was set using the `-target` command. Use the `target=` option of `-o` to select which layers to include.
 
 `geojson-type=`   (GeoJSON) Overrides the default output type. Possible values: "FeatureCollection", "GeometryCollection", "Feature" (for a single feature).
 
@@ -2568,10 +2568,6 @@ The `if` command runs the following commands if a condition is met.
 
 `<expression>` or `expression=`  Use a JavaScript expression to test a condition.
 
-`empty`         Test if layer is empty.
-
-`not-empty`     Test if layer contains data.
-
 `layer=`        Name or id of layer to test (default is current target layer).
 
 **Properties of `this`**
@@ -2587,13 +2583,28 @@ The `if` command runs the following commands if a condition is met.
 
 - `this.field_exists(<name>)`  Tests if a data field exists in the target layer.
 - `this.field_type(<name>)`    Returns the data type of a field, or `null` if a field is empty or missing. Types include: `"string" "number" "boolean" "date" "object"`. If a field includes multiple data types (which may occur in GeoJSON), the type of the first non-empty data value is returned.
-- `this.field_includes(<value>)`  Tests if a given value occurs at least once in a data field.
-- `this.file_exists(<filename>)`  Tests if a file exists.
+- `this.field_includes(<name>, <value>)`  Tests if a given value occurs at least once in a data field.
 
-**Example**
+**Other functions**
+
+- `layer_exists(<name>[, <type>])`  Tests if a layer exists. The name can include the `*` wildcard (`"*"` matches any layer). The optional second argument is a geometry type: `"polygon"`, `"polyline"` or `"point"`. All layers are tested, not just the target layer.
+- `file_exists(<filename>)`  Tests if a file exists.
+
+**Examples**
 
 ```bash
 mapshaper -i shapes.json -if '!this.empty' -dissolve -o out/dissolved.json
+```
+
+```bash
+# Remove polylines from a GeoJSON file that may contain several types of geometry,
+# and print a warning if any are found
+mapshaper -i data.geojson \
+  -if 'layer_exists("*", "polyline")' \
+    -print 'WARNING: removing polylines' \
+    -target type=polyline -drop \
+  -endif \
+  -o combine-layers out.geojson
 ```
 
 ### -elif

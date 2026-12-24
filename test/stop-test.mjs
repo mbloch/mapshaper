@@ -1,5 +1,6 @@
 import api from '../mapshaper.js';
 import assert from 'assert';
+import { captureLogCallsAsync } from './helpers';
 
 describe('mapshaper-stop.js', function () {
   it ('test bare -stop', function(done) {
@@ -42,5 +43,21 @@ describe('mapshaper-stop.js', function () {
     });
   });
 
+  describe('missing -endif warning', function () {
+    async function getWarnings(cmd) {
+      var capture = await captureLogCallsAsync(function() {
+        return api.applyCommands(cmd, {'data.json': [{name: 'a'}]});
+      });
+      return capture.log.filter(str => /missing a matching -endif/.test(str));
+    }
+
+    it ('no warning if -stop skips the -endif command', async function() {
+      assert.equal((await getWarnings('-i data.json -if true -stop -endif -o')).length, 0);
+    })
+
+    it ('warning if -endif is missing', async function() {
+      assert.equal((await getWarnings('-i data.json -if true -o')).length, 1);
+    })
+  })
 
 })

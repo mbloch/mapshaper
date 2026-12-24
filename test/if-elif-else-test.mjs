@@ -164,6 +164,27 @@ describe('mapshaper-if-elif-else-endif.js', function () {
     });
   });
 
+  describe('issue #463 remove a type of geometry, if present', function() {
+    var cmd = `-i data.json -if 'layer_exists("*", "polyline")' -target type=polyline -drop -endif
+      -o combine-layers out.json`;
+    var polygon = {type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]]};
+    var line = {type: 'LineString', coordinates: [[2, 2], [3, 3]]};
+
+    async function getOutputTypes(geometries) {
+      var data = {type: 'GeometryCollection', geometries: geometries};
+      var out = await api.applyCommands(cmd, {'data.json': JSON.stringify(data)});
+      return JSON.parse(out['out.json']).geometries.map(o => o.type);
+    }
+
+    it ('polylines are present', async function() {
+      assert.deepEqual(await getOutputTypes([polygon, line]), ['Polygon']);
+    })
+
+    it ('polylines are not present', async function() {
+      assert.deepEqual(await getOutputTypes([polygon]), ['Polygon']);
+    })
+  })
+
   it ('test layer_exists(name, geotype)', function(done) {
     var data = [{name: 'a'}, {name: 'b'}];
     var cmd = `-i data.json -if 'layer_exists("data", "polygon")' -each 'name = "c"' -endif -o`;

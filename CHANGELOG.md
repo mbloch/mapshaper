@@ -1,6 +1,7 @@
 v0.8.29
 * Fixed errors in the web UI when drawing or reshaping lines and polygons outside the area covered by a layer's projection (e.g. with a basemap displayed). Clicks outside this area are now ignored, and a vertex that is dragged outside it returns to its original position. In older versions, these errors could corrupt a layer, making it impossible to import a saved snapshot (issue #640).
 * Fixed a bug in the web UI's reshape tool: redoing the insertion of a vertex moved a different vertex instead of adding the inserted vertex back.
+* Fixed an incorrect warning about a missing -endif command when -stop is used inside an -if block.
 
 v0.8.28
 * Added -alpha-shapes as an experimental command, for converting points to polygons that follow the outline of the points (concave hulls). The `interval=` option accepts distance units, e.g. `interval=2km` (issue #637).

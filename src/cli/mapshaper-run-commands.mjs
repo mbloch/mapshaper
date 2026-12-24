@@ -11,7 +11,7 @@ import { runningInBrowser } from '../mapshaper-env';
 import utils from '../utils/mapshaper-utils';
 import require from '../mapshaper-require';
 import { commandTakesFileInput } from '../cli/mapshaper-command-info';
-import { inControlBlock } from '../mapshaper-control-flow';
+import { inControlBlock, jobIsStopped } from '../mapshaper-control-flow';
 import { version } from '../../package.json';
 
 // Parse command line args into commands and run them
@@ -180,7 +180,8 @@ function _runCommands(argv, opts, callback) {
   }
 
   function done(err, job) {
-    if (job && inControlBlock(job)) {
+    // (-stop inside an -if block skips the -endif command)
+    if (job && inControlBlock(job) && !jobIsStopped(job)) {
       message('Warning: -if command is missing a matching -endif');
     }
     err = handleNonFatalError(err);
