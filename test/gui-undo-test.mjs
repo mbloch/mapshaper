@@ -125,7 +125,46 @@ describe('gui-undo.js', function() {
       undo.clear();
     });
   });
+
+  it('undoes and redoes dragging an existing vertex', async function() {
+    var o = await getVertexEditor();
+    var moved = [[0, 0], [1, 5], [2, 0]];
+    o.internal.snapVerticesToPoint([1], [1, 5], o.arcs);
+    o.gui.dispatchEvent('vertex_dragend', {target: o.target, type: 'vertex', ids: [1], point: [1, 0]});
+    await o.undo.undo();
+    assert.deepEqual(o.arcs.toArray(), [[[0, 0], [1, 0], [2, 0]]]);
+    await o.undo.redo();
+    assert.deepEqual(o.arcs.toArray(), [moved]);
+  });
+
+  it('redo of a vertex inserted by dragging adds the vertex back', async function() {
+    var o = await getVertexEditor();
+    var inserted = [[0, 0], [0.5, 5], [1, 0], [2, 0]];
+    o.internal.insertVertex(o.arcs, 1, [0.5, 5]);
+    o.gui.dispatchEvent('vertex_dragend', {target: o.target, type: 'interpolated', ids: [1], point: [0.5, 0]});
+    for (var i = 0; i < 2; i++) {
+      await o.undo.undo();
+      assert.deepEqual(o.arcs.toArray(), [[[0, 0], [1, 0], [2, 0]]]);
+      await o.undo.redo();
+      assert.deepEqual(o.arcs.toArray(), [inserted]);
+    }
+  });
 });
+
+// An undo history that receives the reshape tool's events, and a layer to edit
+async function getVertexEditor() {
+  var Undo = await importUndo();
+  var {EventDispatcher} = await import('../src/gui/gui-events');
+  var internal = window.mapshaper.internal;
+  var gui = Object.assign(new EventDispatcher(), {keyboard: {on: function() {}}});
+  var arcs = new internal.ArcCollection([[[0, 0], [1, 0], [2, 0]]]);
+  var target = {
+    geometry_type: 'polyline',
+    shapes: [[[0]]],
+    gui: {displayArcs: arcs, source: {dataset: {arcs: arcs}}}
+  };
+  return {gui, arcs, target, internal, undo: new Undo(gui)};
+}
 
 var importedUndo;
 

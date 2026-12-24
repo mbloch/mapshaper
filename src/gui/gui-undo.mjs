@@ -154,10 +154,11 @@ export function Undo(gui) {
       }
     };
     var redo = function() {
-      if (e.insertion) {
+      if (e.data.type == 'interpolated') {
         insertVertex(target, e.ids[0], endPoint);
+      } else {
+        setVertexCoords(target, e.ids, endPoint);
       }
-      setVertexCoords(target, e.ids, endPoint);
     };
     addHistoryState(undo, redo);
   });
