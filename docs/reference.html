@@ -97,6 +97,7 @@ mapshaper states.geojson \
 <p><a href="#-add-shape">-add-shape</a>
 <a href="#-affine">-affine</a>
 <a href="#-buffer">-buffer</a>
+<a href="#-circles">-circles</a>
 <a href="#-classify">-classify</a>
 <a href="#-clean">-clean</a>
 <a href="#-clip">-clip</a>
@@ -266,7 +267,7 @@ mapshaper countries_wgs84.shp encoding=latin1 -info
 <p><code>ndjson</code>  (GeoJSON/JSON) Output newline-delimited records.</p>
 <p><code>gj2008</code>  (GeoJSON) Generate output that is consistent with the pre-RFC 7946 GeoJSON spec (dating to 2008).</p>
 <p><code>reverse-winding</code>  (GeoJSON) Reverse the winding order of GeoJSON polygon rings on export, so outer rings have clockwise order and holes have counter-clockwise order. This option will usually generate d3-compatible GeoJSON files, but it doesn&#39;t apply special spherical-geometry rules for very large polygons or ocean polygons.</p>
-<p><code>combine-layers</code>  (GeoJSON) Combine multiple output layers into a single GeoJSON file.</p>
+<p><code>combine-layers</code>  (GeoJSON) Combine multiple output layers into a single GeoJSON file. All layers are included by default, even if a different target was set using the <code>-target</code> command. Use the <code>target=</code> option of <code>-o</code> to select which layers to include.</p>
 <p><code>geojson-type=</code>   (GeoJSON) Overrides the default output type. Possible values: &quot;FeatureCollection&quot;, &quot;GeometryCollection&quot;, &quot;Feature&quot; (for a single feature).</p>
 <p><code>no-null-props</code>   (GeoJSON) use <code>&quot;properties&quot;: {}</code> instead of <code>&quot;properties&quot;: null</code> when outputting a Feature with no attribute data.</p>
 <p><code>hoist=</code>  (GeoJSON) Move one or more properties to the root level of each Feature. Hoisting a field named &quot;id&quot; creates an id for each Feature. This option can also be used to create non-standard Feature attributes (as used by the tippecanoe program).</p>
@@ -551,6 +552,27 @@ mapshaper counties.shp -buffer 100m topological -o counties_buffer.geojson
 
 <span class="hljs-comment"># Fill inlets and enclosed holes up to 500m wide without growing the coastline</span>
 mapshaper land.shp -buffer 500m fill-gaps -o land_filled.geojson
+</code></pre>
+</section>
+<section class="cmd-section" data-id="-circles" data-name="-circles" data-options="radius geodesic single offset vertices center name target"><h3 id="-circles">-circles</h3>
+<p>Create a circle around each feature in a layer, around all of a layer&#39;s features or at a given location.</p>
+<p>By default, each feature is replaced by the smallest circle that encloses it. Attribute data is retained. To draw circles around points, use <code>radius=</code> (or the <a href="#-buffer">-buffer</a> command).</p>
+<p>Circles in lat-long datasets are geodesic. They are divided if they cross the antimeridian and extended to the pole if they contain one. Features that extend across more than half of the globe can&#39;t be enclosed. In projected datasets, circles are drawn in projected coordinates, unless the <code>geodesic</code> option is used.</p>
+<p><code>single</code>          Create one circle around all the features in a layer.</p>
+<p><code>radius=</code>         Radius of the circles, as a distance (e.g. <code>50km</code>) or a JS expression. Circles are centered on the smallest circle that encloses each feature.</p>
+<p><code>center=&lt;x,y&gt;</code>    Create a circle at these coordinates, in a new layer. Requires <code>radius=</code>. This option works without a target layer, in which case coordinates that look like longitude and latitude are treated as such. If there is a target layer, the coordinates should use the same coordinate system as the target.</p>
+<p><code>offset=</code>         Padding to add to the radius, as a distance or as a percentage of the diameter.</p>
+<p><code>geodesic</code>        (projected data) Create circles with a constant distance on the ground, instead of on the map.</p>
+<p><code>vertices=</code>       Number of vertices in each circle. The default is 72, or 360 for circles made with <code>single</code> or <code>center=</code>.</p>
+<p>Common options: <code>name=</code> <code>+</code> <code>target=</code></p>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Example: Clip a layer of countries to a circle around Paris.</span>
+mapshaper countries.geojson \
+  -circles center=2.35,48.85 radius=2000km name=circle \
+  -clip target=countries circle \
+  -o target=countries out.geojson
+
+<span class="hljs-comment"># Example: Create a circle around all the features in a layer, with some padding.</span>
+mapshaper islands.shp -circles single offset=5% -o circle.shp
 </code></pre>
 </section>
 <section class="cmd-section" data-id="-classify" data-name="-classify" data-options="quantile equal-interval hybrid nice field band2 band categorical save-as fill stroke class values classes breaks colors random non-adjacent stops null-value pivot median mean auto pivot-range no-pivot-class pivot-class continuous outer-breaks method indexed index-field categories invert interpolation oklch vibrance rgb precision other land-colors land-breaks desert steppe tropical temperate boreal polar atlas lowland highland blended sea-colors land-classed transparent land pale blue gray sea-breaks sea-classed hypsometric sea classed key-style key-width key-font-size key-tile-height key-tic-length key-label-suffix key-last-suffix"><h3 id="-classify">-classify</h3>
@@ -872,19 +894,23 @@ mapshaper coast.shp -filter-detail 200m -smooth 1km -o out.shp
 mapshaper coast.shp -filter-detail 1km tortuosity=3 -smooth 1km -o out.shp
 ```
 --></section>
-<section class="cmd-section" data-id="-filter-fields" data-name="-filter-fields" data-options="fields invert target"><h3 id="-filter-fields">-filter-fields</h3>
+<section class="cmd-section" data-id="-filter-fields" data-name="-filter-fields" data-options="fields invert allow-missing target"><h3 id="-filter-fields">-filter-fields</h3>
 <p>Delete fields in an attribute table, by listing the fields to retain. If no files are given, then all attributes are removed.</p>
 <p><code>&lt;fields&gt;</code> or <code>fields=</code>   Comma-separated list of data fields to retain.</p>
 <p><code>invert</code>  Invert the filter -- delete the listed fields instead of retaining them.</p>
+<p><code>allow-missing</code>  Skip any listed fields that don&#39;t exist, instead of stopping with an error. Useful for processing several files or layers that have different fields.</p>
 <p>Common options: <code>target=</code></p>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Example: Retain two fields</span>
 mapshaper states.shp -filter-fields FID,NAME -o out.shp
 </code></pre>
 </section>
-<section class="cmd-section" data-id="-filter-islands" data-name="-filter-islands" data-options="min-area min-vertices remove-empty target"><h3 id="-filter-islands">-filter-islands</h3>
-<p>Remove small detached polygon rings (islands).</p>
-<p><code>min-area=</code> Remove small-area islands using an area threshold (e.g. 10km2).</p>
+<section class="cmd-section" data-id="-filter-islands" data-name="-filter-islands" data-options="min-area min-vertices keep-shapes filter-groups remove-empty target"><h3 id="-filter-islands">-filter-islands</h3>
+<p>Remove small detached polygon rings (islands). If <code>min-area=</code> and <code>min-vertices=</code> are both used, islands that fall below either threshold are removed.</p>
+<p>An island is a polygon that doesn&#39;t share a boundary with any other polygon in the layer. Islands are removed together with any holes they contain. Holes in other polygons are not affected. A feature consisting of a single small island is removed entirely (leaving a feature with null geometry), unless the <code>keep-shapes</code> option is used.</p>
+<p><code>min-area=</code> Remove small-area islands using an area threshold (e.g. 10km2). The area of an island includes any holes.</p>
 <p><code>min-vertices=</code> Remove low-vertex-count islands.</p>
+<p><code>filter-groups</code> Treat a group of adjacent polygons as a single island. The thresholds are applied to the group as a whole, and a group is either removed or kept in its entirety. By default, polygons that share a boundary with another polygon are never removed.</p>
+<p><code>keep-shapes</code> Prevent features from disappearing, by keeping the largest ring of each feature (including any holes). With <code>filter-groups</code>, this protects the entire group that the ring belongs to.</p>
 <p><code>remove-empty</code> Delete features with null geometry.</p>
 <p><a href="#common-options"><code>target=</code></a></p>
 </section>
@@ -933,7 +959,7 @@ mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quo
 </code></pre>
 </section>
 <section class="cmd-section" data-id="-join" data-name="-join" data-options="keys source calc where fields prefix interpolate point-method largest-overlap min-overlap-pct min-overlap-area max-distance duplication sum-fields string-fields field-types force output all matched unmatched unjoined encoding target band1 band2 coverage"><h3 id="-join">-join</h3>
-<p>Join attribute data from a source layer or file to a target layer. If the <code>keys=</code> option is used, Mapshaper will join records by matching the values of key fields. If the <code>keys=</code> option is missing, Mapshaper will perform a polygon-to-polygon, point-to-polygon, polygon-to-point or point-to-point spatial join. A raster source can be joined to a polygon layer (see <a href="#joining-a-raster">Joining a raster</a> below).</p>
+<p>Join attribute data from a source layer or file to a target layer. If the <code>keys=</code> option is used, Mapshaper will join records by matching the values of key fields. If the <code>keys=</code> option is missing, Mapshaper will perform a spatial join. Polygons can be joined to polygons, lines or points, and lines or points can be joined to polygons. Points can also be joined to points. A line is joined to a polygon if part of it is inside the polygon or follows its boundary (lines that only touch the boundary at a point are not joined). A raster source can be joined to a polygon layer (see <a href="#joining-a-raster">Joining a raster</a> below).</p>
 <p><code>&lt;file|layer&gt;</code> or <code>source=</code> File or layer containing data records to join, or a raster.</p>
 <p><code>keys=</code>  Names of two fields to use as join keys, separated by a comma. The key field from the destination table is followed by the key field from the source table. If the <code>keys=</code> option is missing, mapshaper performs a spatial join.</p>
 <p><code>calc=</code> Use JS assignments and built-in functions to convert values from the source table to (new) fields the target table. See the <a href="#-calc"><code>-calc</code> command reference</a> for a list of supported functions. Useful for handling many-to-one joins. See example below.</p>
@@ -941,9 +967,9 @@ mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quo
 <p><code>fields=</code>  A comma-separated list of fields to copy from the external table. If both <code>fields</code> and <code>calc</code> are absent, all source fields are copied (except the source key field when joining with <code>keys=</code>). If <code>calc</code> is present and <code>fields</code> is absent, no fields are copied by default unless assigned by <code>calc</code>. Use <code>fields=*</code> to copy all source fields, including any key field. Use <code>fields=</code> (empty list) to copy no fields.</p>
 <p><code>prefix=</code> Add a prefix to the names of fields joined from the external attribute table.</p>
 <p><code>interpolate=</code>  (polygon-to-polygon joins only) A list of fields to interpolate/reaggregate based on area of overlap. Interpolates fields containing count data, such as population counts or vote counts. Treats data as being uniformly distributed within polygon areas. Also interpolates string fields containing categorical data. The value associated with the largest area of overlap between source and target polygons gets copied to the target feature.</p>
-<p><code>point-method</code> (polygon-to-polygon and raster joins only) When joining a raster, join each pixel to the polygons that contain its center, instead of weighting pixels by area. When joining two polygon layers, use an alternate method. The default polygon-polygon join method detects areas of overlap between two polygon layers by compositing the two layers internally. This method is simpler -- it generates a temporary point layer from the source layer with the greater number of features (using the same inner-point method as the <code>-points inner</code> command), and then performs a point-to-polygon or polygon-to-point join. This method does not support the <code>interpolate=</code> option.</p>
+<p><code>point-method</code> (polygon-to-polygon, line and raster joins only) When joining a raster, join each pixel to the polygons that contain its center, instead of weighting pixels by area. When joining lines and polygons, only test the midpoint of each line, instead of the entire line. When joining two polygon layers, use an alternate method. The default polygon-polygon join method detects areas of overlap between two polygon layers by compositing the two layers internally. This method is simpler -- it generates a temporary point layer from the source layer with the greater number of features (using the same inner-point method as the <code>-points inner</code> command), and then performs a point-to-polygon or polygon-to-point join. This method does not support the <code>interpolate=</code> option.</p>
 <p><code>largest-overlap</code> (polygon-to-polygon joins only) selects a single polygon to join when multiple source polygons overlap a target polygon, based on largest area of overlap.</p>
-<p><code>min-overlap-pct=</code> (polygon-to-polygon joins only) Only source features with at least this percentage overlap of the target feature (by area) get joined.</p>
+<p><code>min-overlap-pct=</code> (polygon-to-polygon joins only) Only source features with at least this percentage overlap of the target feature (by area) get joined (e.g. <code>50%</code> or <code>0.5</code>).</p>
 <p><code>min-overlap-area=</code> (polygon-to-polygon joins only) Only source features with at least this much areal overlap of the target feature get joined.</p>
 <p><code>max-distance=</code> (point-to-point joins only) Join source layer points within this distance of a target layer point. If several source points are within range, the closest one is used, unless you use <code>calc=</code> to combine data from all of them.</p>
 <p><code>duplication</code>  Create duplicate features in the target layer on many-to-one joins.</p>
@@ -988,6 +1014,17 @@ mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quo
 <pre><code class="hljs language-bash">mapshaper areas.geojson \
   -<span class="hljs-built_in">join</span> codes.csv keys=ID,ID output=matched \
   -o out.geojson
+</code></pre>
+<p>Keep only the ZIP Codes that overlap a district, without clipping them to the district boundary. <code>fields=</code> prevents data from being copied from the district layer. ZIP Codes that only touch the boundary are not included. If the boundaries of the two layers don&#39;t align exactly, use <code>min-overlap-pct=</code> to exclude ZIP Codes with very small overlaps.</p>
+<pre><code class="hljs language-bash">mapshaper zipcodes.shp \
+  -<span class="hljs-built_in">join</span> district.shp fields= output=matched min-overlap-pct=1% \
+  -o out.shp
+</code></pre>
+<p>Get a list of the countries that each river flows through.</p>
+<pre><code class="hljs language-bash">mapshaper rivers.shp \
+  -<span class="hljs-built_in">join</span> countries.shp calc=<span class="hljs-string">&#x27;COUNTRIES = collect(NAME)&#x27;</span> \
+  -each <span class="hljs-string">&#x27;COUNTRIES = COUNTRIES ? COUNTRIES.join(&quot;, &quot;) : &quot;&quot;&#x27;</span> \
+  -o out.shp
 </code></pre>
 <p>Split a layer into matched and unmatched features. This creates two files: areas.json and unmatched.json.</p>
 <pre><code class="hljs language-bash">mapshaper areas.geojson \
@@ -1217,9 +1254,10 @@ their default central meridians of 157.5°E and 20°W, respectively.
 <p><code>offset=</code> Padding as a distance or percentage of width/height (single value or list).</p>
 <p><code>name=</code> Assign a name to the newly created layer.</p>
 </section>
-<section class="cmd-section" data-id="-rename-fields" data-name="-rename-fields" data-options="fields target"><h3 id="-rename-fields">-rename-fields</h3>
+<section class="cmd-section" data-id="-rename-fields" data-name="-rename-fields" data-options="fields allow-missing target"><h3 id="-rename-fields">-rename-fields</h3>
 <p>Rename data fields. To rename a field from A to B, use the assignment operator: B=A.</p>
 <p><code>&lt;fields&gt;</code> or <code>fields=</code>  List of fields to rename as a comma-separated list. </p>
+<p><code>allow-missing</code>  Skip any listed fields that don&#39;t exist, instead of stopping with an error. Useful for processing several files or layers that have different fields.</p>
 <p>Common options: <code>target=</code></p>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Example: rename STATE_FIPS to FIPS and STATE_NAME to NAME</span>
 mapshaper states.shp -rename-fields FIPS=STATE_FIPS,NAME=STATE_NAME -o out.shp
@@ -1755,11 +1793,9 @@ mapshaper tracts.shp
 </code></pre>
 </section>
 <h2 id="control-flow-commands" class="cmd-category">Control Flow Commands</h2>
-<section class="cmd-section" data-id="-if" data-name="-if" data-options="if expression empty not-empty layer this null"><h3 id="-if">-if</h3>
+<section class="cmd-section" data-id="-if" data-name="-if" data-options="if expression layer this null"><h3 id="-if">-if</h3>
 <p>The <code>if</code> command runs the following commands if a condition is met.</p>
 <p><code>&lt;expression&gt;</code> or <code>expression=</code>  Use a JavaScript expression to test a condition.</p>
-<p><code>empty</code>         Test if layer is empty.</p>
-<p><code>not-empty</code>     Test if layer contains data.</p>
 <p><code>layer=</code>        Name or id of layer to test (default is current target layer).</p>
 <p><strong>Properties of <code>this</code></strong></p>
 <ul>
@@ -1774,11 +1810,24 @@ mapshaper tracts.shp
 <ul>
 <li><code>this.field_exists(&lt;name&gt;)</code>  Tests if a data field exists in the target layer.</li>
 <li><code>this.field_type(&lt;name&gt;)</code>    Returns the data type of a field, or <code>null</code> if a field is empty or missing. Types include: <code class="is-wrappable">&quot;string&quot; &quot;number&quot; &quot;boolean&quot; &quot;date&quot; &quot;object&quot;</code>. If a field includes multiple data types (which may occur in GeoJSON), the type of the first non-empty data value is returned.</li>
-<li><code>this.field_includes(&lt;value&gt;)</code>  Tests if a given value occurs at least once in a data field.</li>
-<li><code>this.file_exists(&lt;filename&gt;)</code>  Tests if a file exists.</li>
+<li><code>this.field_includes(&lt;name&gt;, &lt;value&gt;)</code>  Tests if a given value occurs at least once in a data field.</li>
 </ul>
-<p><strong>Example</strong></p>
+<p><strong>Other functions</strong></p>
+<ul>
+<li><code>layer_exists(&lt;name&gt;[, &lt;type&gt;])</code>  Tests if a layer exists. The name can include the <code>*</code> wildcard (<code>&quot;*&quot;</code> matches any layer). The optional second argument is a geometry type: <code>&quot;polygon&quot;</code>, <code>&quot;polyline&quot;</code> or <code>&quot;point&quot;</code>. All layers are tested, not just the target layer.</li>
+<li><code>file_exists(&lt;filename&gt;)</code>  Tests if a file exists.</li>
+</ul>
+<p><strong>Examples</strong></p>
 <pre><code class="hljs language-bash">mapshaper -i shapes.json -<span class="hljs-keyword">if</span> <span class="hljs-string">&#x27;!this.empty&#x27;</span> -dissolve -o out/dissolved.json
+</code></pre>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Remove polylines from a GeoJSON file that may contain several types of geometry,</span>
+<span class="hljs-comment"># and print a warning if any are found</span>
+mapshaper -i data.geojson \
+  -<span class="hljs-keyword">if</span> <span class="hljs-string">&#x27;layer_exists(&quot;*&quot;, &quot;polyline&quot;)&#x27;</span> \
+    -<span class="hljs-built_in">print</span> <span class="hljs-string">&#x27;WARNING: removing polylines&#x27;</span> \
+    -target <span class="hljs-built_in">type</span>=polyline -drop \
+  -endif \
+  -o combine-layers out.geojson
 </code></pre>
 </section>
 <section class="cmd-section" data-id="-elif" data-name="-elif" data-options=""><h3 id="-elif">-elif</h3>
@@ -2073,7 +2122,7 @@ mapshaper -vars YEAR=2030 -run build.txt
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#command-line-syntax">Command line syntax</a></li><li class="lvl-3"><a href="#command-options-can-take-three-forms">Command options can take three forms:</a></li><li class="lvl-3"><a href="#common-options">Common options</a></li><li class="lvl-2"><a href="#index-of-commands">Index of commands</a></li><li class="lvl-2"><a href="#i-o-commands">I/O Commands</a></li><li class="lvl-3"><a href="#-i-input">-i (input)</a></li><li class="lvl-3"><a href="#-o-output">-o (output)</a></li><li class="lvl-3"><a href="#-fetch">-fetch</a></li><li class="lvl-2"><a href="#layer-commands">Layer Commands</a></li><li class="lvl-3"><a href="#-add-layer">-add-layer</a></li><li class="lvl-3"><a href="#-copy">-copy</a></li><li class="lvl-3"><a href="#-drop">-drop</a></li><li class="lvl-3"><a href="#-frame">-frame</a></li><li class="lvl-3"><a href="#-merge-layers">-merge-layers</a></li><li class="lvl-3"><a href="#-rename-layers">-rename-layers</a></li><li class="lvl-3"><a href="#-target">-target</a></li><li class="lvl-2"><a href="#editing-commands">Editing Commands</a></li><li class="lvl-3"><a href="#-add-shape">-add-shape</a></li><li class="lvl-3"><a href="#-affine">-affine</a></li><li class="lvl-3"><a href="#-buffer">-buffer</a></li><li class="lvl-3"><a href="#-classify">-classify</a></li><li class="lvl-3"><a href="#-clean">-clean</a></li><li class="lvl-3"><a href="#-clip">-clip</a></li><li class="lvl-3"><a href="#-colorizer">-colorizer</a></li><li class="lvl-3"><a href="#-dashlines">-dashlines</a></li><li class="lvl-3"><a href="#-define">-define</a></li><li class="lvl-3"><a href="#-densify">-densify</a></li><li class="lvl-3"><a href="#-dissolve">-dissolve</a></li><li class="lvl-3"><a href="#-dissolve2">-dissolve2</a></li><li class="lvl-3"><a href="#-divide">-divide</a></li><li class="lvl-3"><a href="#-dots">-dots</a></li><li class="lvl-3"><a href="#-each">-each</a></li><li class="lvl-3"><a href="#-erase">-erase</a></li><li class="lvl-3"><a href="#-explode">-explode</a></li><li class="lvl-3"><a href="#-filter">-filter</a></li><li class="lvl-3"><a href="#-filter-fields">-filter-fields</a></li><li class="lvl-3"><a href="#-filter-islands">-filter-islands</a></li><li class="lvl-3"><a href="#-filter-slivers">-filter-slivers</a></li><li class="lvl-3"><a href="#-graticule">-graticule</a></li><li class="lvl-3"><a href="#-grid">-grid</a></li><li class="lvl-3"><a href="#-include">-include</a></li><li class="lvl-3"><a href="#-inlay">-inlay</a></li><li class="lvl-3"><a href="#-innerlines">-innerlines</a></li><li class="lvl-3"><a href="#-join">-join</a></li><li class="lvl-3"><a href="#-labels">-labels</a></li><li class="lvl-3"><a href="#-lines">-lines</a></li><li class="lvl-3"><a href="#-mosaic">-mosaic</a></li><li class="lvl-3"><a href="#-point-grid">-point-grid</a></li><li class="lvl-3"><a href="#-points">-points</a></li><li class="lvl-3"><a href="#-polygons">-polygons</a></li><li class="lvl-3"><a href="#-proj">-proj</a></li><li class="lvl-3"><a href="#-rectangle">-rectangle</a></li><li class="lvl-3"><a href="#-rectangles">-rectangles</a></li><li class="lvl-3"><a href="#-rename-fields">-rename-fields</a></li><li class="lvl-3"><a href="#-repel">-repel</a></li><li class="lvl-3"><a href="#-require">-require</a></li><li class="lvl-3"><a href="#-scalebar">-scalebar</a></li><li class="lvl-3"><a href="#-simplify">-simplify</a></li><li class="lvl-3"><a href="#-smooth">-smooth</a></li><li class="lvl-3"><a href="#-snap">-snap</a></li><li class="lvl-3"><a href="#-sort">-sort</a></li><li class="lvl-3"><a href="#-split">-split</a></li><li class="lvl-3"><a href="#-style">-style</a></li><li class="lvl-3"><a href="#-symbols">-symbols</a></li><li class="lvl-3"><a href="#-union">-union</a></li><li class="lvl-3"><a href="#-uniq">-uniq</a></li><li class="lvl-2"><a href="#raster-commands">Raster Commands</a></li><li class="lvl-3"><a href="#-blend">-blend</a></li><li class="lvl-3"><a href="#-blur">-blur</a></li><li class="lvl-3"><a href="#-contours">-contours</a></li><li class="lvl-3"><a href="#-deshadow">-deshadow</a></li><li class="lvl-3"><a href="#-hillshade">-hillshade</a></li><li class="lvl-3"><a href="#-resample">-resample</a></li><li class="lvl-3"><a href="#-sharpen">-sharpen</a></li><li class="lvl-3"><a href="#-smooth-terrain">-smooth-terrain</a></li><li class="lvl-3"><a href="#-tone">-tone</a></li><li class="lvl-2"><a href="#experimental-commands">Experimental Commands</a></li><li class="lvl-3"><a href="#-alpha-shapes">-alpha-shapes</a></li><li class="lvl-3"><a href="#-check-geometry">-check-geometry</a></li><li class="lvl-3"><a href="#-cluster">-cluster</a></li><li class="lvl-3"><a href="#-data-fill">-data-fill</a></li><li class="lvl-3"><a href="#-fuzzy-join">-fuzzy-join</a></li><li class="lvl-3"><a href="#-shape">-shape</a></li><li class="lvl-3"><a href="#-split-on-grid">-split-on-grid</a></li><li class="lvl-3"><a href="#-subdivide">-subdivide</a></li><li class="lvl-2"><a href="#control-flow-commands">Control Flow Commands</a></li><li class="lvl-3"><a href="#-if">-if</a></li><li class="lvl-3"><a href="#-elif">-elif</a></li><li class="lvl-3"><a href="#-else">-else</a></li><li class="lvl-3"><a href="#-endif">-endif</a></li><li class="lvl-3"><a href="#-run">-run</a></li><li class="lvl-3"><a href="#-stop">-stop</a></li><li class="lvl-2"><a href="#informational-commands">Informational Commands</a></li><li class="lvl-3"><a href="#-calc">-calc</a></li><li class="lvl-3"><a href="#-colors">-colors</a></li><li class="lvl-3"><a href="#-comment">-comment</a></li><li class="lvl-3"><a href="#-encodings">-encodings</a></li><li class="lvl-3"><a href="#-help">-help</a></li><li class="lvl-3"><a href="#-info">-info</a></li><li class="lvl-3"><a href="#-inspect">-inspect</a></li><li class="lvl-3"><a href="#-print">-print</a></li><li class="lvl-3"><a href="#-projections">-projections</a></li><li class="lvl-3"><a href="#-quiet">-quiet</a></li><li class="lvl-3"><a href="#-vars">-vars</a></li><li class="lvl-3"><a href="#-defaults">-defaults</a></li><li class="lvl-3"><a href="#-verbose">-verbose</a></li><li class="lvl-3"><a href="#-version">-version</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#command-line-syntax">Command line syntax</a></li><li class="lvl-3"><a href="#command-options-can-take-three-forms">Command options can take three forms:</a></li><li class="lvl-3"><a href="#common-options">Common options</a></li><li class="lvl-2"><a href="#index-of-commands">Index of commands</a></li><li class="lvl-2"><a href="#i-o-commands">I/O Commands</a></li><li class="lvl-3"><a href="#-i-input">-i (input)</a></li><li class="lvl-3"><a href="#-o-output">-o (output)</a></li><li class="lvl-3"><a href="#-fetch">-fetch</a></li><li class="lvl-2"><a href="#layer-commands">Layer Commands</a></li><li class="lvl-3"><a href="#-add-layer">-add-layer</a></li><li class="lvl-3"><a href="#-copy">-copy</a></li><li class="lvl-3"><a href="#-drop">-drop</a></li><li class="lvl-3"><a href="#-frame">-frame</a></li><li class="lvl-3"><a href="#-merge-layers">-merge-layers</a></li><li class="lvl-3"><a href="#-rename-layers">-rename-layers</a></li><li class="lvl-3"><a href="#-target">-target</a></li><li class="lvl-2"><a href="#editing-commands">Editing Commands</a></li><li class="lvl-3"><a href="#-add-shape">-add-shape</a></li><li class="lvl-3"><a href="#-affine">-affine</a></li><li class="lvl-3"><a href="#-buffer">-buffer</a></li><li class="lvl-3"><a href="#-circles">-circles</a></li><li class="lvl-3"><a href="#-classify">-classify</a></li><li class="lvl-3"><a href="#-clean">-clean</a></li><li class="lvl-3"><a href="#-clip">-clip</a></li><li class="lvl-3"><a href="#-colorizer">-colorizer</a></li><li class="lvl-3"><a href="#-dashlines">-dashlines</a></li><li class="lvl-3"><a href="#-define">-define</a></li><li class="lvl-3"><a href="#-densify">-densify</a></li><li class="lvl-3"><a href="#-dissolve">-dissolve</a></li><li class="lvl-3"><a href="#-dissolve2">-dissolve2</a></li><li class="lvl-3"><a href="#-divide">-divide</a></li><li class="lvl-3"><a href="#-dots">-dots</a></li><li class="lvl-3"><a href="#-each">-each</a></li><li class="lvl-3"><a href="#-erase">-erase</a></li><li class="lvl-3"><a href="#-explode">-explode</a></li><li class="lvl-3"><a href="#-filter">-filter</a></li><li class="lvl-3"><a href="#-filter-fields">-filter-fields</a></li><li class="lvl-3"><a href="#-filter-islands">-filter-islands</a></li><li class="lvl-3"><a href="#-filter-slivers">-filter-slivers</a></li><li class="lvl-3"><a href="#-graticule">-graticule</a></li><li class="lvl-3"><a href="#-grid">-grid</a></li><li class="lvl-3"><a href="#-include">-include</a></li><li class="lvl-3"><a href="#-inlay">-inlay</a></li><li class="lvl-3"><a href="#-innerlines">-innerlines</a></li><li class="lvl-3"><a href="#-join">-join</a></li><li class="lvl-3"><a href="#-labels">-labels</a></li><li class="lvl-3"><a href="#-lines">-lines</a></li><li class="lvl-3"><a href="#-mosaic">-mosaic</a></li><li class="lvl-3"><a href="#-point-grid">-point-grid</a></li><li class="lvl-3"><a href="#-points">-points</a></li><li class="lvl-3"><a href="#-polygons">-polygons</a></li><li class="lvl-3"><a href="#-proj">-proj</a></li><li class="lvl-3"><a href="#-rectangle">-rectangle</a></li><li class="lvl-3"><a href="#-rectangles">-rectangles</a></li><li class="lvl-3"><a href="#-rename-fields">-rename-fields</a></li><li class="lvl-3"><a href="#-repel">-repel</a></li><li class="lvl-3"><a href="#-require">-require</a></li><li class="lvl-3"><a href="#-scalebar">-scalebar</a></li><li class="lvl-3"><a href="#-simplify">-simplify</a></li><li class="lvl-3"><a href="#-smooth">-smooth</a></li><li class="lvl-3"><a href="#-snap">-snap</a></li><li class="lvl-3"><a href="#-sort">-sort</a></li><li class="lvl-3"><a href="#-split">-split</a></li><li class="lvl-3"><a href="#-style">-style</a></li><li class="lvl-3"><a href="#-symbols">-symbols</a></li><li class="lvl-3"><a href="#-union">-union</a></li><li class="lvl-3"><a href="#-uniq">-uniq</a></li><li class="lvl-2"><a href="#raster-commands">Raster Commands</a></li><li class="lvl-3"><a href="#-blend">-blend</a></li><li class="lvl-3"><a href="#-blur">-blur</a></li><li class="lvl-3"><a href="#-contours">-contours</a></li><li class="lvl-3"><a href="#-deshadow">-deshadow</a></li><li class="lvl-3"><a href="#-hillshade">-hillshade</a></li><li class="lvl-3"><a href="#-resample">-resample</a></li><li class="lvl-3"><a href="#-sharpen">-sharpen</a></li><li class="lvl-3"><a href="#-smooth-terrain">-smooth-terrain</a></li><li class="lvl-3"><a href="#-tone">-tone</a></li><li class="lvl-2"><a href="#experimental-commands">Experimental Commands</a></li><li class="lvl-3"><a href="#-alpha-shapes">-alpha-shapes</a></li><li class="lvl-3"><a href="#-check-geometry">-check-geometry</a></li><li class="lvl-3"><a href="#-cluster">-cluster</a></li><li class="lvl-3"><a href="#-data-fill">-data-fill</a></li><li class="lvl-3"><a href="#-fuzzy-join">-fuzzy-join</a></li><li class="lvl-3"><a href="#-shape">-shape</a></li><li class="lvl-3"><a href="#-split-on-grid">-split-on-grid</a></li><li class="lvl-3"><a href="#-subdivide">-subdivide</a></li><li class="lvl-2"><a href="#control-flow-commands">Control Flow Commands</a></li><li class="lvl-3"><a href="#-if">-if</a></li><li class="lvl-3"><a href="#-elif">-elif</a></li><li class="lvl-3"><a href="#-else">-else</a></li><li class="lvl-3"><a href="#-endif">-endif</a></li><li class="lvl-3"><a href="#-run">-run</a></li><li class="lvl-3"><a href="#-stop">-stop</a></li><li class="lvl-2"><a href="#informational-commands">Informational Commands</a></li><li class="lvl-3"><a href="#-calc">-calc</a></li><li class="lvl-3"><a href="#-colors">-colors</a></li><li class="lvl-3"><a href="#-comment">-comment</a></li><li class="lvl-3"><a href="#-encodings">-encodings</a></li><li class="lvl-3"><a href="#-help">-help</a></li><li class="lvl-3"><a href="#-info">-info</a></li><li class="lvl-3"><a href="#-inspect">-inspect</a></li><li class="lvl-3"><a href="#-print">-print</a></li><li class="lvl-3"><a href="#-projections">-projections</a></li><li class="lvl-3"><a href="#-quiet">-quiet</a></li><li class="lvl-3"><a href="#-vars">-vars</a></li><li class="lvl-3"><a href="#-defaults">-defaults</a></li><li class="lvl-3"><a href="#-verbose">-verbose</a></li><li class="lvl-3"><a href="#-version">-version</a></li></ul>
   </aside>
 
 </div>

@@ -448,6 +448,7 @@ mapshaper states.geojson \
 [-add-shape](#-add-shape)
 [-affine](#-affine)
 [-buffer](#-buffer)
+[-circles](#-circles)
 [-classify](#-classify)
 [-clean](#-clean)
 [-clip](#-clip)
@@ -703,7 +704,7 @@ The `html` format writes a map as an HTML fragment and an image, in the manner o
 
 `reverse-winding`  (GeoJSON) Reverse the winding order of GeoJSON polygon rings on export, so outer rings have clockwise order and holes have counter-clockwise order. This option will usually generate d3-compatible GeoJSON files, but it doesn't apply special spherical-geometry rules for very large polygons or ocean polygons.
 
-`combine-layers`  (GeoJSON) Combine multiple output layers into a single GeoJSON file.
+`combine-layers`  (GeoJSON) Combine multiple output layers into a single GeoJSON file. All layers are included by default, even if a different target was set using the `-target` command. Use the `target=` option of `-o` to select which layers to include.
 
 `geojson-type=`   (GeoJSON) Overrides the default output type. Possible values: "FeatureCollection", "GeometryCollection", "Feature" (for a single feature).
 
@@ -1052,6 +1053,39 @@ mapshaper counties.shp -buffer 100m topological -o counties_buffer.geojson
 
 # Fill inlets and enclosed holes up to 500m wide without growing the coastline
 mapshaper land.shp -buffer 500m fill-gaps -o land_filled.geojson
+```
+
+### -circles
+
+Create a circle around each feature in a layer, around all of a layer's features or at a given location.
+
+By default, each feature is replaced by the smallest circle that encloses it. Attribute data is retained. To draw circles around points, use `radius=` (or the [-buffer](#-buffer) command).
+
+Circles in lat-long datasets are geodesic. They are divided if they cross the antimeridian and extended to the pole if they contain one. Features that extend across more than half of the globe can't be enclosed. In projected datasets, circles are drawn in projected coordinates, unless the `geodesic` option is used.
+
+`single`          Create one circle around all the features in a layer.
+
+`radius=`         Radius of the circles, as a distance (e.g. `50km`) or a JS expression. Circles are centered on the smallest circle that encloses each feature.
+
+`center=<x,y>`    Create a circle at these coordinates, in a new layer. Requires `radius=`. This option works without a target layer, in which case coordinates that look like longitude and latitude are treated as such. If there is a target layer, the coordinates should use the same coordinate system as the target.
+
+`offset=`         Padding to add to the radius, as a distance or as a percentage of the diameter.
+
+`geodesic`        (projected data) Create circles with a constant distance on the ground, instead of on the map.
+
+`vertices=`       Number of vertices in each circle. The default is 72, or 360 for circles made with `single` or `center=`.
+
+Common options: `name=` `+` `target=`
+
+```bash
+# Example: Clip a layer of countries to a circle around Paris.
+mapshaper countries.geojson \
+  -circles center=2.35,48.85 radius=2000km name=circle \
+  -clip target=countries circle \
+  -o target=countries out.geojson
+
+# Example: Create a circle around all the features in a layer, with some padding.
+mapshaper islands.shp -circles single offset=5% -o circle.shp
 ```
 
 ### -classify
@@ -1560,6 +1594,8 @@ Delete fields in an attribute table, by listing the fields to retain. If no file
 
 `invert`  Invert the filter -- delete the listed fields instead of retaining them.
 
+`allow-missing`  Skip any listed fields that don't exist, instead of stopping with an error. Useful for processing several files or layers that have different fields.
+
 Common options: `target=`
 
 ```bash
@@ -1569,11 +1605,17 @@ mapshaper states.shp -filter-fields FID,NAME -o out.shp
 
 ### -filter-islands
 
-Remove small detached polygon rings (islands).
+Remove small detached polygon rings (islands). If `min-area=` and `min-vertices=` are both used, islands that fall below either threshold are removed.
 
-`min-area=` Remove small-area islands using an area threshold (e.g. 10km2).
+An island is a polygon that doesn't share a boundary with any other polygon in the layer. Islands are removed together with any holes they contain. Holes in other polygons are not affected. A feature consisting of a single small island is removed entirely (leaving a feature with null geometry), unless the `keep-shapes` option is used.
+
+`min-area=` Remove small-area islands using an area threshold (e.g. 10km2). The area of an island includes any holes.
 
 `min-vertices=` Remove low-vertex-count islands.
+
+`filter-groups` Treat a group of adjacent polygons as a single island. The thresholds are applied to the group as a whole, and a group is either removed or kept in its entirety. By default, polygons that share a boundary with another polygon are never removed.
+
+`keep-shapes` Prevent features from disappearing, by keeping the largest ring of each feature (including any holes). With `filter-groups`, this protects the entire group that the ring belongs to.
 
 `remove-empty` Delete features with null geometry.
 
@@ -1659,7 +1701,7 @@ mapshaper states.shp -filter 'STATE=="OR" || STATE=="WA"' -innerlines -o out.shp
 
 ### -join
 
-Join attribute data from a source layer or file to a target layer. If the `keys=` option is used, Mapshaper will join records by matching the values of key fields. If the `keys=` option is missing, Mapshaper will perform a polygon-to-polygon, point-to-polygon, polygon-to-point or point-to-point spatial join. A raster source can be joined to a polygon layer (see [Joining a raster](#joining-a-raster) below).
+Join attribute data from a source layer or file to a target layer. If the `keys=` option is used, Mapshaper will join records by matching the values of key fields. If the `keys=` option is missing, Mapshaper will perform a spatial join. Polygons can be joined to polygons, lines or points, and lines or points can be joined to polygons. Points can also be joined to points. A line is joined to a polygon if part of it is inside the polygon or follows its boundary (lines that only touch the boundary at a point are not joined). A raster source can be joined to a polygon layer (see [Joining a raster](#joining-a-raster) below).
 
 `<file|layer>` or `source=` File or layer containing data records to join, or a raster.
 
@@ -1675,11 +1717,11 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `interpolate=`  (polygon-to-polygon joins only) A list of fields to interpolate/reaggregate based on area of overlap. Interpolates fields containing count data, such as population counts or vote counts. Treats data as being uniformly distributed within polygon areas. Also interpolates string fields containing categorical data. The value associated with the largest area of overlap between source and target polygons gets copied to the target feature.
 
-`point-method` (polygon-to-polygon and raster joins only) When joining a raster, join each pixel to the polygons that contain its center, instead of weighting pixels by area. When joining two polygon layers, use an alternate method. The default polygon-polygon join method detects areas of overlap between two polygon layers by compositing the two layers internally. This method is simpler -- it generates a temporary point layer from the source layer with the greater number of features (using the same inner-point method as the `-points inner` command), and then performs a point-to-polygon or polygon-to-point join. This method does not support the `interpolate=` option.
+`point-method` (polygon-to-polygon, line and raster joins only) When joining a raster, join each pixel to the polygons that contain its center, instead of weighting pixels by area. When joining lines and polygons, only test the midpoint of each line, instead of the entire line. When joining two polygon layers, use an alternate method. The default polygon-polygon join method detects areas of overlap between two polygon layers by compositing the two layers internally. This method is simpler -- it generates a temporary point layer from the source layer with the greater number of features (using the same inner-point method as the `-points inner` command), and then performs a point-to-polygon or polygon-to-point join. This method does not support the `interpolate=` option.
 
 `largest-overlap` (polygon-to-polygon joins only) selects a single polygon to join when multiple source polygons overlap a target polygon, based on largest area of overlap.
 
-`min-overlap-pct=` (polygon-to-polygon joins only) Only source features with at least this percentage overlap of the target feature (by area) get joined.
+`min-overlap-pct=` (polygon-to-polygon joins only) Only source features with at least this percentage overlap of the target feature (by area) get joined (e.g. `50%` or `0.5`).
 
 `min-overlap-area=` (polygon-to-polygon joins only) Only source features with at least this much areal overlap of the target feature get joined.
 
@@ -1752,6 +1794,23 @@ Keep only the polygons that have a matching record in a csv file.
 mapshaper areas.geojson \
   -join codes.csv keys=ID,ID output=matched \
   -o out.geojson
+```
+
+Keep only the ZIP Codes that overlap a district, without clipping them to the district boundary. `fields=` prevents data from being copied from the district layer. ZIP Codes that only touch the boundary are not included. If the boundaries of the two layers don't align exactly, use `min-overlap-pct=` to exclude ZIP Codes with very small overlaps.
+
+```bash
+mapshaper zipcodes.shp \
+  -join district.shp fields= output=matched min-overlap-pct=1% \
+  -o out.shp
+```
+
+Get a list of the countries that each river flows through.
+
+```bash
+mapshaper rivers.shp \
+  -join countries.shp calc='COUNTRIES = collect(NAME)' \
+  -each 'COUNTRIES = COUNTRIES ? COUNTRIES.join(", ") : ""' \
+  -o out.shp
 ```
 
 Split a layer into matched and unmatched features. This creates two files: areas.json and unmatched.json.
@@ -2102,6 +2161,8 @@ Create a new layer containing a rectangular polygon for each feature in the laye
 Rename data fields. To rename a field from A to B, use the assignment operator: B=A.
 
 `<fields>` or `fields=`  List of fields to rename as a comma-separated list. 
+
+`allow-missing`  Skip any listed fields that don't exist, instead of stopping with an error. Useful for processing several files or layers that have different fields.
 
 Common options: `target=`
 
@@ -2951,10 +3012,6 @@ The `if` command runs the following commands if a condition is met.
 
 `<expression>` or `expression=`  Use a JavaScript expression to test a condition.
 
-`empty`         Test if layer is empty.
-
-`not-empty`     Test if layer contains data.
-
 `layer=`        Name or id of layer to test (default is current target layer).
 
 **Properties of `this`**
@@ -2970,13 +3027,28 @@ The `if` command runs the following commands if a condition is met.
 
 - `this.field_exists(<name>)`  Tests if a data field exists in the target layer.
 - `this.field_type(<name>)`    Returns the data type of a field, or `null` if a field is empty or missing. Types include: `"string" "number" "boolean" "date" "object"`. If a field includes multiple data types (which may occur in GeoJSON), the type of the first non-empty data value is returned.
-- `this.field_includes(<value>)`  Tests if a given value occurs at least once in a data field.
-- `this.file_exists(<filename>)`  Tests if a file exists.
+- `this.field_includes(<name>, <value>)`  Tests if a given value occurs at least once in a data field.
 
-**Example**
+**Other functions**
+
+- `layer_exists(<name>[, <type>])`  Tests if a layer exists. The name can include the `*` wildcard (`"*"` matches any layer). The optional second argument is a geometry type: `"polygon"`, `"polyline"` or `"point"`. All layers are tested, not just the target layer.
+- `file_exists(<filename>)`  Tests if a file exists.
+
+**Examples**
 
 ```bash
 mapshaper -i shapes.json -if '!this.empty' -dissolve -o out/dissolved.json
+```
+
+```bash
+# Remove polylines from a GeoJSON file that may contain several types of geometry,
+# and print a warning if any are found
+mapshaper -i data.geojson \
+  -if 'layer_exists("*", "polyline")' \
+    -print 'WARNING: removing polylines' \
+    -target type=polyline -drop \
+  -endif \
+  -o combine-layers out.geojson
 ```
 
 ### -elif

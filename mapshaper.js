@@ -579,7 +579,7 @@
     return fmt;
   }
 
-  function shuffle(arr) {
+  function shuffle$1(arr) {
     var tmp, i, j;
     for (i = arr.length - 1; i > 0; i--) {
       j = Math.floor(Math.random() * (i + 1));
@@ -1127,7 +1127,7 @@
     quicksort: quicksort$1, quicksortPartition,
     range, regexEscape, reorderArray: reorderArray$1, repeat: repeat$1, repeatString,
     replaceArray, rpad, rtrim,
-    shuffle, some, sortArrayIndex, sortOn, splitLines, sum: sum$2,
+    shuffle: shuffle$1, some, sortArrayIndex, sortOn, splitLines, sum: sum$2,
     toArray: toArray$1, toBuffer, trim, trimQuotes,
     uniq: uniq$1, uniqifyNames,
     wildcardToRegExp
@@ -1972,6 +1972,12 @@
   }
 
   function insertVertex(arcs, i, p) {
+    // Checked before anything is changed: nn is updated in place, so an error
+    // after that would leave the vertex counts out of sync with the coordinates.
+    // (p is null if a point could not be projected)
+    if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) {
+      error('Invalid vertex coordinates:', p);
+    }
     var data = arcs.getVertexData();
     var nn = data.nn;
     var n = data.xx.length;
@@ -9736,7 +9742,7 @@
     var outline = buildOutline(faces, attachedPairs).map(function(ring) {
       return ring.map(transformOutputPoint);
     });
-    var bounds = getBounds(outline);
+    var bounds = getBounds$1(outline);
     var centerX = (bounds[0] + bounds[2]) / 2;
     var centerY = (bounds[1] + bounds[3]) / 2;
     var layout = config.layout ?
@@ -10274,7 +10280,7 @@
     return paths;
   }
 
-  function getBounds(rings) {
+  function getBounds$1(rings) {
     var bounds = [Infinity, Infinity, -Infinity, -Infinity];
     rings.forEach(function(ring) {
       ring.forEach(function(p) {
@@ -10658,13 +10664,13 @@
       sum[1] += v[1];
       sum[2] += v[2];
     });
-    return vectorToDegrees$1(normalize(sum));
+    return vectorToDegrees$1(normalize$1(sum));
   }
 
   function getGreatCircleMidpoint(a, b) {
     var av = degreesToVector$1(a);
     var bv = degreesToVector$1(b);
-    return vectorToDegrees$1(normalize([
+    return vectorToDegrees$1(normalize$1([
       av[0] + bv[0],
       av[1] + bv[1],
       av[2] + bv[2]
@@ -10685,7 +10691,7 @@
     ];
   }
 
-  function normalize(p) {
+  function normalize$1(p) {
     var k = 1 / Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
     return [p[0] * k, p[1] * k, p[2] * k];
   }
@@ -13068,7 +13074,7 @@
       LAYOUT_COPIES.forEach(function(copy) {
         var polygon = clipLayoutCopyDomain(boundary, copy.id);
         if (polygon.length < 3 ||
-            Math.abs(getRingArea$3(polygon)) < MIN_PIECE_AREA) return;
+            Math.abs(getRingArea$4(polygon)) < MIN_PIECE_AREA) return;
         [-LAYOUT_PERIOD, 0, LAYOUT_PERIOD].forEach(function(wrap) {
           var matrix = shiftMatrixX(copy.matrix, layoutPhase + wrap);
           var projected = polygon.map(function(p) {
@@ -13079,7 +13085,7 @@
           projected = clipPolygonAxis(projected, 1, RECT_YMIN, true);
           projected = clipPolygonAxis(projected, 1, RECT_YMAX, false);
           if (projected.length < 3 ||
-              Math.abs(getRingArea$3(projected)) < MIN_PIECE_AREA) return;
+              Math.abs(getRingArea$4(projected)) < MIN_PIECE_AREA) return;
           var boundary = projected.map(centerOutputPoint);
           pieces.push({
             id: pieces.length,
@@ -13459,7 +13465,7 @@
     return bounds;
   }
 
-  function getRingArea$3(ring) {
+  function getRingArea$4(ring) {
     var area = 0;
     for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       area += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
@@ -47025,9 +47031,12 @@ ${css.join('\n')}
   // msgpackr writes into one module-level buffer, which it keeps for the next
   // call unless it's over 1GB, and returns a view of it. A session's buffer is
   // the size of the session, so it's swapped for a small one (the returned
-  // view keeps the old one for as long as it's needed).
+  // view keeps the old one for as long as it's needed). In Node, msgpackr calls
+  // Buffer methods on its buffer, so a Uint8Array would crash the next call.
   function releasePackBuffer() {
-    new Packr().useBuffer(new Uint8Array(8192));
+    var size = 8192;
+    new Packr().useBuffer(typeof Buffer == 'undefined' ?
+      new Uint8Array(size) : Buffer.allocUnsafeSlow(size));
   }
 
   // gui: (optional) gui instance
@@ -56993,6 +57002,34 @@ ${css.join('\n')}
       .option('target', targetOpt)
       .option('no-replace', noReplaceOpt);
 
+    parser.command('circles')
+      .describe('create a circle around each feature or around a layer')
+      .option('single', {
+        describe: 'create one circle around all the features in a layer',
+        type: 'flag'
+      })
+      .option('radius', {
+        describe: 'radius as a distance or expression (default encloses each feature)'
+      })
+      .option('center', {
+        describe: 'create a circle at x,y (requires radius=)',
+        type: 'numbers'
+      })
+      .option('offset', {
+        describe: 'padding as a distance or a percentage of the diameter'
+      })
+      .option('geodesic', {
+        describe: '[projected data] create circles using geodesic distances',
+        type: 'flag'
+      })
+      .option('vertices', {
+        describe: 'number of vertices in each circle (default is 72, or 360 for a single circle)',
+        type: 'integer'
+      })
+      .option('name', nameOpt)
+      .option('target', targetOpt)
+      .option('no-replace', noReplaceOpt);
+
     parser.command('classify')
       // .describe('apply sequential or categorical classification')
       .describe('assign colors or values using one of several methods')
@@ -57539,6 +57576,10 @@ ${css.join('\n')}
         type: 'flag',
         describe: 'retain only fields that would have been deleted'
       })
+      .option('allow-missing', {
+        type: 'flag',
+        describe: 'skip fields that don\'t exist, instead of stopping'
+      })
       .option('target', targetOpt);
 
     parser.command('filter-geom')
@@ -57546,26 +57587,6 @@ ${css.join('\n')}
       .option('bbox', {
         type: 'bbox',
         describe: 'remove non-intersecting geometry (xmin,ymin,xmax,ymax)'
-      })
-      .option('target', targetOpt);
-
-    parser.command('filter-islands2')
-      // .describe('remove small detached polygon rings (islands)')
-      .option('min-area', {
-        type: 'area',
-        describe: 'remove small-area islands (e.g. 10km2)'
-      })
-      .option('min-vertices', {
-        type: 'integer',
-        describe: 'remove low-vertex-count islands'
-      })
-      .option('keep-shapes', {
-        type: 'flag',
-        describe: 'only filter smaller parts of multipart polygons',
-      })
-      .option('remove-empty', {
-        type: 'flag',
-        describe: 'delete features with null geometry'
       })
       .option('target', targetOpt);
 
@@ -57578,6 +57599,14 @@ ${css.join('\n')}
       .option('min-vertices', {
         type: 'integer',
         describe: 'remove low-vertex-count islands'
+      })
+      .option('keep-shapes', {
+        type: 'flag',
+        describe: 'keep the largest ring of each feature'
+      })
+      .option('filter-groups', {
+        type: 'flag',
+        describe: 'treat groups of adjacent polygons as islands'
       })
       .option('remove-empty', {
         type: 'flag',
@@ -57778,7 +57807,7 @@ ${css.join('\n')}
         type: 'strings'
       })
       .option('point-method', {
-        describe: '(polygon join) join polygons via inner points, pixels via centers',
+        describe: '(polygon join) join via inner points, line midpoints or pixel centers',
         type: 'flag'
       })
       .option('largest-overlap', {
@@ -58086,6 +58115,10 @@ ${css.join('\n')}
         DEFAULT: true,
         type: 'strings',
         describe: 'list of replacements (comma-sep.), e.g. \'fips=STATE_FIPS,st=state\''
+      })
+      .option('allow-missing', {
+        type: 'flag',
+        describe: 'skip fields that don\'t exist, instead of stopping'
       })
       .option('target', targetOpt);
 
@@ -61120,11 +61153,600 @@ ${css.join('\n')}
     importGeoJSON: importGeoJSON
   });
 
+  // Utility functions for GeoJSON-style lat-long [x,y] coordinates and arrays of coords
+
+  var e = 1e-10;
+  var T = 90 - e;
+  var L = -180 + e;
+  var B = -90 + e;
+  var R$1 = 180 - e;
+
+  function lastEl(arr) {
+    return arr[arr.length - 1];
+  }
+
+  function samePoint$3(a, b) {
+    return a && b && a[0] === b[0] && a[1] === b[1];
+  }
+
+  function isClosedPath$1(arr) {
+    return samePoint$3(arr[0], lastEl(arr));
+  }
+
+  // duplicate points occur if a vertex is on the antimeridan
+  function dedup(ring) {
+    return ring.reduce(function(memo, p, i) {
+      var pp = memo.length > 0 ? memo[memo.length-1] : null;
+      if (!pp || pp[0] != p[0] || pp[1] != p[1]) memo.push(p);
+      return memo;
+    }, []);
+  }
+
+  // remove likely rounding errors
+  function snapToEdge(p) {
+    if (p[0] <= L) p[0] = -180;
+    if (p[0] >= R$1) p[0] = 180;
+    if (p[1] <= B) p[1] = -90;
+    if (p[1] >= T) p[1] = 90;
+  }
+
+  function onPole(p) {
+    return p[1] >= T || p[1] <= B;
+  }
+
+  function isWholeWorld(coords) {
+    // TODO: check that l,r,t,b are all reached
+    for (var i=0, n=coords.length; i<n; i++) {
+      if (!isEdgePoint(coords[i])) return false;
+    }
+    return true;
+  }
+
+  function touchesEdge(coords) {
+    for (var i=0, n=coords.length; i<n; i++) {
+      if (isEdgePoint(coords[i])) return true;
+    }
+    return false;
+  }
+
+  function isEdgeSegment(a, b) {
+    // TODO: handle segments between pole and non-edge point
+    // (these shoudn't exist in a properly clipped path)
+    return (onPole(a) || onPole(b)) ||
+      a[0] <= L && b[0] <= L || a[0] >= R$1 && b[0] >= R$1;
+  }
+
+  function isEdgePoint(p) {
+    return p[1] <= B || p[1] >= T || p[0] <= L || p[0] >= R$1;
+  }
+
+  // Remove segments that belong solely to cut points
+  // TODO: verify that antimeridian crosses have matching y coords
+  // TODO: stitch together split-apart polygons ?
+  //
+  function removeCutSegments(coords) {
+    if (!touchesEdge(coords)) return coords;
+    var coords2 = [];
+    var a, b, c;
+    var skipped = false;
+    coords.pop(); // remove duplicate point
+    a = coords[coords.length-1];
+    b = coords[0];
+    for (var ci=1, n=coords.length; ci <= n; ci++) {
+      c = ci == n ? coords2[0] : coords[ci];
+      if (!c) continue; // undefined c could occur in a defective path
+      if ((skipped || isEdgeSegment(a, b)) && isEdgeSegment(b, c)) {
+        // skip b
+        // console.log("skipping b:", ci, a, b, c)
+        skipped = true;
+      } else {
+        if (skipped === true) {
+          skipped = false;
+        }
+        coords2.push(b);
+        a = b;
+      }
+      b = c;
+    }
+    if (coords2.length > 0) {
+      coords2.push(coords2[0].concat()); // close the path
+    }
+    // TODO: handle runs that are split at the array boundary
+    return coords2;
+  }
+
+
+  function removePolylineCrosses(path) {
+    return splitPathAtAntimeridian(path);
+  }
+
+  function isAntimeridianPoint(p) {
+    // return p[0] <= L || p[0] >= R;
+    return p[0] == -180 || p[0] == 180;
+  }
+
+  // Removes antimeridian crossings from an array of polygon rings
+  // TODO: handle edge case: segment is collinear with antimeridian
+  // TODO: handle edge case: path coordinates exceed the standard lat-long range
+  //
+  // rings: array of rings of [x,y] points.
+  // Returns array of split-apart rings
+  function removePolygonCrosses(rings) {
+    var rings2 = [];
+    var splitRings = [];
+    var ring;
+    for (var i=0; i<rings.length; i++) {
+      ring = rings[i];
+      if (!isClosedPath$1(ring)) {
+        error('Received an open path');
+      }
+      if (countCrosses(ring) === 0) {
+        rings2.push(ring);
+      } else {
+        splitRings = splitRings.concat(splitPathAtAntimeridian(ring));
+      }
+    }
+    if (splitRings.length > 0) {
+      rings2 = rings2.concat(reconnectSplitParts(splitRings));
+    }
+    return rings2;
+  }
+
+  // Stitch an array of split-apart paths into coordinate rings
+  // Assumes that the first and last point of each split-apart path is 180 or -180
+  // parts: array of paths that have been split at the antimeridian
+  function reconnectSplitParts(parts) {
+    var yy = getSortedIntersections(parts);
+    var rings = [];
+    var usedParts = [];
+    parts.forEach(function(part, i) {
+      if (usedParts[i]) return;
+      if (!isValidSplitPart(part)) {
+        error('Geometry error');
+      }
+      var ring = addPartToRing(part, []);
+      if (ring) {
+        if (!isClosedPath$1(ring)) {
+          error('Generated an open ring');
+        }
+        rings.push(ring);
+      }
+    });
+
+    return rings;
+
+    function addPartToRing(part, ring) {
+      var lastPoint = lastEl(part);
+      var i = parts.indexOf(part);
+      if (usedParts[i]) {
+        debug('Tried to use a previously used path');
+        return null;
+      }
+      usedParts[i] = true;
+      ring = ring.concat(part);
+      var nextPoint = findNextPoint(parts, lastPoint, yy);
+      if (!nextPoint) {
+        return null;
+      }
+      if (lastPoint[0] != nextPoint[0]) {
+        // add polar line to switch from east to west or west to east
+        // coming from east -> turn south
+        // coming from west -> turn north
+        var poleY = lastPoint[0] == 180 ? -90 : 90;
+        // need a center point (lines longer than 90 degrees cause confusion when rotating)
+        ring.push([lastPoint[0], poleY], [0, poleY], [nextPoint[0], poleY]);
+      }
+      var nextPart = findPartStartingAt(parts, nextPoint);
+      if (!nextPart) {
+        return null;
+      }
+      if (samePoint$3(ring[0], nextPart[0])) {
+        // done!
+        ring.push(ring[0]); // close the ring
+        return ring;
+      }
+      return addPartToRing(nextPart, ring);
+    }
+  }
+
+  function addSubPath(paths, path) {
+    if (path.length > 1) paths.push(path);
+  }
+
+  function isValidSplitPart(part) {
+    var lastX = lastEl(part)[0];
+    var firstX = part[0][0];
+    return (lastX == 180 || lastX == -180) && (firstX == 180 || firstX == -180);
+  }
+
+  // p: last point of previous part
+  function findNextPoint(parts, p, yy) {
+    var x = p[0];
+    var y = p[1];
+    var i = yy.indexOf(y);
+    var xOpp = x == -180 ? 180 : -180;
+    var turnSouth = x == 180; // intersecting from the east -> turn south
+    var iNext = turnSouth ? i - 1 : i + 1;
+    var nextPoint;
+    if (x != 180 && x != -180) {
+      debug('Unexpected error');
+      return null;
+    }
+    if (i == -1) {
+      debug('Point missing from intersection table:', p);
+      return null;
+    }
+    if (iNext < 0 || iNext >= yy.length) {
+      // no path to traverse to along the antimeridian --
+      // assume the path surrounds one of the poles
+      // enclose south pole
+      nextPoint = [xOpp, y];
+    } else {
+      nextPoint = [x, yy[iNext]];
+    }
+    return nextPoint;
+  }
+
+  function findPartStartingAt(parts, firstPoint) {
+    for (var i=0; i<parts.length; i++) {
+      if (samePoint$3(parts[i][0], firstPoint)) {
+        return parts[i];
+      }
+    }
+    return null;
+  }
+
+  function countCrosses(path) {
+    var c = 0, pp, p;
+    for (var i=0, n=path.length; i<n; i++) {
+      p = path[i];
+      if (i>0 && Math.abs(pp[0] - p[0]) > 180) {
+        c++;
+      }
+      pp = p;
+    }
+    return c;
+  }
+
+  function splitPathAtAntimeridian(path) {
+    var parts = [];
+    var part = [];
+    var firstPoint = path[0];
+    var lastPoint = lastEl(path);
+    var closed = samePoint$3(firstPoint, lastPoint);
+    var p, pp, y;
+    for (var i=0, n=path.length; i<n; i++) {
+      p = path[i];
+      if (i>0 && segmentCrossesAntimeridian(pp, p)) {
+        // y = sphericalIntercept(pp, p);
+        y = planarIntercept(pp, p);
+        addIntersectionPoint(part, pp, y);
+        addSubPath(parts, part);
+        part = [];
+        addIntersectionPoint(part, p, y);
+        // console.log(y, y2)
+      }
+      part.push(p);
+      pp = p;
+    }
+    addSubPath(parts, part);
+
+    // join first and last parts of a split-apart ring, so that the first part
+    // originates at the antimeridian
+    if (closed && parts.length > 1 && !isAntimeridianPoint(firstPoint)) {
+      part = parts.pop();
+      part.pop(); // remove duplicate point
+      parts[0] = part.concat(parts[0]);
+    }
+    return parts;
+  }
+
+  function segmentCrossesAntimeridian(a, b) {
+    return Math.abs(a[0] - b[0]) > 180;
+  }
+
+  function getSortedIntersections(parts) {
+    var values = parts.map(function(p) {
+      return p[0][1];
+    });
+    return utils.genericSort(values, true);
+  }
+
+
+  function addIntersectionPoint(part, p, yint) {
+    var xint = p[0] < 0 ? -180 : 180;
+    if (!isAntimeridianPoint(p)) { // don't a point if p is already on the antimeridian
+      part.push([xint, yint]);
+    }
+  }
+
+
+  // p1, p2: two vertices on different sides of the antimeridian
+  // Returns y-intercept of the segment connecting p1, p2
+  // TODO: consider using the great-circle intersection, instead of
+  // the planar intersection.
+  // (Planar should be fine if p1 and p2 are close to lon. 180)
+  function planarIntercept(p1, p2) {
+    var dx = p2[0] - p1[0]; // pos: crosses antimeridian w->e, neg: e->w
+    var dx1, dx2;
+    if (dx > 0) {
+      dx1 = p1[0] + 180;
+      dx2 = 180 - p2[0];
+    } else {
+      dx1 = 180 - p1[0];
+      dx2 = p2[0] + 180;
+    }
+    // avoid fp rounding error if a point is on antimeridian
+    if (dx1 === 0) return p1[1];
+    if (dx2 === 0) return p2[1];
+    return (dx2 * p1[1] + dx1 * p2[1]) / (dx1 + dx2);
+  }
+
+  // Max distance in degrees from the antimeridian of both endpoints of a segment
+  // that is considered to cross the antimeridian
+  var MAX_EDGE_DIST = 10;
+
+  // The topojson library "stitches" polygons that were cut at the antimeridian
+  // (e.g. Russia, Fiji and Antarctica in the world-atlas files). The cut edges are
+  // removed, leaving segments that jump from one side of the map to the other.
+  // This function divides these shapes again.
+  //
+  // topology: a TopoJSON object containing absolute coordinates (gets modified)
+  // Returns true if any shapes were changed. Changed shapes get their own arcs, so
+  // topology needs to be rebuilt.
+  function cutStitchedShapes(topology) {
+    var arcs = topology.arcs;
+    var changed = false;
+    if (!arcs.some(hasCrossing) || !arcs.every(arcIsLatLng)) return false;
+    Object.keys(topology.objects).forEach(function(name) {
+      updateGeometry(topology.objects[name]);
+    });
+    return changed;
+
+    function updateGeometry(geom) {
+      if (!geom) return;
+      if (geom.type == 'GeometryCollection') {
+        geom.geometries.forEach(updateGeometry);
+      } else if (geom.type == 'Polygon' || geom.type == 'MultiPolygon') {
+        updateParts(geom, 'MultiPolygon', cutPolygon);
+      } else if (geom.type == 'LineString' || geom.type == 'MultiLineString') {
+        updateParts(geom, 'MultiLineString', cutLine);
+      }
+    }
+
+    function updateParts(geom, multiType, cut) {
+      var parts = geom.type == multiType ? geom.arcs : [geom.arcs];
+      var parts2 = [];
+      var cutCount = 0;
+      if (!parts) return;
+      parts.forEach(function(part) {
+        var retn = cut(part);
+        if (retn) cutCount++;
+        parts2 = parts2.concat(retn || [part]);
+      });
+      if (cutCount > 0) {
+        geom.type = multiType;
+        geom.arcs = parts2;
+        changed = true;
+      }
+    }
+
+    function cutPolygon(paths) {
+      var polygons = cutStitchedPolygon(paths.map(getPathCoords));
+      return polygons && polygons.map(function(rings) {
+        return rings.map(addArc);
+      });
+    }
+
+    function cutLine(path) {
+      var coords = getPathCoords(path);
+      return canCutPath(coords) ?
+        removePolylineCrosses(alignCrossings(coords)).map(addArc) : null;
+    }
+
+    function addArc(coords) {
+      arcs.push(coords);
+      return [arcs.length - 1];
+    }
+
+    function getPathCoords(path) {
+      var coords = [];
+      path.forEach(function(id) {
+        var arc = id < 0 ? arcs[~id].slice().reverse() : arcs[id];
+        arc.forEach(function(p) {
+          var p2 = [p[0], p[1]];
+          snapToEdge(p2);
+          coords.push(p2);
+        });
+      });
+      return dedup(coords);
+    }
+  }
+
+  // rings: coordinates of an outer ring and any holes
+  // Returns an array of polygons, or null if the polygon should be left alone
+  function cutStitchedPolygon(rings) {
+    var crossing = rings.filter(hasCrossing);
+    var outer = rings[0];
+    var aroundPole = !!outer && countCrosses(outer) % 2 == 1;
+    var openParts = [], outerRings = [], holes = [];
+    if (crossing.length === 0 || !rings.every(isClosedPath$1) ||
+        !crossing.every(canCutPath) || hasCrossing(outer) && isBand(outer)) return null;
+    if (rings.slice(1).some(function(ring) { return countCrosses(ring) % 2 == 1; })) return null;
+    if (aroundPole ? !extendsPastCrossings(outer) : !holesAreInside(rings)) return null;
+
+    rings.forEach(function(ring, i) {
+      ring = orientRing(ring, i > 0);
+      splitRing(ring).forEach(function(part) {
+        if (!isClosedPath$1(part)) {
+          openParts.push(part);
+        } else if (part.length > 3) {
+          (i === 0 ? outerRings : holes).push(part);
+        }
+      });
+    });
+    if (openParts.length > 0) {
+      outerRings = outerRings.concat(reconnectSplitParts(openParts));
+    }
+    if (outerRings.length === 0) return null;
+    // Leave the original polygon alone if it wasn't divided cleanly
+    if (!aroundPole && !areasMatch(rings, outerRings.concat(holes))) return null;
+    // (all of a feature's rings end up in the same shape, so it doesn't matter
+    // which outer ring the holes are grouped with)
+    return outerRings.map(function(ring, i) {
+      return i === 0 ? [ring].concat(holes) : [ring];
+    });
+  }
+
+  function splitRing(ring) {
+    if (!hasCrossing(ring)) return [ring];
+    return splitPathAtAntimeridian(alignCrossings(startInsideMap(ring)));
+  }
+
+  function arcIsLatLng(arc) {
+    return arc.every(function(p) {
+      return Math.abs(p[0]) <= 180 + 1e-6 && Math.abs(p[1]) <= 90 + 1e-6;
+    });
+  }
+
+  function hasCrossing(coords) {
+    return countCrosses(coords) > 0;
+  }
+
+  // Test if all the segments that span the map have both ends near its edges
+  function canCutPath(coords) {
+    return hasCrossing(coords) && getCrossings(coords).every(function(seg) {
+      return isNearEdge(seg[0]) && isNearEdge(seg[1]);
+    });
+  }
+
+  function getCrossings(coords) {
+    var segments = [];
+    for (var i=1; i<coords.length; i++) {
+      if (segmentCrossesAntimeridian(coords[i-1], coords[i])) {
+        segments.push([coords[i-1], coords[i]]);
+      }
+    }
+    return segments;
+  }
+
+  function isNearEdge(p) {
+    return Math.abs(p[0]) >= 180 - MAX_EDGE_DIST;
+  }
+
+  function isOnEdge(p) {
+    return Math.abs(p[0]) == 180;
+  }
+
+  // Test for a rectangle or band that extends across the map (e.g. a world outline)
+  function isBand(ring) {
+    return ring.every(isOnEdge) || ring.length == 5 && ring.every(function(p, i) {
+      var p2 = ring[(i + 1) % 4];
+      return i == 4 || p[0] == p2[0] || p[1] == p2[1];
+    });
+  }
+
+  // Test if a ring with an odd number of crossings extends closer to the pole than
+  // its crossings. If not, the ring already has an edge along the pole or along
+  // the edge of a clipped map.
+  function extendsPastCrossings(ring) {
+    var sign = getPoleSign(ring);
+    var limit = getCrossings(ring).reduce(function(memo, seg) {
+      return Math.max(memo, seg[0][1] * sign, seg[1][1] * sign);
+    }, -Infinity);
+    return ring.some(function(p) { return p[1] * sign > limit; });
+  }
+
+  function getPoleSign(ring) {
+    return getCrossings(ring)[0][0][1] < 0 ? -1 : 1;
+  }
+
+  // Holes are outside the outer ring if the ring is an area that extends across
+  // the map, like an ocean, instead of a shape that crosses the antimeridian.
+  function holesAreInside(rings) {
+    var outer = getBounds(unwrapRing$1(rings[0]));
+    return rings.slice(1).every(function(ring) {
+      var b = getBounds(unwrapRing$1(ring));
+      return b[1] >= outer[1] && b[3] <= outer[3] && [-360, 0, 360].some(function(dx) {
+        return b[0] + dx >= outer[0] && b[2] + dx <= outer[2];
+      });
+    });
+  }
+
+  function getBounds(ring) {
+    return ring.reduce(function(b, p) {
+      return [Math.min(b[0], p[0]), Math.min(b[1], p[1]),
+        Math.max(b[2], p[0]), Math.max(b[3], p[1])];
+    }, [Infinity, Infinity, -Infinity, -Infinity]);
+  }
+
+  // Make longitudes continuous, by letting them go outside the -180, 180 range
+  function unwrapRing$1(ring) {
+    var offs = 0;
+    return ring.map(function(p, i) {
+      if (i > 0 && segmentCrossesAntimeridian(ring[i-1], p)) {
+        offs += p[0] < 0 ? 360 : -360;
+      }
+      return [p[0] + offs, p[1]];
+    });
+  }
+
+  // CW rings have positive area
+  function getUnwrappedArea(ring) {
+    var coords = unwrapRing$1(ring);
+    var x0 = coords[0][0];
+    var sum = 0;
+    for (var i=1; i<coords.length; i++) {
+      sum += (coords[i][0] - x0) * coords[i-1][1] - (coords[i-1][0] - x0) * coords[i][1];
+    }
+    return sum / 2;
+  }
+
+  // Outer rings need to be CW and holes CCW, on the sphere
+  function orientRing(ring, isHole) {
+    var isCW;
+    if (countCrosses(ring) % 2 == 1) {
+      // CW rings go east around the south pole and west around the north pole
+      isCW = lastEl(unwrapRing$1(ring))[0] > ring[0][0] == getPoleSign(ring) < 0;
+    } else {
+      isCW = getUnwrappedArea(ring) > 0;
+    }
+    return isCW == isHole ? ring.slice().reverse() : ring;
+  }
+
+  // Rotate a ring so it doesn't start on the antimeridian
+  function startInsideMap(ring) {
+    var i = ring.findIndex(function(p) { return !isOnEdge(p); });
+    return i > 0 ? ring.slice(i).concat(ring.slice(1, i + 1)) : ring;
+  }
+
+  // Some crossings connect points on opposite edges at different latitudes, because
+  // a cut edge next to the crossing was removed. Add the missing vertex.
+  function alignCrossings(coords) {
+    return coords.reduce(function(memo, p) {
+      var pp = lastEl(memo);
+      if (pp && isOnEdge(pp) && pp[0] == -p[0] && pp[1] != p[1]) {
+        memo.push([pp[0], p[1]]);
+      }
+      memo.push(p);
+      return memo;
+    }, []);
+  }
+
+  function areasMatch(rings, rings2) {
+    var area = getTotalArea(rings.map(function(ring, i) { return orientRing(ring, i > 0); }));
+    return Math.abs(getTotalArea(rings2) - area) <= Math.abs(area) * 1e-6;
+  }
+
+  function getTotalArea(rings) {
+    return rings.reduce(function(memo, ring) { return memo + getUnwrappedArea(ring); }, 0);
+  }
+
   // Convert a TopoJSON topology into mapshaper's internal format
   // Side-effect: data in topology is modified
   //
   function importTopoJSON(topology, opts) {
-    var dataset, arcs, layers;
+    var dataset, arcs, layers, cut;
 
     if (utils.isString(topology)) {
       topology = JSON.parse(topology);
@@ -61140,6 +61762,7 @@ ${css.join('\n')}
         roundCoords(topology.arcs, opts.precision);
       }
 
+      cut = cutStitchedShapes(topology);
       arcs = new ArcCollection(topology.arcs);
     }
 
@@ -61173,6 +61796,9 @@ ${css.join('\n')}
       arcs: arcs,
       info: {}
     };
+    if (cut) {
+      buildTopology(dataset); // (also removes the original arcs of the cut shapes)
+    }
     importCRS(dataset, topology);
     if (topology.metadata) {
       importMetadata(dataset, topology.metadata);
@@ -70555,7 +71181,7 @@ ${css.join('\n')}
       return {
         id: i,
         coords: coords,
-        area: Math.abs(getRingArea$2(coords)),
+        area: Math.abs(getRingArea$3(coords)),
         containers: [],
         depth: 0,
         parent: null
@@ -70837,7 +71463,7 @@ ${css.join('\n')}
     return ring[0];
   }
 
-  function getRingArea$2(ring) {
+  function getRingArea$3(ring) {
     var area = 0;
     for (var i = 0, n = ring.length - 1; i < n; i++) {
       area += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
@@ -77417,7 +78043,7 @@ ${css.join('\n')}
       stop$1('The closed option requires a path with at least three vertices');
     }
     coords = geom.coordinates.concat();
-    if (!samePoint$3(coords[0], coords[coords.length - 1])) {
+    if (!samePoint$2(coords[0], coords[coords.length - 1])) {
       coords.push(coords[0]);
     }
     feature.geometry = {type: 'Polygon', coordinates: [coords]};
@@ -77478,11 +78104,11 @@ ${css.join('\n')}
     return arr.length >= 2 && arr.every(utils.isNumber);
   }
 
-  function isClosedPath$1(arr) {
-    return isArrayOfPoints(arr) && arr.length > 3 && samePoint$3(arr[0], arr[arr.length - 1]);
+  function isClosedPath(arr) {
+    return isArrayOfPoints(arr) && arr.length > 3 && samePoint$2(arr[0], arr[arr.length - 1]);
   }
 
-  function samePoint$3(a, b) {
+  function samePoint$2(a, b) {
     return a[0] == b[0] && a[1] == b[1];
   }
 
@@ -77529,7 +78155,7 @@ ${css.join('\n')}
       arr = transposeCoords(arr);
     }
 
-    if (isClosedPath$1(arr)) {
+    if (isClosedPath(arr)) {
       return {
         type: 'Polygon',
         coordinates: [arr]
@@ -77953,326 +78579,6 @@ ${css.join('\n')}
     var u = (acx * aby - acy * abx) / den;
     if (t < 0 || t > 1 || u < 0 || u > 1) return null;
     return [ax + t * abx, ay + t * aby];
-  }
-
-  // Utility functions for GeoJSON-style lat-long [x,y] coordinates and arrays of coords
-
-  var e = 1e-10;
-  var T = 90 - e;
-  var L = -180 + e;
-  var B = -90 + e;
-  var R$1 = 180 - e;
-
-  function lastEl(arr) {
-    return arr[arr.length - 1];
-  }
-
-  function samePoint$2(a, b) {
-    return a && b && a[0] === b[0] && a[1] === b[1];
-  }
-
-  function isClosedPath(arr) {
-    return samePoint$2(arr[0], lastEl(arr));
-  }
-
-  // remove likely rounding errors
-  function snapToEdge(p) {
-    if (p[0] <= L) p[0] = -180;
-    if (p[0] >= R$1) p[0] = 180;
-    if (p[1] <= B) p[1] = -90;
-    if (p[1] >= T) p[1] = 90;
-  }
-
-  function onPole(p) {
-    return p[1] >= T || p[1] <= B;
-  }
-
-  function isWholeWorld(coords) {
-    // TODO: check that l,r,t,b are all reached
-    for (var i=0, n=coords.length; i<n; i++) {
-      if (!isEdgePoint(coords[i])) return false;
-    }
-    return true;
-  }
-
-  function touchesEdge(coords) {
-    for (var i=0, n=coords.length; i<n; i++) {
-      if (isEdgePoint(coords[i])) return true;
-    }
-    return false;
-  }
-
-  function isEdgeSegment(a, b) {
-    // TODO: handle segments between pole and non-edge point
-    // (these shoudn't exist in a properly clipped path)
-    return (onPole(a) || onPole(b)) ||
-      a[0] <= L && b[0] <= L || a[0] >= R$1 && b[0] >= R$1;
-  }
-
-  function isEdgePoint(p) {
-    return p[1] <= B || p[1] >= T || p[0] <= L || p[0] >= R$1;
-  }
-
-  // Remove segments that belong solely to cut points
-  // TODO: verify that antimeridian crosses have matching y coords
-  // TODO: stitch together split-apart polygons ?
-  //
-  function removeCutSegments(coords) {
-    if (!touchesEdge(coords)) return coords;
-    var coords2 = [];
-    var a, b, c;
-    var skipped = false;
-    coords.pop(); // remove duplicate point
-    a = coords[coords.length-1];
-    b = coords[0];
-    for (var ci=1, n=coords.length; ci <= n; ci++) {
-      c = ci == n ? coords2[0] : coords[ci];
-      if (!c) continue; // undefined c could occur in a defective path
-      if ((skipped || isEdgeSegment(a, b)) && isEdgeSegment(b, c)) {
-        // skip b
-        // console.log("skipping b:", ci, a, b, c)
-        skipped = true;
-      } else {
-        if (skipped === true) {
-          skipped = false;
-        }
-        coords2.push(b);
-        a = b;
-      }
-      b = c;
-    }
-    if (coords2.length > 0) {
-      coords2.push(coords2[0].concat()); // close the path
-    }
-    // TODO: handle runs that are split at the array boundary
-    return coords2;
-  }
-
-
-  function removePolylineCrosses(path) {
-    return splitPathAtAntimeridian(path);
-  }
-
-  function isAntimeridianPoint(p) {
-    // return p[0] <= L || p[0] >= R;
-    return p[0] == -180 || p[0] == 180;
-  }
-
-  // Removes antimeridian crossings from an array of polygon rings
-  // TODO: handle edge case: segment is collinear with antimeridian
-  // TODO: handle edge case: path coordinates exceed the standard lat-long range
-  //
-  // rings: array of rings of [x,y] points.
-  // Returns array of split-apart rings
-  function removePolygonCrosses(rings) {
-    var rings2 = [];
-    var splitRings = [];
-    var ring;
-    for (var i=0; i<rings.length; i++) {
-      ring = rings[i];
-      if (!isClosedPath(ring)) {
-        error('Received an open path');
-      }
-      if (countCrosses(ring) === 0) {
-        rings2.push(ring);
-      } else {
-        splitRings = splitRings.concat(splitPathAtAntimeridian(ring));
-      }
-    }
-    if (splitRings.length > 0) {
-      rings2 = rings2.concat(reconnectSplitParts(splitRings));
-    }
-    return rings2;
-  }
-
-  // Stitch an array of split-apart paths into coordinate rings
-  // Assumes that the first and last point of each split-apart path is 180 or -180
-  // parts: array of paths that have been split at the antimeridian
-  function reconnectSplitParts(parts) {
-    var yy = getSortedIntersections(parts);
-    var rings = [];
-    var usedParts = [];
-    parts.forEach(function(part, i) {
-      if (usedParts[i]) return;
-      if (!isValidSplitPart(part)) {
-        error('Geometry error');
-      }
-      var ring = addPartToRing(part, []);
-      if (ring) {
-        if (!isClosedPath(ring)) {
-          error('Generated an open ring');
-        }
-        rings.push(ring);
-      }
-    });
-
-    return rings;
-
-    function addPartToRing(part, ring) {
-      var lastPoint = lastEl(part);
-      var i = parts.indexOf(part);
-      if (usedParts[i]) {
-        debug('Tried to use a previously used path');
-        return null;
-      }
-      usedParts[i] = true;
-      ring = ring.concat(part);
-      var nextPoint = findNextPoint(parts, lastPoint, yy);
-      if (!nextPoint) {
-        return null;
-      }
-      if (lastPoint[0] != nextPoint[0]) {
-        // add polar line to switch from east to west or west to east
-        // coming from east -> turn south
-        // coming from west -> turn north
-        var poleY = lastPoint[0] == 180 ? -90 : 90;
-        // need a center point (lines longer than 90 degrees cause confusion when rotating)
-        ring.push([lastPoint[0], poleY], [0, poleY], [nextPoint[0], poleY]);
-      }
-      var nextPart = findPartStartingAt(parts, nextPoint);
-      if (!nextPart) {
-        return null;
-      }
-      if (samePoint$2(ring[0], nextPart[0])) {
-        // done!
-        ring.push(ring[0]); // close the ring
-        return ring;
-      }
-      return addPartToRing(nextPart, ring);
-    }
-  }
-
-  function addSubPath(paths, path) {
-    if (path.length > 1) paths.push(path);
-  }
-
-  function isValidSplitPart(part) {
-    var lastX = lastEl(part)[0];
-    var firstX = part[0][0];
-    return (lastX == 180 || lastX == -180) && (firstX == 180 || firstX == -180);
-  }
-
-  // p: last point of previous part
-  function findNextPoint(parts, p, yy) {
-    var x = p[0];
-    var y = p[1];
-    var i = yy.indexOf(y);
-    var xOpp = x == -180 ? 180 : -180;
-    var turnSouth = x == 180; // intersecting from the east -> turn south
-    var iNext = turnSouth ? i - 1 : i + 1;
-    var nextPoint;
-    if (x != 180 && x != -180) {
-      debug('Unexpected error');
-      return null;
-    }
-    if (i == -1) {
-      debug('Point missing from intersection table:', p);
-      return null;
-    }
-    if (iNext < 0 || iNext >= yy.length) {
-      // no path to traverse to along the antimeridian --
-      // assume the path surrounds one of the poles
-      // enclose south pole
-      nextPoint = [xOpp, y];
-    } else {
-      nextPoint = [x, yy[iNext]];
-    }
-    return nextPoint;
-  }
-
-  function findPartStartingAt(parts, firstPoint) {
-    for (var i=0; i<parts.length; i++) {
-      if (samePoint$2(parts[i][0], firstPoint)) {
-        return parts[i];
-      }
-    }
-    return null;
-  }
-
-  function countCrosses(path) {
-    var c = 0, pp, p;
-    for (var i=0, n=path.length; i<n; i++) {
-      p = path[i];
-      if (i>0 && Math.abs(pp[0] - p[0]) > 180) {
-        c++;
-      }
-      pp = p;
-    }
-    return c;
-  }
-
-  function splitPathAtAntimeridian(path) {
-    var parts = [];
-    var part = [];
-    var firstPoint = path[0];
-    var lastPoint = lastEl(path);
-    var closed = samePoint$2(firstPoint, lastPoint);
-    var p, pp, y;
-    for (var i=0, n=path.length; i<n; i++) {
-      p = path[i];
-      if (i>0 && segmentCrossesAntimeridian(pp, p)) {
-        // y = sphericalIntercept(pp, p);
-        y = planarIntercept(pp, p);
-        addIntersectionPoint(part, pp, y);
-        addSubPath(parts, part);
-        part = [];
-        addIntersectionPoint(part, p, y);
-        // console.log(y, y2)
-      }
-      part.push(p);
-      pp = p;
-    }
-    addSubPath(parts, part);
-
-    // join first and last parts of a split-apart ring, so that the first part
-    // originates at the antimeridian
-    if (closed && parts.length > 1 && !isAntimeridianPoint(firstPoint)) {
-      part = parts.pop();
-      part.pop(); // remove duplicate point
-      parts[0] = part.concat(parts[0]);
-    }
-    return parts;
-  }
-
-  function segmentCrossesAntimeridian(a, b) {
-    return Math.abs(a[0] - b[0]) > 180;
-  }
-
-  function getSortedIntersections(parts) {
-    var values = parts.map(function(p) {
-      return p[0][1];
-    });
-    return utils.genericSort(values, true);
-  }
-
-
-  function addIntersectionPoint(part, p, yint) {
-    var xint = p[0] < 0 ? -180 : 180;
-    if (!isAntimeridianPoint(p)) { // don't a point if p is already on the antimeridian
-      part.push([xint, yint]);
-    }
-  }
-
-
-  // p1, p2: two vertices on different sides of the antimeridian
-  // Returns y-intercept of the segment connecting p1, p2
-  // TODO: consider using the great-circle intersection, instead of
-  // the planar intersection.
-  // (Planar should be fine if p1 and p2 are close to lon. 180)
-  function planarIntercept(p1, p2) {
-    var dx = p2[0] - p1[0]; // pos: crosses antimeridian w->e, neg: e->w
-    var dx1, dx2;
-    if (dx > 0) {
-      dx1 = p1[0] + 180;
-      dx2 = 180 - p2[0];
-    } else {
-      dx1 = 180 - p1[0];
-      dx2 = p2[0] + 180;
-    }
-    // avoid fp rounding error if a point is on antimeridian
-    if (dx1 === 0) return p1[1];
-    if (dx2 === 0) return p2[1];
-    return (dx2 * p1[1] + dx1 * p2[1]) / (dx1 + dx2);
   }
 
   // The polygon buffer functions assume that the edge of a polygon is the same as
@@ -81850,7 +82156,7 @@ ${css.join('\n')}
       var points = getProjectedRingPoints(path, bufArcs, spherical);
       var scale = getLocalBufferDistance(points[0], 1, spherical);
       var projDist = distance * scale; // nominal buffer distance in projected units
-      if (getRingArea$1(points) < (0.01 * projDist) * (0.01 * projDist)) {
+      if (getRingArea$2(points) < (0.01 * projDist) * (0.01 * projDist)) {
         // degenerate sliver ring (either sign): always an artifact
         return false;
       }
@@ -82117,7 +82423,7 @@ ${css.join('\n')}
 
   function getHoleProbeNudge(points) {
     var perim = getRingPerimeter(points);
-    return perim > 0 ? getRingArea$1(points) / perim : 0;
+    return perim > 0 ? getRingArea$2(points) / perim : 0;
   }
 
   // Fractions of the buffer distance
@@ -82149,7 +82455,7 @@ ${css.join('\n')}
     return points;
   }
 
-  function getRingArea$1(points) {
+  function getRingArea$2(points) {
     var sum = 0;
     for (var i = 0, j = points.length - 1; i < points.length; j = i++) {
       sum += (points[j][0] + points[i][0]) * (points[j][1] - points[i][1]);
@@ -89291,7 +89597,7 @@ ${css.join('\n')}
           debug('Short ring', coords);
           return;
         }
-        if (!samePoint$2(coords[0], lastEl(coords))) {
+        if (!samePoint$3(coords[0], lastEl(coords))) {
           error('Open polygon ring');
         }
         rings.push(coords); // accumulate rings
@@ -91171,8 +91477,10 @@ ${css.join('\n')}
     if (opts.geodesic && !isLatLngCRS(getDatasetCRS(dataset))) {
       // Geodesic buffer of projected data: reproject the source paths through
       // WGS84 lng/lat, run the ordinary (spherical) buffer pipeline, then
-      // reproject the result back to the source CRS (see buildGeodesicProjectedBufferDataset).
-      dataset2 = buildGeodesicProjectedBufferDataset(lyr, dataset, opts);
+      // reproject the result back to the source CRS (see runCommandInLatLng()).
+      dataset2 = runCommandInLatLng(lyr, dataset, function(lyr2, dataset2) {
+        return buildBufferDataset(lyr2, dataset2, opts);
+      });
     } else {
       dataset2 = buildBufferDataset(lyr, dataset, opts);
     }
@@ -91219,10 +91527,12 @@ ${css.join('\n')}
   //      pre-projection clip/clamp handles buffer geometry that exceeds the
   //      destination projection's valid extent; any remaining unprojectable
   //      vertices are dropped (and counted) by projectArcs2/projectPointLayer.
-  function buildGeodesicProjectedBufferDataset(lyr, dataset, opts) {
+  // build: function(lyr, dataset) that returns the output dataset (-circles uses
+  //   this function too)
+  function runCommandInLatLng(lyr, dataset, build) {
     var srcInfo = getDatasetCrsInfo(dataset);
     if (!srcInfo.crs) {
-      stop$1('Unable to buffer -- source coordinate system is unknown');
+      stop$1('The geodesic option requires a known coordinate system');
     }
     if (!isInvertibleCRS(srcInfo.crs)) {
       stop$1('The geodesic option requires a source projection with an inverse');
@@ -91235,7 +91545,7 @@ ${css.join('\n')}
     };
     projectDataset(clone, srcInfo.crs, wgs84.crs, {});
     setDatasetCrsInfo(clone, wgs84);
-    var dataset2 = buildBufferDataset(clone.layers[0], clone, opts);
+    var dataset2 = build(clone.layers[0], clone);
     projectDataset(dataset2, wgs84.crs, srcInfo.crs, {});
     setDatasetCrsInfo(dataset2, srcInfo);
     return dataset2;
@@ -106634,7 +106944,7 @@ ${css.join('\n')}
     var exteriorSign = 0;
     var area, sign;
     for (var i = 0; i < rings.length; i++) {
-      area = getRingArea(rings[i]);
+      area = getRingArea$1(rings[i]);
       if (area === 0) continue;
       sign = area > 0 ? 1 : -1;
       if (exteriorSign === 0) exteriorSign = sign;
@@ -106648,7 +106958,7 @@ ${css.join('\n')}
   }
 
   // Surveyor's formula, in tile coordinates
-  function getRingArea(ring) {
+  function getRingArea$1(ring) {
     var sum = 0;
     for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {
       sum += (ring[j][0] - ring[i][0]) * (ring[i][1] + ring[j][1]);
@@ -107265,7 +107575,7 @@ ${css.join('\n')}
     while (knots.length < MAX_KNOTS) {
       curve = fitCurveThroughKnots(getPoints(knots), tolerance / 10);
       worst = findFarthestSample(samples, curve);
-      if (worst.distance <= tolerance && getMaxDistance(curve, path) <= tolerance) break;
+      if (worst.distance <= tolerance && getMaxDistance$1(curve, path) <= tolerance) break;
       if (worst.distance <= tolerance) {
         // the curve bulges away from a path that it passes close to everywhere:
         // divide the longest stretch between knots
@@ -107311,7 +107621,7 @@ ${css.join('\n')}
     return worst;
   }
 
-  function getMaxDistance(points, path) {
+  function getMaxDistance$1(points, path) {
     var max = 0;
     points.forEach(function(p) {
       max = Math.max(max, getDistanceToPath(p, path));
@@ -111304,10 +111614,9 @@ ${css.join('\n')}
   }
 
   cmd.filterIslands = function(lyr, dataset, optsArg) {
-    var opts = utils.extend({sliver_control: 0}, optsArg); // no sliver control
+    var opts = optsArg || {};
     var arcs = dataset.arcs;
-    var removed = 0;
-    var filter;
+    var removed;
     if (lyr.geometry_type != 'polygon') {
       return;
     }
@@ -111316,13 +111625,8 @@ ${css.join('\n')}
       return;
     }
 
-    if (opts.min_area) {
-      filter = getSliverFilter(lyr, dataset, opts).filter;
-    } else {
-      filter = getVertexCountTest(opts.min_vertices, arcs);
-    }
     noteLayerWillChange(lyr, {operation: 'filter-islands', unit: 'shapes'});
-    removed += filterIslands(lyr, arcs, filter);
+    removed = filterIslands(lyr, dataset, opts);
     markLayerChanged(lyr, {operation: 'filter-islands', unit: 'shapes'});
     if (opts.remove_empty) {
       cmd.filterFeatures(lyr, arcs, {remove_empty: true, verbose: false});
@@ -111330,134 +111634,233 @@ ${css.join('\n')}
     message(utils.format("Removed %'d island%s", removed, utils.pluralSuffix(removed)));
   };
 
-  function getVertexCountTest(minVertices, arcs) {
-    return function(path) {
-      // first and last vertex in ring count as one
-      return geom.countVerticesInPath(path, arcs) <= minVertices;
-    };
-  }
-
-  function filterIslands(lyr, arcs, ringTest) {
-    var removed = 0;
-    var counts = new Uint8Array(arcs.size());
-    countArcsInShapes(lyr.shapes, counts);
-
-    var pathFilter = function(path, i, paths) {
-      if (path.length == 1) { // got an island ring
-        if (counts[absArcId(path[0])] === 1) { // and not part of a donut hole
-          if (!ringTest || ringTest(path)) { // and it meets any filtering criteria
-            // and it does not contain any holes itself
-            // O(n^2), so testing this last
-            if (!ringHasHoles(path, paths, arcs)) {
-              removed++;
-              return null;
-            }
-          }
-        }
-      }
-    };
-    editShapes(lyr.shapes, pathFilter);
-    return removed;
-  }
-
-  function ringIntersectsBBox(ring, bbox, arcs) {
-    for (var i=0, n=ring.length; i<n; i++) {
-      if (arcs.arcIntersectsBBox(absArcId(ring[i]), bbox)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  // Assumes that ring boundaries to not cross
-  function ringHasHoles(ring, rings, arcs) {
-    var bbox = arcs.getSimpleShapeBbox(ring);
-    var sibling, p;
-    for (var i=0, n=rings.length; i<n; i++) {
-      sibling = rings[i];
-      // try to avoid expensive point-in-ring test
-      if (sibling && sibling != ring && ringIntersectsBBox(sibling, bbox, arcs)) {
-        p = arcs.getVertex(sibling[0], 0);
-        if (geom.testPointInRing(p.x, p.y, ring, arcs)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  cmd.filterIslands2 = function(lyr, dataset, optsArg) {
-    var opts = utils.extend({sliver_control: 0}, optsArg); // no sliver control
+  // An island is an array of polygons. A polygon is an array of rings: an outer
+  // ring followed by any holes.
+  // Returns the number of islands that were removed
+  function filterIslands(lyr, dataset, opts) {
     var arcs = dataset.arcs;
+    var polygons = [];
+    var protectedPolygons = new Set();
+    var removedRings = new Set();
     var removed = 0;
-    var filter;
-    if (lyr.geometry_type != 'polygon') {
-      return;
+    var counts, islands, islandIsSmall;
+
+    lyr.shapes.forEach(function(shp) {
+      var parts = getPolygonParts(shp, arcs);
+      parts.forEach(function(polygon) { polygons.push(polygon); });
+      if (opts.keep_shapes && parts.length > 0) {
+        protectedPolygons.add(findLargestPolygon(parts, arcs));
+      }
+    });
+
+    counts = countArcUses(polygons, arcs);
+    islands = opts.filter_groups ?
+      groupAdjacentPolygons(polygons, arcs) :
+      polygons.filter(function(polygon) {
+        return !polygon.some(function(ring) { return ringIsShared(ring, counts); });
+      }).map(function(polygon) { return [polygon]; });
+
+    islandIsSmall = getIslandTest(lyr, dataset, counts, opts);
+    islands.forEach(function(island) {
+      if (island.some(function(polygon) { return protectedPolygons.has(polygon); })) return;
+      if (!islandIsSmall(island)) return;
+      removed++;
+      island.forEach(function(polygon) {
+        polygon.forEach(function(ring) { removedRings.add(ring); });
+      });
+    });
+
+    if (removed > 0) {
+      editShapes(lyr.shapes, function(ring) {
+        if (removedRings.has(ring)) return null;
+      });
     }
-    if (!opts.min_area && !opts.min_vertices) {
-      message("Missing a criterion for filtering islands; use min-area or min-vertices");
-      return;
+    return removed;
+  }
+
+  // Returns a function for testing if an island should be removed: an island that
+  // falls short of any of the given minimums is removed.
+  function getIslandTest(lyr, dataset, counts, opts) {
+    var arcs = dataset.arcs;
+    var minArea = opts.min_area ?
+      getSliverFilter(lyr, dataset, {min_area: opts.min_area, sliver_control: 0}).threshold : 0;
+    var minVertices = opts.min_vertices || 0;
+    return function(island) {
+      return minArea > 0 && getIslandArea(island, arcs, counts) < minArea ||
+        minVertices > 0 && countIslandVertices(island, arcs) < minVertices;
+    };
+  }
+
+  // Divide the rings of a polygon feature into polygons with holes
+  function getPolygonParts(shp, arcs) {
+    var parts, grouped;
+    if (!shp || shp.length === 0) return [];
+    if (shp.length == 1) return [[shp[0]]];
+    parts = groupPolygonRings(getPathMetadata(shp, arcs, 'polygon'), arcs).map(function(paths) {
+      return paths.map(function(path) { return path.ids; });
+    });
+    // Collapsed rings and holes without a containing ring are omitted by
+    // groupPolygonRings(); treating them as separate polygons
+    grouped = new Set(parts.flat());
+    shp.forEach(function(ring) {
+      if (!grouped.has(ring)) parts.push([ring]);
+    });
+    return parts;
+  }
+
+  function countArcUses(polygons, arcs) {
+    var counts = new Uint32Array(arcs.size());
+    forEachArcId(polygons, function(id) {
+      counts[absArcId(id)]++;
+    });
+    return counts;
+  }
+
+  // Test if a ring has a boundary in common with another ring
+  function ringIsShared(ring, counts) {
+    return ring.some(function(id) { return counts[absArcId(id)] > 1; });
+  }
+
+  // Returns groups of polygons that are connected by shared boundaries (polygons
+  // that only touch at a point are not connected)
+  function groupAdjacentPolygons(polygons, arcs) {
+    var parents = polygons.map(function(polygon, i) { return i; });
+    var arcIndex = new Int32Array(arcs.size()).fill(-1); // first polygon to use each arc
+    var groups = new Map();
+
+    function findRoot(i) {
+      while (parents[i] != i) {
+        parents[i] = parents[parents[i]];
+        i = parents[i];
+      }
+      return i;
     }
 
-    if (opts.min_area) {
-      filter = getSliverFilter(lyr, dataset, opts).filter;
-    } else {
-      filter = getVertexCountTest(opts.min_vertices, arcs);
-    }
-    noteLayerWillChange(lyr, {operation: 'filter-islands2', unit: 'shapes'});
-    removed += filterIslands2(lyr, arcs, filter);
-    markLayerChanged(lyr, {operation: 'filter-islands2', unit: 'shapes'});
-    if (opts.remove_empty) {
-      cmd.filterFeatures(lyr, arcs, {remove_empty: true, verbose: false});
-    }
-    message(utils.format("Removed %'d island%s", removed, utils.pluralSuffix(removed)));
-  };
+    polygons.forEach(function(polygon, i) {
+      forEachArcId(polygon, function(id) {
+        var absId = absArcId(id);
+        if (arcIndex[absId] == -1) {
+          arcIndex[absId] = i;
+        } else {
+          parents[findRoot(i)] = findRoot(arcIndex[absId]);
+        }
+      });
+    });
 
+    polygons.forEach(function(polygon, i) {
+      var root = findRoot(i);
+      if (!groups.has(root)) groups.set(root, []);
+      groups.get(root).push(polygon);
+    });
+    return Array.from(groups.values());
+  }
 
-  function filterIslands2(lyr, arcs, ringTest) {
-    var removed = 0;
-    var counts = new Uint8Array(arcs.size());
-    countArcsInShapes(lyr.shapes, counts);
-
-    var pathFilter = function(path, i, paths) {
-      if (path.length == 1) { // got an island ring
-        if (counts[absArcId(path[0])] === 1) { // and not part of a donut hole
-          if (!ringTest || ringTest(path)) { // and it meets any filtering criteria
-            // and it does not contain any holes itself
-            // O(n^2), so testing this last
-            if (!ringHasHoles(path, paths, arcs)) {
-              removed++;
-              return null;
-            }
-          }
+  // Holes are included in the area of an island (so an atoll with a large lagoon
+  // is a large island), unless they border another polygon, which prevents
+  // polygons that fill a hole from being counted twice.
+  function getIslandArea(island, arcs, counts) {
+    var area = 0;
+    getDistinctOuterRings(island).forEach(function(ring) {
+      area += getRingArea(ring, arcs);
+    });
+    island.forEach(function(polygon) {
+      for (var i=1; i<polygon.length; i++) {
+        if (ringIsShared(polygon[i], counts)) {
+          area -= getRingArea(polygon[i], arcs);
         }
       }
-    };
-    editShapes(lyr.shapes, pathFilter);
-    return removed;
+    });
+    return area;
+  }
+
+  // Holes are not included; vertices along shared boundaries are counted once
+  function countIslandVertices(island, arcs) {
+    var ids = new Set();
+    var count = 0;
+    island.forEach(function(polygon) {
+      polygon[0].forEach(function(id) { ids.add(absArcId(id)); });
+    });
+    ids.forEach(function(id) {
+      // omitting one endpoint, because arcs are connected end-to-end
+      count += geom.countVerticesInPath([id], arcs) - 1;
+    });
+    return count;
+  }
+
+  // Identical polygons are only counted once
+  function getDistinctOuterRings(island) {
+    var index = new Map();
+    if (island.length == 1) return [island[0][0]];
+    island.forEach(function(polygon) {
+      var key = polygon[0].map(absArcId).sort().join(',');
+      if (!index.has(key)) index.set(key, polygon[0]);
+    });
+    return Array.from(index.values());
+  }
+
+  function findLargestPolygon(polygons, arcs) {
+    var maxArea = -1;
+    var largest = null;
+    if (polygons.length == 1) return polygons[0];
+    polygons.forEach(function(polygon) {
+      var area = getRingArea(polygon[0], arcs);
+      if (area > maxArea) {
+        maxArea = area;
+        largest = polygon;
+      }
+    });
+    return largest;
+  }
+
+  function getRingArea(ring, arcs) {
+    var pathArea = arcs.isPlanar() ? geom.getPlanarPathArea : geom.getSphericalPathArea;
+    return Math.abs(pathArea(ring, arcs));
   }
 
   cmd.filterFields = function(lyr, names, opts) {
     var table = lyr.data;
     names = names || [];
-    requireDataFields(table, names);
+    if (opts?.allow_missing) {
+      names = removeMissingFields(names, lyr);
+    } else {
+      requireDataFields(table, names);
+    }
     if (!table) return;
     // old method: does not set field order e.g. in CSV output files
     // utils.difference(table.getFields(), names).forEach(table.deleteField, table);
     // the below method sets field order of CSV output, and is generally faster
     var map = mapFieldNames(names);
-    if (opts.invert) {
+    if (opts?.invert) {
       map = invertFieldMap(map, table.getFields());
     }
     replaceTableFields(table, map, {operation: 'filter-fields'});
   };
 
-  cmd.renameFields = function(lyr, names) {
+  cmd.renameFields = function(lyr, names, opts) {
     var map = mapFieldNames(names);
-    requireDataFields(lyr.data, Object.keys(map));
+    if (opts?.allow_missing) {
+      map = removeMissingFields(Object.keys(map), lyr).reduce(function(memo, name) {
+        memo[name] = map[name];
+        return memo;
+      }, {});
+      if (!lyr.data) return;
+    } else {
+      requireDataFields(lyr.data, Object.keys(map));
+    }
     utils.defaults(map, mapFieldNames(lyr.data.getFields()));
     replaceTableFields(lyr.data, map, {operation: 'rename-fields'});
   };
+
+  // Returns the names of fields that exist in a layer; prints the names of any others
+  function removeMissingFields(names, lyr) {
+    var fields = lyr.data ? lyr.data.getFields() : [];
+    var missing = utils.difference(names, fields);
+    if (missing.length > 0) {
+      message(`Skipped missing field${utils.pluralSuffix(missing.length)}` +
+        `${lyr.name ? ' in layer "' + lyr.name + '"' : ''}: ${missing.join(', ')}`);
+    }
+    return names.filter(function(name) { return !missing.includes(name); });
+  }
 
   function replaceTableFields(table, map, detail) {
     var fields = table.getFields();
@@ -119745,7 +120148,7 @@ ${css.join('\n')}
       selectMaxOverlap = getMaxOverlapFunction(targetLyr, mosaicIndex);
     }
     if (opts.min_overlap_pct) {
-      minPctFilter = getMinPctFunction(opts.min_overlap_pct, targetLyr, mosaicIndex);
+      minPctFilter = getMinPctFunction(parsePercent(opts.min_overlap_pct), targetLyr, mosaicIndex);
     }
     if (opts.min_overlap_area) {
       minAreaFilter = getMinAreaFunction(opts.min_overlap_area, targetLyr, mosaicIndex);
@@ -120229,6 +120632,31 @@ ${css.join('\n')}
     }
   }
 
+  function joinPolylinesToPolygons(targetLyr, targetDataset, source, opts) {
+    var pointLyr, lineIds;
+    if (opts.point_method) {
+      pointLyr = pointsFromPolylinesForJoin(source.layer, source.dataset);
+      return joinPointsToPolygons(targetLyr, targetDataset.arcs, pointLyr, opts);
+    }
+    validateOpts(opts);
+    lineIds = invertIndex(findPolygonsByPolyline(source.layer, source.dataset,
+      targetLyr, targetDataset), targetLyr.shapes.length);
+    return joinByIndex(targetLyr, source.layer, lineIds, opts);
+  }
+
+  function joinPolygonsToPolylines(targetLyr, targetDataset, source, opts) {
+    var pointLyr, polygonIds, retn;
+    if (opts.point_method) {
+      pointLyr = pointsFromPolylinesForJoin(targetLyr, targetDataset);
+      retn = joinPolygonsToPoints(pointLyr, source.layer, source.dataset.arcs, opts);
+      applyPointLayerJoin(targetLyr, pointLyr, retn);
+      return retn;
+    }
+    validateOpts(opts);
+    polygonIds = findPolygonsByPolyline(targetLyr, targetDataset, source.layer, source.dataset);
+    return joinByIndex(targetLyr, source.layer, polygonIds, opts);
+  }
+
   function pointsFromPolylinesForJoin(lyr, dataset) {
     var shapes = lyr.shapes.map(function(shp) {
       return polylineToMidpoints(shp, dataset.arcs);
@@ -120241,24 +120669,104 @@ ${css.join('\n')}
   }
 
   function validateOpts(opts) {
-    if (!opts.point_method) {
-      stop$1('The "point-method" flag is required for polyline-polygon joins');
+    ['interpolate', 'largest_overlap', 'min_overlap_pct', 'min_overlap_area'].forEach(function(name) {
+      if (opts[name]) {
+        stop$1('The ' + name.replace(/_/g, '-') + ' option only applies to polygon-to-polygon joins');
+      }
+    });
+  }
+
+  // index: array of source ids (or null) for each target feature
+  function joinByIndex(targetLyr, sourceLyr, index, opts) {
+    prepJoinLayers(targetLyr, sourceLyr);
+    return joinTableToLayer(targetLyr, sourceLyr.data, function(i) {
+      return index[i];
+    }, opts);
+  }
+
+  // Returns an array containing the ids of the polygon features that each polyline
+  // feature overlaps (in ascending order), or null if there are none.
+  // A polyline overlaps a polygon if part of it is inside the polygon or follows
+  // its boundary. Polylines that only touch the boundary at a point don't overlap.
+  //
+  // Intersections are found using a temporary copy of the two layers, so vertices
+  // are not added to the original paths where they cross.
+  function findPolygonsByPolyline(lineLyr, lineDataset, polygonLyr, polygonDataset) {
+    return withActiveUndoTransaction(null, function() {
+      var merged = getTemporaryDataset(lineLyr, lineDataset, polygonLyr, polygonDataset);
+      var lineShapes, polygonShapes, index, boundaryIndex;
+      if (!merged.arcs) return lineLyr.shapes.map(function() { return null; });
+      // (rebuilding topology, so paths that coincide are sure to use the same arcs)
+      addIntersectionCuts(merged, {rebuild_topology: true});
+      lineShapes = merged.layers[0].shapes; // (the original arrays may be replaced)
+      polygonShapes = merged.layers[1].shapes;
+      index = new PathIndex(polygonShapes, merged.arcs);
+      boundaryIndex = getBoundaryIndex(polygonShapes);
+      return lineShapes.map(function(shp) {
+        var ids = new Set();
+        forEachArcId(shp || [], function(arcId) {
+          // Arcs have been divided where paths cross, so an arc is either on the
+          // boundary of a polygon, entirely inside it or entirely outside it.
+          // (boundary arcs are looked up, because a point-in-polygon test is
+          // not reliable for points on a boundary)
+          (boundaryIndex.get(absArcId(arcId)) || []).forEach(addId);
+          index.findShapesEnclosingArc(arcId).forEach(addId);
+        });
+        function addId(id) { ids.add(id); }
+        return ids.size > 0 ? Array.from(ids).sort(function(a, b) { return a - b; }) : null;
+      });
+    });
+  }
+
+  function getTemporaryDataset(lineLyr, lineDataset, polygonLyr, polygonDataset) {
+    var lines = {geometry_type: 'polyline', shapes: cloneShapes(lineLyr.shapes)};
+    var polygons = {geometry_type: 'polygon', shapes: cloneShapes(polygonLyr.shapes)};
+    if (lineDataset.arcs == polygonDataset.arcs) {
+      return mergeDatasets([getTemporarySource([lines, polygons], lineDataset)]);
     }
+    return mergeDatasets([
+      getTemporarySource([lines], lineDataset),
+      getTemporarySource([polygons], polygonDataset)
+    ]);
   }
 
-  function joinPolylinesToPolygons(targetLyr, targetDataset, source, opts) {
-    validateOpts(opts);
-    var pointLyr = pointsFromPolylinesForJoin(source.layer, source.dataset);
-    var retn = joinPointsToPolygons(targetLyr, targetDataset.arcs, pointLyr, opts);
-    return retn;
+  function getTemporarySource(layers, dataset) {
+    var arcs = dataset.arcs;
+    return {
+      layers: layers,
+      info: dataset.info,
+      // mergeDatasets() copies arcs, but first applies any simplification to the
+      // original arcs
+      arcs: arcs && arcs.getRetainedInterval() > 0 ? arcs.getFilteredCopy() : arcs
+    };
   }
 
-  function joinPolygonsToPolylines(targetLyr, targetDataset, source, opts) {
-    validateOpts(opts);
-    var pointLyr = pointsFromPolylinesForJoin(targetLyr, targetDataset);
-    var retn = joinPolygonsToPoints(pointLyr, source.layer, source.dataset.arcs, opts);
-    applyPointLayerJoin(targetLyr, pointLyr, retn);
-    return retn;
+  // Returns an index of the polygon features that use each arc
+  function getBoundaryIndex(shapes) {
+    var index = new Map();
+    shapes.forEach(function(shp, shpId) {
+      forEachArcId(shp || [], function(arcId) {
+        var absId = absArcId(arcId);
+        if (index.has(absId)) {
+          index.get(absId).push(shpId);
+        } else {
+          index.set(absId, [shpId]);
+        }
+      });
+    });
+    return index;
+  }
+
+  // Convert an array of polygon ids by line id to an array of line ids by polygon id
+  function invertIndex(arr, n) {
+    var inverted = new Array(n).fill(null);
+    arr.forEach(function(ids, i) {
+      (ids || []).forEach(function(id) {
+        if (!inverted[id]) inverted[id] = [];
+        inverted[id].push(i);
+      });
+    });
+    return inverted;
   }
 
   /*
@@ -122142,6 +122650,301 @@ ${css.join('\n')}
   cmd.print = function(msgArg) {
     print(msgArg || '');
   };
+
+  // Find the smallest circle that contains a set of points.
+  //
+  // Uses the randomized incremental algorithm (Welzl / de Berg et al.), which runs
+  // in linear time on average. The same algorithm works on the plane and on the
+  // sphere (where it finds the smallest spherical cap), as long as the points fit
+  // inside a hemisphere.
+
+  // points: array of [x, y] coordinates
+  // Returns {center: [x, y], radius} or null if there are no points
+  function getEnclosingCircle(points) {
+    var center;
+    if (points.length === 0) return null;
+    center = findCenter(points, planarSpace);
+    return {
+      center: center,
+      radius: getMaxDistance(points, center, planarSpace.distance)
+    };
+  }
+
+  // points: array of [lng, lat] coordinates
+  // getDistance: (optional) function for calculating the radius from lng, lat, lng, lat
+  //   (the default is the angle in degrees)
+  // Returns {center: [lng, lat], radius}, or null if there are no points or if the
+  // points do not fit inside a hemisphere
+  function getSphericalEnclosingCircle(points, getDistance) {
+    var xyz = points.map(toXYZ);
+    var c, maxChord, center, radius;
+    if (points.length === 0) return null;
+    c = findCenter(xyz, sphericalSpace);
+    if (!c) return null;
+    maxChord = getMaxDistance(xyz, c, sphericalSpace.distance);
+    if (maxChord >= sphericalSpace.maxRadius) return null;
+    if (maxChord < 1e-14) {
+      // a single location (avoids a tiny radius caused by rounding)
+      return {center: points[0].slice(0, 2), radius: 0};
+    }
+    center = [];
+    xyzToLngLat(c[0], c[1], c[2], center);
+    if (!getDistance) {
+      radius = 2 * Math.asin(maxChord / 2) * 180 / Math.PI;
+    } else {
+      // Ellipsoidal distances are slow to calculate and differ from spherical
+      // distances by less than 1%, so only the outermost points are checked.
+      radius = points.reduce(function(memo, p, i) {
+        return sphericalSpace.distance(xyz[i], c) < maxChord * 0.98 ? memo :
+          Math.max(memo, getDistance(center[0], center[1], p[0], p[1]));
+      }, 0);
+    }
+    return {center: center, radius: radius};
+  }
+
+  function toXYZ(p) {
+    var xyz = [];
+    lngLatToXYZ(p[0], p[1], xyz);
+    return normalize(xyz);
+  }
+
+  function getMaxDistance(points, center, distance) {
+    var max = 0, d;
+    for (var i=0; i<points.length; i++) {
+      d = distance(points[i], center);
+      if (d > max) max = d;
+    }
+    return max;
+  }
+
+  // Returns null if the points don't fit inside the largest allowed circle
+  function findCenter(pointsArg, space) {
+    var points = shuffle(pointsArg);
+    var c = points[0], r = 0;
+    var i, j, k, prevRadius;
+
+    function isOutside(p) {
+      return space.distance(p, c) > r * (1 + 1e-12) + space.tolerance;
+    }
+
+    function update(center, p) {
+      if (!center) return; // degenerate (e.g. collinear) points
+      c = center;
+      r = space.distance(p, c);
+    }
+
+    for (i=1; i<points.length; i++) {
+      if (!isOutside(points[i])) continue;
+      prevRadius = r;
+      update(points[i], points[i]);
+      for (j=0; j<i; j++) {
+        if (!isOutside(points[j])) continue;
+        update(space.midpoint(points[i], points[j]), points[i]);
+        for (k=0; k<j; k++) {
+          if (!isOutside(points[k])) continue;
+          update(space.circumcenter(points[i], points[j], points[k]), points[i]);
+        }
+      }
+      // The circle grows each time a point is added, unless the points don't fit
+      // inside a hemisphere
+      if (r >= space.maxRadius || space.maxRadius < Infinity && r < prevRadius * (1 - 1e-9)) {
+        return null;
+      }
+    }
+    return c;
+  }
+
+  // Randomize the order of the points (output is the same every time)
+  function shuffle(arr) {
+    var arr2 = arr.slice();
+    var seed = 1;
+    var tmp, j;
+    for (var i=arr2.length - 1; i>0; i--) {
+      seed = seed * 48271 % 2147483647;
+      j = seed % (i + 1);
+      tmp = arr2[i];
+      arr2[i] = arr2[j];
+      arr2[j] = tmp;
+    }
+    return arr2;
+  }
+
+  var planarSpace = {
+    maxRadius: Infinity,
+    tolerance: 0,
+    distance: function(a, b) {
+      return Math.hypot(a[0] - b[0], a[1] - b[1]);
+    },
+    midpoint: function(a, b) {
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    },
+    circumcenter: function(a, b, c) {
+      var bx = b[0] - a[0], by = b[1] - a[1],
+          cx = c[0] - a[0], cy = c[1] - a[1],
+          d = 2 * (bx * cy - by * cx),
+          b2 = bx * bx + by * by,
+          c2 = cx * cx + cy * cy;
+      if (d === 0) return null;
+      return [a[0] + (cy * b2 - by * c2) / d, a[1] + (bx * c2 - cx * b2) / d];
+    }
+  };
+
+  // Points are unit vectors; distances are chord lengths
+  var sphericalSpace = {
+    maxRadius: Math.SQRT2 - 1e-9, // 90 degrees
+    tolerance: 1e-15,
+    distance: function(a, b) {
+      return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    },
+    midpoint: function(a, b) {
+      return normalize([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+    },
+    circumcenter: function(a, b, c) {
+      var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2],
+          vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2],
+          n = normalize([uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]);
+      if (!n) return null;
+      // use the center of the smaller of the two caps
+      return n[0] * a[0] + n[1] * a[1] + n[2] * a[2] < 0 ? [-n[0], -n[1], -n[2]] : n;
+    }
+  };
+
+  function normalize(p) {
+    var len = Math.hypot(p[0], p[1], p[2]);
+    return len > 0 ? [p[0] / len, p[1] / len, p[2] / len] : null;
+  }
+
+  // Create a circle around each feature in a layer, or one circle around all of
+  // the features.
+  cmd.circles = function(lyr, dataset, opts) {
+    var records = !opts.single && lyr.data ? lyr.data.getRecords() : null;
+    var crsInfo = getDatasetCrsInfo(dataset);
+    var circles, outputLayers;
+    if (!layerHasGeometry$1(lyr)) {
+      stop$1('Layer is missing geometric shapes');
+    }
+    circles = makeCircleDataset(lyr, dataset, opts);
+    setDatasetCrsInfo(circles, crsInfo);
+    outputLayers = mergeDatasetsIntoDataset(dataset, [circles]);
+    if (records) {
+      outputLayers[0].data = opts.no_replace ? lyr.data.clone() : lyr.data;
+    }
+    setOutputLayerName(outputLayers[0], lyr, opts.single ? 'circle' : 'circles', opts);
+    return outputLayers;
+  };
+
+  // Create a circle from center coordinates and a radius
+  // target: (optional) the circle uses the coordinate system of this target
+  // Returns a dataset
+  cmd.circle = function(target, opts) {
+    var center = opts.center;
+    var crsInfo, points, dataset;
+    if (center.length != 2 || !center.every(utils.isFiniteNumber)) {
+      stop$1('Expected center= to be a pair of coordinates');
+    }
+    if (!opts.radius) {
+      stop$1('The center option requires a radius');
+    }
+    crsInfo = target && getDatasetCrsInfo(target.dataset) ||
+      probablyDecimalDegreeBounds(new Bounds(center.concat(center))) && getCrsInfo('wgs84') || {};
+    points = importGeoJSON({type: 'Point', coordinates: center}, {});
+    setDatasetCrsInfo(points, crsInfo);
+    dataset = makeCircleDataset(points.layers[0], points, Object.assign({}, opts, {single: true}));
+    setDatasetCrsInfo(dataset, crsInfo);
+    dataset.layers[0].name = opts.name || 'circle';
+    return dataset;
+  };
+
+  function makeCircleDataset(lyr, dataset, opts) {
+    return withActiveUndoTransaction(null, function() {
+      if (opts.geodesic && !isLatLngCRS(getDatasetCRS(dataset))) {
+        return runCommandInLatLng(lyr, dataset, function(lyr2, dataset2) {
+          return importCircles(lyr2, dataset2, opts);
+        });
+      }
+      return importCircles(lyr, dataset, opts);
+    });
+  }
+
+  function importCircles(lyr, dataset, opts) {
+    var geometries = makeCircles(lyr, dataset, opts);
+    if (!geometries.some(Boolean)) {
+      stop$1(lyr.geometry_type == 'point' ? 'Point features require a radius' :
+        'Unable to create any circles');
+    }
+    return importGeoJSON({type: 'GeometryCollection', geometries: geometries}, {});
+  }
+
+  function makeCircles(lyr, dataset, opts) {
+    var crs = getDatasetCRS(dataset);
+    var spherical = isLatLngCRS(crs);
+    var vertices = opts.vertices || (opts.single ? 360 : 72);
+    var geod = getGeodeticSegmentFunction(crs);
+    var getDistance = spherical ? getGeodesicDistanceFunction(crs) : null;
+    if (vertices >= 3 === false) {
+      stop$1('Expected vertices= to be 3 or more');
+    }
+    var getRadius = opts.radius ? getBufferDistanceFunction(lyr, dataset, opts) : null;
+    var shapes = lyr.shapes;
+    if (opts.single) {
+      shapes = [[]];
+      lyr.shapes.forEach(function(shp) {
+        if (shp) shp.forEach(function(part) { shapes[0].push(part); });
+      });
+    }
+    return shapes.map(function(shp, i) {
+      var points = getShapePoints(shp, lyr, dataset, spherical);
+      var circle, radius;
+      if (points.length === 0) return null;
+      circle = spherical ? getSphericalEnclosingCircle(points, getDistance) : getEnclosingCircle(points);
+      if (!circle) {
+        stop$1('Unable to create a circle around features that extend across more than half of the globe');
+      }
+      // The sides of the output polygon are inside the circle that its vertices are
+      // on, so an enclosing circle needs to be slightly larger
+      radius = getRadius ? getRadius(i) : circle.radius / Math.cos(Math.PI / vertices);
+      if (opts.offset) {
+        radius += parseOffset(opts.offset, circle.radius, crs);
+      }
+      return radius > 0 ? getPointBufferPolygon([circle.center], radius, vertices, geod, spherical) : null;
+    });
+  }
+
+  // Percentages are relative to the diameter (like the offset option of -rectangles,
+  // which uses a percentage of width and height)
+  function parseOffset(offset, radius, crs) {
+    var str = String(offset);
+    var pct = str.trim().endsWith('%') ? Number(str.trim().slice(0, -1)) : null;
+    if (pct === null) return convertDistanceParam(str, crs);
+    if (!utils.isFiniteNumber(pct)) stop$1('Invalid offset:', offset);
+    return pct / 100 * radius * 2;
+  }
+
+  function getShapePoints(shp, lyr, dataset, spherical) {
+    var points = [];
+    if (!shp) return points;
+    if (lyr.geometry_type == 'point') return shp;
+    shp.forEach(function(path) {
+      var iter = dataset.arcs.getShapeIter(path);
+      var prev = null, p;
+      while (iter.hasNext()) {
+        p = [iter.x, iter.y];
+        if (spherical && prev) addSegmentPoints(points, prev, p);
+        points.push(p);
+        prev = p;
+      }
+    });
+    return points;
+  }
+
+  // Long segments in lat-long coordinates (e.g. the sides of a lat-long rectangle)
+  // can curve outside of a circle that contains their endpoints
+  function addSegmentPoints(points, a, b) {
+    var n = Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])));
+    for (var i=1; i<n; i++) {
+      points.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]);
+    }
+  }
 
   cmd.renameLayers = function(layers, names) {
     if (names && names.join('').indexOf('=') > -1) {
@@ -126404,13 +127207,16 @@ ${css.join('\n')}
     if (name == 'labels' || name == 'symbols') {
       return !('coordinates' in opts);
     }
+    if (name == 'circles') {
+      return !opts.center;
+    }
     return [
       'affine', 'alpha-shapes', 'blend', 'blur', 'buffer', 'calc', 'check-geometry',
       'classify', 'clean', 'clip', 'cluster', 'contours', 'copy', 'dashlines', 'data-fill',
       'densify', 'deshadow', 'dissolve', 'dissolve2', 'divide', 'dots', 'each', 'erase',
       'explode', 'filter',
       'filter-detail', 'filter-fields', 'filter-geom', 'filter-islands',
-      'filter-islands2', 'filter-points', 'filter-slivers', 'grid', 'grid2',
+      'filter-points', 'filter-slivers', 'grid', 'grid2',
       'fuzzy-join', 'hillshade', 'ignore', 'inlay', 'innerlines', 'inspect', 'join',
       'lines', 'mosaic', 'points', 'polygons', 'rectangles', 'rename-fields',
       'repel', 'resample', 'shapes', 'sharpen', 'simplify', 'slice', 'smooth', 'smooth-terrain', 'sort', 'split',
@@ -126421,6 +127227,9 @@ ${css.join('\n')}
   function commandAcceptsEmptyTarget(name, opts) {
     if (name == 'labels' || name == 'symbols') {
       return 'coordinates' in opts;
+    }
+    if (name == 'circles') {
+      return !!opts.center;
     }
     return name == 'graticule' || name == 'i' || name == 'help' ||
       name == 'point-grid' || name == 'shape' || name == 'rectangle' || name == 'frame' ||
@@ -126774,9 +127583,6 @@ ${css.join('\n')}
       } else if (name == 'filter-islands') {
         applyCommandToEachLayer(cmd.filterIslands, targetLayers, targetDataset, opts);
 
-      } else if (name == 'filter-islands2') {
-        applyCommandToEachLayer(cmd.filterIslands2, targetLayers, targetDataset, opts);
-
       } else if (name == 'filter-points') {
         applyCommandToEachLayer(cmd.filterPoints, targetLayers, targetDataset, opts);
 
@@ -126895,6 +127701,16 @@ ${css.join('\n')}
         job.resumeCommand();
         cmd.projTargets(targets, job.catalog, opts);
 
+      } else if (name == 'circles') {
+        if (opts.center) {
+          let circleTarget = targets?.[0];
+          let circleDataset = cmd.circle(circleTarget, opts);
+          inheritFrameRef(circleDataset, circleTarget ? [circleTarget.dataset] : []);
+          job.catalog.addDataset(circleDataset);
+        } else {
+          outputLayers = applyCommandToEachLayer(cmd.circles, targetLayers, targetDataset, opts);
+        }
+
       } else if (name == 'rectangle') {
         if (source || opts.bbox || targets.length === 0) {
           let rectSource = source || targets?.[0];
@@ -126909,7 +127725,7 @@ ${css.join('\n')}
         outputLayers = applyCommandToEachLayer(cmd.rectangles, targetLayers, targetDataset, opts);
 
       } else if (name == 'rename-fields') {
-        applyCommandToEachLayer(cmd.renameFields, targetLayers, opts.fields);
+        applyCommandToEachLayer(cmd.renameFields, targetLayers, opts.fields, opts);
 
       } else if (name == 'rename-layers') {
         cmd.renameLayers(targetLayers, opts.names);
@@ -127324,10 +128140,10 @@ ${css.join('\n')}
     if (name == 'clip' || name == 'erase') {
       return utils.some(targetLayers || [], layerHasPaths);
     }
-    return name == 'rectangle' || name == 'rectangles' || name == 'filter' && opts.cleanup;
+    return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.28";
+  var version = "0.8.29";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
@@ -127495,7 +128311,8 @@ ${css.join('\n')}
     }
 
     function done(err, job) {
-      if (job && inControlBlock(job)) {
+      // (-stop inside an -if block skips the -endif command)
+      if (job && inControlBlock(job) && !jobIsStopped(job)) {
         message('Warning: -if command is missing a matching -endif');
       }
       err = handleNonFatalError(err);

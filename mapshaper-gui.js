@@ -4908,10 +4908,12 @@
 
   // p: point in source data CRS coords.
   function insertVertex(lyr, id, p) {
-    internal.insertVertex(lyr.gui.source.dataset.arcs, id, p);
     if (isProjectedLayer(lyr)) {
+      // first, because this throws an error if the point can't be projected, and
+      // the source and display arcs need to have the same vertices
       internal.insertVertex(lyr.gui.displayArcs, id, lyr.gui.projectPoint(p[0], p[1]));
     }
+    internal.insertVertex(lyr.gui.source.dataset.arcs, id, p);
   }
 
   function appendVertex(lyr, p) {
@@ -4960,10 +4962,16 @@
     }
   }
 
+  // Copy the position of one or more vertices from the display arcs to the source
+  // arcs. Returns false, leaving the source arcs unchanged, if the vertices are
+  // outside the area that the layer's projection covers.
   function updateVertexCoords(lyr, ids) {
-    if (!isProjectedLayer(lyr)) return;
+    if (!isProjectedLayer(lyr)) return true;
     var p = lyr.gui.displayArcs.getVertex2(ids[0]);
-    internal.snapVerticesToPoint(ids, lyr.gui.invertPoint(p[0], p[1]), lyr.gui.source.dataset.arcs);
+    var p2 = lyr.gui.invertPoint(p[0], p[1]);
+    if (!p2) return false;
+    internal.snapVerticesToPoint(ids, p2, lyr.gui.source.dataset.arcs);
+    return true;
   }
 
   function setRectangleCoords(lyr, ids, coords) {
@@ -12503,10 +12511,11 @@
         }
       };
       var redo = function() {
-        if (e.insertion) {
+        if (e.data.type == 'interpolated') {
           insertVertex(target, e.ids[0], endPoint);
+        } else {
+          setVertexCoords(target, e.ids, endPoint);
         }
-        setVertexCoords(target, e.ids, endPoint);
       };
       addHistoryState(undo, redo);
     });
@@ -40946,7 +40955,8 @@
     //   extendId: id of the line the path extends, or -1 for a new shape
     var pending = null;
     // Display coordinates of the pointer while a path is being drawn: the path
-    // is drawn through it to show what the next click would add.
+    // is drawn through it to show what the next click would add. Null if a click
+    // would add nothing (see getPointerPosition()).
     var pointer = null;
     var stroke = null; // freehand stroke in progress (see startStroke())
     var blockDrag = false; // a drag finished a path; ignore it until the mouse is released
@@ -41200,8 +41210,8 @@
       var anchor, anchorIsNew;
       if (!pathDrawing()) {
         // from the vertex under the pointer when the mouse was pressed, if any
-        startPath(hoverVertexInfo ? getClickVertex(e) : pixToVertex(e.x - e.dragX, e.y - e.dragY),
-          getExtendId());
+        if (!startPath(hoverVertexInfo ? getClickVertex(e) : pixToVertex(e.x - e.dragX, e.y - e.dragY),
+          getExtendId())) return;
         hoverVertexInfo = null;
         anchor = getLastVertex();
         anchorIsNew = false;
@@ -41240,13 +41250,11 @@
     function addStrokeSample(e) {
       var s = stroke;
       var p = ext.pixCoordsToMapCoords(e.x, e.y);
-      s.fitter.addSample(p).forEach(function(p) {
-        s.placed.push(displayToVertex(p));
-      });
+      s.placed = s.placed.concat(s.fitter.addSample(p).map(displayToVertex).filter(vertexIsValid));
       s.preview = s.fitter.getPreview();
       s.sampleCount++;
       s.lastEvent = e;
-      pointer = p;
+      pointer = getPointerPosition(e);
       refreshPath();
     }
 
@@ -41264,13 +41272,17 @@
       if (end) {
         rest.pop(); // the end vertex; finishPath() closes the ring with the first vertex
       }
-      points = s.placed.concat(rest);
+      points = s.placed.concat(rest.filter(vertexIsValid));
       if (points.length > 0 && s.anchor) {
         points.unshift(s.anchor);
       }
-      prevVertexAddedEvent = s.lastEvent;
       if (points.length > 0) {
         addVertices(points);
+      }
+      if (getPointerPosition(s.lastEvent)) {
+        prevVertexAddedEvent = s.lastEvent;
+      } else {
+        syncPrevVertexAddedEvent(); // the stroke ended before the pointer did
       }
       if (end) {
         finishPath(true);
@@ -41298,14 +41310,29 @@
       if (!vertexDragging()) return;
       _dragging = false;
       var target = hit.getHitTarget();
+      var moved = updateVertexCoords(target, hoverVertexInfo.ids);
+      if (!moved) {
+        cancelVertexDrag(target, hoverVertexInfo);
+      }
       // kludge to get dataset to recalculate internal bounding boxes
       target.gui.displayArcs.transformPoints(function() {});
-      updateVertexCoords(target, hoverVertexInfo.ids);
-      gui.dispatchEvent('vertex_dragend', hoverVertexInfo);
+      if (moved) {
+        gui.dispatchEvent('vertex_dragend', hoverVertexInfo);
+      }
       hit.setHiddenShapes([]);
       clearHoverVertex();
       gui.dispatchEvent('map-needs-refresh'); // redraw basemap
     });
+
+    // Takes back a drag that ended where the layer has no coordinates: the vertex
+    // returns to where it was, or is removed if the drag inserted it.
+    function cancelVertexDrag(target, info) {
+      if (info.type == 'interpolated') {
+        deleteVertex(target, info.ids[0]);
+      } else {
+        internal.snapVerticesToPoint(info.ids, info.displayPoint, target.gui.displayArcs);
+      }
+    }
 
     // double-click finishes a path (when drawing)
     hit.on('dblclick', function(e) {
@@ -41343,7 +41370,7 @@
         clearHoverVertex();
       }
       if (pathDrawing()) {
-        pointer = hoverVertexInfo ? hoverVertexInfo.displayPoint : ext.pixCoordsToMapCoords(e.x, e.y);
+        pointer = hoverVertexInfo ? hoverVertexInfo.displayPoint : getPointerPosition(e);
         refreshPath();
       }
       updateCursor();
@@ -41391,6 +41418,7 @@
     hit.on('click', function(e) {
       var vertexEvent = e;
       var nextPointerEvent = null;
+      var added = true;
       if (!drawMode()) return;
       if (detectDoubleClick(e)) return; // ignore second click of a dblclick
       if (pathDrawing()) {
@@ -41406,11 +41434,11 @@
         if (hoverVertexInfo?.closesPath && polygonMode()) {
           finishPath(true);
         } else {
-          addVertices([getClickVertex(vertexEvent)]);
+          added = addVertices([getClickVertex(vertexEvent)]);
         }
       } else if (hoverVertexInfo || altKeyDown()) {
         // the end of a line, or with Alt, any vertex (or anywhere)
-        startPath(getClickVertex(vertexEvent), getExtendId());
+        added = startPath(getClickVertex(vertexEvent), getExtendId());
       } else if (e.id > -1) {
         selectShape(e.id);
       } else if (hit.getSelectionIds().length > 0) {
@@ -41418,9 +41446,11 @@
         // by a click meant to deselect
         hit.setSelectionIds([], {keepHover: true});
       } else {
-        startPath(getClickVertex(vertexEvent), -1);
+        added = startPath(getClickVertex(vertexEvent), -1);
       }
-      prevVertexAddedEvent = vertexEvent;
+      if (added) {
+        prevVertexAddedEvent = vertexEvent;
+      }
       prevClickEvent = e;
       if (nextPointerEvent && pathDrawing()) {
         // Immediately draw the next segment from the snapped vertex toward the
@@ -41498,8 +41528,22 @@
     }
 
     // A vertex of the path being drawn: {data, display}
+    // data is null if the point is outside the area that the layer's projection
+    // covers, which can happen if the layer is reprojected for display. These
+    // points can't be added to the path.
     function displayToVertex(p) {
       return {data: translateDisplayPoint(hit.getHitTarget(), p), display: p};
+    }
+
+    function vertexIsValid(v) {
+      return !!v.data;
+    }
+
+    // Display coordinates of the pointer, or null if it is not over a point that
+    // could be added to the path
+    function getPointerPosition(e) {
+      var v = pixToVertex(e.x, e.y);
+      return vertexIsValid(v) ? v.display : null;
     }
 
     function pixToVertex(x, y) {
@@ -41573,7 +41617,9 @@
 
     // v: the first vertex, {data, display}
     // extendId: id of the line that the path extends, or -1
+    // Returns false if a path can't start at the vertex
     function startPath(v, extendId) {
+      if (!vertexIsValid(v)) return false;
       pending = {data: [], display: [], steps: [], redo: [],
         extendId: extendId >= 0 ? extendId : -1};
       hit.clearSelection();
@@ -41581,14 +41627,19 @@
       addVertices([v]);
       hideInstructions();
       updateCursor();
+      return true;
     }
 
     // Adds vertices to the path being drawn, as one undoable edit.
     // vertices: [{data, display}, ...]
+    // Returns false if there are no valid vertices to add
     function addVertices(vertices) {
+      vertices = vertices.filter(vertexIsValid);
+      if (vertices.length === 0) return false;
       appendVertices(vertices);
       pending.redo = [];
       refreshPath();
+      return true;
     }
 
     function appendVertices(vertices) {
@@ -41805,6 +41856,7 @@
         return null;
       }
       closest.point = translateDisplayPoint(target, closest.displayPoint);
+      if (!closest.point) return null; // outside the area the layer's projection covers
       closest.type = 'interpolated';
       closest.target = target;
       return closest;
