@@ -200,16 +200,32 @@ export function parseUnknownType(str) {
   return str;
 }
 
+// Parse a date string, using UTC if the string doesn't include a time zone. (By
+// default, JS uses the computer's time zone to parse most strings of this kind).
+// Returns null if the string can't be parsed
+export function parseDateAsUTC(raw) {
+  var str = raw.trim();
+  var isoTime = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d(:\d\d(\.\d+)?)?)$/i.exec(str);
+  var isoDate = /^\d{4}(-\d\d){0,2}$/.test(str); // JS parses these as UTC
+  var hasZone = /(\b|\d)(Z|UTC?|GMT|[ECMP][SD]T)$|:\d\d.*[+-]\d\d(:?\d\d)?$/i
+    .test(str.replace(/\s*\([^)]*\)$/, '')); // remove time zone name, e.g. (Eastern Standard Time)
+  var d;
+  if (isoTime) {
+    str = isoTime[1] + 'T' + isoTime[2] + 'Z';
+  } else if (!isoDate && !hasZone) {
+    str += ' UTC';
+  }
+  d = new Date(str);
+  return isNaN(+d) ? null : d;
+}
+
 // used by GUI data editing
 export function getInputParser(type) {
   return inputParsers[type || 'multiple'];
 }
 
 var inputParsers = {
-  date: function(raw) {
-    var d = new Date(raw);
-    return isNaN(+d) ? null : d;
-  },
+  date: parseDateAsUTC,
   string: function(raw) {
     return raw;
   },

@@ -241,7 +241,7 @@ function updateRecords(ids, f, v, table) {
 function formatInspectorValue(val, type) {
   var str;
   if (type == 'date') {
-    str = utils.formatDateISO(val);
+    str = internal.formatDateForDisplay(val);
   } else if (type == 'object') {
     str = val ? JSON.stringify(val) : "";
   } else {

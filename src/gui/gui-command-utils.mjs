@@ -7,3 +7,12 @@
 export function quoteCommandValue(str) {
   return "'" + String(str).replace(/'/g, "\\'") + "'";
 }
+
+// Get a command for setting the value of a data field in one or more features
+export function getDataEditCommand(ids, field, value) {
+  var valueStr = JSON.stringify(value);
+  if (value instanceof Date) {
+    valueStr = 'new Date(' + valueStr + ')';
+  }
+  return `-each 'd[${JSON.stringify(field)}] = ${valueStr}' ids=${ids.join(',')}`;
+}

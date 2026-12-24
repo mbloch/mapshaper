@@ -1,6 +1,6 @@
 import assert from 'assert';
 import api from '../mapshaper.js';
-import { formatDateFields, formatDateValue } from '../src/datatable/mapshaper-date-format';
+import { formatDateFields, formatDateForDisplay, formatDateValue } from '../src/datatable/mapshaper-date-format';
 
 describe('mapshaper-date-format.mjs', function () {
 
@@ -46,6 +46,13 @@ describe('mapshaper-date-format.mjs', function () {
     assert.equal(formatDateValue(new Date('2024-02-29')), '2024-02-29');
     assert.equal(formatDateValue(new Date('2024-02-29T01:00Z')), '2024-02-29T01:00:00.000Z');
     assert.equal(formatDateValue(new Date('')), null);
+  })
+
+  it('formatDateForDisplay()', function () {
+    assert.equal(formatDateForDisplay(new Date('2024-02-29')), '2024-02-29');
+    assert.equal(formatDateForDisplay(new Date('2024-02-29T10:30Z')), '2024-02-29T10:30Z');
+    assert.equal(formatDateForDisplay(new Date('')), '');
+    assert.equal(formatDateForDisplay(null), '');
   })
 
   describe('export formats', function () {

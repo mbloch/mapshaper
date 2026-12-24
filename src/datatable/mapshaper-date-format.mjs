@@ -48,6 +48,12 @@ export function formatDateValue(d) {
   return isMidnightUTC(d) ? formatDateOnly(d) : formatTimestamp(d);
 }
 
+// Format a date for display and editing in the GUI
+export function formatDateForDisplay(d) {
+  if (!utils.isDate(d) || isNaN(+d)) return '';
+  return isMidnightUTC(d) ? formatDateOnly(d) : utils.formatDateISO(d);
+}
+
 // Returns 'date', 'datetime' or null (if the field contains no Date values)
 function getDateFieldType(records, name) {
   var type = null, val;

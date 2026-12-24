@@ -4,6 +4,7 @@ v0.8.28
 * Fixed GeoPackage export changing `true` values and missing boolean values to `false`.
 * Boolean values in GeoPackage files are now imported as `true` and `false` instead of 1 and 0.
 * Fixed GeoPackage export failing on fields containing dates, and GeoParquet import losing dates. Dates without times are now exported to date-type columns in both formats.
+* [web] Dates that are entered in the feature attribute popup are now interpreted as UTC dates, unless they include a time zone. Dates without times are displayed like this: 2024-02-29.
 
 v0.8.27
 * [web] Added GUI panels for setting the color and size of circle symbols and icons from data values.

@@ -1,5 +1,6 @@
 import { internal } from './gui-core';
 import { cullCommandHistory } from './gui-session-history-cull';
+import { getDataEditCommand } from './gui-command-utils';
 
 export function SessionHistory(gui) {
   var commands = [];
@@ -133,8 +134,7 @@ export function SessionHistory(gui) {
   };
 
   this.dataValueUpdated = function(ids, field, value) {
-    var cmd = `-each 'd[${JSON.stringify(field)}] = ${JSON.stringify(value)}' ids=${ids.join(",")}`;
-    addCommand(cmd);
+    addCommand(getDataEditCommand(ids, field, value));
   };
 
   this.layersExported = function(ids, optStr) {

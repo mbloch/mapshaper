@@ -133,6 +133,7 @@ import { getInterpolatedValueGetter } from './classification/mapshaper-interpola
 import { resolvePercentBreaks } from './classification/mapshaper-percent-breaks';
 import * as DatasetUtils from './dataset/mapshaper-dataset-utils';
 import * as DataUtils from './datatable/mapshaper-data-utils';
+import * as DateFormat from './datatable/mapshaper-date-format';
 import * as DbfImport from './shapefile/dbf-import';
 import * as DelimExport from './text/mapshaper-delim-export';
 import * as DelimImport from './text/mapshaper-delim-import';
@@ -337,6 +338,7 @@ Object.assign(internal,
   {getSequentialBreaks, getInterpolatedValueGetter, resolvePercentBreaks},
   DatasetUtils,
   DataUtils,
+  DateFormat,
   DbfImport,
   DelimExport,
   DelimImport,

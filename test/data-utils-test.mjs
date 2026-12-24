@@ -3,6 +3,7 @@ import assert from 'assert';
 import {
   fixInconsistentFields,
   getColumnType,
+  getInputParser,
   getUniqFieldNames,
   getValueType
 } from '../src/datatable/mapshaper-data-utils';
@@ -64,6 +65,40 @@ describe('mapshaper-data-utils.js', function () {
       fixInconsistentFields(arr);
       assert.deepStrictEqual(arr, [{foo: null, bar: undefined}, {foo: undefined, bar: 0}, {foo: undefined, bar: undefined}])
     })
+  })
+
+  describe('getInputParser("date")', function () {
+    var parse = getInputParser('date');
+    function test(str, expected) {
+      it(str, function () {
+        var d = parse(str);
+        assert.equal(d && d.toISOString(), expected);
+      });
+    }
+    // strings without a time zone are parsed as UTC
+    test('2024-02-29', '2024-02-29T00:00:00.000Z');
+    test(' 2024-02-29 ', '2024-02-29T00:00:00.000Z');
+    test('2024-02', '2024-02-01T00:00:00.000Z');
+    test('2/29/2024', '2024-02-29T00:00:00.000Z');
+    test('12-16-2026', '2026-12-16T00:00:00.000Z');
+    test('Feb 29, 2024', '2024-02-29T00:00:00.000Z');
+    test('29 August 2024', '2024-08-29T00:00:00.000Z');
+    test('2024-02-29 10:00', '2024-02-29T10:00:00.000Z');
+    test('2024-02-29T10:00:15', '2024-02-29T10:00:15.000Z');
+    test('2024-02-29T10:00:15.250', '2024-02-29T10:00:15.250Z');
+    test('2/29/2024 10:00 PM', '2024-02-29T22:00:00.000Z');
+    test('2024-03-10 02:30', '2024-03-10T02:30:00.000Z'); // skipped by DST in the U.S.
+    // time zones are respected
+    test('2024-02-29T00:00Z', '2024-02-29T00:00:00.000Z');
+    test('2024-02-29T10:00-05:00', '2024-02-29T15:00:00.000Z');
+    test('2024-02-29 10:00 +0900', '2024-02-29T01:00:00.000Z');
+    test('2/29/2024 10:00 EST', '2024-02-29T15:00:00.000Z');
+    test('Thu, 29 Feb 2024 10:00:00 GMT', '2024-02-29T10:00:00.000Z');
+    test('Thu Feb 29 2024 10:00:00 GMT-0500 (Eastern Standard Time)', '2024-02-29T15:00:00.000Z');
+    // invalid dates
+    test('', null);
+    test('n/a', null);
+    test('2024-13-01', null);
   })
 
   describe('getUniqFieldNames()', function () {
