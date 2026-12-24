@@ -1,4 +1,5 @@
 v0.8.28
+* Added -alpha-shapes as an experimental command, for converting points to polygons that follow the outline of the points (concave hulls). The `interval=` option accepts distance units, e.g. `interval=2km` (issue #637).
 * Dates without times (e.g. from Shapefile date fields) are now exported to text formats like this: 2024-02-29. Previously, GeoJSON, TopoJSON and JSON files contained timestamps like 2024-02-29T00:00:00.000Z. Fields that contain times are still exported as timestamps.
 * Fixed incorrectly formatted dates in CSV, KML, FlatGeobuf and SVG output, including dates that were off by one day in some time zones (PR #724).
 * Fixed GeoPackage export changing `true` values and missing boolean values to `false`.

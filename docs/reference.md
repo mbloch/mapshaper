@@ -124,6 +124,7 @@ mapshaper states.geojson \
 
 **Experimental**
 
+[-alpha-shapes](#-alpha-shapes)
 [-cluster](#-cluster)
 [-data-fill](#-data-fill)
 [-fuzzy-join](#-fuzzy-join)
@@ -2361,6 +2362,34 @@ Common options: `name=` `target=` `+`
 ## Experimental Commands
 
 These commands may give unexpected results.
+
+### -alpha-shapes
+
+Convert a point layer to polygons that follow the outline of the points (also known as a concave hull). Useful for finding the area covered by dense groups of points, such as address points or GPS locations.
+
+The points are connected to form triangles, and triangles with a side longer than `interval=` are removed. The remaining triangles are merged into a single multipart feature. Smaller intervals give more detailed outlines, with more holes and separate parts. Points that are not part of a triangle are left out.
+
+`interval=`  (required) Maximum distance between connected points, e.g. `interval=2km`. If the distance unit is omitted, meters are used. For projected layers with an unknown projection, distances are in the units of the coordinates and cannot have a unit.
+
+Common options: `name=` `+` `target=`
+
+Attribute data is not retained. To make a separate shape for each group of points, first divide the layer using `-split`.
+
+Points on opposite sides of the antimeridian are not connected.
+
+**Example**
+```bash
+# Outline groups of points that are within 500 meters of each other
+mapshaper points.geojson -alpha-shapes interval=500m -o outline.geojson
+
+# Make one feature for each value of the "region" field
+mapshaper points.geojson \
+  -split region \
+  -alpha-shapes target='*' interval=2km \
+  -each target='*' 'region = this.layer_name' \
+  -merge-layers target='*' \
+  -o outlines.geojson
+```
 
 ### -cluster
 

@@ -3242,14 +3242,10 @@ export function getOptionParser() {
     .option('target', targetOpt);
 
   parser.command('alpha-shapes')
-    // .describe('convert points to alpha shapes (aka concave hulls)')
+    .describe('convert points to polygons that follow their outline')
     .option('interval', {
-      describe: 'alpha parameter',
-      type: 'number'
-    })
-    .option('keep-points', {
-      // describe: 'replace single points with tiny triangles',
-      type: 'flag'
+      describe: 'max distance between connected points (e.g. 2km)',
+      type: 'distance'
     })
     .option('name', nameOpt)
     .option('target', targetOpt)
