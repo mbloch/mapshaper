@@ -6,6 +6,7 @@ v0.8.29
 * Fixed -filter-islands ignoring `min-vertices=` when `min-area=` is also used. Islands that fall below either threshold are now removed (issue #487).
 * Added the -filter-islands `filter-groups` option, for removing small groups of adjacent polygons (issue #464).
 * Changed the way -filter-islands handles holes: small islands are now removed together with their holes, and small holes in larger polygons are no longer removed (issue #464).
+* Removed -filter-islands2, an undocumented experimental command. Use -filter-islands instead.
 * Fixed -join `min-overlap-pct=` not accepting percentages like `50%` (only decimal values like `0.5` worked; percentages prevented any features from being joined).
 * The -join command now supports joining lines to polygons and polygons to lines based on overlap. Previously, the `point-method` option was required, which only tests the midpoint of each line (issue #224).
 * Added the `allow-missing` option to -filter-fields and -rename-fields, for skipping fields that don't exist instead of stopping with an error (issue #379).
