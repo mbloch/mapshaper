@@ -23,7 +23,7 @@ cmd.snap = function(target, opts) {
   arcs.flatten(); // bake in any simplification
   deleteUnusedArcs(dataset); // unused arcs would pull in the vertices near them
   if (opts.fix_geometry) {
-    repairArcs = arcs && getRepairFunction(arcs);
+    repairArcs = arcs && getRepairFunction(arcs, null, dataset.layers);
   }
   if (opts.precision) {
     setCoordinatePrecision(dataset, opts.precision);

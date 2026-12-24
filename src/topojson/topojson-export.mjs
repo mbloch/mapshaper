@@ -118,7 +118,7 @@ function transformDataset(dataset, bounds, opts) {
   if (dataset.arcs && opts.fix_geometry) {
     // try to repair intersections caused by quantization
     dataset.arcs.transformPoints(quantizer.transform);
-    repairArcs = getRepairFunction(dataset.arcs, getUsedArcTest(dataset));
+    repairArcs = getRepairFunction(dataset.arcs, getUsedArcTest(dataset), dataset.layers);
     dataset.arcs.transformPoints(function(x, y) {
       return [Math.round(x), Math.round(y)];
     });

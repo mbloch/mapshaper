@@ -101,7 +101,7 @@ export const fround = Math.fround || fround2;
 export function setCoordinatePrecision(dataset, precision, fixGeom) {
   var round = getRoundingFunction(precision);
   var repairArcs = dataset.arcs && fixGeom ?
-    getRepairFunction(dataset.arcs, getUsedArcTest(dataset)) : null;
+    getRepairFunction(dataset.arcs, getUsedArcTest(dataset), dataset.layers) : null;
   transformPoints(dataset, function(x, y) {
     return [round(x), round(y)];
   });

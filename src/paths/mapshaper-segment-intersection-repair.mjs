@@ -1,5 +1,6 @@
 import { findSegmentIntersections } from '../paths/mapshaper-segment-intersection';
-import { findArcIdFromVertexId } from '../paths/mapshaper-arc-utils';
+import { absArcId, findArcIdFromVertexId } from '../paths/mapshaper-arc-utils';
+import geom from '../geom/mapshaper-geom';
 import { message, stop } from '../utils/mapshaper-logging';
 import { vertexIsArcEndpoint } from '../paths/mapshaper-vertex-utils';
 
@@ -12,18 +13,20 @@ var MAX_REPAIR_PASSES = 10;
 // arcs: ArcCollection containing original coordinates
 // arcFilter (optional): returns false for arcs to leave out, see
 //   findSegmentIntersections()
-export function getRepairFunction(arcs, arcFilter) {
+// layers (optional): layers that use the arcs, for repairing polygon rings that
+//   get reversed (e.g. when a tiny ring is rounded)
+export function getRepairFunction(arcs, arcFilter, layers) {
   var arcsOrig = arcs.getCopy();
   // updatedArcs: same ArcCollection, with snapped or rounded coords
   return function(updatedArcs) {
-    repairSegmentIntersections(updatedArcs, arcsOrig, arcFilter);
+    repairSegmentIntersections(updatedArcs, arcsOrig, arcFilter, layers);
   };
 }
 
 // TODO: test with duplicate coordinates
 // arcs: modified arcs (rounded coordinates)
 // arcsOrig: original, unmodified arcs
-export function repairSegmentIntersections(arcs, arcsOrig, arcFilter) {
+export function repairSegmentIntersections(arcs, arcsOrig, arcFilter, layers) {
   var opts = {arcFilter: arcFilter};
   // Check for intersections in the original data
   var xxOrig = findSegmentIntersections(arcsOrig, opts);
@@ -31,12 +34,17 @@ export function repairSegmentIntersections(arcs, arcsOrig, arcFilter) {
     message('Original layer contains intersections -- unable to repair.');
     return;
   }
+  var findReversedRings = getReversedRingFinder(layers || [], arcsOrig);
   var intersections = findSegmentIntersections(arcs, opts);
+  var reversedRings = findReversedRings(arcs);
   var maxLoops = 10;
   var startCount = intersections.length;
-  for (var i=0; i<maxLoops && intersections.length > 0; i++) {
+  var reversedCount = reversedRings.length;
+  for (var i=0; i<maxLoops && (intersections.length > 0 || reversedRings.length > 0); i++) {
     revertIntersectionCoordinates(intersections, arcs, arcsOrig);
+    revertRingCoordinates(reversedRings, arcs, arcsOrig);
     intersections = findSegmentIntersections(arcs, opts);
+    reversedRings = findReversedRings(arcs);
   }
   var finalCount = intersections.length;
   if (finalCount > 0) {
@@ -44,6 +52,42 @@ export function repairSegmentIntersections(arcs, arcsOrig, arcFilter) {
   } else if (startCount > 0) {
     message('Fix-geometry removed', startCount,  `intersection${startCount > 1 ? 's' : ''}`);
   }
+  if (reversedCount > reversedRings.length) {
+    reversedCount -= reversedRings.length;
+    message('Fix-geometry restored', reversedCount, `reversed polygon ring${reversedCount > 1 ? 's' : ''}`);
+  }
+}
+
+// Returns a function for finding polygon rings with a different winding direction
+// than in the original data. An outer ring that is reversed becomes a hole, and is
+// lost or misinterpreted by other software.
+function getReversedRingFinder(layers, arcsOrig) {
+  var rings = [];
+  layers.forEach(function(lyr) {
+    if (lyr.geometry_type != 'polygon') return;
+    lyr.shapes.forEach(function(shp) {
+      (shp || []).forEach(function(ids) {
+        rings.push({ids: ids, area: geom.getPlanarPathArea(ids, arcsOrig)});
+      });
+    });
+  });
+  return function(arcs) {
+    return rings.filter(function(ring) {
+      return ring.area * geom.getPlanarPathArea(ring.ids, arcs) < 0;
+    });
+  };
+}
+
+function revertRingCoordinates(rings, arcs, arcsOrig) {
+  var data = arcs.getVertexData();
+  rings.forEach(function(ring) {
+    ring.ids.forEach(function(id) {
+      var arcId = absArcId(id);
+      for (var i=0, n=data.nn[arcId]; i<n; i++) {
+        replaceVertexCoords(data.ii[arcId] + i, arcs, arcsOrig);
+      }
+    });
+  });
 }
 
 // arcs: modified (rounded) coords

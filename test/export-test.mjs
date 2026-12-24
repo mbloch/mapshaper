@@ -33,23 +33,22 @@ describe('mapshaper-export.js', function () {
   describe('-o fix-geometry tests', function() {
     var file = 'test/data/shapefile/six_counties.shp';
 
-    // Rounding also reverses the direction of a tiny island in this file, which
-    // fix-geometry does not prevent; these tests only look for intersections
-    async function assertNoIntersections(filename, content) {
-      var cmd = `-i ${filename} -check-geometry strict detect=self-intersections,crossings`;
+    // Rounding causes intersections and also reverses a tiny island in this file
+    async function assertNoErrors(filename, content) {
+      var cmd = `-i ${filename} -check-geometry strict detect=self-intersections,crossings,winding`;
       await api.applyCommands(cmd, {[filename]: content}); // throws if any are found
     }
 
     it('topojson with quantization', async function() {
       var cmd = `-i ${file} -o tmp.topojson quantization=1000 fix-geometry`;
       var out = await api.applyCommands(cmd);
-      await assertNoIntersections('data.json', out['tmp.topojson']);
+      await assertNoErrors('data.json', out['tmp.topojson']);
     });
 
     it('control: topojson with quantization without fix-geometry throws', async function() {
       var cmd = `-i ${file} -o tmp.topojson quantization=1000`;
       var out = await api.applyCommands(cmd);
-      var cmd2 = `-i data.json -check-geometry strict detect=self-intersections,crossings`;
+      var cmd2 = `-i data.json -check-geometry strict detect=self-intersections,crossings,winding`;
       assert.rejects(async function() {
         await api.applyCommands(cmd2, {'data.json': out['tmp.topojson']});
       })
@@ -58,19 +57,19 @@ describe('mapshaper-export.js', function () {
     it('topojson with precision', async function() {
       var cmd = `-i ${file} -o tmp.topojson no-quantization precision=0.0001 fix-geometry`;
       var out = await api.applyCommands(cmd);
-      await assertNoIntersections('data.json', out['tmp.topojson']);
+      await assertNoErrors('data.json', out['tmp.topojson']);
     });
 
     it('geojson with precision', async function() {
       var cmd = `-i ${file} -o tmp.geojson precision=0.0001 fix-geometry`;
       var out = await api.applyCommands(cmd);
-      await assertNoIntersections('data.json', out['tmp.geojson']);
+      await assertNoErrors('data.json', out['tmp.geojson']);
     });
 
     it('Shapefile with precision', async function() {
       var cmd = `-i ${file} -o tmp.shp precision=0.0001 fix-geometry`;
       var out = await api.applyCommands(cmd);
-      await assertNoIntersections('data.shp', out['tmp.shp']);
+      await assertNoErrors('data.shp', out['tmp.shp']);
     });
 
   });

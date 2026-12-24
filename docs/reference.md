@@ -287,7 +287,7 @@ The `html` format writes a map as an HTML fragment and an image, in the manner o
 
 `precision=`  Round all coordinates to a specified precision, e.g. `precision=0.001`. Useful for reducing the size of GeoJSON files. In quantized TopoJSON output, `precision=` sets the size of the quantization grid, which is anchored at the origin (0, 0). Files exported with the same precision share a grid, so the same point gets the same coordinates in each file &mdash; useful for map tiles. This option is ignored if `quantization=` or `topojson-precision=` is also given.
 
-`fix-geometry` Remove segment intersections caused by rounding (via the `precision=` option) or TopoJSON quantization, by reverting intersecting areas to the original coordinates. In the case of quantized TopoJSON output, this option produces delta-encoded arcs that contain some decimal numbers. Be sure to test your software for compatibility. Note that this option is only applied if the original paths are free of intersections. Also, some kinds of invalid geometry, like spikes, do not get fixed.
+`fix-geometry` Remove segment intersections caused by rounding (via the `precision=` option) or TopoJSON quantization, by reverting intersecting areas to the original coordinates. In the case of quantized TopoJSON output, this option produces delta-encoded arcs that contain some decimal numbers. Be sure to test your software for compatibility. Note that this option is only applied if the original paths are free of intersections. Tiny polygon rings that would be reversed by rounding are also reverted to the original coordinates. Some kinds of invalid geometry, like spikes, do not get fixed.
 
 `bbox-index`  Export a JSON file containing bounding boxes of each output layer.
 
@@ -1878,7 +1878,7 @@ Snap together nearby vertices
 
 `precision=`  Round all coordinates to a given decimal precision (e.g. 0.000001).
 
-`fix-geometry` Remove segment intersections caused by rounding or snapping by reverting intersecting areas to original coordinates. This option is only applied if the original paths are free of intersections.
+`fix-geometry` Remove segment intersections caused by rounding or snapping by reverting intersecting areas to original coordinates. Tiny polygon rings that would be reversed are also reverted. This option is only applied if the original paths are free of intersections.
 
 [`target=`](#common-options)
 

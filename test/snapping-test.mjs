@@ -127,7 +127,7 @@ describe('mapshaper-snapping.js', function () {
 
     it('fix-geometry option', async function() {
       var file = 'test/data/shapefile/six_counties.shp';
-      var cmd = `-i ${file} -snap precision=0.0001 fix-geometry -check-geometry strict detect=self-intersections,crossings`;
+      var cmd = `-i ${file} -snap precision=0.0001 fix-geometry -check-geometry strict detect=self-intersections,crossings,winding`;
       await api.applyCommands(cmd); // throws if any are found
     });
 
