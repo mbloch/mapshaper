@@ -3282,7 +3282,7 @@ export function getOptionParser() {
   parser.command('check-geometry')
     .describe('check a layer for geometry issues')
     .option('detect', {
-      describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, winding, duplicates',
+      describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, spikes, winding, duplicates',
       type: 'strings'
     })
     .option('strict', {

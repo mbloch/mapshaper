@@ -2504,6 +2504,7 @@ Check a layer for geometry issues and report how many are found. The layer is no
 - `nulls`  Features with no geometry. If `nulls` is included in the `detect=` list, all the records of a layer with no geometry (such as a CSV table) are reported.
 - `self-intersections`  [polygons, polylines] Places where a feature crosses itself, or touches itself at a location that is not a vertex of both paths.
 - `crossings`  [polygons, polylines] Places where the paths of different features cross, or touch at a location that is not a vertex of both paths. Crossings are normal in some layers (e.g. roads), but often indicate an error in a layer of adjacent polygons.
+- `spikes`  [polygons] Places where a polygon ring doubles back along the same line, forming a spike with no width or a line connecting two parts of the ring.
 - `winding`  [polygons] Outer rings and holes that have the wrong direction, including holes that are outside their polygon and polygons that are nested inside another part of the same feature.
 - `duplicates`  Groups of polygons or polylines that have the same geometry, or groups of points with identical coordinates.
 
@@ -2515,7 +2516,7 @@ Check a layer for geometry issues and report how many are found. The layer is no
 
 Common options: `target=`
 
-Use [`-clean`](#-clean) to repair polygons with intersections, and `-clean rewind` to fix polygons with incorrect winding order. (Without the `rewind` option, `-clean` removes rings that have the wrong direction.)
+Use [`-clean`](#-clean) to repair polygons with intersections or spikes, and `-clean rewind` to fix polygons with incorrect winding order. (Without the `rewind` option, `-clean` removes rings that have the wrong direction.)
 
 GeoJSON and TopoJSON polygon rings are given a consistent direction when they are imported, so a ring that only has the wrong direction in the original file is not reported.
 

@@ -3,6 +3,7 @@ import { stop, message } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import geom from '../geom/mapshaper-geom';
 import { findSegmentIntersections } from '../paths/mapshaper-segment-intersection';
+import { findSpikesInShape } from '../paths/mapshaper-spikes';
 import { absArcId, findArcIdFromVertexId } from '../paths/mapshaper-arc-utils';
 import { forEachArcId, getPathMetadata } from '../paths/mapshaper-path-utils';
 import { PathIndex } from '../paths/mapshaper-path-index';
@@ -18,6 +19,7 @@ var CHECKS = {
   'nulls': ['polygon', 'polyline', 'point'],
   'self-intersections': ['polygon', 'polyline'],
   'crossings': ['polygon', 'polyline'],
+  'spikes': ['polygon'],
   'winding': ['polygon'],
   'duplicates': ['polygon', 'polyline', 'point']
 };
@@ -87,6 +89,9 @@ export function findGeometryIssues(lyr, arcs, checks) {
   }
   if (hasPaths && checks.includes('crossings')) {
     issues = issues.concat(getIntersections().crossings);
+  }
+  if (hasPaths && lyr.geometry_type == 'polygon' && checks.includes('spikes')) {
+    issues = issues.concat(findSpikeIssues(lyr, arcs));
   }
   if (hasPaths && lyr.geometry_type == 'polygon' && checks.includes('winding')) {
     issues = issues.concat(findWindingErrors(lyr, arcs, getIntersections));
@@ -163,6 +168,16 @@ function findIntersections(lyr, arcs) {
     crossings: getGroupedIssues(crossingGroups, 'crossings'),
     selfIntersectingArcs: selfIntersectingArcs
   };
+}
+
+function findSpikeIssues(lyr, arcs) {
+  var issues = [];
+  lyr.shapes.forEach(function(shp, shpId) {
+    findSpikesInShape(shp, arcs).forEach(function(o) {
+      issues.push({type: 'spikes', point: [o.x, o.y], ids: [shpId]});
+    });
+  });
+  return issues;
 }
 
 // Outer rings should be clockwise (in mapshaper's internal representation), and
@@ -275,6 +290,7 @@ function formatIssues(issues, geometryType, label) {
     formatCount('nulls', '%,d feature%s with no geometry'),
     formatCount('self-intersections', '%,d self-intersection%s'),
     formatCount('crossings', '%,d crossing%s between features'),
+    formatCount('spikes', '%,d spike%s'),
     formatCount('winding', '%,d polygon ring%s with incorrect winding order'),
     formatCount('duplicates', '%,d group%s of ' + duplicates)
   ].filter(Boolean);

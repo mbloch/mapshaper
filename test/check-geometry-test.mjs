@@ -113,7 +113,7 @@ describe('-check-geometry', function () {
 
   describe('findGeometryIssues()', function() {
     // rings are used without changing their direction (like Shapefile import)
-    var ALL = ['nulls', 'self-intersections', 'crossings', 'winding', 'duplicates'];
+    var ALL = ['nulls', 'self-intersections', 'crossings', 'spikes', 'winding', 'duplicates'];
 
     function getIssues(shapes, type, checks) {
       var paths = shapes.flat().filter(Boolean);
@@ -176,6 +176,23 @@ describe('-check-geometry', function () {
       assert.equal(getIssues([null, null]).length, 2);
       assert.deepEqual(findGeometryIssues({geometry_type: 'point', shapes: [[[1, 1]], null]}, null, ALL),
         [{type: 'nulls', point: null, ids: [1]}]);
+    })
+
+    it('spikes', function() {
+      var spike = [[0, 0], [0, 10], [5, 10], [5, 15], [5, 20], [5, 15], [5, 10], [10, 10], [10, 0], [0, 0]];
+      assert.deepEqual(getIssues([[box(20, 0, 4)], [spike]]), [{type: 'spikes', point: [5, 20], ids: [1]}]);
+      // the ring starts at the end of the spike
+      var rotated = spike.slice(4, -1).concat(spike.slice(0, 5));
+      assert.deepEqual(getIssues([[rotated]]), [{type: 'spikes', point: [5, 20], ids: [0]}]);
+      // the line is not doubled, or the layer does not contain polygons
+      var narrow = spike.map((p, i) => i == 5 ? [5.1, 15] : p);
+      assert.deepEqual(getIssues([[narrow]]), []);
+      assert.deepEqual(getIssues([[spike]], 'polyline'), []);
+    })
+
+    it('line connecting two parts of a ring is reported as a spike', function() {
+      var ring = [[0, 0], [0, 10], [5, 10], [5, 15], [3, 18], [7, 18], [5, 15], [5, 10], [10, 10], [10, 0], [0, 0]];
+      assert.deepEqual(getIssues([[ring]]).map(o => o.type), ['spikes']);
     })
 
     it('correct winding order', function() {
@@ -296,6 +313,13 @@ describe('-check-geometry', function () {
       assert.deepEqual(JSON.parse(out['issues.json']).features,
         [{type: 'Feature', geometry: null, properties: {issue: 'nulls', ids: '2'}}]);
     })
+  })
+
+  it('spikes in a GeoJSON file are detected, and removed by -clean', async function() {
+    var input = {'a.json': polygons([[0, 0], [0, 10], [5, 10], [5, 15], [5, 10], [10, 10], [10, 0], [0, 0]])};
+    var check = ' -check-geometry strict detect=spikes -o';
+    await assert.rejects(api.applyCommands('-i a.json' + check, input), /Found 1 spike in layer "a"/);
+    await api.applyCommands('-i a.json -clean' + check, input);
   })
 
   it('duplicate points in a CSV file', async function() {

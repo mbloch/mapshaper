@@ -1,5 +1,6 @@
 v0.8.30
 * Intersection repair after -simplify now also repairs spikes: places where simplification causes a polygon ring to double back along the same line. The web UI's "detect line intersections" option now shows spikes, and the Repair button fixes the ones caused by simplification (issue #298).
+* Added a `spikes` check to -check-geometry, for finding places where a polygon ring doubles back along the same line.
 
 v0.8.29
 * Fixed errors in the web UI when drawing or reshaping lines and polygons outside the area covered by a layer's projection (e.g. with a basemap displayed). Clicks outside this area are now ignored, and a vertex that is dragged outside it returns to its original position. In older versions, these errors could corrupt a layer, making it impossible to import a saved snapshot (issue #640).
