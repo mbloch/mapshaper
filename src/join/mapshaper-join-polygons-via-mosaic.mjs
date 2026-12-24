@@ -35,6 +35,7 @@ export function joinPolygonsViaMosaic(targetLyr, targetDataset, source, opts) {
     if (opts.duplication) stop('duplication and interpolate options cannot be used together');
     interpolateFieldsByArea(targetLyr, sourceLyr, mosaicIndex, opts);
   }
+  retn.merged_source = sourceLyr; // shares arcs with the target dataset
   return retn;
 }
 

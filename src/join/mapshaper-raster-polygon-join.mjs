@@ -13,6 +13,8 @@ import { DataTable } from '../datatable/mapshaper-data-table';
 import { isLatLngDataset } from '../crs/mapshaper-projections';
 import { message, warn, stop } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
+import { copyRecord } from '../datatable/mapshaper-data-utils';
+import { formatOutputHint } from '../join/mapshaper-join-tables';
 
 var PIXELS_PER_ROW_BAND = 1 << 22;
 var pixelsPerRowBand = PIXELS_PER_ROW_BAND;
@@ -46,6 +48,7 @@ export async function joinRasterToPolygons(targetLyr, targetDataset, src, opts) 
   var bandNames, usedBands, pixelRec, pixelLyr, calc, filter, windows, states, counts;
   var destTable, destRecords, stats, retn = {};
   var unmatchedRecords = [];
+  var unmatchedIds = [];
   var matchCount = 0;
 
   validateRasterJoin(targetLyr, raster, grid, opts);
@@ -87,8 +90,9 @@ export async function joinRasterToPolygons(targetLyr, targetDataset, src, opts) 
   shapes.forEach(function(shp, i) {
     if (counts[i] > 0) {
       matchCount++;
-    } else if (opts.unmatched) {
+    } else if (opts.unmatched || opts.output) {
       unmatchedRecords.push(utils.extend({}, destRecords[i]));
+      unmatchedIds.push(i);
     }
   });
   if (opts.show_join_message) {
@@ -99,6 +103,10 @@ export async function joinRasterToPolygons(targetLyr, targetDataset, src, opts) 
       name: 'unmatched',
       data: new DataTable(unmatchedRecords)
     };
+  }
+  if (opts.output) {
+    retn.unmatched_ids = unmatchedIds;
+    retn.unmatched_records = unmatchedRecords.map(copyRecord);
   }
   return retn;
 
@@ -378,7 +386,7 @@ function countNonzero(arr) {
 // If rows of the raster that no target crosses weren't read, the pixel count
 // covers only the rows that were.
 function printRasterJoinMessage(matches, n, stats, opts) {
-  var msg;
+  var msg, hint;
   if (matches === 0) {
     warn(utils.format("Join: 0/%'d targets matched (no pixel%s the target polygons)", n,
       opts.point_method ? ' centers are inside' : 's overlap'));
@@ -386,9 +394,8 @@ function printRasterJoinMessage(matches, n, stats, opts) {
   }
   msg = utils.format('Join: %s, %s', formatRatio(matches, n, 'target', 'matched'),
     formatRatio(stats.used, stats.valid, 'pixel', stats.skippedRows ? 'in the rows under the targets used' : 'used'));
-  if (matches < n && !opts.unmatched) {
-    msg += '\n  Add the unmatched flag to keep unmatched targets as a separate layer';
-  }
+  hint = formatOutputHint(n - matches, 0, opts);
+  if (hint) msg += '\n  ' + hint;
   message(msg);
 }
 

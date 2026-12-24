@@ -6,6 +6,7 @@ import { message, stop } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import cmd from '../mapshaper-cmd';
 import { markDatasetChanged, noteDatasetWillChange } from '../undo/mapshaper-undo-tracking';
+import { applyJoinOutput, validateJoinOutput } from '../join/mapshaper-join-output';
 import { joinTableToLayer, validateFieldNames } from '../join/mapshaper-join-tables';
 import { joinPointsToPolygons, joinPolygonsToPoints } from '../join/mapshaper-point-polygon-join';
 import { joinPointsToPoints } from '../join/mapshaper-point-point-join';
@@ -14,6 +15,8 @@ import { layerHasRaster } from '../dataset/mapshaper-layer-type-utils';
 import { requireOverlaySourceCRS, getDatasetCRS } from '../crs/mapshaper-projections';
 import { initDataTable } from '../dataset/mapshaper-layer-utils';
 
+// Returns an array of the layers created by the output= option, as
+// [{layer, dataset}] (see applyJoinOutput())
 cmd.join = async function(targetLyr, targetDataset, src, opts) {
   // Opt in to the post-join summary emitted by joinTableToLayer().
   // Other commands can reuse the helper without showing this message.
@@ -22,6 +25,7 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
   if (!src || !src.dataset) {
     stop("Missing a joinable data source");
   }
+  validateJoinOutput(src, opts);
   if (layerHasRaster(src.layer)) {
     requireOverlaySourceCRS(targetDataset, src.dataset);
     retn = await joinRasterToPolygons(targetLyr, targetDataset, src, opts);
@@ -69,6 +73,7 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
     if (retn.unjoined) targetDataset.layers.push(retn.unjoined);
     markDatasetChanged(targetDataset, {operation: 'join', unit: 'layers'});
   }
+  return opts.output ? applyJoinOutput(targetLyr, targetDataset, src, retn, opts) : [];
 };
 
 export function joinAttributesToFeatures(destLyr, srcTable, opts) {

@@ -23,6 +23,8 @@ export function joinTables(dest, src, join, opts) {
 //    unmatched, unjoined: layers requested with the flags of the same names
 //    duplicated_ids: ids of the target features that were copied and appended to
 //      the layer, in order (if the duplication option is used)
+//    unmatched_ids, unmatched_records, source_counts: see applyJoinOutput()
+//      (if the output option is used)
 //
 export function joinTableToLayer(destLyr, src, join, opts) {
   var dest = destLyr.data;
@@ -61,6 +63,8 @@ export function joinTableToLayer(destLyr, src, join, opts) {
 
   // support for duplication of destination records for many-to-one joins
   var duplicateRecords, destShapes;
+  // ids and original records of unmatched features, for the output= option
+  var unmatchedIds = [], unmatchedOutput = [];
   if (useDuplication) {
     if (opts.calc) stop('duplication and calc options cannot be used together');
     duplicateRecords = dest.clone().getRecords();
@@ -129,6 +133,10 @@ export function joinTableToLayer(destLyr, src, join, opts) {
     if (calc) {
       calc(joinIds, destRec);
     }
+    if (count === 0 && opts.output) {
+      unmatchedIds.push(i);
+      unmatchedOutput.push(copyRecord(destRec));
+    }
     if (count > 0) {
       matchCount++;
     } else if (destRec) {
@@ -182,6 +190,11 @@ export function joinTableToLayer(destLyr, src, join, opts) {
       name: 'unmatched',
       data: new DataTable(unmatchedRecords)
     };
+  }
+  if (opts.output) {
+    retn.unmatched_ids = unmatchedIds;
+    retn.unmatched_records = unmatchedOutput;
+    retn.source_counts = joinCounts;
   }
   if (useDuplication) {
     markLayerChanged(destLyr, {operation: 'join', duplication: true});
@@ -316,7 +329,7 @@ function printJoinMessage(p) {
       detail.push(formatKeySampleLine('unused source', p.srcKey, p.unusedSourceKeys));
     }
   }
-  var hint = formatFlagHint(unmatched, unused, p.opts);
+  var hint = formatOutputHint(unmatched, unused, p.opts);
   if (hint) detail.push(hint);
   for (var i = 0; i < detail.length; i++) {
     lines.push('  ' + detail[i]);
@@ -381,17 +394,20 @@ function formatKeyValue(v) {
   return s;
 }
 
-function formatFlagHint(unmatched, unused, opts) {
+// Suggest the output= option, unless the user has already chosen what to do
+// with the unmatched targets and unused sources
+export function formatOutputHint(unmatched, unused, opts) {
   var needUnmatched = unmatched > 0 && !opts.unmatched;
   var needUnjoined = unused > 0 && !opts.unjoined;
+  if (opts.output) return null;
   if (needUnmatched && needUnjoined) {
-    return 'Add the unmatched and/or unjoined flag to keep these records as separate layers';
+    return 'Add output=all,unmatched,unjoined to also save these as separate layers';
   }
   if (needUnmatched) {
-    return 'Add the unmatched flag to keep unmatched targets as a separate layer';
+    return 'Add output=all,unmatched to also save unmatched targets as a separate layer';
   }
   if (needUnjoined) {
-    return 'Add the unjoined flag to keep unused sources as a separate layer';
+    return 'Add output=all,unjoined to also save unused sources as a separate layer';
   }
   return null;
 }

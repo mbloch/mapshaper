@@ -168,7 +168,7 @@ describe('-join summary message', function() {
     assert(targetLine.includes('"Foo "'), 'target sample shows trailing space');
     assert(sourceLine.includes('"Foo"'), 'source sample shows clean key');
     // Hint about the flags appears too (neither flag was passed).
-    var hint = lines.find(function(l) { return /unmatched and\/or unjoined flag/.test(l); });
+    var hint = lines.find(function(l) { return /output=all,unmatched,unjoined/.test(l); });
     assert(hint, 'flag hint present when both sides have orphans');
   });
 
@@ -184,7 +184,7 @@ describe('-join summary message', function() {
     assert(!lines.some(function(l) { return /Sample/.test(l); }),
       'no sample lines in subset case');
     // The flag hint specific to the unmatched side still appears.
-    var hint = lines.find(function(l) { return /unmatched flag/.test(l); });
+    var hint = lines.find(function(l) { return /output=all,unmatched/.test(l); });
     assert(hint, 'flag hint present for the unmatched side');
     assert(!hint.includes('unjoined'), 'hint does not mention the flag we don\'t need');
   });
@@ -223,7 +223,7 @@ describe('-join summary message', function() {
       return api.applyCommands('a.csv -join b.csv keys=id,id unmatched -o', {'a.csv': a, 'b.csv': b});
     });
     var lines = joinLines(capture.log);
-    assert(!lines.some(function(l) { return /unmatched flag/.test(l); }),
+    assert(!lines.some(function(l) { return /output=all,unmatched/.test(l); }),
       'no flag hint when unmatched flag already set');
   });
 

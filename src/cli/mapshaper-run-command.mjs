@@ -8,6 +8,7 @@ import { getStackedLayers, moveLayersInStack } from '../dataset/mapshaper-layer-
 import { getOptionParser } from '../cli/mapshaper-options';
 import { convertSourceName, findCommandSourceAsync } from '../dataset/mapshaper-source-utils';
 import { getRasterJoinBands } from '../join/mapshaper-raster-polygon-join';
+import { integrateJoinOutput } from '../join/mapshaper-join-output';
 import { getRasterSourceBands } from '../rasters/mapshaper-raster-source-bands';
 import { Catalog, getFormattedLayerList } from '../dataset/mapshaper-catalog';
 import { Job } from '../mapshaper-job';
@@ -581,11 +582,15 @@ export async function runCommand(command, job) {
       outputLayers = applyCommandToEachLayer(cmd.innerlines, targetLayers, arcs, opts);
 
     } else if (name == 'join') {
+      let joinOutput = [];
       for (let lyr of targetLayers) {
         // the last target can use a file source directly; see getSourceForTarget()
         let isLast = lyr == targetLayers[targetLayers.length - 1];
         let joinSource = getSourceForTarget(source, {layers: [lyr]}, name, isLast, opts);
-        await cmd.join(lyr, targetDataset, joinSource, opts);
+        joinOutput = joinOutput.concat(await cmd.join(lyr, targetDataset, joinSource, opts));
+      }
+      if (opts.output) {
+        integrateJoinOutput(job.catalog, targetLayers, targetDataset, joinOutput, opts);
       }
 
     } else if (name == 'lines') {

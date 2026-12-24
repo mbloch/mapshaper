@@ -1929,6 +1929,10 @@ export function getOptionParser() {
       describe: 'replace values from same-named fields',
       type: 'flag'
     })
+    .option('output', {
+      describe: 'list of layers to output (default is all): all, matched, unmatched, unjoined',
+      type: 'strings'
+    })
     .option('unjoined', {
       describe: 'copy unjoined records from source table to "unjoined" layer',
       type: 'flag'

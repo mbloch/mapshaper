@@ -1312,9 +1312,18 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `force`  Allow values in the target data table to be overwritten by values in the source table when both tables contain identically named fields.
 
-`unjoined`  Copy unjoined records from the source table to a layer named "unjoined".
+`output=`  A comma-separated list of the layers to output. By default, the target layer is output with all of its features. Only the listed layers are output, so the target layer is removed if the list doesn't include `all` or `matched`. Layers in the output include geometry, if the original layers have geometry.
 
-`unmatched`  Copy unmatched records from the destination table to a layer named "unmatched".
+- `all` The target layer, including features that did not receive any data (default).
+- `matched` The target layer, with only the features that received data from the source. This is similar to an inner join in SQL, except that a target feature is not repeated if it matches several source records, unless the `duplication` option is used.
+- `unmatched` A layer named "unmatched", containing the target features that did not receive data.
+- `unjoined` A layer named "unjoined", containing the source features or records that were not joined to any target feature.
+
+The next command is applied to the target layer if it is included in the output (`all` or `matched`), or to the other listed layers if not. Use `-o target=*` to export all the layers.
+
+`unjoined`  Copy unjoined records from the source table to a layer named "unjoined". This layer contains attribute data only. Use `output=` to include geometry.
+
+`unmatched`  Copy unmatched records from the destination table to a layer named "unmatched". This layer contains attribute data only. Use `output=` to include geometry.
 
 Other options: `encoding=` `target=`
 
@@ -1324,7 +1333,7 @@ When the source is a raster layer or file (such as a GeoTIFF) and the target is 
 
 By default, each pixel is treated as a rectangle and weighted by the fraction of its area inside the polygon. Aggregate functions use the weights: `sum()` is the weighted sum, which apportions count data like population between polygons; `mean()` is the weighted mean, suitable for measurements like elevation; `count()` is the total weight (the number of pixels covered, which can be fractional); `median()` and `quantile()` are weighted quantiles; and `mode()` returns the value covering the largest area. `min()`, `max()` and `collect()` ignore the weights. The weight is also available as `coverage`, e.g. `where='coverage > 0.5'`. With `point-method`, pixels are joined to the polygons that contain their centers, and every weight is 1.
 
-`where=` filters pixels, and can refer to the target record as `target`. Only the `calc=`, `where=`, `point-method`, `unmatched` and `target=` options apply. The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.
+`where=` filters pixels, and can refer to the target record as `target`. Only the `calc=`, `where=`, `point-method`, `output=`, `unmatched` and `target=` options apply (except for `output=unjoined`). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.
 
 **Examples**
 
@@ -1352,6 +1361,22 @@ Copy data from a csv file to the attribute table of a Shapefile by matching valu
 mapshaper states.shp \
   -join demographics.txt keys=STATE_FIPS,FIPS string-fields=FIPS \
   -o out.shp
+```
+
+Keep only the polygons that have a matching record in a csv file.
+
+```bash
+mapshaper areas.geojson \
+  -join codes.csv keys=ID,ID output=matched \
+  -o out.geojson
+```
+
+Split a layer into matched and unmatched features. This creates two files: areas.json and unmatched.json.
+
+```bash
+mapshaper areas.geojson \
+  -join codes.csv keys=ID,ID output=matched,unmatched \
+  -o output/ target=* format=geojson
 ```
 
 ### -labels
