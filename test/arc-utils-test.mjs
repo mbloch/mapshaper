@@ -1,5 +1,6 @@
 
-import { findArcIdFromVertexId } from '../src/paths/mapshaper-arc-utils';
+import { findArcIdFromVertexId, insertVertex } from '../src/paths/mapshaper-arc-utils';
+import { ArcCollection } from '../src/paths/mapshaper-arcs';
 import assert from 'assert';
 
 describe('mapshaper-arc-utils', function () {
@@ -28,5 +29,40 @@ describe('mapshaper-arc-utils', function () {
     })
   })
 
+  describe('insertVertex()', function () {
+
+    function getArcs() {
+      return new ArcCollection([[[0, 0], [1, 0], [2, 0]], [[5, 5], [6, 6]]]);
+    }
+
+    it('inserts a vertex inside an arc', function () {
+      var arcs = getArcs();
+      insertVertex(arcs, 1, [0.5, 1]);
+      assert.deepEqual(arcs.toArray(), [[[0, 0], [0.5, 1], [1, 0], [2, 0]], [[5, 5], [6, 6]]]);
+    })
+
+    it('appends a vertex to the last arc', function () {
+      var arcs = getArcs();
+      insertVertex(arcs, 5, [7, 7]);
+      assert.deepEqual(arcs.toArray(), [[[0, 0], [1, 0], [2, 0]], [[5, 5], [6, 6], [7, 7]]]);
+    })
+
+    // Issue #640: a null point (from a failed projection) corrupted the arcs
+    it('invalid points cause an error and leave the arcs unchanged', function () {
+      [null, undefined, [], [NaN, 0], [0, Infinity]].forEach(function(p) {
+        [1, 5].forEach(function(i) {
+          var arcs = getArcs();
+          var data;
+          assert.throws(function() {
+            insertVertex(arcs, i, p);
+          }, /Invalid vertex coordinates/);
+          data = arcs.getVertexData();
+          assert.deepEqual(Array.from(data.nn), [3, 2]);
+          assert.equal(data.xx.length, 5);
+          assert.deepEqual(arcs.toArray(), getArcs().toArray());
+        });
+      });
+    })
+  })
 
 })

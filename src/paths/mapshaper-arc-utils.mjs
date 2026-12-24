@@ -117,6 +117,12 @@ export function appendVertex(arcs, p) {
 }
 
 export function insertVertex(arcs, i, p) {
+  // Checked before anything is changed: nn is updated in place, so an error
+  // after that would leave the vertex counts out of sync with the coordinates.
+  // (p is null if a point could not be projected)
+  if (!p || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) {
+    error('Invalid vertex coordinates:', p);
+  }
   var data = arcs.getVertexData();
   var nn = data.nn;
   var n = data.xx.length;

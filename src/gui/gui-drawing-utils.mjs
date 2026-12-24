@@ -187,10 +187,12 @@ export function deleteFeature(lyr, fid) {
 
 // p: point in source data CRS coords.
 export function insertVertex(lyr, id, p) {
-  internal.insertVertex(lyr.gui.source.dataset.arcs, id, p);
   if (isProjectedLayer(lyr)) {
+    // first, because this throws an error if the point can't be projected, and
+    // the source and display arcs need to have the same vertices
     internal.insertVertex(lyr.gui.displayArcs, id, lyr.gui.projectPoint(p[0], p[1]));
   }
+  internal.insertVertex(lyr.gui.source.dataset.arcs, id, p);
 }
 
 export function appendVertex(lyr, p) {
@@ -239,10 +241,16 @@ export function setVertexCoords(lyr, ids, dataPoint) {
   }
 }
 
+// Copy the position of one or more vertices from the display arcs to the source
+// arcs. Returns false, leaving the source arcs unchanged, if the vertices are
+// outside the area that the layer's projection covers.
 export function updateVertexCoords(lyr, ids) {
-  if (!isProjectedLayer(lyr)) return;
+  if (!isProjectedLayer(lyr)) return true;
   var p = lyr.gui.displayArcs.getVertex2(ids[0]);
-  internal.snapVerticesToPoint(ids, lyr.gui.invertPoint(p[0], p[1]), lyr.gui.source.dataset.arcs);
+  var p2 = lyr.gui.invertPoint(p[0], p[1]);
+  if (!p2) return false;
+  internal.snapVerticesToPoint(ids, p2, lyr.gui.source.dataset.arcs);
+  return true;
 }
 
 export function setRectangleCoords(lyr, ids, coords) {

@@ -74,7 +74,8 @@ export function initLineEditing(gui, ext, hit) {
   //   extendId: id of the line the path extends, or -1 for a new shape
   var pending = null;
   // Display coordinates of the pointer while a path is being drawn: the path
-  // is drawn through it to show what the next click would add.
+  // is drawn through it to show what the next click would add. Null if a click
+  // would add nothing (see getPointerPosition()).
   var pointer = null;
   var stroke = null; // freehand stroke in progress (see startStroke())
   var blockDrag = false; // a drag finished a path; ignore it until the mouse is released
@@ -328,8 +329,8 @@ export function initLineEditing(gui, ext, hit) {
     var anchor, anchorIsNew;
     if (!pathDrawing()) {
       // from the vertex under the pointer when the mouse was pressed, if any
-      startPath(hoverVertexInfo ? getClickVertex(e) : pixToVertex(e.x - e.dragX, e.y - e.dragY),
-        getExtendId());
+      if (!startPath(hoverVertexInfo ? getClickVertex(e) : pixToVertex(e.x - e.dragX, e.y - e.dragY),
+        getExtendId())) return;
       hoverVertexInfo = null;
       anchor = getLastVertex();
       anchorIsNew = false;
@@ -368,13 +369,11 @@ export function initLineEditing(gui, ext, hit) {
   function addStrokeSample(e) {
     var s = stroke;
     var p = ext.pixCoordsToMapCoords(e.x, e.y);
-    s.fitter.addSample(p).forEach(function(p) {
-      s.placed.push(displayToVertex(p));
-    });
+    s.placed = s.placed.concat(s.fitter.addSample(p).map(displayToVertex).filter(vertexIsValid));
     s.preview = s.fitter.getPreview();
     s.sampleCount++;
     s.lastEvent = e;
-    pointer = p;
+    pointer = getPointerPosition(e);
     refreshPath();
   }
 
@@ -392,13 +391,17 @@ export function initLineEditing(gui, ext, hit) {
     if (end) {
       rest.pop(); // the end vertex; finishPath() closes the ring with the first vertex
     }
-    points = s.placed.concat(rest);
+    points = s.placed.concat(rest.filter(vertexIsValid));
     if (points.length > 0 && s.anchor) {
       points.unshift(s.anchor);
     }
-    prevVertexAddedEvent = s.lastEvent;
     if (points.length > 0) {
       addVertices(points);
+    }
+    if (getPointerPosition(s.lastEvent)) {
+      prevVertexAddedEvent = s.lastEvent;
+    } else {
+      syncPrevVertexAddedEvent(); // the stroke ended before the pointer did
     }
     if (end) {
       finishPath(true);
@@ -426,14 +429,29 @@ export function initLineEditing(gui, ext, hit) {
     if (!vertexDragging()) return;
     _dragging = false;
     var target = hit.getHitTarget();
+    var moved = updateVertexCoords(target, hoverVertexInfo.ids);
+    if (!moved) {
+      cancelVertexDrag(target, hoverVertexInfo);
+    }
     // kludge to get dataset to recalculate internal bounding boxes
     target.gui.displayArcs.transformPoints(function() {});
-    updateVertexCoords(target, hoverVertexInfo.ids);
-    gui.dispatchEvent('vertex_dragend', hoverVertexInfo);
+    if (moved) {
+      gui.dispatchEvent('vertex_dragend', hoverVertexInfo);
+    }
     hit.setHiddenShapes([]);
     clearHoverVertex();
     gui.dispatchEvent('map-needs-refresh'); // redraw basemap
   });
+
+  // Takes back a drag that ended where the layer has no coordinates: the vertex
+  // returns to where it was, or is removed if the drag inserted it.
+  function cancelVertexDrag(target, info) {
+    if (info.type == 'interpolated') {
+      deleteVertex(target, info.ids[0]);
+    } else {
+      internal.snapVerticesToPoint(info.ids, info.displayPoint, target.gui.displayArcs);
+    }
+  }
 
   // double-click finishes a path (when drawing)
   hit.on('dblclick', function(e) {
@@ -471,7 +489,7 @@ export function initLineEditing(gui, ext, hit) {
       clearHoverVertex();
     }
     if (pathDrawing()) {
-      pointer = hoverVertexInfo ? hoverVertexInfo.displayPoint : ext.pixCoordsToMapCoords(e.x, e.y);
+      pointer = hoverVertexInfo ? hoverVertexInfo.displayPoint : getPointerPosition(e);
       refreshPath();
     }
     updateCursor();
@@ -519,6 +537,7 @@ export function initLineEditing(gui, ext, hit) {
   hit.on('click', function(e) {
     var vertexEvent = e;
     var nextPointerEvent = null;
+    var added = true;
     if (!drawMode()) return;
     if (detectDoubleClick(e)) return; // ignore second click of a dblclick
     if (pathDrawing()) {
@@ -534,11 +553,11 @@ export function initLineEditing(gui, ext, hit) {
       if (hoverVertexInfo?.closesPath && polygonMode()) {
         finishPath(true);
       } else {
-        addVertices([getClickVertex(vertexEvent)]);
+        added = addVertices([getClickVertex(vertexEvent)]);
       }
     } else if (hoverVertexInfo || altKeyDown()) {
       // the end of a line, or with Alt, any vertex (or anywhere)
-      startPath(getClickVertex(vertexEvent), getExtendId());
+      added = startPath(getClickVertex(vertexEvent), getExtendId());
     } else if (e.id > -1) {
       selectShape(e.id);
     } else if (hit.getSelectionIds().length > 0) {
@@ -546,9 +565,11 @@ export function initLineEditing(gui, ext, hit) {
       // by a click meant to deselect
       hit.setSelectionIds([], {keepHover: true});
     } else {
-      startPath(getClickVertex(vertexEvent), -1);
+      added = startPath(getClickVertex(vertexEvent), -1);
     }
-    prevVertexAddedEvent = vertexEvent;
+    if (added) {
+      prevVertexAddedEvent = vertexEvent;
+    }
     prevClickEvent = e;
     if (nextPointerEvent && pathDrawing()) {
       // Immediately draw the next segment from the snapped vertex toward the
@@ -626,8 +647,22 @@ export function initLineEditing(gui, ext, hit) {
   }
 
   // A vertex of the path being drawn: {data, display}
+  // data is null if the point is outside the area that the layer's projection
+  // covers, which can happen if the layer is reprojected for display. These
+  // points can't be added to the path.
   function displayToVertex(p) {
     return {data: translateDisplayPoint(hit.getHitTarget(), p), display: p};
+  }
+
+  function vertexIsValid(v) {
+    return !!v.data;
+  }
+
+  // Display coordinates of the pointer, or null if it is not over a point that
+  // could be added to the path
+  function getPointerPosition(e) {
+    var v = pixToVertex(e.x, e.y);
+    return vertexIsValid(v) ? v.display : null;
   }
 
   function pixToVertex(x, y) {
@@ -701,7 +736,9 @@ export function initLineEditing(gui, ext, hit) {
 
   // v: the first vertex, {data, display}
   // extendId: id of the line that the path extends, or -1
+  // Returns false if a path can't start at the vertex
   function startPath(v, extendId) {
+    if (!vertexIsValid(v)) return false;
     pending = {data: [], display: [], steps: [], redo: [],
       extendId: extendId >= 0 ? extendId : -1};
     hit.clearSelection();
@@ -709,14 +746,19 @@ export function initLineEditing(gui, ext, hit) {
     addVertices([v]);
     hideInstructions();
     updateCursor();
+    return true;
   }
 
   // Adds vertices to the path being drawn, as one undoable edit.
   // vertices: [{data, display}, ...]
+  // Returns false if there are no valid vertices to add
   function addVertices(vertices) {
+    vertices = vertices.filter(vertexIsValid);
+    if (vertices.length === 0) return false;
     appendVertices(vertices);
     pending.redo = [];
     refreshPath();
+    return true;
   }
 
   function appendVertices(vertices) {
@@ -933,6 +975,7 @@ export function initLineEditing(gui, ext, hit) {
       return null;
     }
     closest.point = translateDisplayPoint(target, closest.displayPoint);
+    if (!closest.point) return null; // outside the area the layer's projection covers
     closest.type = 'interpolated';
     closest.target = target;
     return closest;
