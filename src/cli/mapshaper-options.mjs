@@ -1689,6 +1689,10 @@ export function getOptionParser() {
       type: 'integer',
       describe: 'remove low-vertex-count islands'
     })
+    .option('keep-shapes', {
+      type: 'flag',
+      describe: 'keep the largest ring of each feature'
+    })
     .option('remove-empty', {
       type: 'flag',
       describe: 'delete features with null geometry'

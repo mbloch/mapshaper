@@ -1186,11 +1186,15 @@ mapshaper states.shp -filter-fields FID,NAME -o out.shp
 
 ### -filter-islands
 
-Remove small detached polygon rings (islands).
+Remove small detached polygon rings (islands). If `min-area=` and `min-vertices=` are both used, islands that fall below either threshold are removed.
+
+An island is a ring that doesn't share a boundary with any other ring and doesn't contain any holes. A feature consisting of a single small island is removed entirely (leaving a feature with null geometry), unless the `keep-shapes` option is used. Groups of adjacent polygons are not treated as islands.
 
 `min-area=` Remove small-area islands using an area threshold (e.g. 10km2).
 
 `min-vertices=` Remove low-vertex-count islands.
+
+`keep-shapes` Prevent features from disappearing, by keeping the largest ring of each feature.
 
 `remove-empty` Delete features with null geometry.
 
