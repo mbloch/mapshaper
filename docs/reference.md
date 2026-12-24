@@ -1281,7 +1281,7 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `min-overlap-area=` (polygon-to-polygon joins only) Only source features with at least this much areal overlap of the target feature get joined.
 
-`max-distance=` (point-to-point joins only) Join source layer points within this distance of a target layer point.
+`max-distance=` (point-to-point joins only) Join source layer points within this distance of a target layer point. If several source points are within range, the closest one is used, unless you use `calc=` to combine data from all of them.
 
 `duplication`  Create duplicate features in the target layer on many-to-one joins.
 

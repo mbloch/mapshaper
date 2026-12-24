@@ -1,34 +1,43 @@
 import geom from '../geom/mapshaper-geom';
 import utils from '../utils/mapshaper-utils';
-import { getPointsInLayer } from '../points/mapshaper-point-utils';
+import { forEachPoint } from '../points/mapshaper-point-utils';
 import { requireSinglePointLayer } from '../dataset/mapshaper-layer-utils';
 import { isLatLngCRS } from '../crs/mapshaper-projections';
 import { convertDistanceParam } from '../geom/mapshaper-units';
-import { IdTestIndex } from '../indexing/mapshaper-id-test-index';
 import * as geokdbush from '../thirdparty/geokdbush';
 import require from '../mapshaper-require';
 
 export function PointIndex(srcLyr, crs, opts) {
   requireSinglePointLayer(srcLyr);
-  var points = getPointsInLayer(srcLyr);
+  var points = [];
+  var featureIds = []; // point ids differ from feature ids if there are null shapes
+  forEachPoint(srcLyr.shapes, function(p, shpId) {
+    points.push(p);
+    featureIds.push(shpId);
+  });
   var maxDist = opts.max_distance ? convertDistanceParam(opts.max_distance, crs) : 1e-3;
   var kdbush = require('kdbush');
   var index = new kdbush(points);
   var lookup = getLookupFunction(index, crs, maxDist);
-  var uniqIndex = new IdTestIndex(points.length);
+  var getDistance = crs && isLatLngCRS(crs) ? geom.greatCircleDistance : geom.distance2D;
 
+  // Returns ids of matching source features, sorted from nearest to farthest
+  // (distance is measured from the closest point of a multipoint shape)
   this.lookupByMultiPoint = function(shape) {
-    var hits = [], p, i, j, n;
-    for (i=0, n=shape ? shape.length : 0; i<n; i++) {
-      p = shape[i];
-      hits = lookup(p);
-      for (j=0; j<hits.length; j++) {
-        uniqIndex.setId(hits[j]);
-      }
-    }
-    hits = uniqIndex.getIds();
-    uniqIndex.clear();
-    return hits;
+    var distances = new Map();
+    (shape || []).forEach(function(p) {
+      lookup(p).forEach(function(pointId) {
+        var p2 = points[pointId];
+        var id = featureIds[pointId];
+        var dist = getDistance(p[0], p[1], p2[0], p2[1]);
+        if (!distances.has(id) || dist < distances.get(id)) {
+          distances.set(id, dist);
+        }
+      });
+    });
+    return Array.from(distances.keys()).sort(function(a, b) {
+      return distances.get(a) - distances.get(b) || a - b;
+    });
   };
 }
 
