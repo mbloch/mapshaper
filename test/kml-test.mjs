@@ -21,6 +21,13 @@ describe('kml i/o', function () {
     assert(/^<kml/.test(out['Albania.kml']));
   })
 
+  it('dates are written as ISO strings without quote marks', async function() {
+    var input = {type: 'Feature', properties: {name: 'foo'}, geometry: {type: 'Point', coordinates: [1, 2]}};
+    var cmd = '-i a.json -each "date = new Date(Date.UTC(2024, 1, 29))" -o a.kml';
+    var out = await api.applyCommands(cmd, {'a.json': input});
+    assert(out['a.kml'].includes('<value>2024-02-29T00:00:00.000Z</value>'));
+  })
+
   it('-o foo.kmz produces zipped KML and round-trips', async function() {
     var file = 'test/data/kml/Albania.kmz';
     var cmd = `-i ${file} -o out.kmz`;

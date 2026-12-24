@@ -55,6 +55,12 @@ describe('svg-data (mapshaper-svg.js)', function () {
 
   describe('exportDataAttributesForSVG()', function () {
 
+    it('dates are exported as ISO strings', function () {
+      var records = [{date: new Date(Date.UTC(2024, 1, 29))}];
+      assert.deepEqual(internal.exportDataAttributesForSVG(records, ['date']),
+        [{'data-date': '2024-02-29T00:00:00.000Z'}]);
+    })
+
     it('invalid data-* attribute names are removed', function () {
       var records = [{
         "23": 'a',

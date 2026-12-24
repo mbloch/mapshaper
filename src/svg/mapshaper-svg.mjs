@@ -662,7 +662,8 @@ export function exportDataAttributesForSVG(records, fields) {
 function validDataAttributeValue(val) {
   // TODO: consider converting some falsy values to empty strings
   // (e.g. null, undefined, NaN)
-  return String(val);
+  // String(date) would give the local time, which can fall on the previous day
+  return String(utils.isDate(val) ? val.toJSON() : val);
 }
 
 // internal.validDataAttributeNames = function(names) {
