@@ -49,9 +49,12 @@ export function pack(obj) {
 // msgpackr writes into one module-level buffer, which it keeps for the next
 // call unless it's over 1GB, and returns a view of it. A session's buffer is
 // the size of the session, so it's swapped for a small one (the returned
-// view keeps the old one for as long as it's needed).
+// view keeps the old one for as long as it's needed). In Node, msgpackr calls
+// Buffer methods on its buffer, so a Uint8Array would crash the next call.
 function releasePackBuffer() {
-  new Packr().useBuffer(new Uint8Array(8192));
+  var size = 8192;
+  new Packr().useBuffer(typeof Buffer == 'undefined' ?
+    new Uint8Array(size) : Buffer.allocUnsafeSlow(size));
 }
 
 // gui: (optional) gui instance

@@ -16,6 +16,17 @@ describe('mapshaper-pack.mjs', function () {
     assert.deepEqual(obj.datasets[0].layers[0].data.getRecords(), [{foo: 'bar'}]);
   });
 
+  it('several .msx files can be written by one command', async function () {
+    var cmd = '-i test/data/shapefile/two_states.shp -o a.msx -simplify 10% -o b.msx -filter false -o c.msx';
+    var out = await api.applyCommands(cmd, {});
+    var counts = [];
+    for (var name of ['a.msx', 'b.msx', 'c.msx']) {
+      var obj = await api.internal.unpackSessionData(out[name]);
+      counts.push(obj.datasets[0].layers[0].shapes.length);
+    }
+    assert.deepEqual(counts, [2, 2, 0]);
+  });
+
   it('saves the GUI\'s view settings in the gui field, and only when given', async function () {
     var I = api.internal;
     var job = new I.Job();
