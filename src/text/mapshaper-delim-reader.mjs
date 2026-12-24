@@ -116,6 +116,30 @@ export function readDelimRows(input, delim, opts, consumer) {
   }
 }
 
+// Returns the byte offset of the line that follows @linesToSkip lines, using the
+// same rule for quoted line breaks as readDelimRows() (which doesn't depend on
+// the delimiter).
+// Always reads from the start of the text, because a TranscodingReader can't
+// move backwards when the text is read again.
+export function findLineOffset(input, linesToSkip) {
+  var parser = getDelimLineParser(',', input.encoding),
+      size = 2000,
+      offset = 0,
+      isLast = false,
+      buf, remaining;
+  if (linesToSkip > 0 === false) return 0;
+  do {
+    remaining = linesToSkip;
+    buf = input.reader.readSync(0, size);
+    isLast = buf.length < size;
+    offset = parser.parseLines(buf, isLast, function() {
+      return --remaining > 0;
+    });
+    size *= 2;
+  } while (remaining > 0 && !isLast);
+  return offset;
+}
+
 // Read chunks of bytes and parse the complete lines in each chunk.
 // onLine(values, count) receives the values of each line; it returns false to stop reading.
 function readLines(input, parser, chunkSize, onLine) {

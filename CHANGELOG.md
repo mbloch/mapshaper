@@ -4,6 +4,9 @@ v0.8.28
 * Fixed GeoPackage export changing `true` values and missing boolean values to `false`.
 * Boolean values in GeoPackage files are now imported as `true` and `false` instead of 1 and 0.
 * Fixed GeoPackage export failing on fields containing dates, and GeoParquet import losing dates. Dates without times are now exported to date-type columns in both formats.
+* Records that are marked as deleted in a .dbf file are now skipped when importing Shapefiles and DBF files. Previously, deleted features were imported as normal features (PR #725).
+* Fixed CSV delimiter detection when a quoted field name contains a delimiter or a space, e.g. "a|b",count (PR #715).
+* Fixed CSV delimiter detection when using the csv-skip-lines= option. The delimiter is now detected from the first line after the skipped lines.
 * [web] Dates that are entered in the feature attribute popup are now interpreted as UTC dates, unless they include a time zone. Dates without times are displayed like this: 2024-02-29.
 
 v0.8.27

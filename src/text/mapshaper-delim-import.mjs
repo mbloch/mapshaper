@@ -1,5 +1,5 @@
 import { isInvalidFieldName, deleteFields } from '../datatable/mapshaper-data-utils';
-import { openDelimReader, readDelimRows } from '../text/mapshaper-delim-reader';
+import { openDelimReader, readDelimRows, findLineOffset } from '../text/mapshaper-delim-reader';
 import { readFixedWidthRecordsFromString } from '../text/mapshaper-fixed-width';
 import { bufferToString, encodeString } from '../text/mapshaper-encodings';
 import utils from '../utils/mapshaper-utils';
@@ -19,7 +19,7 @@ export function importDelim2(data, opts) {
   var readFromFile = !data.content && data.content !== '',
       content = data.content,
       encoding = opts && opts.encoding,
-      reader, input, records, delimiter, table;
+      reader, input, records, delimiter, table, headerOffset;
   opts = opts || {};
 
   if (readFromFile) {
@@ -39,9 +39,10 @@ export function importDelim2(data, opts) {
   }
 
   input = openDelimReader(reader, encoding, opts);
-  delimiter = guessDelimiter(bufferToString(input.reader.readSync(0, 2000)));
+  headerOffset = findLineOffset(input, opts.csv_skip_lines);
+  delimiter = guessDelimiter(bufferToString(input.reader.readSync(0, headerOffset + 2000).subarray(headerOffset)));
   if (delimiter == ' ') {
-    records = readFixedWidthRecordsFromString(readAllText(input));
+    records = readFixedWidthRecordsFromString(readTextFrom(input, headerOffset));
     adjustRecordTypes(records, opts);
   } else {
     records = readTypedDelimRecords(input, delimiter, opts);
@@ -57,8 +58,8 @@ export function importDelim2(data, opts) {
   };
 }
 
-function readAllText(input) {
-  return bufferToString(input.reader.readSync(0, Infinity), input.encoding);
+function readTextFrom(input, offset) {
+  return bufferToString(input.reader.readSync(0, Infinity).subarray(offset), input.encoding);
 }
 
 // Read records from delimited text, converting numeric fields to numbers.

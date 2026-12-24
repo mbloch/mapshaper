@@ -468,6 +468,48 @@ LOS ANGELES,,`;
     })
   })
 
+  describe('csv_skip_lines option: delimiter is detected after the skipped lines', function () {
+    function test(str, linesToSkip, delim, records, opts) {
+      var dataset = importDelim2({content: str}, Object.assign({csv_skip_lines: linesToSkip}, opts));
+      assert.equal(dataset.info.input_delimiter, delim);
+      assert.deepEqual(dataset.layers[0].data.getRecords(), records);
+    }
+
+    it('title containing spaces', function () {
+      test('Census data\na,b\n1,2', 1, ',', [{a: 1, b: 2}]);
+    })
+
+    it('title containing other delimiters', function () {
+      test('Source: "Census, 2020"\r\nA|B, C\r\n\r\na;b\r\n1;2', 3, ';', [{a: 1, b: 2}]);
+    })
+
+    it('quoted line break in a skipped line', function () {
+      test('"Census\ndata, 2020"\na\tb\n1\t2', 1, '\t', [{a: 1, b: 2}]);
+    })
+
+    it('skipped text is longer than the text sample', function () {
+      var notes = 'Some notes, etc. '.repeat(300) + '\n';
+      test(notes + notes + 'a|b\n1|2', 2, '|', [{a: 1, b: 2}]);
+    })
+
+    it('UTF-16 text', function () {
+      var notes = 'Some notes, etc. '.repeat(300) + '\n';
+      var content = Buffer.from('\ufeff' + notes + 'a|b\n1|2', 'utf16le');
+      // using the bundled function, because decoding UTF-16 requires iconv-lite
+      var dataset = internal.importDelim2({content: content}, {csv_skip_lines: 1});
+      assert.deepEqual(dataset.layers[0].data.getRecords(), [{a: 1, b: 2}]);
+    })
+
+    it('space-aligned text', function () {
+      test('Parts, 2020\nsize  name\n12    bolt\n14    nut', 1, ' ',
+        [{size: 12, name: 'bolt'}, {size: 14, name: 'nut'}]);
+    })
+
+    it('all lines are skipped', function () {
+      test('a;b\n1;2', 5, ',', []);
+    })
+  })
+
   describe('getFieldTypeHints()', function () {
     it('identify number and string types', function () {
       var opts = {field_types: "fips:string,count:number,other".split(',')};
