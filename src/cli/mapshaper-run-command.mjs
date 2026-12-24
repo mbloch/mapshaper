@@ -366,7 +366,7 @@ export async function runCommand(command, job) {
       if (opts.to_layer) opts = Object.assign({}, opts, {no_replace: true});
 
     } else if (name == 'check-geometry') {
-      applyCommandToEachLayer(cmd.checkGeometry, targetLayers, targetDataset, opts);
+      outputLayers = applyCommandToEachLayer(cmd.checkGeometry, targetLayers, targetDataset, opts);
 
     } else if (name == 'classify') {
       applyCommandToEachLayer(cmd.classify, targetLayers, targetDataset, opts);

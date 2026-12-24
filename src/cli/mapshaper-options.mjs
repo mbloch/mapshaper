@@ -3252,10 +3252,24 @@ export function getOptionParser() {
     .option('no-replace', noReplaceOpt);
 
   parser.command('check-geometry')
-    // .describe()
+    .describe('check a layer for geometry issues')
+    .option('detect', {
+      describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, winding, duplicates',
+      type: 'strings'
+    })
     .option('strict', {
-      describe: 'stops the program if any errors are found',
+      describe: 'stop with an error if any detect= issues are found',
       type: 'flag'
+    })
+    .option('name', {
+      describe: 'name of the layer created by the + option'
+    })
+    .option('target', targetOpt)
+    .option('no-replace', {
+      alias: '+',
+      type: 'flag',
+      label: '+, no-replace',
+      describe: 'create a point layer showing the location of each issue'
     });
 
   parser.command('cluster')

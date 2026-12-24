@@ -125,6 +125,7 @@ mapshaper states.geojson \
 **Experimental**
 
 [-alpha-shapes](#-alpha-shapes)
+[-check-geometry](#-check-geometry)
 [-cluster](#-cluster)
 [-data-fill](#-data-fill)
 [-fuzzy-join](#-fuzzy-join)
@@ -2389,6 +2390,49 @@ mapshaper points.geojson \
   -each target='*' 'region = this.layer_name' \
   -merge-layers target='*' \
   -o outlines.geojson
+```
+
+### -check-geometry
+
+Check a layer for geometry issues and report how many are found. The layer is not modified.
+
+`detect=`  Comma-separated list of issues to look for. The default is to look for all of the issues that apply to the layer's geometry type.
+
+- `nulls`  Features with no geometry. If `nulls` is included in the `detect=` list, all the records of a layer with no geometry (such as a CSV table) are reported.
+- `self-intersections`  [polygons, polylines] Places where a feature crosses itself, or touches itself at a location that is not a vertex of both paths.
+- `crossings`  [polygons, polylines] Places where the paths of different features cross, or touch at a location that is not a vertex of both paths. Crossings are normal in some layers (e.g. roads), but often indicate an error in a layer of adjacent polygons.
+- `winding`  [polygons] Outer rings and holes that have the wrong direction, including holes that are outside their polygon and polygons that are nested inside another part of the same feature.
+- `duplicates`  Groups of polygons or polylines that have the same geometry, or groups of points with identical coordinates.
+
+`strict`  Stop with an error if any of the issues in the `detect=` list are found. This option requires `detect=`, because the kinds of geometry that should be treated as errors depend on how the data will be used.
+
+`+`  Create a point layer containing the location of each issue. The layer has two data fields: `issue` (a name from the list above) and `ids`, a comma-separated list of the ids of the affected features. Ids start at 0, like `this.id` in [JavaScript expressions](/docs/guides/expressions.html). `nulls` issues have null geometry.
+
+`name=`  Name of the layer created by the `+` option (default is "issues").
+
+Common options: `target=`
+
+Use [`-clean`](#-clean) to repair polygons with intersections, and `-clean rewind` to fix polygons with incorrect winding order. (Without the `rewind` option, `-clean` removes rings that have the wrong direction.)
+
+GeoJSON and TopoJSON polygon rings are given a consistent direction when they are imported, so a ring that only has the wrong direction in the original file is not reported.
+
+Several layers can be checked with one command, e.g. `target='*'`. Each layer is checked separately, so crossings between different layers are not reported.
+
+**Example**
+```bash
+# Look for all kinds of issue
+mapshaper counties.shp -check-geometry
+
+# Save the locations of intersections
+mapshaper counties.shp \
+  -check-geometry + detect=self-intersections,crossings \
+  -o issues.geojson
+
+# Report duplicates, but only stop if there are self-intersections or null geometry
+mapshaper counties.shp -simplify 10% \
+  -check-geometry detect=duplicates \
+  -check-geometry detect=nulls,self-intersections strict \
+  -o simplified.shp
 ```
 
 ### -cluster

@@ -106,14 +106,14 @@ describe('unused arcs', function() {
   describe('-check-geometry', function() {
     it('ignores intersections with unused arcs', function() {
       var dataset = getDataset([line], [crossingLine]);
-      api.cmd.checkGeometry(dataset.layers[0], dataset, {strict: true});
+      api.cmd.checkGeometry(dataset.layers[0], dataset, {strict: true, detect: ['self-intersections', 'crossings']});
     });
 
     it('still finds intersections between used arcs', function() {
       var dataset = getDataset([line, crossingLine], []);
       assert.throws(function() {
-        api.cmd.checkGeometry(dataset.layers[0], dataset, {strict: true});
-      }, /Found 1 intersection/);
+        api.cmd.checkGeometry(dataset.layers[0], dataset, {strict: true, detect: ['self-intersections', 'crossings']});
+      }, /Found 1 (crossing|self-intersection)/);
     });
   });
 
