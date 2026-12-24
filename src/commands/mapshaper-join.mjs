@@ -5,6 +5,7 @@ import { joinPolylinesToPolygons, joinPolygonsToPolylines } from '../join/mapsha
 import { message, stop } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import cmd from '../mapshaper-cmd';
+import { markDatasetChanged, noteDatasetWillChange } from '../undo/mapshaper-undo-tracking';
 import { joinTableToLayer, validateFieldNames } from '../join/mapshaper-join-tables';
 import { joinPointsToPolygons, joinPolygonsToPoints } from '../join/mapshaper-point-polygon-join';
 import { joinPointsToPoints } from '../join/mapshaper-point-point-join';
@@ -62,11 +63,11 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
     }
   }
 
-  if (retn.unmatched) {
-    targetDataset.layers.push(retn.unmatched);
-  }
-  if (retn.unjoined) {
-    targetDataset.layers.push(retn.unjoined);
+  if (retn.unmatched || retn.unjoined) {
+    noteDatasetWillChange(targetDataset, {operation: 'join', unit: 'layers'});
+    if (retn.unmatched) targetDataset.layers.push(retn.unmatched);
+    if (retn.unjoined) targetDataset.layers.push(retn.unjoined);
+    markDatasetChanged(targetDataset, {operation: 'join', unit: 'layers'});
   }
 };
 

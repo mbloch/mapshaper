@@ -582,7 +582,10 @@ export async function runCommand(command, job) {
 
     } else if (name == 'join') {
       for (let lyr of targetLayers) {
-        await cmd.join(lyr, targetDataset, source, opts);
+        // the last target can use a file source directly; see getSourceForTarget()
+        let isLast = lyr == targetLayers[targetLayers.length - 1];
+        let joinSource = getSourceForTarget(source, {layers: [lyr]}, name, isLast, opts);
+        await cmd.join(lyr, targetDataset, joinSource, opts);
       }
 
     } else if (name == 'lines') {

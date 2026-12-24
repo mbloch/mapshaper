@@ -2,6 +2,8 @@ import { joinTableToLayer } from '../join/mapshaper-join-tables';
 import { stop } from '../utils/mapshaper-logging';
 import { PathIndex } from '../paths/mapshaper-path-index';
 import { DataTable } from '../datatable/mapshaper-data-table';
+import { cloneShape } from '../paths/mapshaper-shape-utils';
+import { markLayerChanged, noteLayerWillChange } from '../undo/mapshaper-undo-tracking';
 
 export function joinPointsToPolygons(targetLyr, arcs, pointLyr, opts) {
   // TODO: option to copy points that can't be joined to a new layer
@@ -24,6 +26,19 @@ export function prepJoinLayers(targetLyr, srcLyr) {
   if (!srcLyr.data) {
     stop("Can't join a layer that is missing attribute data");
   }
+}
+
+// Transfer the result of a join from a temporary point layer to the path layer
+// that the points were derived from.
+// joined: return value of the join function
+export function applyPointLayerJoin(targetLyr, pointLyr, joined) {
+  noteLayerWillChange(targetLyr, {operation: 'join'});
+  targetLyr.data = pointLyr.data;
+  // features that the duplication option added to the point layer
+  (joined.duplicated_ids || []).forEach(function(i) {
+    targetLyr.shapes.push(cloneShape(targetLyr.shapes[i]));
+  });
+  markLayerChanged(targetLyr, {operation: 'join'});
 }
 
 export function getPolygonToPointsFunction(polygonLyr, arcs, pointLyr, opts) {

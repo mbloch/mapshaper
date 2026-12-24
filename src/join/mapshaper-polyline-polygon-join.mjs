@@ -1,5 +1,5 @@
 import { polylineToMidpoints } from '../paths/mapshaper-polyline-to-point';
-import { joinPolygonsToPoints, joinPointsToPolygons } from '../join/mapshaper-point-polygon-join';
+import { applyPointLayerJoin, joinPolygonsToPoints, joinPointsToPolygons } from '../join/mapshaper-point-polygon-join';
 import { stop } from '../utils/mapshaper-logging';
 
 function pointsFromPolylinesForJoin(lyr, dataset) {
@@ -30,6 +30,6 @@ export function joinPolygonsToPolylines(targetLyr, targetDataset, source, opts) 
   validateOpts(opts);
   var pointLyr = pointsFromPolylinesForJoin(targetLyr, targetDataset);
   var retn = joinPolygonsToPoints(pointLyr, source.layer, source.dataset.arcs, opts);
-  targetLyr.data = pointLyr.data;
+  applyPointLayerJoin(targetLyr, pointLyr, retn);
   return retn;
 }

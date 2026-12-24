@@ -11,11 +11,14 @@ v0.8.28
 * Fixed CSV delimiter detection when using the csv-skip-lines= option. The delimiter is now detected from the first line after the skipped lines.
 * Fixed point-to-point joins with the -join max-distance= option not always selecting the closest source point when several points in a projected layer are within range (issue #286).
 * Fixed point-to-point joins assigning data from the wrong record if the source layer contains features with null geometry.
+* Fixed incorrect joins when a file containing polygons is joined to several polygon layers from the same dataset. Only the first layer was joined correctly.
+* Fixed an error when using -join `duplication` with `point-method`, if the target layer has more features than the source layer.
 * Fixed crashes when using -dissolve <field> and -explode on empty GeoJSON files, and made -erase accept an empty file as the erase layer (issue #374).
 * The `fix-geometry` option now prevents tiny polygon rings from being reversed by rounding, which could turn a small island into an invalid hole.
 * -clean now shows a warning when it removes polygons that have incorrect winding order. (Use -clean `rewind` to fix these polygons.)
 * Fixed -filter-points removing the wrong features if a layer contains null geometry, and removing points with the same coordinates as another point.
 * Added -define to the command line help and the command reference.
+* [web] Undoing a -join command now removes the layers created by the `unmatched` and `unjoined` flags.
 * [web] Dates that are entered in the feature attribute popup are now interpreted as UTC dates, unless they include a time zone. Dates without times are displayed like this: 2024-02-29.
 
 v0.8.27

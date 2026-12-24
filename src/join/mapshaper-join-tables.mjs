@@ -19,6 +19,10 @@ export function joinTables(dest, src, join, opts) {
 // @join function
 //    Receives index of one record in the dest table
 //    Returns array of matching records in src table, or null if no matches
+// Returns an object
+//    unmatched, unjoined: layers requested with the flags of the same names
+//    duplicated_ids: ids of the target features that were copied and appended to
+//      the layer, in order (if the duplication option is used)
 //
 export function joinTableToLayer(destLyr, src, join, opts) {
   var dest = destLyr.data;
@@ -61,6 +65,7 @@ export function joinTableToLayer(destLyr, src, join, opts) {
     if (opts.calc) stop('duplication and calc options cannot be used together');
     duplicateRecords = dest.clone().getRecords();
     destShapes = destLyr.shapes || [];
+    retn.duplicated_ids = [];
   }
 
   if (opts.where) {
@@ -102,6 +107,7 @@ export function joinTableToLayer(destLyr, src, join, opts) {
         destRec = copyRecord(duplicateRecords[i]);
         destRecords.push(destRec);
         destShapes.push(cloneShape(destShapes[i]));
+        retn.duplicated_ids.push(i);
       }
       if (count === 0 || useDuplication) {
         if (copyFields.length > 0) {

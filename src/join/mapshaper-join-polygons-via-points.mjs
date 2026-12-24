@@ -1,5 +1,5 @@
 import { pointsFromPolygons } from '../commands/mapshaper-points';
-import { joinPolygonsToPoints, joinPointsToPolygons } from '../join/mapshaper-point-polygon-join';
+import { applyPointLayerJoin, joinPolygonsToPoints, joinPointsToPolygons } from '../join/mapshaper-point-polygon-join';
 export function joinPolygonsViaPoints(targetLyr, targetDataset, source, opts) {
 
   var sourceLyr = source.layer,
@@ -10,7 +10,7 @@ export function joinPolygonsViaPoints(targetLyr, targetDataset, source, opts) {
     // convert target polygons to points, then join source data to points
     pointLyr = pointsFromPolygonsForJoin(targetLyr, targetDataset);
     retn = joinPolygonsToPoints(pointLyr, sourceLyr, sourceDataset.arcs, opts);
-    targetLyr.data = pointLyr.data;
+    applyPointLayerJoin(targetLyr, pointLyr, retn);
   } else {
     // convert source polygons to points, then join points to target polygons
     pointLyr = pointsFromPolygonsForJoin(sourceLyr, sourceDataset);
