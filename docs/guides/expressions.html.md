@@ -210,6 +210,8 @@ Inside command files, you can also break a long expression across lines with `\`
 | `this.perimeter` | Perimeter length (meters for unprojected lat/long) |
 | `this.compactness` | Polsby-Popper compactness ratio (0&ndash;1) |
 | `this.innerPct` | Fraction of the perimeter that is shared with neighboring polygons |
+| `this.neighbors` | Array containing the ids of neighboring polygons, or an empty array if there are none. Polygons that only touch at a point are not neighbors. See [example](#finding-neighboring-polygons). |
+| `this.holeCount` | Number of holes, including holes that are filled by other polygons |
 | `this.centroidX`, `this.centroidY` | Centroid coordinates (computed from the largest ring; ignores holes) |
 | `this.innerX`, `this.innerY` | An interior point useful for placing a label or symbol |
 
@@ -227,6 +229,17 @@ Inside command files, you can also break a long expression across lines with `\`
 | `this.x`, `this.y` | Coordinates of the first point of the (possibly multi-) feature. Read/write. |
 
 > **Why it matters for unprojected data:** `this.area` and `this.length` use *spherical* (not planar or ellipsoidal) geometry on lat/long datasets. Results are in square meters / meters and accurate to within ~0.5% for most use cases. If you need ellipsoidal accuracy, project first with `-proj`.
+
+### Finding neighboring polygons
+
+The ids in `this.neighbors` are the same as `this.id`, so you can use them to look up the data records of neighboring features. This example adds the number of neighbors and a list of their names to each feature:
+
+```bash
+mapshaper states.shp \
+  -each 'COUNT = this.neighbors.length' \
+  -each 'NAMES = this.neighbors.map(id => this.layer.data[id].NAME).join(", ")' \
+  -o
+```
 
 ## Layer-level properties (`this.layer`)
 
@@ -252,6 +265,8 @@ These are always in scope inside feature expressions:
 - `sprintf(fmt, ...)` &mdash; printf-style formatter (uses [printj](https://github.com/SheetJS/printj) syntax).
 - `format_dms(coord [, fmt])` &mdash; Format a number as a degrees/minutes/seconds string. Common formats: `'DD° MM′ SS.SSSSS″ [NS]'`, `'DdMmSs [EW]'`, `'[+-]DDDMM.MMMMM'`, `'[-]DD.DDDDD°'`.
 - `parse_dms(string [, fmt])` &mdash; Parse a DMS string back to a number.
+- `format_wkt(geometry [, decimals])` &mdash; Convert a GeoJSON geometry, like `this.geometry`, to a WKT string. Coordinates are not rounded unless `decimals` is given. Returns `null` if there is no geometry.
+- `parse_wkt(string)` &mdash; Convert a WKT string to a GeoJSON geometry, which can be assigned to `this.geometry`. Returns `null` if the string is empty. See [examples](/docs/formats/csv.html.md#wkt-geometry).
 - `blend(c1, c2, ...)` &mdash; Mix CSS color strings together (returns a hex string).
 - `distance_lonlat(lon1, lat1, lon2, lat2)` &mdash; Distance in meters between two points given in decimal degrees, on the WGS84 ellipsoid. Returns `null` if a coordinate is missing or a latitude is outside the range -90 to 90.
 - `distance_xy(x1, y1, x2, y2)` &mdash; Straight-line (Euclidean) distance between two points in projected coordinates. Returns `null` if a coordinate is missing.

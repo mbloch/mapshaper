@@ -329,6 +329,14 @@
 <td>Fraction of the perimeter that is shared with neighboring polygons</td>
 </tr>
 <tr>
+<td><code>this.neighbors</code></td>
+<td>Array containing the ids of neighboring polygons, or an empty array if there are none. Polygons that only touch at a point are not neighbors. See <a href="#finding-neighboring-polygons">example</a>.</td>
+</tr>
+<tr>
+<td><code>this.holeCount</code></td>
+<td>Number of holes, including holes that are filled by other polygons</td>
+</tr>
+<tr>
 <td><code>this.centroidX</code>, <code>this.centroidY</code></td>
 <td>Centroid coordinates (computed from the largest ring; ignores holes)</td>
 </tr>
@@ -370,6 +378,13 @@
 <blockquote>
 <p><strong>Why it matters for unprojected data:</strong> <code>this.area</code> and <code>this.length</code> use <em>spherical</em> (not planar or ellipsoidal) geometry on lat/long datasets. Results are in square meters / meters and accurate to within ~0.5% for most use cases. If you need ellipsoidal accuracy, project first with <code>-proj</code>.</p>
 </blockquote>
+<h3 id="finding-neighboring-polygons">Finding neighboring polygons</h3>
+<p>The ids in <code>this.neighbors</code> are the same as <code>this.id</code>, so you can use them to look up the data records of neighboring features. This example adds the number of neighbors and a list of their names to each feature:</p>
+<pre><code class="hljs language-bash">mapshaper states.shp \
+  -each <span class="hljs-string">&#x27;COUNT = this.neighbors.length&#x27;</span> \
+  -each <span class="hljs-string">&#x27;NAMES = this.neighbors.map(id =&gt; this.layer.data[id].NAME).join(&quot;, &quot;)&#x27;</span> \
+  -o
+</code></pre>
 <h2 id="layer-level-properties-thislayer">Layer-level properties (<code>this.layer</code>)</h2>
 <p><code>this.layer</code> exposes information about the layer the feature belongs to. Useful in expressions that need to know about other features:</p>
 <table>
@@ -423,6 +438,8 @@
 <li><code>sprintf(fmt, ...)</code> &mdash; printf-style formatter (uses <a href="https://github.com/SheetJS/printj">printj</a> syntax).</li>
 <li><code>format_dms(coord [, fmt])</code> &mdash; Format a number as a degrees/minutes/seconds string. Common formats: <code>&#39;DD° MM′ SS.SSSSS″ [NS]&#39;</code>, <code>&#39;DdMmSs [EW]&#39;</code>, <code>&#39;[+-]DDDMM.MMMMM&#39;</code>, <code>&#39;[-]DD.DDDDD°&#39;</code>.</li>
 <li><code>parse_dms(string [, fmt])</code> &mdash; Parse a DMS string back to a number.</li>
+<li><code>format_wkt(geometry [, decimals])</code> &mdash; Convert a GeoJSON geometry, like <code>this.geometry</code>, to a WKT string. Coordinates are not rounded unless <code>decimals</code> is given. Returns <code>null</code> if there is no geometry.</li>
+<li><code>parse_wkt(string)</code> &mdash; Convert a WKT string to a GeoJSON geometry, which can be assigned to <code>this.geometry</code>. Returns <code>null</code> if the string is empty. See <a href="/docs/formats/csv.html#wkt-geometry">examples</a>.</li>
 <li><code>blend(c1, c2, ...)</code> &mdash; Mix CSS color strings together (returns a hex string).</li>
 <li><code>distance_lonlat(lon1, lat1, lon2, lat2)</code> &mdash; Distance in meters between two points given in decimal degrees, on the WGS84 ellipsoid. Returns <code>null</code> if a coordinate is missing or a latitude is outside the range -90 to 90.</li>
 <li><code>distance_xy(x1, y1, x2, y2)</code> &mdash; Straight-line (Euclidean) distance between two points in projected coordinates. Returns <code>null</code> if a coordinate is missing.</li>
@@ -647,7 +664,7 @@ mapshaper -i country.shp -require ./projection.js \
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#what-is-a-javascript-expression">What is a JavaScript expression?</a></li><li class="lvl-2"><a href="#quoting-expressions">Quoting expressions</a></li><li class="lvl-2"><a href="#where-expressions-appear">Where expressions appear</a></li><li class="lvl-2"><a href="#the-execution-context">The execution context</a></li><li class="lvl-3"><a href="#field-assignment">Field assignment</a></li><li class="lvl-3"><a href="#multiple-statements">Multiple statements</a></li><li class="lvl-2"><a href="#feature-properties-this">Feature properties (this)</a></li><li class="lvl-3"><a href="#all-layer-types">All layer types</a></li><li class="lvl-3"><a href="#polygon-polyline-and-point-layers-with-geometry">Polygon, polyline and point layers (with geometry)</a></li><li class="lvl-3"><a href="#polygon-only">Polygon-only</a></li><li class="lvl-3"><a href="#polyline-only">Polyline-only</a></li><li class="lvl-3"><a href="#point-only">Point-only</a></li><li class="lvl-2"><a href="#layer-level-properties-thislayer">Layer-level properties (this.layer)</a></li><li class="lvl-2"><a href="#helper-functions">Helper functions</a></li><li class="lvl-2"><a href="#calc-expressions">Calc expressions</a></li><li class="lvl-2"><a href="#pair-expressions-a-and-b">Pair expressions (A and B)</a></li><li class="lvl-2"><a href="#layer-level-expressions--if--define">Layer-level expressions (-if, -define)</a></li><li class="lvl-2"><a href="#template-expressions--run">Template expressions (-run)</a></li><li class="lvl-2"><a href="#loading-helpers">Loading helpers</a></li><li class="lvl-2"><a href="#sharing-state-across-commands">Sharing state across commands</a></li><li class="lvl-2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="lvl-2"><a href="#examples">Examples</a></li><li class="lvl-2"><a href="#see-also">See also</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#what-is-a-javascript-expression">What is a JavaScript expression?</a></li><li class="lvl-2"><a href="#quoting-expressions">Quoting expressions</a></li><li class="lvl-2"><a href="#where-expressions-appear">Where expressions appear</a></li><li class="lvl-2"><a href="#the-execution-context">The execution context</a></li><li class="lvl-3"><a href="#field-assignment">Field assignment</a></li><li class="lvl-3"><a href="#multiple-statements">Multiple statements</a></li><li class="lvl-2"><a href="#feature-properties-this">Feature properties (this)</a></li><li class="lvl-3"><a href="#all-layer-types">All layer types</a></li><li class="lvl-3"><a href="#polygon-polyline-and-point-layers-with-geometry">Polygon, polyline and point layers (with geometry)</a></li><li class="lvl-3"><a href="#polygon-only">Polygon-only</a></li><li class="lvl-3"><a href="#polyline-only">Polyline-only</a></li><li class="lvl-3"><a href="#point-only">Point-only</a></li><li class="lvl-3"><a href="#finding-neighboring-polygons">Finding neighboring polygons</a></li><li class="lvl-2"><a href="#layer-level-properties-thislayer">Layer-level properties (this.layer)</a></li><li class="lvl-2"><a href="#helper-functions">Helper functions</a></li><li class="lvl-2"><a href="#calc-expressions">Calc expressions</a></li><li class="lvl-2"><a href="#pair-expressions-a-and-b">Pair expressions (A and B)</a></li><li class="lvl-2"><a href="#layer-level-expressions--if--define">Layer-level expressions (-if, -define)</a></li><li class="lvl-2"><a href="#template-expressions--run">Template expressions (-run)</a></li><li class="lvl-2"><a href="#loading-helpers">Loading helpers</a></li><li class="lvl-2"><a href="#sharing-state-across-commands">Sharing state across commands</a></li><li class="lvl-2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="lvl-2"><a href="#examples">Examples</a></li><li class="lvl-2"><a href="#see-also">See also</a></li></ul>
   </aside>
 
 </div>

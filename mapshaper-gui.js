@@ -5224,7 +5224,6 @@
         noteSimplifyUndoChanged();
         gui.session.updateSimplificationPct(pct);
         model.updated({'simplify_amount': true});
-        updateSliderDisplay();
       }
     }
 
@@ -5253,12 +5252,6 @@
         flags: {simplify: true, info: true},
         entryPrefix: 'simplify-tool'
       });
-    }
-
-    function updateSliderDisplay() {
-      // TODO: display resolution and vertex count
-      // var dataset = model.getActiveLayer().dataset;
-      // var interval = dataset.arcs.getRetainedInterval();
     }
   };
 
@@ -11959,6 +11952,25 @@
     return out;
   }
 
+  // Test if a command is a -target that only selects layers (not one that also
+  // renames or isolates them, or that is followed by other commands)
+  function isPlainTargetCommand(str, parseCommand) {
+    var parsed;
+    if (!/^-?target\b/.test(str)) return false;
+    try {
+      parsed = parseCommand(str);
+    } catch(e) {
+      return false;
+    }
+    return parsed.length == 1 && targetCommandIsPlain(parsed[0]);
+  }
+
+  function targetCommandIsPlain(cmd) {
+    return cmd.name == 'target' && Object.keys(cmd.options || {}).every(function(k) {
+      return k == 'target';
+    });
+  }
+
   function addCommand(commands, cmd, parseCommand, isStyleProperty) {
     var curr = getCullableCommand(cmd, parseCommand, isStyleProperty);
     var prev;
@@ -12000,7 +12012,7 @@
     cmd = parsed[0];
     opts = cmd.options || {};
     if (cmd.name == 'target') {
-      return {type: 'target', plain: Object.keys(opts).every(function(k) { return k == 'target'; })};
+      return {type: 'target', plain: targetCommandIsPlain(cmd)};
     }
     if (cmd.name == 'style' || cmd.name == 'svg-style') {
       return getStyleCullInfo(opts, isStyleProperty);
@@ -12185,12 +12197,12 @@
       });
     };
 
-    // The id of the last command in effect, not counting -target commands (which
-    // record selection), or null
+    // The id of the last command in effect, not counting -target commands that
+    // only record selection, or null
     this.getLastEditId = function() {
       for (var i = commands.length - 1; i >= 0; i--) {
         if (!commandIsActive(commands[i])) continue;
-        if (getCommandName(getCommandString(commands[i])) == 'target') continue;
+        if (isSelectionCommand(commands[i])) continue;
         return commands[i].id;
       }
       return null;
@@ -12250,8 +12262,8 @@
     this.setTargetLayer = function(lyr) {
       var layers = gui.model.getLayers();
       if (layers.length > 1) {
-        if (indexOfLastCommand('-target') == commands.length - 1) {
-          commands.pop(); // if last commands was -target, remove it
+        if (commands.length > 0 && isSelectionCommand(commands[commands.length - 1])) {
+          commands.pop(); // the last command only selected a layer: replace it
         }
         addCommand('-target ' + getTargetFromLayer(lyr));
       }
@@ -12298,6 +12310,11 @@
 
     function commandIsActive(entry) {
       return entry && entry.active !== false;
+    }
+
+    function isSelectionCommand(entry) {
+      return commandIsActive(entry) &&
+        isPlainTargetCommand(getCommandString(entry), internal.parseCommands);
     }
 
     function getCommandString(entry) {

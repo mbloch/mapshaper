@@ -9005,6 +9005,15 @@
     });
   }
 
+  // Lets users know that snapping has changed layers that they didn't target
+  function reportImplicitlySnappedLayers(dataset, targetLayers, filterFn) {
+    var names = getImplicitlyTargetedLayerNames(dataset, targetLayers, filterFn || layerHasPaths);
+    if (names.length > 0) {
+      message('Also snapped non-target layer' + utils.pluralSuffix(names.length) +
+        ' from the same dataset: ' + names.join(', '));
+    }
+  }
+
   // Divide a collection of features with mixed types into layers of a single type
   // (Used for importing TopoJSON and GeoJSON features)
   function divideFeaturesByType(shapes, properties, types) {
@@ -9202,6 +9211,7 @@
     layerIsRectangle: layerIsRectangle,
     layerOnlyHasRectangles: layerOnlyHasRectangles,
     layerTypeMessage: layerTypeMessage,
+    reportImplicitlySnappedLayers: reportImplicitlySnappedLayers,
     requireDataField: requireDataField,
     requireDataFields: requireDataFields,
     requireNotRasterLayer: requireNotRasterLayer,
@@ -23165,6 +23175,181 @@
     return str;
   }
 
+  // Conversion between WKT (well-known text) and GeoJSON geometry objects.
+  // These functions are available in JS expressions as format_wkt() and parse_wkt().
+
+  var geojsonTypes = [
+    'Point', 'LineString', 'Polygon', 'MultiPoint', 'MultiLineString',
+    'MultiPolygon', 'GeometryCollection'
+  ];
+
+  // Number of levels of parentheses around the coordinates of each type
+  var nesting = {
+    Point: 1,
+    LineString: 1,
+    MultiPoint: 1,
+    Polygon: 2,
+    MultiLineString: 2,
+    MultiPolygon: 3
+  };
+
+  // geom: GeoJSON geometry object, or null
+  // decimals: (optional) round coordinates to this number of decimal places
+  // Returns a WKT string, or null if there is no geometry
+  function formatWKT(geom, decimals) {
+    if (geom === null || geom === undefined) return null;
+    if (!geojsonTypes.includes(geom.type)) {
+      stop$1('format_wkt() expected a GeoJSON geometry, like this.geometry');
+    }
+    if (decimals !== undefined && !(utils.isInteger(decimals) && decimals >= 0)) {
+      stop$1('format_wkt() expected a non-negative integer number of decimals, received:', decimals);
+    }
+    return formatGeometry(geom, decimals);
+  }
+
+  function formatGeometry(geom, decimals) {
+    var name = geom.type.toUpperCase();
+    if (geom.type == 'GeometryCollection') {
+      if (!geom.geometries.length) return name + ' EMPTY';
+      return name + ' (' + geom.geometries.map(function(o) {
+        return formatGeometry(o, decimals);
+      }).join(', ') + ')';
+    }
+    var coords = geom.coordinates;
+    if (!coords || !coords.length) return name + ' EMPTY';
+    // A point is written like a list containing one position
+    if (geom.type == 'Point') coords = [coords];
+    var hasZ = getFirstPosition(coords).length > 2;
+    return name + (hasZ ? ' Z ' : ' ') + formatList(coords, hasZ ? 3 : 2, decimals);
+  }
+
+  function getFirstPosition(coords) {
+    while (Array.isArray(coords[0])) coords = coords[0];
+    return coords;
+  }
+
+  function formatList(arr, dims, decimals) {
+    return '(' + arr.map(function(item) {
+      return Array.isArray(item[0]) ?
+        formatList(item, dims, decimals) :
+        formatPosition(item, dims, decimals);
+    }).join(', ') + ')';
+  }
+
+  function formatPosition(p, dims, decimals) {
+    var str = '';
+    for (var i=0; i<dims; i++) {
+      // Z may be missing from some positions
+      var val = i < p.length ? p[i] : 0;
+      if (i > 0) str += ' ';
+      str += decimals === undefined ? val : roundToDigits2(val, decimals);
+    }
+    return str;
+  }
+
+  // str: WKT string (an EWKT prefix, like "SRID=4326;", is accepted and ignored)
+  // Returns a GeoJSON geometry object, or null if the string is empty or if it
+  // represents an empty geometry, like "POINT EMPTY"
+  // M values are discarded, because GeoJSON doesn't support them.
+  function parseWKT(str) {
+    if (str === null || str === undefined) return null;
+    if (!utils.isString(str)) {
+      stop$1('parse_wkt() expected a string, received:', str);
+    }
+    if (!str.trim()) return null;
+    var tokens = str.replace(/^\s*SRID\s*=\s*\d+\s*;/i, '').match(/[(),]|[^\s(),]+/g) || [];
+    var i = 0;
+    var geom = readGeometry();
+    if (i < tokens.length) fail();
+    return geom;
+
+    function fail() {
+      stop$1('Unable to parse WKT geometry:', str.length > 60 ? str.substr(0, 60) + '...' : str);
+    }
+
+    function accept(token) {
+      if (tokens[i] !== token) return false;
+      i++;
+      return true;
+    }
+
+    function expect(token) {
+      if (!accept(token)) fail();
+    }
+
+    function acceptWord(rxp) {
+      if (!rxp.test(tokens[i] || '')) return null;
+      return tokens[i++].toUpperCase();
+    }
+
+    function readGeometry() {
+      var word = acceptWord(/^[a-z]+$/i);
+      if (!word) fail();
+      var type = findType(word);
+      var dims = '';
+      if (!type) {
+        // the dimension can be attached to the type, e.g. POINTZ
+        dims = /(ZM|Z|M)$/.exec(word)?.[0] || '';
+        type = dims && findType(word.slice(0, -dims.length));
+      }
+      if (!type) stop$1('Unsupported WKT geometry type:', word);
+      if (!dims) dims = acceptWord(/^(z|m|zm)$/i) || '';
+      if (acceptWord(/^empty$/i)) return null;
+      if (type == 'GeometryCollection') {
+        return {type: type, geometries: readList(readGeometry).filter(Boolean)};
+      }
+      var coords = readNestedList(nesting[type], type == 'MultiPoint', dims);
+      if (type == 'Point') {
+        if (coords.length != 1) fail();
+        coords = coords[0];
+      }
+      // coords are empty if every part is empty, e.g. MULTIPOLYGON (EMPTY)
+      return coords.length > 0 ? {type: type, coordinates: coords} : null;
+    }
+
+    // Returns an array containing one or more comma-separated items
+    function readList(readItem) {
+      var arr = [];
+      expect('(');
+      do {
+        arr.push(readItem());
+      } while (accept(','));
+      expect(')');
+      return arr;
+    }
+
+    function readNestedList(depth, isMultiPoint, dims) {
+      return readList(function() {
+        if ((depth > 1 || isMultiPoint) && acceptWord(/^empty$/i)) return null;
+        if (depth > 1) return readNestedList(depth - 1, false, dims);
+        // points in a multipoint may have parentheses: ((1 2), (3 4)) or (1 2, 3 4)
+        var hasParens = isMultiPoint && accept('(');
+        var p = readPosition(dims);
+        if (hasParens) expect(')');
+        return p;
+      }).filter(Boolean);
+    }
+
+    function readPosition(dims) {
+      var p = [];
+      while (i < tokens.length && !/^[(),]$/.test(tokens[i])) {
+        p.push(Number(tokens[i++]));
+      }
+      var expected = dims ? 2 + dims.length : 0;
+      if (p.length < 2 || p.length > 4 || expected && p.length != expected || !p.every(isFinite)) {
+        fail();
+      }
+      // remove M
+      return dims == 'M' ? p.slice(0, 2) : p.slice(0, 3);
+    }
+  }
+
+  function findType(word) {
+    return geojsonTypes.find(function(type) {
+      return type.toUpperCase() == word;
+    });
+  }
+
   var R$2 = WGS84.SEMIMAJOR_AXIS;
 
   // GeographicLib docs: https://geographiclib.sourceforge.io/html/js/
@@ -23316,6 +23501,8 @@
       blend: blend,
       format_dms: formatDMS,
       parse_dms: parseDMS,
+      format_wkt: formatWKT,
+      parse_wkt: parseWKT,
       distance_xy: distance_xy,
       distance_lonlat: distance_lonlat
     });
@@ -24367,6 +24554,155 @@
     };
   }
 
+  // Returns a function for constructing a query function that accepts an arc id and
+  // returns information about the polygon or polygons that use the given arc.
+  // TODO: explain this better.
+  //
+  // options:
+  //   filter: optional filter function; signature: function(idA, idB or -1) : boolean
+  //   reusable: flag that lets an arc be queried multiple times.
+  function getArcClassifier(lyr, arcs, optsArg) {
+    var opts = optsArg || {},
+        useOnce = !opts.reusable,
+        n = arcs.size(),
+        a = new Int32Array(n),
+        b = new Int32Array(n),
+        filter;
+    if (opts.where) {
+      filter = compileFeaturePairFilterExpression(opts.where, lyr, arcs);
+    }
+
+    utils.initializeArray(a, -1);
+    utils.initializeArray(b, -1);
+
+    traversePaths(lyr.shapes, function(o) {
+      var i = absArcId(o.arcId);
+      var shpId = o.shapeId;
+      var aval = a[i];
+      if (aval == -1) {
+        a[i] = shpId;
+      } else if (shpId < aval) {
+        b[i] = aval;
+        a[i] = shpId;
+      } else {
+        b[i] = shpId;
+      }
+    });
+
+    function classify(arcId, getKey) {
+      var i = absArcId(arcId);
+      var shpA = a[i];
+      var shpB = b[i];
+      var key;
+      if (shpA == -1) return null;
+      key = getKey(shpA, shpB);
+      if (key === null || key === false) return null;
+      if (useOnce) {
+        // arc can only be queried once
+        a[i] = -1;
+        b[i] = -1;
+      }
+      // use optional filter to exclude some arcs
+      if (filter && !filter(shpA, shpB)) return null;
+      return key;
+    }
+
+    return function(getKey) {
+      return function(arcId) {
+        return classify(arcId, getKey);
+      };
+    };
+  }
+
+  var ArcClassifier = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    getArcClassifier: getArcClassifier
+  });
+
+  // Returns a function for querying the neighbors of a given shape. The function
+  // can be called in either of two ways:
+  //
+  // 1. function(shapeId, callback)
+  //    Callback signature: function(adjacentShapeId, arcId)
+  //    The callback function is called once for each arc that the given feature
+  //    shares with another feature.
+  //
+  // 2. function(shapeId)
+  //    The function returns an array of unique ids of neighboring shapes, or
+  //    an empty array if a shape has no neighbors.
+  //
+  // A shape is not its own neighbor, even if two of its rings share an arc.
+  //
+  function getNeighborLookupFunction(lyr, arcs) {
+    var classifier = getArcClassifier(lyr, arcs, {reusable: true});
+    var classify = classifier(onShapes);
+    var currShapeId;
+    var neighbors;
+    var callback;
+
+    function onShapes(a, b) {
+      if (b == -1) return -1; // outer edges are b == -1
+      if (a == b) return -1; // arc is shared by two rings of the same shape
+      return a == currShapeId ? b : a;
+    }
+
+    function onArc(arcId) {
+      var nabeId = classify(arcId);
+      if (nabeId == -1) return;
+      if (callback) {
+        callback(nabeId, arcId);
+      } else if (neighbors.indexOf(nabeId) == -1) {
+        neighbors.push(nabeId);
+      }
+    }
+
+    return function(shpId, cb) {
+      var shp = lyr.shapes[shpId] || []; // shape may be null
+      currShapeId = shpId;
+      if (cb) {
+        callback = cb;
+        forEachArcId(shp, onArc);
+        callback = null;
+      } else {
+        neighbors = [];
+        forEachArcId(shp, onArc);
+        return neighbors;
+      }
+    };
+  }
+
+
+  // Returns an array containing all pairs of adjacent shapes
+  // in a collection of polygon shapes. A pair of shapes is represented as
+  // an array of two shape indexes [a, b].
+  function findPairsOfNeighbors(lyr, arcs) {
+    var getKey = function(a, b) {
+      return b > -1 && a > -1 ? [a, b] : null;
+    };
+    var classify = getArcClassifier(lyr, arcs)(getKey);
+    var arr = [];
+    var index = {};
+    var onArc = function(arcId) {
+      var obj = classify(arcId);
+      var key;
+      if (obj) {
+        key = obj.join('~');
+        if (key in index === false) {
+          arr.push(obj);
+          index[key] = true;
+        }
+      }
+    };
+    forEachArcId(lyr.shapes, onArc);
+    return arr;
+  }
+
+  var PolygonNeighbors = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    findPairsOfNeighbors: findPairsOfNeighbors,
+    getNeighborLookupFunction: getNeighborLookupFunction
+  });
+
   // convert targets from [{layers: [...], dataset: <>}, ...] format to
   // [{layer: <>, dataset: <>}, ...] format
   function expandCommandTargets(targets) {
@@ -24621,6 +24957,7 @@
         _isPlanar = hasPaths && arcs.isPlanar(),
         ctx = {},
         calcInnerPct,
+        getNeighbors,
         _bounds, _centroid, _innerXY, _xy, _ids, _id;
 
     // all contexts have this.id and this.layer
@@ -24762,6 +25099,16 @@
           innerPct: function() {
             if (!calcInnerPct) calcInnerPct = getInnerPctCalcFunction(arcs, lyr.shapes);
             return calcInnerPct(_ids);
+          },
+          // ids of features that share a boundary with this feature
+          neighbors: function() {
+            if (!getNeighbors) getNeighbors = getNeighborLookupFunction(lyr, arcs);
+            return getNeighbors(_id);
+          },
+          holeCount: function() {
+            return (_ids || []).filter(function(ring) {
+              return geom.getPlanarPathArea(ring, arcs) < 0;
+            }).length;
           },
           originalArea: function() {
             // Get area
@@ -30771,6 +31118,9 @@
       dissolveArcs(dataset);
       markArcsChanged(dataset.arcs, {operation: 'clean-dissolveArcs'});
       profileEnd('dissolveArcs');
+    }
+    if (deepClean && pathClean && opts.snap_interval && !opts.quiet) {
+      reportImplicitlySnappedLayers(dataset, layers);
     }
     profileEnd('cleanLayers');
   }
@@ -53137,7 +53487,9 @@ ${css.join('\n')}
   // in the catalog (before it, if the moved layers came first). Content in a
   // frame dataset (from before frames had members) gets an ID of its own,
   // because a frame dataset's ID identifies the frame.
-  function splitLayersOff(catalog, dataset, layers) {
+  // @newLineage give the new dataset an ID of its own in every case, so that it is
+  //   not rejoined with @dataset later
+  function splitLayersOff(catalog, dataset, layers, newLineage) {
     var part = {
       info: utils.extend({}, dataset.info),
       layers: dataset.layers.filter(function(lyr) { return layers.includes(lyr); }),
@@ -53145,7 +53497,7 @@ ${css.join('\n')}
     };
     var rest = dataset.layers.filter(function(lyr) { return !layers.includes(lyr); });
     var before = dataset.layers.indexOf(part.layers[0]) < dataset.layers.indexOf(rest[0]);
-    if (!findFrameLayerInDataset(dataset)) part.id = dataset.id;
+    if (!newLineage && !findFrameLayerInDataset(dataset)) part.id = dataset.id;
     if (layersShareArcs(dataset.arcs, part.layers, rest)) {
       message('Separated', formatLayerNames$1(part.layers), 'from', formatLayerNames$1(rest),
         '(they shared boundaries). Editing them separately can open gaps between them.');
@@ -53157,6 +53509,33 @@ ${css.join('\n')}
     markDatasetChanged(dataset, {operation: 'splitLayersOff', unit: 'layers'});
     catalog.insertDatasetAfter(part, dataset, before);
     return part;
+  }
+
+  // Separates targeted layers from the other layers in their datasets, so that
+  // commands that edit a whole dataset (e.g. -snap, -simplify, -proj) only affect
+  // the targeted layers. Targeted layers from the same dataset stay together, and
+  // layers in a map frame stay in the frame.
+  // @targets [{layers, dataset}]
+  // Returns an updated array of targets
+  function isolateTargets(catalog, targets) {
+    var partial = targets.map(function(target) {
+      return target.layers.length < target.dataset.layers.length;
+    });
+    // check all the targets before anything changes
+    targets.forEach(function(target, i) {
+      if (partial[i] && target.layers.some(function(lyr) {
+        return isFrameComponentLayer(lyr, target.dataset);
+      })) {
+        stop$1('A map frame or its furniture cannot be isolated');
+      }
+    });
+    return targets.map(function(target, i) {
+      var part;
+      if (!partial[i]) return target;
+      part = splitLayersOff(catalog, target.dataset, target.layers, true);
+      inheritFrameRef(part, [target.dataset]);
+      return {layers: target.layers, dataset: part};
+    });
   }
 
   function layersShareArcs(arcs, a, b) {
@@ -53216,6 +53595,7 @@ ${css.join('\n')}
     getFrameStack: getFrameStack,
     getMergedMemberId: getMergedMemberId,
     hideNewFrameLayers: hideNewFrameLayers,
+    isolateTargets: isolateTargets,
     moveLayersToFrame: moveLayersToFrame,
     requireSameCoordinateSpace: requireSameCoordinateSpace,
     splitOffMergeTargets: splitOffMergeTargets
@@ -54975,6 +55355,9 @@ ${css.join('\n')}
     var o = cmd.options;
     if (!o.interval && !o.percentage && !o.resolution) {
       error('Command requires an interval, percentage or resolution parameter');
+    }
+    if ('min_vertices' in o && !(o.min_vertices >= 3)) {
+      error('Expected min-vertices= to be 3 or more');
     }
   }
 
@@ -56908,10 +57291,10 @@ ${css.join('\n')}
       //   type: 'flag',
       //   describe: 'place all targeted layers in one dataset together with any  associated layers'
       // })
-      // .option('isolate', {
-      //   type: 'flag',
-      //   describe: 'place all targeted layers in one dataset exclusive of associated layers'
-      // })
+      .option('isolate', {
+        type: 'flag',
+        describe: 'separate the target from layers that share its boundaries'
+      })
       .option('name', {
         describe: 'rename the target layer'
       });
@@ -57714,7 +58097,7 @@ ${css.join('\n')}
       .option('target', targetOpt);
 
     parser.command('filter-islands')
-      .describe('remove small detached polygon rings (islands)')
+      .describe('remove small detached polygon rings or groups of lines')
       .option('min-area', {
         type: 'area',
         describe: 'remove small-area islands (e.g. 10km2)'
@@ -57723,13 +58106,17 @@ ${css.join('\n')}
         type: 'integer',
         describe: 'remove low-vertex-count islands'
       })
+      .option('min-length', {
+        type: 'distance',
+        describe: '(lines) remove short groups of connected lines (e.g. 1km)'
+      })
       .option('keep-shapes', {
         type: 'flag',
-        describe: 'keep the largest ring of each feature'
+        describe: 'keep the largest part of each feature'
       })
       .option('filter-groups', {
         type: 'flag',
-        describe: 'treat groups of adjacent polygons as islands'
+        describe: '(polygons) treat groups of adjacent polygons as islands'
       })
       .option('remove-empty', {
         type: 'flag',
@@ -58412,6 +58799,10 @@ ${css.join('\n')}
       .option('keep-shapes', {
         describe: 'prevent small polygon features from disappearing',
         type: 'flag'
+      })
+      .option('min-vertices', {
+        describe: 'min. vertices in a polygon ring, until it is removed (e.g. 6)',
+        type: 'integer'
       })
       .option('lock-box', {
         // describe: 'don't remove vertices along bbox edges'
@@ -59301,27 +59692,6 @@ ${css.join('\n')}
       .option('target', targetOpt)
       .option('no-replace', noReplaceOpt);
 
-    parser.command('check-geometry')
-      .describe('check a layer for geometry issues')
-      .option('detect', {
-        describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, spikes, winding, duplicates',
-        type: 'strings'
-      })
-      .option('strict', {
-        describe: 'stop with an error if any detect= issues are found',
-        type: 'flag'
-      })
-      .option('name', {
-        describe: 'name of the layer created by the + option'
-      })
-      .option('target', targetOpt)
-      .option('no-replace', {
-        alias: '+',
-        type: 'flag',
-        label: '+, no-replace',
-        describe: 'create a point layer showing the location of each issue'
-      });
-
     parser.command('cluster')
       .describe('group polygons into compact clusters')
       .option('id-field', {
@@ -59593,6 +59963,27 @@ ${css.join('\n')}
       .option('target', targetOpt)
       .option('to-layer', noReplaceOpt2)
       .option('name', nameOpt2);
+
+    parser.command('check-geometry')
+      .describe('check a layer for geometry issues')
+      .option('detect', {
+        describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, spikes, winding, duplicates',
+        type: 'strings'
+      })
+      .option('strict', {
+        describe: 'stop with an error if any detect= issues are found',
+        type: 'flag'
+      })
+      .option('name', {
+        describe: 'name of the layer created by the + option'
+      })
+      .option('target', targetOpt)
+      .option('no-replace', {
+        alias: '+',
+        type: 'flag',
+        label: '+, no-replace',
+        describe: 'create a point layer showing the location of each issue'
+      });
 
     parser.command('colors')
       .describe('print list of color scheme names');
@@ -78700,6 +79091,24 @@ ${css.join('\n')}
     };
   }
 
+  // If the radius is an expression, evaluate it once for each feature and replace
+  // it with a lookup function. The buffer pipelines get distances several times,
+  // sometimes from a repaired, clipped or reprojected copy of the source layer, in
+  // which geometry-based values like this.area could be different.
+  // (Units are not converted here, because the CRS may also be different)
+  function resolveBufferRadius(lyr, dataset, opts) {
+    if (!opts.radius || parseConstantBufferDistance(opts.radius, getDatasetCRS(dataset))) {
+      return opts;
+    }
+    var expr = compileFeatureExpression(opts.radius, lyr, dataset.arcs);
+    var values = lyr.shapes.map(function(shp, i) {
+      return shp ? expr(i) : 0;
+    });
+    return Object.assign({}, opts, {radius: function(shpId) {return values[shpId];}});
+  }
+
+  // opts.radius: constant distance, JS expression or a function that receives a
+  //   shape id (see resolveBufferRadius())
   function getBufferDistanceFunction(lyr, dataset, opts) {
     if (!opts.radius) {
       stop$1('Missing expected radius parameter');
@@ -78707,7 +79116,8 @@ ${css.join('\n')}
     var crs = getDatasetCRS(dataset);
     var constDist = parseConstantBufferDistance(opts.radius, crs);
     if (constDist) return function() {return constDist;};
-    var expr = compileFeatureExpression(opts.radius, lyr, null); // no arcs
+    var expr = typeof opts.radius == 'function' ? opts.radius :
+      compileFeatureExpression(opts.radius, lyr, dataset.arcs);
     return function(shpId) {
       var val = expr(shpId);
       if (!val) return 0;
@@ -86912,71 +87322,6 @@ ${css.join('\n')}
     warnIfBoundsDontOverlap: warnIfBoundsDontOverlap
   });
 
-  // Returns a function for constructing a query function that accepts an arc id and
-  // returns information about the polygon or polygons that use the given arc.
-  // TODO: explain this better.
-  //
-  // options:
-  //   filter: optional filter function; signature: function(idA, idB or -1) : boolean
-  //   reusable: flag that lets an arc be queried multiple times.
-  function getArcClassifier(lyr, arcs, optsArg) {
-    var opts = optsArg || {},
-        useOnce = !opts.reusable,
-        n = arcs.size(),
-        a = new Int32Array(n),
-        b = new Int32Array(n),
-        filter;
-    if (opts.where) {
-      filter = compileFeaturePairFilterExpression(opts.where, lyr, arcs);
-    }
-
-    utils.initializeArray(a, -1);
-    utils.initializeArray(b, -1);
-
-    traversePaths(lyr.shapes, function(o) {
-      var i = absArcId(o.arcId);
-      var shpId = o.shapeId;
-      var aval = a[i];
-      if (aval == -1) {
-        a[i] = shpId;
-      } else if (shpId < aval) {
-        b[i] = aval;
-        a[i] = shpId;
-      } else {
-        b[i] = shpId;
-      }
-    });
-
-    function classify(arcId, getKey) {
-      var i = absArcId(arcId);
-      var shpA = a[i];
-      var shpB = b[i];
-      var key;
-      if (shpA == -1) return null;
-      key = getKey(shpA, shpB);
-      if (key === null || key === false) return null;
-      if (useOnce) {
-        // arc can only be queried once
-        a[i] = -1;
-        b[i] = -1;
-      }
-      // use optional filter to exclude some arcs
-      if (filter && !filter(shpA, shpB)) return null;
-      return key;
-    }
-
-    return function(getKey) {
-      return function(arcId) {
-        return classify(arcId, getKey);
-      };
-    };
-  }
-
-  var ArcClassifier = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    getArcClassifier: getArcClassifier
-  });
-
   // Buffer internals need a reliable interior probe, not a visually centered
   // label point. The bounded pole search avoids centroid2's second pass.
   var BUFFER_INNER_POINT_OPTS = {method: 'pole'};
@@ -91605,6 +91950,7 @@ ${css.join('\n')}
 
   function buildAndMergeBuffer(lyr, dataset, opts) {
     var dataset2;
+    opts = resolveBufferRadius(lyr, dataset, opts);
     if (opts.offset_left || opts.offset_right) {
       // offset-left/offset-right: emit the outside edge of the one-sided buffer
       // as a line layer, rather than the buffer polygon.
@@ -92152,86 +92498,6 @@ ${css.join('\n')}
       return classToValue(i);
     };
   }
-
-  // Returns a function for querying the neighbors of a given shape. The function
-  // can be called in either of two ways:
-  //
-  // 1. function(shapeId, callback)
-  //    Callback signature: function(adjacentShapeId, arcId)
-  //    The callback function is called once for each arc that the given feature
-  //    shares with another feature.
-  //
-  // 2. function(shapeId)
-  //    The function returns an array of unique ids of neighboring shapes, or
-  //    an empty array if a shape has no neighbors.
-  //
-  function getNeighborLookupFunction(lyr, arcs) {
-    var classifier = getArcClassifier(lyr, arcs, {reusable: true});
-    var classify = classifier(onShapes);
-    var currShapeId;
-    var neighbors;
-    var callback;
-
-    function onShapes(a, b) {
-      if (b == -1) return -1; // outer edges are b == -1
-      return a == currShapeId ? b : a;
-    }
-
-    function onArc(arcId) {
-      var nabeId = classify(arcId);
-      if (nabeId == -1) return;
-      if (callback) {
-        callback(nabeId, arcId);
-      } else if (neighbors.indexOf(nabeId) == -1) {
-        neighbors.push(nabeId);
-      }
-    }
-
-    return function(shpId, cb) {
-      currShapeId = shpId;
-      if (cb) {
-        callback = cb;
-        forEachArcId(lyr.shapes[shpId], onArc);
-        callback = null;
-      } else {
-        neighbors = [];
-        forEachArcId(lyr.shapes[shpId], onArc);
-        return neighbors;
-      }
-    };
-  }
-
-
-  // Returns an array containing all pairs of adjacent shapes
-  // in a collection of polygon shapes. A pair of shapes is represented as
-  // an array of two shape indexes [a, b].
-  function findPairsOfNeighbors(lyr, arcs) {
-    var getKey = function(a, b) {
-      return b > -1 && a > -1 ? [a, b] : null;
-    };
-    var classify = getArcClassifier(lyr, arcs)(getKey);
-    var arr = [];
-    var index = {};
-    var onArc = function(arcId) {
-      var obj = classify(arcId);
-      var key;
-      if (obj) {
-        key = obj.join('~');
-        if (key in index === false) {
-          arr.push(obj);
-          index[key] = true;
-        }
-      }
-    };
-    forEachArcId(lyr.shapes, onArc);
-    return arr;
-  }
-
-  var PolygonNeighbors = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    findPairsOfNeighbors: findPairsOfNeighbors,
-    getNeighborLookupFunction: getNeighborLookupFunction
-  });
 
   function getNonAdjacentClassifier(lyr, dataset, colors) {
     requirePolygonLayer(lyr);
@@ -103883,6 +104149,9 @@ ${css.join('\n')}
         detectAndWarnIntersections(dataset, opts);
       } else {
         addIntersectionCuts(dataset, opts);
+        if (opts.snap_interval && !opts.quiet && !opts.silent) {
+          reportImplicitlySnappedLayers(dataset, layers);
+        }
       }
     }
 
@@ -104061,7 +104330,7 @@ ${css.join('\n')}
   // Returns an array of shapes, or null if the tiles are not divided by a line
   function divideTiles(tiles, isLineArc, arcs) {
     var tileIndex = indexTilesByArc(tiles);
-    var groups = new DisjointSets(tiles.length);
+    var groups = new DisjointSets$1(tiles.length);
     var cuts = [];
     var areas = [];
     var pieces, pieceIds;
@@ -104118,7 +104387,7 @@ ${css.join('\n')}
     return index;
   }
 
-  function DisjointSets(n) {
+  function DisjointSets$1(n) {
     var parents = [];
     for (var i=0; i<n; i++) parents.push(i);
 
@@ -105032,13 +105301,22 @@ ${css.join('\n')}
     return exp.includes('this.geojson') || exp.includes('this.geometry') || exp.includes('this.feature');
   }
 
+  // Supports getting and setting this.geojson and this.geometry in -each expressions
+  //
+  // Assigning to this.geometry only replaces a feature's geometry. Assigning to
+  // this.geojson replaces the entire feature: with several features, if a
+  // FeatureCollection or GeometryCollection is assigned, or with nothing, if null
+  // is assigned. Features that are not assigned to (e.g. because they are excluded
+  // by the where= option) are retained.
+  //
   function getFeatureEditor(lyr, dataset) {
     var api = {};
     // need to copy attribute to avoid circular references if geojson is assigned
     // to a data property.
     var copy = copyLayer(lyr);
     var features = exportLayerAsGeoJSON(copy, dataset, {rfc7946: true}, true);
-    var features2 = [];
+    var edits = {}; // edits, indexed by feature id
+    var edited = false;
 
     api.get = function(i) {
       if (i > 0) features[i-1] = null; // garbage-collect old features
@@ -105055,12 +105333,8 @@ ${css.join('\n')}
         geom = JSON.parse(geom);
       }
       // TODO: validate? validate geometry in feature setter?
-      var feat = {
-        type: 'Feature',
-        properties: features[i] ? features[i].properties : null,
-        geometry: geom || null
-      };
-      api.set(feat, i);
+      edits[i] = {geometry: geom || null};
+      edited = true;
     };
 
     api.set = function(feat, i) {
@@ -105070,9 +105344,9 @@ ${css.join('\n')}
         feat = JSON.parse(feat);
       }
 
-      if (!feat) return;
-
-      if (feat.type == 'GeometryCollection') {
+      if (!feat) {
+        arr = [];
+      } else if (feat.type == 'GeometryCollection') {
         arr = feat.geometries.map(geom => GeoJSON.toFeature(geom));
       } else if (feat.type == 'FeatureCollection') {
         arr = feat.features;
@@ -105080,21 +105354,40 @@ ${css.join('\n')}
         feat = GeoJSON.toFeature(feat);
       }
 
-      if (arr) {
-        features2 = features2.concat(arr);
-      } else {
-        features2.push(feat);
-      }
+      edits[i] = {features: arr || [feat]};
+      edited = true;
     };
 
     api.done = function() {
-      if (features2.length === 0) return; // read-only expression
-      var geojson = {
+      // no replacement is needed if the expression was read-only
+      if (!edited) return;
+      return importGeoJSON({
         type: 'FeatureCollection',
-        features: features2
-      };
-      return importGeoJSON(geojson);
+        features: getEditedFeatures()
+      });
     };
+
+    function getEditedFeatures() {
+      // Attributes are read after the expression has been applied to every feature,
+      // so that any changes made by the same expression are included.
+      var records = lyr.data ? lyr.data.getRecords() : [];
+      var original = getFeatureCursor(lyr, dataset, {rfc7946: true}, false);
+      var output = [];
+      for (var i=0; i<original.length; i++) {
+        var edit = edits[i];
+        if (edit && edit.features) {
+          edit.features.forEach(feat => output.push(feat));
+        } else {
+          output.push({
+            type: 'Feature',
+            properties: records[i] ? Object.assign({}, records[i]) : null,
+            geometry: edit ? edit.geometry : original.getFeature(i)
+          });
+        }
+      }
+      return output;
+    }
+
     return api;
   }
 
@@ -105135,6 +105428,11 @@ ${css.join('\n')}
 
     var replacement = exprOpts.geojson_editor ? exprOpts.geojson_editor.done() : null;
     if (replacement) {
+      if (replacement.layers.length > 1) {
+        stop$1('Expression created several types of geometry:',
+          replacement.layers.map(o => o.geometry_type || 'null').join(', ') + '.',
+          'A layer can only contain one type.');
+      }
       replaceLayerContents(lyr, dataset, replacement);
     }
   };
@@ -112052,26 +112350,151 @@ ${css.join('\n')}
     return spherical ? convertDistanceParam(param, crs) : convertIntervalParam(param, crs);
   }
 
+  // Union-find data structure, for combining connected items into groups
+  // n: number of items (items are identified by integer ids from 0 to n-1)
+  function DisjointSets(n) {
+    var parents = new Int32Array(n);
+    for (var i=0; i<n; i++) parents[i] = i;
+
+    // Returns the id of the item that represents the group containing item i
+    this.find = function(i) {
+      while (parents[i] != i) {
+        parents[i] = parents[parents[i]];
+        i = parents[i];
+      }
+      return i;
+    };
+
+    this.merge = function(i, j) {
+      parents[this.find(i)] = this.find(j);
+    };
+  }
+
+  // Divide an array of items into arrays of connected items
+  // getId: function for converting an item (and its index) to an id in sets
+  function groupBySet(items, sets, getId) {
+    var groups = new Map();
+    items.forEach(function(item, i) {
+      var root = sets.find(getId(item, i));
+      if (!groups.has(root)) groups.set(root, []);
+      groups.get(root).push(item);
+    });
+    return Array.from(groups.values());
+  }
+
+  // Returns groups of paths that are connected, directly or by way of other paths.
+  // Paths are connected if they have a vertex in common; lines that cross without
+  // sharing a vertex (e.g. at a bridge) are not connected.
+  // paths: array of paths belonging to the same layer (a path is an array of arc ids)
+  function groupConnectedPaths(paths, arcs) {
+    var sets = new DisjointSets(arcs.size());
+    var used = new Uint8Array(arcs.size());
+    var nodes;
+    paths.forEach(function(path) {
+      path.forEach(function(id) { used[absArcId(id)] = 1; });
+    });
+    // arcs from other layers do not connect the paths in this layer
+    nodes = new NodeCollection(arcs, function(id) { return used[absArcId(id)] == 1; });
+    used.forEach(function(isUsed, id) {
+      if (!isUsed) return;
+      [id, ~id].forEach(function(endId) {
+        nodes.forEachConnectedArc(endId, function(id2) {
+          sets.merge(id, absArcId(id2));
+        });
+      });
+    });
+    paths.forEach(function(path) {
+      path.forEach(function(id) { sets.merge(absArcId(path[0]), absArcId(id)); });
+    });
+    return groupBySet(paths, sets, function(path) { return absArcId(path[0]); });
+  }
+
+  // Sections that are used by more than one path are counted once
+  // Returns length in meters (lat-long data) or coordinate units
+  function getPathGroupLength(paths, arcs) {
+    var ids = new Set();
+    var len = 0;
+    paths.forEach(function(path) {
+      path.forEach(function(id) { ids.add(absArcId(id)); });
+    });
+    ids.forEach(function(id) {
+      len += geom.getPathPerimeter([id], arcs);
+    });
+    return len;
+  }
+
   cmd.filterIslands = function(lyr, dataset, optsArg) {
     var opts = optsArg || {};
     var arcs = dataset.arcs;
+    var isLineLayer = lyr.geometry_type == 'polyline';
     var removed;
-    if (lyr.geometry_type != 'polygon') {
+    if (!isLineLayer && lyr.geometry_type != 'polygon') {
       return;
     }
-    if (!opts.min_area && !opts.min_vertices) {
+    if (isLineLayer && !opts.min_length) {
+      message("Missing a criterion for filtering lines; use min-length");
+      return;
+    }
+    if (!isLineLayer && !opts.min_area && !opts.min_vertices) {
       message("Missing a criterion for filtering islands; use min-area or min-vertices");
       return;
     }
 
     noteLayerWillChange(lyr, {operation: 'filter-islands', unit: 'shapes'});
-    removed = filterIslands(lyr, dataset, opts);
+    removed = isLineLayer ? filterLineGroups(lyr, dataset, opts) : filterIslands(lyr, dataset, opts);
     markLayerChanged(lyr, {operation: 'filter-islands', unit: 'shapes'});
     if (opts.remove_empty) {
       cmd.filterFeatures(lyr, arcs, {remove_empty: true, verbose: false});
     }
-    message(utils.format("Removed %'d island%s", removed, utils.pluralSuffix(removed)));
+    message(utils.format("Removed %'d %s%s", removed, isLineLayer ? 'detached line group' : 'island',
+      utils.pluralSuffix(removed)));
   };
+
+  // Remove groups of connected lines with a combined length below a threshold
+  // Returns the number of groups that were removed
+  function filterLineGroups(lyr, dataset, opts) {
+    var arcs = dataset.arcs;
+    var minLength = convertDistanceParam(opts.min_length, getDatasetCRS(dataset));
+    var protectedPaths = new Set();
+    var removedPaths = new Set();
+    var paths = [];
+    var removed = 0;
+    lyr.shapes.forEach(function(shp) {
+      if (!shp || shp.length === 0) return;
+      shp.forEach(function(path) { paths.push(path); });
+      if (opts.keep_shapes) {
+        protectedPaths.add(findLongestPath(shp, arcs));
+      }
+    });
+    groupConnectedPaths(paths, arcs).forEach(function(group) {
+      if (group.some(function(path) { return protectedPaths.has(path); })) return;
+      if (getPathGroupLength(group, arcs) >= minLength) return;
+      removed++;
+      group.forEach(function(path) { removedPaths.add(path); });
+    });
+    removePaths(lyr, removedPaths);
+    return removed;
+  }
+
+  function findLongestPath(paths, arcs) {
+    var maxLen = -1;
+    var longest = null;
+    paths.forEach(function(path) {
+      var len = geom.getPathPerimeter(path, arcs);
+      if (len > maxLen) {
+        maxLen = len;
+        longest = path;
+      }
+    });
+    return longest;
+  }
+
+  function removePaths(lyr, removedPaths) {
+    if (removedPaths.size === 0) return;
+    editShapes(lyr.shapes, function(path) {
+      if (removedPaths.has(path)) return null;
+    });
+  }
 
   // An island is an array of polygons. A polygon is an array of rings: an outer
   // ring followed by any holes.
@@ -112109,11 +112532,7 @@ ${css.join('\n')}
       });
     });
 
-    if (removed > 0) {
-      editShapes(lyr.shapes, function(ring) {
-        if (removedRings.has(ring)) return null;
-      });
-    }
+    removePaths(lyr, removedRings);
     return removed;
   }
 
@@ -112163,35 +112582,19 @@ ${css.join('\n')}
   // Returns groups of polygons that are connected by shared boundaries (polygons
   // that only touch at a point are not connected)
   function groupAdjacentPolygons(polygons, arcs) {
-    var parents = polygons.map(function(polygon, i) { return i; });
+    var sets = new DisjointSets(polygons.length);
     var arcIndex = new Int32Array(arcs.size()).fill(-1); // first polygon to use each arc
-    var groups = new Map();
-
-    function findRoot(i) {
-      while (parents[i] != i) {
-        parents[i] = parents[parents[i]];
-        i = parents[i];
-      }
-      return i;
-    }
-
     polygons.forEach(function(polygon, i) {
       forEachArcId(polygon, function(id) {
         var absId = absArcId(id);
         if (arcIndex[absId] == -1) {
           arcIndex[absId] = i;
         } else {
-          parents[findRoot(i)] = findRoot(arcIndex[absId]);
+          sets.merge(i, arcIndex[absId]);
         }
       });
     });
-
-    polygons.forEach(function(polygon, i) {
-      var root = findRoot(i);
-      if (!groups.has(root)) groups.set(root, []);
-      groups.get(root).push(polygon);
-    });
-    return Array.from(groups.values());
+    return groupBySet(polygons, sets, function(polygon, i) { return i; });
   }
 
   // Holes are included in the area of an island (so an atoll with a large lagoon
@@ -121470,6 +121873,7 @@ ${css.join('\n')}
       requireOverlaySourceCRS(targetDataset, src.dataset);
       retn = await joinRasterToPolygons(targetLyr, targetDataset, src, opts);
     } else if (opts.keys) {
+      warnIfMaxDistanceIsIgnored(targetLyr, src.layer, opts);
       // join using data in attribute fields
       if (opts.keys.length != 2) {
         stop$1("Expected two key fields: a target field and a source field");
@@ -121489,6 +121893,7 @@ ${css.join('\n')}
       requireOverlaySourceCRS(targetDataset, src.dataset);
       srcType = src.layer.geometry_type;
       targetType = targetLyr.geometry_type;
+      warnIfMaxDistanceIsIgnored(targetLyr, src.layer, opts);
       if (srcType == 'point' && targetType == 'polygon') {
         retn = joinPointsToPolygons(targetLyr, targetDataset.arcs, src.layer, opts);
       } else if (srcType == 'polygon' && targetType == 'point') {
@@ -121515,6 +121920,14 @@ ${css.join('\n')}
     }
     return opts.output ? applyJoinOutput(targetLyr, targetDataset, src, retn, opts) : [];
   };
+
+  function warnIfMaxDistanceIsIgnored(targetLyr, srcLyr, opts) {
+    var isPointJoin = !opts.keys && targetLyr.geometry_type == 'point' &&
+      srcLyr.geometry_type == 'point';
+    if (opts.max_distance && !isPointJoin) {
+      message('The max-distance option was ignored (it only applies to point-to-point joins)');
+    }
+  }
 
   function joinAttributesToFeatures(destLyr, srcTable, opts) {
     var keys = opts.keys,
@@ -121598,6 +122011,9 @@ ${css.join('\n')}
     }
     requirePolygonLayer(lyr);
     var nodes = addIntersectionCuts(dataset, opts);
+    if (opts.snap_interval) {
+      reportImplicitlySnappedLayers(dataset, layers);
+    }
     // ignore arcs that don't belong to this layer
     nodes.setArcFilter(getArcPresenceTest(lyr.shapes, nodes.arcs));
     var mosaicIndex = new MosaicIndex(lyr, nodes, {flat: false});
@@ -126105,17 +126521,95 @@ ${css.join('\n')}
     spikesAreRepairable: spikesAreRepairable
   });
 
-  function keepEveryPolygon(arcData, layers) {
+  // Prevent simplification from reducing polygon rings to fewer than n vertices,
+  // up to the point where a ring would be removed entirely. (Without this, small
+  // rings are typically reduced to a triangle before they are removed.)
+  //
+  // This only changes the removal thresholds of vertices, so it is independent of
+  // the current simplification level. The number of rings that survive at a given
+  // level is not affected, except that locking a vertex on a shared boundary may
+  // also help to preserve the ring on the other side of it.
+  //
+  function applyMinVertexCount(arcs, layers, n) {
+    var data = arcs.getVertexData();
+    var ids = [], thresholds = [];
     layers.forEach(function(lyr) {
-      if (lyr.geometry_type == 'polygon') {
-        protectLayerShapes(arcData, lyr.shapes);
+      if (lyr.geometry_type != 'polygon') return;
+      lyr.shapes.forEach(function(shp) {
+        (shp || []).forEach(function(ring) {
+          var nodes = getUniqueArcs(ring).length;
+          var top = findLastRemovedVertices(ring, data, n - nodes);
+          // a ring with fewer than three nodes vanishes when it no longer has
+          // enough interior vertices to make a triangle
+          var needed = 3 - nodes;
+          var z = needed > 0 ? data.zz[top[needed - 1]] : Infinity;
+          if (needed > top.length) return; // not a valid ring
+          top.forEach(function(id) {
+            ids.push(id);
+            thresholds.push(z);
+          });
+        });
+      });
+    });
+    // Thresholds are updated in a second pass, so the result doesn't depend on the
+    // order of rings that share a boundary
+    ids.forEach(function(id, i) {
+      if (data.zz[id] < thresholds[i]) {
+        data.zz[id] = thresholds[i];
       }
     });
   }
 
-  function protectLayerShapes(arcData, shapes) {
+  // Permanently protect up to n vertices of a ring from removal
+  function lockMinVertexCount(arcs, ring, n) {
+    var data = arcs.getVertexData();
+    findLastRemovedVertices(ring, data, n - getUniqueArcs(ring).length).forEach(function(id) {
+      data.zz[id] = Infinity;
+    });
+  }
+
+  function getUniqueArcs(ring) {
+    return Array.from(new Set(ring.map(function(id) {
+      return id < 0 ? ~id : id;
+    })));
+  }
+
+  // Return the indexes of (up to) n interior vertices with the highest removal
+  // thresholds, in descending order. Arc endpoints are never removed, so they are
+  // not included.
+  function findLastRemovedVertices(ring, data, n) {
+    var zz = data.zz;
+    var top = [];
+    if (n > 0 === false) return top;
+    getUniqueArcs(ring).forEach(function(arcId) {
+      var start = data.ii[arcId];
+      var end = start + data.nn[arcId] - 1;
+      var j;
+      for (var i = start + 1; i < end; i++) {
+        if (top.length == n && zz[i] <= zz[top[n - 1]]) continue;
+        if (top.length < n) top.push(i);
+        // insertion sort (n is a small number)
+        for (j = top.length - 1; j > 0 && zz[top[j - 1]] < zz[i]; j--) {
+          top[j] = top[j - 1];
+        }
+        top[j] = i;
+      }
+    });
+    return top;
+  }
+
+  // @minVertices (optional) number of vertices to keep in each protected ring
+  function keepEveryPolygon(arcData, layers, minVertices) {
+    layers.forEach(function(lyr) {
+      if (lyr.geometry_type == 'polygon') {
+        protectLayerShapes(arcData, lyr.shapes, minVertices);
+      }
+    });
+  }
+
+  function protectLayerShapes(arcData, shapes, minVertices) {
     shapes.forEach(function(shape) {
-      protectShape(arcData, shape);
+      protectShape(arcData, shape, minVertices);
     });
   }
 
@@ -126123,7 +126617,7 @@ ${css.join('\n')}
   // @arcData an ArcCollection
   // @shape an array containing one or more arrays of arc ids, or null if null shape
   //
-  function protectShape(arcData, shape) {
+  function protectShape(arcData, shape, minVertices) {
     var maxArea = 0,
         arcCount = shape ? shape.length : 0,
         maxRing, area;
@@ -126141,6 +126635,9 @@ ${css.join('\n')}
       verbose("[protectShape()] Invalid shape:", shape);
     } else {
       protectPolygonRing(arcData, maxRing);
+      if (minVertices > 0) {
+        lockMinVertexCount(arcData, maxRing, minVertices);
+      }
     }
   }
 
@@ -126237,6 +126734,12 @@ ${css.join('\n')}
       stop$1("Missing a simplification amount");
     }
 
+    // This comes after percentage= is converted to an interval, because it changes
+    // the thresholds that the conversion is based on
+    if (opts.min_vertices) {
+      applyMinVertexCount(arcs, dataset.layers, opts.min_vertices);
+    }
+
     finalizeSimplification(dataset, opts);
     markArcsSimplificationChanged(arcs, {operation: 'simplify'});
     markDatasetInfoChanged(dataset, {operation: 'simplify'});
@@ -126251,7 +126754,7 @@ ${css.join('\n')}
   function finalizeSimplification(dataset, opts) {
     var arcs = dataset.arcs;
     if (opts.keep_shapes) {
-      keepEveryPolygon(arcs, dataset.layers);
+      keepEveryPolygon(arcs, dataset.layers, opts.min_vertices);
     }
 
     if (!opts.no_repair && arcs.getRetainedInterval() > 0) {
@@ -126696,6 +127199,8 @@ ${css.join('\n')}
       }
       arcs.dedupCoords();
       buildTopology(dataset);
+      // (rounding also affects point layers)
+      reportImplicitlySnappedLayers(dataset, target.layers, opts.precision ? layerHasGeometry$1 : null);
     }
   };
 
@@ -127300,7 +127805,9 @@ ${css.join('\n')}
   cmd.target = function(catalog, opts) {
     var type = (opts.type || '').toLowerCase().replace('linestring', 'polyline');
     var pattern = opts.target || '*';
-    var targets = catalog.findCommandTargets(pattern, type);
+    // -target isolate (without a layer or type) applies to the current target
+    var targets = opts.isolate && !opts.target && !type ?
+      catalog.getDefaultTargets() : catalog.findCommandTargets(pattern, type);
     if (type && 'polygon,polyline,point'.split(',').indexOf(type) == -1) {
       stop$1("Invalid layer type:", opts.type);
     }
@@ -127314,7 +127821,7 @@ ${css.join('\n')}
     if (opts.combine) {
       targets = combineTargets(targets, catalog);
     } else if (opts.isolate) {
-      targets = isolateTargets(targets, catalog);
+      targets = isolateTargets(catalog, targets);
     }
     catalog.setDefaultTargets(targets);
   };
@@ -127333,17 +127840,6 @@ ${css.join('\n')}
       dataset: combined,
       layers: layers
     }];
-  }
-
-  function isolateTargets(targets, catalog) {
-    var datasets = [];
-    targets.forEach(function(o) {
-      datasets.push(o.dataset);
-      o.layers.forEach(function(lyr) {
-        catalog.removeLayer(lyr, o.dataset);
-
-      });
-    });
   }
 
   cmd.union = function(targetLayers, targetDataset, opts) {
@@ -127503,6 +127999,9 @@ ${css.join('\n')}
     }
 
     arcThresholds = calculateVariableThresholds(lyr, arcs, getShapeThreshold);
+    if (opts.min_vertices) {
+      applyMinVertexCount(arcs, dataset.layers, opts.min_vertices);
+    }
     applyArcThresholds(arcs, arcThresholds);
     arcs.setRetainedInterval(1e20); // set to a huge value
     noteDatasetInfoWillChange(dataset, {operation: 'variable-simplify'});
@@ -128690,7 +129189,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.30";
+  var version = "0.8.31";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.

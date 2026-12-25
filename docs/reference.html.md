@@ -127,7 +127,6 @@ mapshaper states.geojson \
 **Experimental**
 
 [-alpha-shapes](#-alpha-shapes)
-[-check-geometry](#-check-geometry)
 [-cluster](#-cluster)
 [-data-fill](#-data-fill)
 [-fuzzy-join](#-fuzzy-join)
@@ -147,6 +146,7 @@ mapshaper states.geojson \
 **Information**
 
 [-calc](#-calc)
+[-check-geometry](#-check-geometry)
 [-colors](#-colors)
 [-comment](#-comment)
 [-defaults](#-defaults)
@@ -558,7 +558,21 @@ Set the target layer or layers for the following command.
 
 `type=`  Type of layer(s) to match (polygon, polyline or point). This is useful when importing GeoJSON files containing several types of geometry.
 
+`isolate`  Separate the target layer from other layers that are grouped with it. Layers are grouped if they were imported together using `-i combine-files`, or if one was created from the other (e.g. using `+` or `-copy`). Some commands, including `-simplify`, `-smooth`, `-snap` and `-proj`, change every layer in a group, even if only one is targeted. After using `isolate`, these commands only change the isolated layer.
+
+- If several layers from the same group are targeted, they stay grouped with each other.
+- After a layer is isolated, its boundaries may stop matching the boundaries of the layers it was grouped with, for example if you simplify it.
+- Isolating a layer can change its number, so it's best to refer to layers by name afterwards.
+
 `name=`   Rename the target layer.
+
+```bash
+# Snap the vertices of one layer without changing the other
+mapshaper -i states.shp counties.shp combine-files \
+  -target counties isolate \
+  -snap interval=10m \
+  -o output/ target='*'
+```
 
 ## Editing Commands
 
@@ -621,6 +635,7 @@ For point layers, `-buffer` creates circular polygons. For polyline layers, it
 creates rounded or flat-ended line buffers. For polygon layers, positive buffers expand polygons and shrink holes; negative buffers shrink polygons and expand holes. Negative buffers are only supported for polygon layers.
 
 `<radius>` or `radius=` Buffer distance, as a constant or JavaScript expression.
+Expressions can use data fields and geometry properties like `this.area`.
 Distance units may be included in the radius value, for example `500m`, `2km`,
 `1mi` or `1000ft`. If no units are given, meters are assumed when the dataset
 has a known CRS. For datasets without CRS information, unitless radius values
@@ -1235,21 +1250,31 @@ mapshaper states.shp -filter-fields FID,NAME -o out.shp
 
 ### -filter-islands
 
-Remove small detached polygon rings (islands). If `min-area=` and `min-vertices=` are both used, islands that fall below either threshold are removed.
+Remove small detached polygon rings (islands), or small groups of lines that are not connected to the rest of a layer. If `min-area=` and `min-vertices=` are both used, islands that fall below either threshold are removed.
 
 An island is a polygon that doesn't share a boundary with any other polygon in the layer. Islands are removed together with any holes they contain. Holes in other polygons are not affected. A feature consisting of a single small island is removed entirely (leaving a feature with null geometry), unless the `keep-shapes` option is used.
+
+For line layers, use `min-length=` to remove detached lines, like isolated pieces of a road network. Lines are connected if they share a vertex. Lines that cross without sharing a vertex, like a road and a bridge, are not connected, and neither are lines that end just short of another line. If your data is missing vertices at intersections, you can add them by running [`-clean`](#-clean) first (this also connects bridges to the lines they cross).
 
 `min-area=` Remove small-area islands using an area threshold (e.g. 10km2). The area of an island includes any holes.
 
 `min-vertices=` Remove low-vertex-count islands.
 
+`min-length=` [lines] Remove groups of connected lines with a total length below this threshold (e.g. `1km`). A line that isn't connected to any other line is a group of one.
+
 `filter-groups` Treat a group of adjacent polygons as a single island. The thresholds are applied to the group as a whole, and a group is either removed or kept in its entirety. By default, polygons that share a boundary with another polygon are never removed.
 
-`keep-shapes` Prevent features from disappearing, by keeping the largest ring of each feature (including any holes). With `filter-groups`, this protects the entire group that the ring belongs to.
+`keep-shapes` Prevent features from disappearing, by keeping the largest ring of each feature (including any holes). With `filter-groups`, this protects the entire group that the ring belongs to. For line layers, this option protects the group containing the longest part of each feature, so it only has an effect on parts of multi-part features.
 
 `remove-empty` Delete features with null geometry.
 
 [`target=`](#common-options)
+
+```bash
+# Example: Remove parts of a road network that are not connected to the main
+# network, if they contain less than 1km of roads.
+mapshaper roads.shp -filter-islands min-length=1km remove-empty -o connected.shp
+```
 
 
 ### -filter-slivers
@@ -1680,7 +1705,7 @@ Project a dataset using a PROJ string, EPSG code or alias. This command affects 
 
 `resampling=nearest|bilinear` (raster) Resampling method for raster reprojection. Overrides the default set by `-i raster-type=`. Use `bilinear` for smooth continuous-tone imagery and elevation data, and `nearest` for categorical rasters or exact cell values. Bilinear resampling skips nodata source pixels and renormalizes the remaining weights, so a nodata value is never averaged into a real one.
 
-`target=` Layer(s) to target. All layers belonging to the same dataset as a targeted layer will be reprojected. To reproject all datasets, use `target=*`.
+`target=` Layer(s) to target. All layers belonging to the same dataset as a targeted layer will be reprojected (use [`-target isolate`](#-target) to prevent this). To reproject all datasets, use `target=*`.
 
 **Examples**
 ```bash
@@ -1912,7 +1937,7 @@ Visvalingam simplification iteratively removes the least important point from a 
 
 Mapshaper's default simplification method uses Visvalingam simplification but weights the effective area of each point so that smaller-angle vertices are preferentially removed, resulting in a smoother appearance.
 
-When working with multiple polygon and polyline layers, the `-simplify` command is applied to all of the layers.
+`-simplify` also changes any layers that are grouped with the target layer: layers that were imported together using `combine-files`, or created from one another. To simplify one layer separately, use [`-target isolate`](#-target) first.
 
 **Options**
 
@@ -1936,6 +1961,8 @@ When working with multiple polygon and polyline layers, the `-simplify` command 
 
 `keep-shapes`   Prevent polygon features from disappearing at high simplification. For multipart features, mapshaper preserves the part with the largest original bounding box.
 
+`min-vertices=`   Keep at least this many vertices in each polygon ring (if the original has that many), up to the point where the ring is small enough to be removed entirely. By default, small islands and holes are often reduced to triangles before they are removed. Values of `5` or `6` give them a more natural shape, while adding few vertices. This option doesn't prevent rings from being removed. With `keep-shapes`, the rings that are prevented from disappearing also keep this many vertices.
+
 `no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. This option disables both kinds of repair.
 
 `stats`  Display summary statistics relating to the geometry of simplified paths.
@@ -1948,6 +1975,9 @@ mapshaper counties.shp -simplify 10% -o simplified.shp
 
 # Use Douglas-Peucker simplification with a 100 meter threshold.
 mapshaper states.shp -simplify dp interval=100 -o simplified/
+
+# Keep small islands from turning into triangles.
+mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
 ```
 
 ### -smooth
@@ -1986,7 +2016,7 @@ mapshaper counties.shp -smooth 500m no-corners -o smoothed.json
 
 ### -snap
 
-Snap together nearby vertices
+Snap together nearby vertices. This command affects all layers in the dataset(s) containing the targeted layer or layers. To only change the targeted layers, use [`-target isolate`](#-target) first.
 
 `interval` Snap tolerance (default is small).
 
@@ -2506,50 +2536,6 @@ mapshaper points.geojson \
   -o outlines.geojson
 ```
 
-### -check-geometry
-
-Check a layer for geometry issues and report how many are found. The layer is not modified.
-
-`detect=`  Comma-separated list of issues to look for. The default is to look for all of the issues that apply to the layer's geometry type.
-
-- `nulls`  Features with no geometry. If `nulls` is included in the `detect=` list, all the records of a layer with no geometry (such as a CSV table) are reported.
-- `self-intersections`  [polygons, polylines] Places where a feature crosses itself, or touches itself at a location that is not a vertex of both paths.
-- `crossings`  [polygons, polylines] Places where the paths of different features cross, or touch at a location that is not a vertex of both paths. Crossings are normal in some layers (e.g. roads), but often indicate an error in a layer of adjacent polygons.
-- `spikes`  [polygons] Places where a polygon ring doubles back along the same line, forming a spike with no width or a line connecting two parts of the ring.
-- `winding`  [polygons] Outer rings and holes that have the wrong direction, including holes that are outside their polygon and polygons that are nested inside another part of the same feature.
-- `duplicates`  Groups of polygons or polylines that have the same geometry, or groups of points with identical coordinates.
-
-`strict`  Stop with an error if any of the issues in the `detect=` list are found. This option requires `detect=`, because the kinds of geometry that should be treated as errors depend on how the data will be used.
-
-`+`  Create a point layer containing the location of each issue. The layer has two data fields: `issue` (a name from the list above) and `ids`, a comma-separated list of the ids of the affected features. Ids start at 0, like `this.id` in [JavaScript expressions](/docs/guides/expressions.html.md). `nulls` issues have null geometry.
-
-`name=`  Name of the layer created by the `+` option (default is "issues").
-
-Common options: `target=`
-
-Use [`-clean`](#-clean) to repair polygons with intersections or spikes, and `-clean rewind` to fix polygons with incorrect winding order. (Without the `rewind` option, `-clean` removes rings that have the wrong direction.)
-
-GeoJSON and TopoJSON polygon rings are given a consistent direction when they are imported, so a ring that only has the wrong direction in the original file is not reported.
-
-Several layers can be checked with one command, e.g. `target='*'`. Each layer is checked separately, so crossings between different layers are not reported.
-
-**Example**
-```bash
-# Look for all kinds of issue
-mapshaper counties.shp -check-geometry
-
-# Save the locations of intersections
-mapshaper counties.shp \
-  -check-geometry + detect=self-intersections,crossings \
-  -o issues.geojson
-
-# Report duplicates, but only stop if there are self-intersections or null geometry
-mapshaper counties.shp -simplify 10% \
-  -check-geometry detect=duplicates \
-  -check-geometry detect=nulls,self-intersections strict \
-  -o simplified.shp
-```
-
 ### -cluster
 
 Assign a cluster id to each polygon, grouping nearby polygons into compact clusters that can be merged with `-dissolve`. Results are approximate, e.g. for creating levels of detail on interactive maps.
@@ -2854,6 +2840,50 @@ mapshaper ny-census-blocks.shp -calc 'count()' where='POPULATION == 0'
 mapshaper counties.csv \
   -dissolve STATE_NAME calc='NUM_COUNTIES = count()' \
   -o states.csv
+```
+
+### -check-geometry
+
+Check a layer for geometry issues and report how many are found. The layer is not modified.
+
+`detect=`  Comma-separated list of issues to look for. The default is to look for all of the issues that apply to the layer's geometry type.
+
+- `nulls`  Features with no geometry. If `nulls` is included in the `detect=` list, all the records of a layer with no geometry (such as a CSV table) are reported.
+- `self-intersections`  [polygons, polylines] Places where a feature crosses itself, or touches itself at a location that is not a vertex of both paths.
+- `crossings`  [polygons, polylines] Places where the paths of different features cross, or touch at a location that is not a vertex of both paths. Crossings are normal in some layers (e.g. roads), but often indicate an error in a layer of adjacent polygons.
+- `spikes`  [polygons] Places where a polygon ring doubles back along the same line, forming a spike with no width or a line connecting two parts of the ring.
+- `winding`  [polygons] Outer rings and holes that have the wrong direction, including holes that are outside their polygon and polygons that are nested inside another part of the same feature.
+- `duplicates`  Groups of polygons or polylines that have the same geometry, or groups of points with identical coordinates.
+
+`strict`  Stop with an error if any of the issues in the `detect=` list are found. This option requires `detect=`, because the kinds of geometry that should be treated as errors depend on how the data will be used.
+
+`+`  Create a point layer containing the location of each issue. The layer has two data fields: `issue` (a name from the list above) and `ids`, a comma-separated list of the ids of the affected features. Ids start at 0, like `this.id` in [JavaScript expressions](/docs/guides/expressions.html.md). `nulls` issues have null geometry.
+
+`name=`  Name of the layer created by the `+` option (default is "issues").
+
+Common options: `target=`
+
+Use [`-clean`](#-clean) to repair polygons with intersections or spikes, and `-clean rewind` to fix polygons with incorrect winding order. (Without the `rewind` option, `-clean` removes rings that have the wrong direction.)
+
+GeoJSON and TopoJSON polygon rings are given a consistent direction when they are imported, so a ring that only has the wrong direction in the original file is not reported.
+
+Several layers can be checked with one command, e.g. `target='*'`. Each layer is checked separately, so crossings between different layers are not reported.
+
+**Example**
+```bash
+# Look for all kinds of issue
+mapshaper counties.shp -check-geometry
+
+# Save the locations of intersections
+mapshaper counties.shp \
+  -check-geometry + detect=self-intersections,crossings \
+  -o issues.geojson
+
+# Report duplicates, but only stop if there are self-intersections or null geometry
+mapshaper counties.shp -simplify 10% \
+  -check-geometry detect=duplicates \
+  -check-geometry detect=nulls,self-intersections strict \
+  -o simplified.shp
 ```
 
 ### -colors

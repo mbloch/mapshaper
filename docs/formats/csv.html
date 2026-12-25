@@ -81,7 +81,7 @@ mapshaper data.csv -o delimiter=<span class="hljs-string">&quot;;&quot;</span> o
 <h3 id="practical-notes">Practical notes</h3>
 <ul>
 <li>The delimiter is auto-detected from the extension (<code>.csv</code> &rarr; comma, <code>.tsv</code> &rarr; tab). Use <code>-i format=csv</code> to force CSV parsing for a differently-named file (e.g. <code>.txt</code>).</li>
-<li>When exporting non-point geometry to CSV, Mapshaper writes only the attribute table. Use <a href="/docs/reference.html#-points"><code>-points</code></a> first if you want to export point coordinates as <code>lon</code>/<code>lat</code> columns.</li>
+<li>When exporting non-point geometry to CSV, Mapshaper writes only the attribute table. Use <a href="/docs/reference.html#-points"><code>-points</code></a> first if you want to export point coordinates as <code>lon</code>/<code>lat</code> columns, or add a <a href="#wkt-geometry">WKT column</a> to export the full geometry.</li>
 <li>BOM-prefixed files (typically from Excel) are handled transparently on read.</li>
 <li>Output has no quoting unless a value contains the delimiter, a quote or a newline.</li>
 </ul>
@@ -95,6 +95,23 @@ mapshaper -i zips.csv string-fields=zipcode -<span class="hljs-built_in">join</s
 <pre><code class="hljs language-bash">mapshaper -i data.csv field-types=GEOID:str,population:num,year:str -info
 </code></pre>
 <p>A symptom of getting this wrong is a join silently dropping all rows because <code>02134</code> (string) doesn&#39;t match <code>2134</code> (number).</p>
+<h3 id="wkt-geometry">WKT geometry</h3>
+<p>Many databases and GIS applications can exchange geometry as a CSV column containing WKT (well-known text), like <code>POINT (30 10)</code>. Use the <code>format_wkt()</code> function in an <a href="/docs/reference.html#-each"><code>-each</code></a> expression to create a WKT column. This example rounds coordinates to six decimal places:</p>
+<pre><code class="hljs language-bash">mapshaper data.shp \
+  -each <span class="hljs-string">&#x27;WKT = format_wkt(this.geometry, 6)&#x27;</span> \
+  -o data.csv
+</code></pre>
+<p>To import a CSV file with a WKT column, convert the WKT to geometry with <code>parse_wkt()</code>, then delete the column:</p>
+<pre><code class="hljs language-bash">mapshaper data.csv \
+  -each <span class="hljs-string">&#x27;this.geometry = parse_wkt(WKT)&#x27;</span> \
+  -drop fields=WKT \
+  -o data.geojson
+</code></pre>
+<ul>
+<li>WKT doesn&#39;t include a coordinate system. If your coordinates are projected, use <a href="/docs/reference.html#-proj"><code>-proj init=</code></a> to set the coordinate system after importing the geometry.</li>
+<li>All of the geometry in a layer must be the same type (points, lines or polygons). If a file contains several types, use <code>-filter</code> to select one type first, e.g. <code>-filter &#39;WKT.includes(&quot;POLYGON&quot;)&#39;</code>.</li>
+<li>Excel cells are limited to 32,767 characters, which is too short for many detailed shapes. If you need to use Excel, try simplifying the shapes and rounding the coordinates.</li>
+</ul>
 <h3 id="prefiltering-large-csvs">Prefiltering large CSVs</h3>
 <p>For multi-gigabyte CSVs &mdash; election precinct records, OSM extract attribute tables, parcel data &mdash; it usually isn&#39;t viable to load the whole file into memory and then filter. Mapshaper has two options that filter <strong>during</strong> the read, before the data lands in a layer:</p>
 <ul>
@@ -125,7 +142,7 @@ mapshaper -i zips.csv string-fields=zipcode -<span class="hljs-built_in">join</s
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-3"><a href="#cli-examples">CLI examples</a></li><li class="lvl-3"><a href="#format-specific-input-options">Format-specific input options</a></li><li class="lvl-3"><a href="#format-specific-output-options">Format-specific output options</a></li><li class="lvl-3"><a href="#practical-notes">Practical notes</a></li><li class="lvl-3"><a href="#importing-identifier-like-fields-zip-fips-phone-numbers-hellip">Importing identifier-like fields (ZIP, FIPS, phone numbers&amp;hellip;)</a></li><li class="lvl-3"><a href="#prefiltering-large-csvs">Prefiltering large CSVs</a></li><li class="lvl-3"><a href="#in-the-web-app">In the web app</a></li><li class="lvl-2"><a href="#external-resources">External resources</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-3"><a href="#cli-examples">CLI examples</a></li><li class="lvl-3"><a href="#format-specific-input-options">Format-specific input options</a></li><li class="lvl-3"><a href="#format-specific-output-options">Format-specific output options</a></li><li class="lvl-3"><a href="#practical-notes">Practical notes</a></li><li class="lvl-3"><a href="#importing-identifier-like-fields-zip-fips-phone-numbers-hellip">Importing identifier-like fields (ZIP, FIPS, phone numbers&amp;hellip;)</a></li><li class="lvl-3"><a href="#wkt-geometry">WKT geometry</a></li><li class="lvl-3"><a href="#prefiltering-large-csvs">Prefiltering large CSVs</a></li><li class="lvl-3"><a href="#in-the-web-app">In the web app</a></li><li class="lvl-2"><a href="#external-resources">External resources</a></li></ul>
   </aside>
 
 </div>

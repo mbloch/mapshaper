@@ -67,6 +67,38 @@ At high simplification, small polygons can disappear entirely. Pass `keep-shapes
 mapshaper islands.geojson -simplify 5% keep-shapes -o islands-simplified.geojson
 ```
 
+## Small islands
+
+Small islands are often reduced to triangles before they disappear. Use `min-vertices=` to give them a more natural shape:
+
+```bash
+mapshaper islands.geojson -simplify 5% min-vertices=6 -o islands-simplified.geojson
+```
+
+This doesn't affect which islands are removed. To keep small islands visible on a small-scale map, cartographers often exaggerate their size. You can do this by using `-buffer` to enlarge the small islands before simplifying:
+
+```bash
+mapshaper coast.shp \
+  -explode \
+  -filter 'this.area >= 5e7' + name=large \
+  -filter 'this.area > 2e6 && this.area < 5e7' target=coast name=small \
+  -buffer '(Math.sqrt(5e7) - Math.sqrt(this.area)) / 2' \
+  -merge-layers target=large,small name=coast \
+  -clean \
+  -simplify interval=1500 min-vertices=6 \
+  -o coast-simplified.shp
+```
+
+In this example, islands smaller than 50 sq. km (`5e7` square meters) are enlarged to roughly that size, and islands smaller than 2 sq. km are removed. The smallest islands are enlarged the most. The best values depend on the scale of your map. 50 sq. km is about 20 square pixels on a map with a scale of 1.6 km per pixel.
+
+Enlarged islands can overlap each other or the mainland. The `-clean` command removes the overlaps, by giving each overlapping area to the larger polygon. This can leave neighboring islands touching each other, so check the result.
+
+The `-explode` command turns each island into a separate feature. If your original features have an id field, you can recombine them at the end, e.g. `-dissolve ID copy-fields=NAME`.
+
+Left: ordinary simplification. Right: the same islands, using the command above. Gray: original islands.
+
+![image](/docs/images/simplification-islands.png)
+
 ## Spherical vs planar geometry
 
 By default, Mapshaper simplifies lat/long coordinates on the surface of a sphere, using 3D geometry. This applies a consistent amount of simplification across the whole globe, including near the poles. If your data is in a projected coordinate system, simplification uses 2D planar geometry.

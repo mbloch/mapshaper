@@ -75,6 +75,19 @@
 <h2 id="detecting-line-intersections">Detecting line intersections</h2>
 <p>The web app can highlight self-intersections in your data: open the <strong>Display</strong> panel and tick &quot;detect line intersections&quot;. Intersections often indicate either a topology error in the source data or self-intersections introduced by simplification &mdash; the <strong>Repair</strong> button at the top-left of the map attempts to fix the latter.</p>
 <p>On the command line, <a href="/docs/reference.html#-check-geometry"><code>-check-geometry</code></a> reports self-intersections, crossings between features, spikes and several other geometry issues, and <code>-check-geometry +</code> creates a point layer showing where they are. <a href="/docs/reference.html#-clean"><code>-clean</code></a> and <a href="/docs/reference.html#-dissolve"><code>-dissolve</code></a> both detect and fix intersections.</p>
+<h2 id="exporting-topology-as-a-graph">Exporting topology as a graph</h2>
+<p>You can export the relationships between neighboring polygons for use in graph software. This example creates two tables: <code>nodes.csv</code> contains the area of each polygon, and <code>edges.csv</code> contains each pair of neighbors and the length of their shared border.</p>
+<pre><code class="hljs language-bash">mapshaper countries.geojson \
+  -each <span class="hljs-string">&#x27;KM2 = this.area / 1e6&#x27;</span> \
+  -filter-fields ID,KM2 \
+  -o nodes.csv \
+  -lines <span class="hljs-built_in">where</span>=<span class="hljs-string">&#x27;!!B&#x27;</span> each=<span class="hljs-string">&#x27;A_ID = A.ID, B_ID = B.ID&#x27;</span> \
+  -each <span class="hljs-string">&#x27;KM = this.length / 1000&#x27;</span> \
+  -filter-fields A_ID,B_ID,KM \
+  -o edges.csv
+</code></pre>
+<p>The <a href="/docs/reference.html#-lines"><code>-lines</code></a> command converts polygons to borders. In its expressions, <code>A</code> and <code>B</code> are the polygons on either side of a border, and <code>B</code> is <code>null</code> if there is only one polygon. Each pair of neighbors is listed once. Polygons that only touch at a point are not treated as neighbors. If your data has gaps or overlaps between polygons, run <code>-clean</code> first.</p>
+<p>If you need the complete topology, including the order of the neighbors around each polygon, export the layer as <a href="/docs/formats/topojson.html">TopoJSON</a>. In a TopoJSON file, each polygon ring is a list of arcs, and neighboring polygons refer to the same arcs.</p>
 <h2 id="notes-on-common-sources-of-topology-errors">Notes on common sources of topology errors</h2>
 <p>A few patterns to watch out for:</p>
 <ul>
@@ -89,7 +102,7 @@
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#cleaning">Cleaning</a></li><li class="lvl-2"><a href="#snapping">Snapping</a></li><li class="lvl-2"><a href="#dissolving-with-topology-repair">Dissolving with topology repair</a></li><li class="lvl-2"><a href="#detecting-line-intersections">Detecting line intersections</a></li><li class="lvl-2"><a href="#notes-on-common-sources-of-topology-errors">Notes on common sources of topology errors</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#cleaning">Cleaning</a></li><li class="lvl-2"><a href="#snapping">Snapping</a></li><li class="lvl-2"><a href="#dissolving-with-topology-repair">Dissolving with topology repair</a></li><li class="lvl-2"><a href="#detecting-line-intersections">Detecting line intersections</a></li><li class="lvl-2"><a href="#exporting-topology-as-a-graph">Exporting topology as a graph</a></li><li class="lvl-2"><a href="#notes-on-common-sources-of-topology-errors">Notes on common sources of topology errors</a></li></ul>
   </aside>
 
 </div>

@@ -85,6 +85,26 @@
 <p>At high simplification, small polygons can disappear entirely. Pass <code>keep-shapes</code> to <code>-simplify</code> (or tick <strong>prevent shape removal</strong> in the web UI&#39;s Simplify panel) to retain at least one ring per multipart feature, regardless of how aggressive the simplification is.</p>
 <pre><code class="hljs language-bash">mapshaper islands.geojson -simplify 5% keep-shapes -o islands-simplified.geojson
 </code></pre>
+<h2 id="small-islands">Small islands</h2>
+<p>Small islands are often reduced to triangles before they disappear. Use <code>min-vertices=</code> to give them a more natural shape:</p>
+<pre><code class="hljs language-bash">mapshaper islands.geojson -simplify 5% min-vertices=6 -o islands-simplified.geojson
+</code></pre>
+<p>This doesn&#39;t affect which islands are removed. To keep small islands visible on a small-scale map, cartographers often exaggerate their size. You can do this by using <code>-buffer</code> to enlarge the small islands before simplifying:</p>
+<pre><code class="hljs language-bash">mapshaper coast.shp \
+  -explode \
+  -filter <span class="hljs-string">&#x27;this.area &gt;= 5e7&#x27;</span> + name=large \
+  -filter <span class="hljs-string">&#x27;this.area &gt; 2e6 &amp;&amp; this.area &lt; 5e7&#x27;</span> target=coast name=small \
+  -buffer <span class="hljs-string">&#x27;(Math.sqrt(5e7) - Math.sqrt(this.area)) / 2&#x27;</span> \
+  -merge-layers target=large,small name=coast \
+  -clean \
+  -simplify interval=1500 min-vertices=6 \
+  -o coast-simplified.shp
+</code></pre>
+<p>In this example, islands smaller than 50 sq. km (<code>5e7</code> square meters) are enlarged to roughly that size, and islands smaller than 2 sq. km are removed. The smallest islands are enlarged the most. The best values depend on the scale of your map. 50 sq. km is about 20 square pixels on a map with a scale of 1.6 km per pixel.</p>
+<p>Enlarged islands can overlap each other or the mainland. The <code>-clean</code> command removes the overlaps, by giving each overlapping area to the larger polygon. This can leave neighboring islands touching each other, so check the result.</p>
+<p>The <code>-explode</code> command turns each island into a separate feature. If your original features have an id field, you can recombine them at the end, e.g. <code>-dissolve ID copy-fields=NAME</code>.</p>
+<p>Left: ordinary simplification. Right: the same islands, using the command above. Gray: original islands.</p>
+<p><img src="/docs/images/simplification-islands.png" alt="image"></p>
 <h2 id="spherical-vs-planar-geometry">Spherical vs planar geometry</h2>
 <p>By default, Mapshaper simplifies lat/long coordinates on the surface of a sphere, using 3D geometry. This applies a consistent amount of simplification across the whole globe, including near the poles. If your data is in a projected coordinate system, simplification uses 2D planar geometry.</p>
 <h2 id="avoiding-self-intersections">Avoiding self-intersections</h2>
@@ -113,7 +133,7 @@
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#choosing-a-method">Choosing a method</a></li><li class="lvl-2"><a href="#simplification-amount">Simplification amount</a></li><li class="lvl-2"><a href="#avoiding-shape-removal">Avoiding shape removal</a></li><li class="lvl-2"><a href="#spherical-vs-planar-geometry">Spherical vs planar geometry</a></li><li class="lvl-2"><a href="#avoiding-self-intersections">Avoiding self-intersections</a></li><li class="lvl-2"><a href="#simplifying-multiple-layers-consistently">Simplifying multiple layers consistently</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#choosing-a-method">Choosing a method</a></li><li class="lvl-2"><a href="#simplification-amount">Simplification amount</a></li><li class="lvl-2"><a href="#avoiding-shape-removal">Avoiding shape removal</a></li><li class="lvl-2"><a href="#small-islands">Small islands</a></li><li class="lvl-2"><a href="#spherical-vs-planar-geometry">Spherical vs planar geometry</a></li><li class="lvl-2"><a href="#avoiding-self-intersections">Avoiding self-intersections</a></li><li class="lvl-2"><a href="#simplifying-multiple-layers-consistently">Simplifying multiple layers consistently</a></li></ul>
   </aside>
 
 </div>
