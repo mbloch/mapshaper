@@ -57,6 +57,25 @@ The web app can highlight self-intersections in your data: open the **Display** 
 
 On the command line, [`-check-geometry`](/docs/reference.html#-check-geometry) reports self-intersections, crossings between features, spikes and several other geometry issues, and `-check-geometry +` creates a point layer showing where they are. [`-clean`](/docs/reference.html#-clean) and [`-dissolve`](/docs/reference.html#-dissolve) both detect and fix intersections.
 
+## Exporting topology as a graph
+
+You can export the relationships between neighboring polygons for use in graph software. This example creates two tables: `nodes.csv` contains the area of each polygon, and `edges.csv` contains each pair of neighbors and the length of their shared border.
+
+```bash
+mapshaper countries.geojson \
+  -each 'KM2 = this.area / 1e6' \
+  -filter-fields ID,KM2 \
+  -o nodes.csv \
+  -lines where='!!B' each='A_ID = A.ID, B_ID = B.ID' \
+  -each 'KM = this.length / 1000' \
+  -filter-fields A_ID,B_ID,KM \
+  -o edges.csv
+```
+
+The [`-lines`](/docs/reference.html#-lines) command converts polygons to borders. In its expressions, `A` and `B` are the polygons on either side of a border, and `B` is `null` if there is only one polygon. Each pair of neighbors is listed once. Polygons that only touch at a point are not treated as neighbors. If your data has gaps or overlaps between polygons, run `-clean` first.
+
+If you need the complete topology, including the order of the neighbors around each polygon, export the layer as [TopoJSON](/docs/formats/topojson.html). In a TopoJSON file, each polygon ring is a list of arcs, and neighboring polygons refer to the same arcs.
+
 ## Notes on common sources of topology errors
 
 A few patterns to watch out for:
