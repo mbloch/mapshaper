@@ -1,11 +1,14 @@
 import cmd from '../mapshaper-cmd';
 import { stop } from '../utils/mapshaper-logging';
+import { isolateTargets } from '../furniture/mapshaper-frame-members';
 import { mergeDatasets } from '../dataset/mapshaper-merging';
 
 cmd.target = function(catalog, opts) {
   var type = (opts.type || '').toLowerCase().replace('linestring', 'polyline');
   var pattern = opts.target || '*';
-  var targets = catalog.findCommandTargets(pattern, type);
+  // -target isolate (without a layer or type) applies to the current target
+  var targets = opts.isolate && !opts.target && !type ?
+    catalog.getDefaultTargets() : catalog.findCommandTargets(pattern, type);
   if (type && 'polygon,polyline,point'.split(',').indexOf(type) == -1) {
     stop("Invalid layer type:", opts.type);
   }
@@ -19,7 +22,7 @@ cmd.target = function(catalog, opts) {
   if (opts.combine) {
     targets = combineTargets(targets, catalog);
   } else if (opts.isolate) {
-    targets = isolateTargets(targets, catalog);
+    targets = isolateTargets(catalog, targets);
   }
   catalog.setDefaultTargets(targets);
 };
@@ -38,18 +41,4 @@ function combineTargets(targets, catalog) {
     dataset: combined,
     layers: layers
   }];
-}
-
-function isolateTargets(targets, catalog) {
-  var datasets = [];
-  var layers = [];
-  targets.forEach(function(o) {
-    var dataset =
-    datasets.push(o.dataset);
-    o.layers.forEach(function(lyr) {
-      catalog.removeLayer(lyr, o.dataset);
-      layers.push(lyr);
-
-    });
-  });
 }

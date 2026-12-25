@@ -5,6 +5,7 @@ import { convertIntervalParam } from '../geom/mapshaper-units';
 import { setCoordinatePrecision } from '../geom/mapshaper-rounding';
 import { buildTopology } from '../topology/mapshaper-topology';
 import { deleteUnusedArcs } from '../paths/mapshaper-arc-clean';
+import { layerHasGeometry, reportImplicitlySnappedLayers } from '../dataset/mapshaper-layer-utils';
 import { stop, message } from '../utils/mapshaper-logging';
 import cmd from '../mapshaper-cmd';
 import utils from '../utils/mapshaper-utils';
@@ -47,5 +48,7 @@ cmd.snap = function(target, opts) {
     }
     arcs.dedupCoords();
     buildTopology(dataset);
+    // (rounding also affects point layers)
+    reportImplicitlySnappedLayers(dataset, target.layers, opts.precision ? layerHasGeometry : null);
   }
 };

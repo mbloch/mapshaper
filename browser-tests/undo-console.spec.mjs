@@ -68,6 +68,11 @@ var COMMAND_CASES = [{
   fixture: CLIP_FIXTURES,
   maxUndoPayloadCounts: {arcs: 1}
 }, {
+  name: 'layer isolation',
+  command: 'filter true + name=copy -target copy isolate',
+  fixture: POLYGON_FIXTURE,
+  maxUndoPayloadCounts: {arcs: 2}
+}, {
   name: 'layer merging',
   command: 'split region -merge-layers target=* force'
 }];

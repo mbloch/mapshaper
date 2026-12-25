@@ -1,4 +1,10 @@
-import { getFrameForDataset, getFrameMemberLayers, getFrameMembers, getFrames } from '../furniture/mapshaper-frame-resolver';
+import {
+  getFrameForDataset,
+  getFrameMemberLayers,
+  getFrameMembers,
+  getFrames,
+  inheritFrameRef
+} from '../furniture/mapshaper-frame-resolver';
 import { findFrameLayerInDataset, isFrameComponentLayer } from '../furniture/mapshaper-frame-utils';
 import { getFrameRef, setFrameRef } from '../dataset/mapshaper-frame-membership';
 import { haveSameSimplification, rejoinDatasets } from '../dataset/mapshaper-merging';
@@ -282,7 +288,9 @@ function datasetHasCrsMetadata(dataset) {
 // in the catalog (before it, if the moved layers came first). Content in a
 // frame dataset (from before frames had members) gets an ID of its own,
 // because a frame dataset's ID identifies the frame.
-function splitLayersOff(catalog, dataset, layers) {
+// @newLineage give the new dataset an ID of its own in every case, so that it is
+//   not rejoined with @dataset later
+function splitLayersOff(catalog, dataset, layers, newLineage) {
   var part = {
     info: utils.extend({}, dataset.info),
     layers: dataset.layers.filter(function(lyr) { return layers.includes(lyr); }),
@@ -290,7 +298,7 @@ function splitLayersOff(catalog, dataset, layers) {
   };
   var rest = dataset.layers.filter(function(lyr) { return !layers.includes(lyr); });
   var before = dataset.layers.indexOf(part.layers[0]) < dataset.layers.indexOf(rest[0]);
-  if (!findFrameLayerInDataset(dataset)) part.id = dataset.id;
+  if (!newLineage && !findFrameLayerInDataset(dataset)) part.id = dataset.id;
   if (layersShareArcs(dataset.arcs, part.layers, rest)) {
     message('Separated', formatLayerNames(part.layers), 'from', formatLayerNames(rest),
       '(they shared boundaries). Editing them separately can open gaps between them.');
@@ -302,6 +310,33 @@ function splitLayersOff(catalog, dataset, layers) {
   markDatasetChanged(dataset, {operation: 'splitLayersOff', unit: 'layers'});
   catalog.insertDatasetAfter(part, dataset, before);
   return part;
+}
+
+// Separates targeted layers from the other layers in their datasets, so that
+// commands that edit a whole dataset (e.g. -snap, -simplify, -proj) only affect
+// the targeted layers. Targeted layers from the same dataset stay together, and
+// layers in a map frame stay in the frame.
+// @targets [{layers, dataset}]
+// Returns an updated array of targets
+export function isolateTargets(catalog, targets) {
+  var partial = targets.map(function(target) {
+    return target.layers.length < target.dataset.layers.length;
+  });
+  // check all the targets before anything changes
+  targets.forEach(function(target, i) {
+    if (partial[i] && target.layers.some(function(lyr) {
+      return isFrameComponentLayer(lyr, target.dataset);
+    })) {
+      stop('A map frame or its furniture cannot be isolated');
+    }
+  });
+  return targets.map(function(target, i) {
+    var part;
+    if (!partial[i]) return target;
+    part = splitLayersOff(catalog, target.dataset, target.layers, true);
+    inheritFrameRef(part, [target.dataset]);
+    return {layers: target.layers, dataset: part};
+  });
 }
 
 function layersShareArcs(arcs, a, b) {

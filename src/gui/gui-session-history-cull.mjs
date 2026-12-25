@@ -6,6 +6,25 @@ export function cullCommandHistory(commands, parseCommand, isStyleProperty) {
   return out;
 }
 
+// Test if a command is a -target that only selects layers (not one that also
+// renames or isolates them, or that is followed by other commands)
+export function isPlainTargetCommand(str, parseCommand) {
+  var parsed;
+  if (!/^-?target\b/.test(str)) return false;
+  try {
+    parsed = parseCommand(str);
+  } catch(e) {
+    return false;
+  }
+  return parsed.length == 1 && targetCommandIsPlain(parsed[0]);
+}
+
+function targetCommandIsPlain(cmd) {
+  return cmd.name == 'target' && Object.keys(cmd.options || {}).every(function(k) {
+    return k == 'target';
+  });
+}
+
 function addCommand(commands, cmd, parseCommand, isStyleProperty) {
   var curr = getCullableCommand(cmd, parseCommand, isStyleProperty);
   var prev;
@@ -47,7 +66,7 @@ function getCullableCommand(str, parseCommand, isStyleProperty) {
   cmd = parsed[0];
   opts = cmd.options || {};
   if (cmd.name == 'target') {
-    return {type: 'target', plain: Object.keys(opts).every(function(k) { return k == 'target'; })};
+    return {type: 'target', plain: targetCommandIsPlain(cmd)};
   }
   if (cmd.name == 'style' || cmd.name == 'svg-style') {
     return getStyleCullInfo(opts, isStyleProperty);

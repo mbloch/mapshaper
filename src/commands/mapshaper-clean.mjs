@@ -7,7 +7,11 @@ import {
 import { partitionPolygonMosaicGaps } from '../polygons/mapshaper-partition-gaps';
 import { applyDefaultGapWidthOpts } from '../polygons/mapshaper-slivers';
 import { dissolveArcs } from '../paths/mapshaper-arc-dissolve';
-import { layerHasGeometry, layerHasPaths } from '../dataset/mapshaper-layer-utils';
+import {
+  layerHasGeometry,
+  layerHasPaths,
+  reportImplicitlySnappedLayers
+} from '../dataset/mapshaper-layer-utils';
 import { addIntersectionCuts } from '../paths/mapshaper-intersection-cuts';
 import { traversePaths } from '../paths/mapshaper-path-utils';
 import { rewindPolygons } from '../polygons/mapshaper-ring-nesting';
@@ -138,6 +142,9 @@ export function cleanLayers(layers, dataset, optsArg) {
     dissolveArcs(dataset);
     markArcsChanged(dataset.arcs, {operation: 'clean-dissolveArcs'});
     profileEnd('dissolveArcs');
+  }
+  if (deepClean && pathClean && opts.snap_interval && !opts.quiet) {
+    reportImplicitlySnappedLayers(dataset, layers);
   }
   profileEnd('cleanLayers');
 }

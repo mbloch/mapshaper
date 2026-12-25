@@ -558,7 +558,21 @@ Set the target layer or layers for the following command.
 
 `type=`  Type of layer(s) to match (polygon, polyline or point). This is useful when importing GeoJSON files containing several types of geometry.
 
+`isolate`  Separate the target layer from other layers that are grouped with it. Layers are grouped if they were imported together using `-i combine-files`, or if one was created from the other (e.g. using `+` or `-copy`). Some commands, including `-simplify`, `-smooth`, `-snap` and `-proj`, change every layer in a group, even if only one is targeted. After using `isolate`, these commands only change the isolated layer.
+
+- If several layers from the same group are targeted, they stay grouped with each other.
+- After a layer is isolated, its boundaries may stop matching the boundaries of the layers it was grouped with, for example if you simplify it.
+- Isolating a layer can change its number, so it's best to refer to layers by name afterwards.
+
 `name=`   Rename the target layer.
+
+```bash
+# Snap the vertices of one layer without changing the other
+mapshaper -i states.shp counties.shp combine-files \
+  -target counties isolate \
+  -snap interval=10m \
+  -o output/ target='*'
+```
 
 ## Editing Commands
 
@@ -1680,7 +1694,7 @@ Project a dataset using a PROJ string, EPSG code or alias. This command affects 
 
 `resampling=nearest|bilinear` (raster) Resampling method for raster reprojection. Overrides the default set by `-i raster-type=`. Use `bilinear` for smooth continuous-tone imagery and elevation data, and `nearest` for categorical rasters or exact cell values. Bilinear resampling skips nodata source pixels and renormalizes the remaining weights, so a nodata value is never averaged into a real one.
 
-`target=` Layer(s) to target. All layers belonging to the same dataset as a targeted layer will be reprojected. To reproject all datasets, use `target=*`.
+`target=` Layer(s) to target. All layers belonging to the same dataset as a targeted layer will be reprojected (use [`-target isolate`](#-target) to prevent this). To reproject all datasets, use `target=*`.
 
 **Examples**
 ```bash
@@ -1912,7 +1926,7 @@ Visvalingam simplification iteratively removes the least important point from a 
 
 Mapshaper's default simplification method uses Visvalingam simplification but weights the effective area of each point so that smaller-angle vertices are preferentially removed, resulting in a smoother appearance.
 
-When working with multiple polygon and polyline layers, the `-simplify` command is applied to all of the layers.
+When working with multiple polygon and polyline layers, the `-simplify` command is applied to all of the layers. To simplify one layer separately, use [`-target isolate`](#-target) first.
 
 **Options**
 
@@ -1986,7 +2000,7 @@ mapshaper counties.shp -smooth 500m no-corners -o smoothed.json
 
 ### -snap
 
-Snap together nearby vertices
+Snap together nearby vertices. This command affects all layers in the dataset(s) containing the targeted layer or layers. To only change the targeted layers, use [`-target isolate`](#-target) first.
 
 `interval` Snap tolerance (default is small).
 

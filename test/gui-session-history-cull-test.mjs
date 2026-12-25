@@ -1,5 +1,5 @@
 import assert from 'assert';
-import { cullCommandHistory } from '../src/gui/gui-session-history-cull';
+import { cullCommandHistory, isPlainTargetCommand } from '../src/gui/gui-session-history-cull';
 import { parseCommands } from '../src/cli/mapshaper-parse-commands';
 import { isSupportedSvgStyleProperty } from '../src/svg/svg-properties';
 
@@ -15,6 +15,24 @@ describe('gui-session-history-cull', function() {
 
   it('keeps a -target that does more than select layers', function() {
     assert.deepEqual(cull(['-target a name=x', '-target b']), ['-target a name=x', '-target b']);
+  });
+
+  it('isPlainTargetCommand() only matches commands that just select layers', function() {
+    function test(str) {
+      return isPlainTargetCommand(str, parseCommands);
+    }
+    assert.equal(test('-target a'), true);
+    assert.equal(test('-target "layer one"'), true);
+    assert.equal(test('-target target=a,b'), true);
+    assert.equal(test('-target a isolate'), false);
+    assert.equal(test('-target a name=b'), false);
+    assert.equal(test('-target a -simplify 10%'), false);
+    assert.equal(test('-simplify 10% target=a'), false);
+    assert.equal(test('-target a b c'), false); // unparsable
+  });
+
+  it('keeps a -target that isolates a layer', function() {
+    assert.deepEqual(cull(['-target a isolate', '-target b']), ['-target a isolate', '-target b']);
   });
 
   it('culls style commands with overwritten properties', function() {

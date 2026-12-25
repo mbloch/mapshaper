@@ -3,7 +3,7 @@
 import { getPointBounds, forEachPoint } from '../points/mapshaper-point-utils';
 import { getPathBounds, countArcsInShapes } from '../paths/mapshaper-path-utils';
 import { cloneShapes, editShapes } from '../paths/mapshaper-shape-utils';
-import { error, stop, formatStringsAsGrid } from '../utils/mapshaper-logging';
+import { error, message, stop, formatStringsAsGrid } from '../utils/mapshaper-logging';
 import { DataTable } from '../datatable/mapshaper-data-table';
 import { getFirstNonEmptyRecord } from '../datatable/mapshaper-data-utils';
 import utils from '../utils/mapshaper-utils';
@@ -241,6 +241,15 @@ export function getImplicitlyTargetedLayerNames(dataset, targetLayers, filterFn)
   return getImplicitlyTargetedLayers(dataset, targetLayers, filterFn).map(function(lyr) {
     return lyr.name || '[unnamed]';
   });
+}
+
+// Lets users know that snapping has changed layers that they didn't target
+export function reportImplicitlySnappedLayers(dataset, targetLayers, filterFn) {
+  var names = getImplicitlyTargetedLayerNames(dataset, targetLayers, filterFn || layerHasPaths);
+  if (names.length > 0) {
+    message('Also snapped non-target layer' + utils.pluralSuffix(names.length) +
+      ' from the same dataset: ' + names.join(', '));
+  }
 }
 
 // Divide a collection of features with mixed types into layers of a single type

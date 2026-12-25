@@ -1,5 +1,5 @@
 import { internal } from './gui-core';
-import { cullCommandHistory } from './gui-session-history-cull';
+import { cullCommandHistory, isPlainTargetCommand } from './gui-session-history-cull';
 import { getDataEditCommand } from './gui-command-utils';
 
 export function SessionHistory(gui) {
@@ -89,12 +89,12 @@ export function SessionHistory(gui) {
     });
   };
 
-  // The id of the last command in effect, not counting -target commands (which
-  // record selection), or null
+  // The id of the last command in effect, not counting -target commands that
+  // only record selection, or null
   this.getLastEditId = function() {
     for (var i = commands.length - 1; i >= 0; i--) {
       if (!commandIsActive(commands[i])) continue;
-      if (getCommandName(getCommandString(commands[i])) == 'target') continue;
+      if (isSelectionCommand(commands[i])) continue;
       return commands[i].id;
     }
     return null;
@@ -154,8 +154,8 @@ export function SessionHistory(gui) {
   this.setTargetLayer = function(lyr) {
     var layers = gui.model.getLayers();
     if (layers.length > 1) {
-      if (indexOfLastCommand('-target') == commands.length - 1) {
-        commands.pop(); // if last commands was -target, remove it
+      if (commands.length > 0 && isSelectionCommand(commands[commands.length - 1])) {
+        commands.pop(); // the last command only selected a layer: replace it
       }
       addCommand('-target ' + getTargetFromLayer(lyr));
     }
@@ -202,6 +202,11 @@ export function SessionHistory(gui) {
 
   function commandIsActive(entry) {
     return entry && entry.active !== false;
+  }
+
+  function isSelectionCommand(entry) {
+    return commandIsActive(entry) &&
+      isPlainTargetCommand(getCommandString(entry), internal.parseCommands);
   }
 
   function getCommandString(entry) {

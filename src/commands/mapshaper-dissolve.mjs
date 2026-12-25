@@ -1,4 +1,10 @@
-import { layerHasPaths, layerIsEmpty, requireNotRasterLayer, getUsedArcTest } from '../dataset/mapshaper-layer-utils';
+import {
+  layerHasPaths,
+  layerIsEmpty,
+  requireNotRasterLayer,
+  getUsedArcTest,
+  reportImplicitlySnappedLayers
+} from '../dataset/mapshaper-layer-utils';
 import { cloneShapes } from '../paths/mapshaper-shape-utils';
 import { dissolvePointGeometry } from '../dissolve/mapshaper-point-dissolve';
 import { dissolvePolylineGeometry } from '../dissolve/mapshaper-polyline-dissolve';
@@ -70,6 +76,9 @@ function dissolveLayers(layers, dataset, optsArg) {
       detectAndWarnIntersections(dataset, opts);
     } else {
       addIntersectionCuts(dataset, opts);
+      if (opts.snap_interval && !opts.quiet && !opts.silent) {
+        reportImplicitlySnappedLayers(dataset, layers);
+      }
     }
   }
 

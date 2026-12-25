@@ -1,3 +1,8 @@
+v0.8.31
+* Added the -target `isolate` option, for separating a layer from other layers that share its boundaries. After this, commands like -snap, -simplify and -proj only change the isolated layer (issue #636).
+* The -snap command now displays a message if it also changes layers that were not targeted, like -simplify and -proj do. The -clean, -dissolve and -mosaic commands do the same if the `snap-interval=` option is used (issue #636).
+* [web] Fixed the command history sometimes losing a -target command that also renames a layer or is followed by other commands on the same line, if a different layer is selected next.
+
 v0.8.30
 * Intersection repair after -simplify now also repairs spikes: places where simplification causes a polygon ring to double back along the same line. The web UI's "detect line intersections" option now shows spikes, and the Repair button fixes the ones caused by simplification (issue #298).
 * Fixed -simplify removing the start and end of lines that go out and back along the same route, like GPS tracks, and removing the far end of out-and-back side trips. Closed lines that follow polygon boundaries are still simplified like polygons (issue #573).

@@ -1,6 +1,10 @@
 import { recombineDataRecords } from '../dissolve/mapshaper-data-aggregation';
 import { addIntersectionCuts } from '../paths/mapshaper-intersection-cuts';
-import { requirePolygonLayer, initDataTable } from '../dataset/mapshaper-layer-utils';
+import {
+  requirePolygonLayer,
+  initDataTable,
+  reportImplicitlySnappedLayers
+} from '../dataset/mapshaper-layer-utils';
 import cmd from '../mapshaper-cmd';
 import { stop } from '../utils/mapshaper-logging';
 import { DataTable } from '../datatable/mapshaper-data-table';
@@ -14,6 +18,9 @@ cmd.mosaic = function(layers, dataset, opts) {
   }
   requirePolygonLayer(lyr);
   var nodes = addIntersectionCuts(dataset, opts);
+  if (opts.snap_interval) {
+    reportImplicitlySnappedLayers(dataset, layers);
+  }
   // ignore arcs that don't belong to this layer
   nodes.setArcFilter(getArcPresenceTest(lyr.shapes, nodes.arcs));
   var mosaicIndex = new MosaicIndex(lyr, nodes, {flat: false});

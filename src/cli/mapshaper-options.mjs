@@ -886,10 +886,10 @@ export function getOptionParser() {
     //   type: 'flag',
     //   describe: 'place all targeted layers in one dataset together with any  associated layers'
     // })
-    // .option('isolate', {
-    //   type: 'flag',
-    //   describe: 'place all targeted layers in one dataset exclusive of associated layers'
-    // })
+    .option('isolate', {
+      type: 'flag',
+      describe: 'separate the target from layers that share its boundaries'
+    })
     .option('name', {
       describe: 'rename the target layer'
     });
