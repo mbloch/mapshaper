@@ -19,9 +19,11 @@ export async function evalTemplateExpression(expression, targets, ctx) {
   utils.extend(ctx, ctx.global);
 
   var output = await compileTemplate(expression, ctx);
-  if (hasFunctionCall(output, ctx)) {
+  if (!isCommandString(output) && hasFunctionCall(getLiteralText(expression), ctx)) {
     // also evaluate function calls that are not enclosed in curly braces
     // (convenience syntax)
+    // (interpolated values are not checked for function calls, because they may
+    // contain generated commands or text from a data file)
     output = await evalExpression(output, ctx);
   }
   return output;
@@ -108,6 +110,16 @@ export function parseTemplateParts(str) {
   }
   parts.push(part);
   return parts;
+}
+
+// Returns the parts of a template that are not embedded expressions
+function getLiteralText(template) {
+  return parseTemplateParts(template).filter((s, i) => i % 2 === 0).join(' ');
+}
+
+// Tests if a string starts with a command name, like -each
+function isCommandString(str) {
+  return /^\s*-[a-z]/i.test(str);
 }
 
 // Tests if an expression string contains a call to an indexed function

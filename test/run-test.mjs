@@ -4,6 +4,15 @@ import assert from 'assert';
 describe('mapshaper-run.js', function () {
   describe('-run command', function () {
 
+    it('commands can contain calls to imported functions (issue #645)', async function() {
+      var include = '{getCommand: function() {return "-each d=getValue()"}, getValue: function() {return "foo"}}';
+      for (var arg of ['getCommand()', '{getCommand()}', "-each 'd=getValue()'"]) {
+        var out = await api.applyCommands(`-i data.csv -include include.js -run "${arg}" -o`,
+          {'data.csv': 'id\na', 'include.js': include});
+        assert.equal(String(out['data.csv']), 'id,d\na,foo');
+      }
+    });
+
     it('supports target.geojson getter', async function() {
       var data = [{foo: 'bar'}, {foo: 'baz'}, {foo: 'bam'}];
       var include = '{ \
