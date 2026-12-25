@@ -1692,7 +1692,7 @@ export function getOptionParser() {
     .option('target', targetOpt);
 
   parser.command('filter-islands')
-    .describe('remove small detached polygon rings (islands)')
+    .describe('remove small detached polygon rings or groups of lines')
     .option('min-area', {
       type: 'area',
       describe: 'remove small-area islands (e.g. 10km2)'
@@ -1701,13 +1701,17 @@ export function getOptionParser() {
       type: 'integer',
       describe: 'remove low-vertex-count islands'
     })
+    .option('min-length', {
+      type: 'distance',
+      describe: '(lines) remove short groups of connected lines (e.g. 1km)'
+    })
     .option('keep-shapes', {
       type: 'flag',
-      describe: 'keep the largest ring of each feature'
+      describe: 'keep the largest part of each feature'
     })
     .option('filter-groups', {
       type: 'flag',
-      describe: 'treat groups of adjacent polygons as islands'
+      describe: '(polygons) treat groups of adjacent polygons as islands'
     })
     .option('remove-empty', {
       type: 'flag',

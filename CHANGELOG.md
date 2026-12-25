@@ -2,6 +2,7 @@ v0.8.31
 * Added the -target `isolate` option, for separating a layer from other layers that share its boundaries. After this, commands like -snap, -simplify and -proj only change the isolated layer (issue #636).
 * The -snap command now displays a message if it also changes layers that were not targeted, like -simplify and -proj do. The -clean, -dissolve and -mosaic commands do the same if the `snap-interval=` option is used (issue #636).
 * Added the -simplify `min-vertices=` option, which prevents small islands and holes from being reduced to triangles before they are removed, e.g. `-simplify 5% min-vertices=6` (issue #22).
+* The -filter-islands command can now be used with lines: `min-length=` removes groups of connected lines with a combined length below a threshold, e.g. `-filter-islands min-length=1km` removes small pieces of a road network that are not connected to the main network (issue #373).
 * Fixed `this.area` and other geometry properties not working in -buffer radius expressions, e.g. `-buffer 'Math.sqrt(this.area) / 10'`. Previously, this could remove the geometry of every feature without showing an error.
 * [web] Fixed the command history sometimes losing a -target command that also renames a layer or is followed by other commands on the same line, if a different layer is selected next.
 

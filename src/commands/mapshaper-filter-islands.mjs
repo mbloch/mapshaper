@@ -2,6 +2,10 @@ import { groupPolygonRings } from '../polygons/mapshaper-ring-nesting';
 import { editShapes } from '../paths/mapshaper-shape-utils';
 import { forEachArcId, getPathMetadata } from '../paths/mapshaper-path-utils';
 import { getSliverFilter } from '../polygons/mapshaper-slivers';
+import { groupConnectedPaths, getPathGroupLength } from '../polylines/mapshaper-line-groups';
+import { DisjointSets, groupBySet } from '../utils/mapshaper-disjoint-sets';
+import { convertDistanceParam } from '../geom/mapshaper-units';
+import { getDatasetCRS } from '../crs/mapshaper-projections';
 import geom from '../geom/mapshaper-geom';
 import { message } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
@@ -12,23 +16,75 @@ import { markLayerChanged, noteLayerWillChange } from '../undo/mapshaper-undo-tr
 cmd.filterIslands = function(lyr, dataset, optsArg) {
   var opts = optsArg || {};
   var arcs = dataset.arcs;
+  var isLineLayer = lyr.geometry_type == 'polyline';
   var removed;
-  if (lyr.geometry_type != 'polygon') {
+  if (!isLineLayer && lyr.geometry_type != 'polygon') {
     return;
   }
-  if (!opts.min_area && !opts.min_vertices) {
+  if (isLineLayer && !opts.min_length) {
+    message("Missing a criterion for filtering lines; use min-length");
+    return;
+  }
+  if (!isLineLayer && !opts.min_area && !opts.min_vertices) {
     message("Missing a criterion for filtering islands; use min-area or min-vertices");
     return;
   }
 
   noteLayerWillChange(lyr, {operation: 'filter-islands', unit: 'shapes'});
-  removed = filterIslands(lyr, dataset, opts);
+  removed = isLineLayer ? filterLineGroups(lyr, dataset, opts) : filterIslands(lyr, dataset, opts);
   markLayerChanged(lyr, {operation: 'filter-islands', unit: 'shapes'});
   if (opts.remove_empty) {
     cmd.filterFeatures(lyr, arcs, {remove_empty: true, verbose: false});
   }
-  message(utils.format("Removed %'d island%s", removed, utils.pluralSuffix(removed)));
+  message(utils.format("Removed %'d %s%s", removed, isLineLayer ? 'detached line group' : 'island',
+    utils.pluralSuffix(removed)));
 };
+
+// Remove groups of connected lines with a combined length below a threshold
+// Returns the number of groups that were removed
+function filterLineGroups(lyr, dataset, opts) {
+  var arcs = dataset.arcs;
+  var minLength = convertDistanceParam(opts.min_length, getDatasetCRS(dataset));
+  var protectedPaths = new Set();
+  var removedPaths = new Set();
+  var paths = [];
+  var removed = 0;
+  lyr.shapes.forEach(function(shp) {
+    if (!shp || shp.length === 0) return;
+    shp.forEach(function(path) { paths.push(path); });
+    if (opts.keep_shapes) {
+      protectedPaths.add(findLongestPath(shp, arcs));
+    }
+  });
+  groupConnectedPaths(paths, arcs).forEach(function(group) {
+    if (group.some(function(path) { return protectedPaths.has(path); })) return;
+    if (getPathGroupLength(group, arcs) >= minLength) return;
+    removed++;
+    group.forEach(function(path) { removedPaths.add(path); });
+  });
+  removePaths(lyr, removedPaths);
+  return removed;
+}
+
+function findLongestPath(paths, arcs) {
+  var maxLen = -1;
+  var longest = null;
+  paths.forEach(function(path) {
+    var len = geom.getPathPerimeter(path, arcs);
+    if (len > maxLen) {
+      maxLen = len;
+      longest = path;
+    }
+  });
+  return longest;
+}
+
+function removePaths(lyr, removedPaths) {
+  if (removedPaths.size === 0) return;
+  editShapes(lyr.shapes, function(path) {
+    if (removedPaths.has(path)) return null;
+  });
+}
 
 // An island is an array of polygons. A polygon is an array of rings: an outer
 // ring followed by any holes.
@@ -66,11 +122,7 @@ function filterIslands(lyr, dataset, opts) {
     });
   });
 
-  if (removed > 0) {
-    editShapes(lyr.shapes, function(ring) {
-      if (removedRings.has(ring)) return null;
-    });
-  }
+  removePaths(lyr, removedRings);
   return removed;
 }
 
@@ -120,35 +172,19 @@ function ringIsShared(ring, counts) {
 // Returns groups of polygons that are connected by shared boundaries (polygons
 // that only touch at a point are not connected)
 function groupAdjacentPolygons(polygons, arcs) {
-  var parents = polygons.map(function(polygon, i) { return i; });
+  var sets = new DisjointSets(polygons.length);
   var arcIndex = new Int32Array(arcs.size()).fill(-1); // first polygon to use each arc
-  var groups = new Map();
-
-  function findRoot(i) {
-    while (parents[i] != i) {
-      parents[i] = parents[parents[i]];
-      i = parents[i];
-    }
-    return i;
-  }
-
   polygons.forEach(function(polygon, i) {
     forEachArcId(polygon, function(id) {
       var absId = absArcId(id);
       if (arcIndex[absId] == -1) {
         arcIndex[absId] = i;
       } else {
-        parents[findRoot(i)] = findRoot(arcIndex[absId]);
+        sets.merge(i, arcIndex[absId]);
       }
     });
   });
-
-  polygons.forEach(function(polygon, i) {
-    var root = findRoot(i);
-    if (!groups.has(root)) groups.set(root, []);
-    groups.get(root).push(polygon);
-  });
-  return Array.from(groups.values());
+  return groupBySet(polygons, sets, function(polygon, i) { return i; });
 }
 
 // Holes are included in the area of an island (so an atoll with a large lagoon
