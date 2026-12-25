@@ -330,3 +330,30 @@ describe('-join summary message', function() {
   });
 
 });
+
+describe('-join max-distance= message', function() {
+  var point = {type: 'Feature', properties: {id: 1}, geometry: {type: 'Point', coordinates: [1, 1]}};
+  var polygon = {type: 'Feature', properties: {id: 1}, geometry: {type: 'Polygon',
+    coordinates: [[[0, 0], [0, 2], [2, 2], [2, 0], [0, 0]]]}};
+
+  async function showsMessage(target, source, opts) {
+    var capture = await captureLogCallsAsync(function() {
+      return api.applyCommands('-i a.json -join b.json force ' + opts + ' -o',
+        {'a.json': JSON.stringify(target), 'b.json': JSON.stringify(source)});
+    });
+    assert(findSummary(capture.log), 'join was completed');
+    return capture.log.some(line => /max-distance option was ignored/.test(line));
+  }
+
+  it('is shown if the option does not apply', async function() {
+    assert.equal(await showsMessage(polygon, point, 'max-distance=1km'), true);
+    assert.equal(await showsMessage(point, polygon, 'max-distance=1km'), true);
+    assert.equal(await showsMessage(polygon, polygon, 'max-distance=1km'), true);
+    assert.equal(await showsMessage(point, point, 'max-distance=1km keys=id,id'), true);
+  });
+
+  it('is not shown for point-to-point joins or if the option is not used', async function() {
+    assert.equal(await showsMessage(point, point, 'max-distance=1km'), false);
+    assert.equal(await showsMessage(polygon, point, ''), false);
+  });
+});

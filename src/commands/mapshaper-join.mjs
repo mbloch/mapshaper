@@ -30,6 +30,7 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
     requireOverlaySourceCRS(targetDataset, src.dataset);
     retn = await joinRasterToPolygons(targetLyr, targetDataset, src, opts);
   } else if (opts.keys) {
+    warnIfMaxDistanceIsIgnored(targetLyr, src.layer, opts);
     // join using data in attribute fields
     if (opts.keys.length != 2) {
       stop("Expected two key fields: a target field and a source field");
@@ -49,6 +50,7 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
     requireOverlaySourceCRS(targetDataset, src.dataset);
     srcType = src.layer.geometry_type;
     targetType = targetLyr.geometry_type;
+    warnIfMaxDistanceIsIgnored(targetLyr, src.layer, opts);
     if (srcType == 'point' && targetType == 'polygon') {
       retn = joinPointsToPolygons(targetLyr, targetDataset.arcs, src.layer, opts);
     } else if (srcType == 'polygon' && targetType == 'point') {
@@ -75,6 +77,14 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
   }
   return opts.output ? applyJoinOutput(targetLyr, targetDataset, src, retn, opts) : [];
 };
+
+function warnIfMaxDistanceIsIgnored(targetLyr, srcLyr, opts) {
+  var isPointJoin = !opts.keys && targetLyr.geometry_type == 'point' &&
+    srcLyr.geometry_type == 'point';
+  if (opts.max_distance && !isPointJoin) {
+    message('The max-distance option was ignored (it only applies to point-to-point joins)');
+  }
+}
 
 export function joinAttributesToFeatures(destLyr, srcTable, opts) {
   var keys = opts.keys,
