@@ -1,5 +1,8 @@
 v0.8.30
 * Intersection repair after -simplify now also repairs spikes: places where simplification causes a polygon ring to double back along the same line. The web UI's "detect line intersections" option now shows spikes, and the Repair button fixes the ones caused by simplification (issue #298).
+* Fixed -simplify removing the start and end of lines that go out and back along the same route, like GPS tracks, and removing the far end of out-and-back side trips. Closed lines that follow polygon boundaries are still simplified like polygons (issue #573).
+* Fixed lines that return to their starting point along exactly the same route disappearing when they are imported.
+* Fixed TopoJSON output losing sections of lines that go out and back along the same route.
 * Added a `spikes` check to -check-geometry, for finding places where a polygon ring doubles back along the same line.
 
 v0.8.29

@@ -1,7 +1,7 @@
 
 import { ArcIndex } from '../topology/mapshaper-arc-index';
 import { initPointChains } from '../topology/mapshaper-topology-chains-v2';
-import { reversePath } from '../paths/mapshaper-path-utils';
+import { reversePath, forEachArcId } from '../paths/mapshaper-path-utils';
 import { absArcId } from '../paths/mapshaper-arc-utils';
 import { error } from '../utils/mapshaper-logging';
 import { layerHasPaths } from '../dataset/mapshaper-layer-utils';
@@ -26,7 +26,8 @@ export function buildTopology(dataset, opts) {
   var keepZ = !!(opts && opts.preserve_simplification),
       interval = dataset.arcs.getRetainedInterval(),
       raw = dataset.arcs.getVertexData(),
-      cooked = buildPathTopology(raw.nn, raw.xx, raw.yy, keepZ ? raw.zz : null);
+      cooked = buildPathTopology(raw.nn, raw.xx, raw.yy, keepZ ? raw.zz : null,
+        findLineArcs(dataset));
   dataset.arcs.updateVertexData(cooked.nn, cooked.xx, cooked.yy, cooked.zz);
   if (cooked.zz) {
     dataset.arcs.setRetainedInterval(interval);
@@ -51,6 +52,7 @@ export function buildTopology(dataset, opts) {
 // (x- and y-coords of all paths are concatenated into two arrays)
 //
 //    zz: [Float64Array] (optional) simplification thresholds of each point
+//    isLine: [Array]  (optional) flags the paths that belong to polyline layers
 //
 // Returns:
 // {
@@ -62,12 +64,12 @@ export function buildTopology(dataset, opts) {
 //
 // Negative arc ids in the paths array indicate a reversal of arc -(id + 1)
 //
-export function buildPathTopology(nn, xx, yy, zz) {
+export function buildPathTopology(nn, xx, yy, zz, isLine) {
   var pointCount = xx.length,
       chainIds = initPointChains(xx, yy),
       pathIds = initPathIds(pointCount, nn),
       pathIsRing = initPathIsRing(nn, xx, yy),
-      isNode = computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing),
+      isNode = computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing, isLine),
       index = new ArcIndex(pointCount),
       paths, retn;
   paths = convertPaths(nn);
@@ -257,9 +259,16 @@ function initPathIsRing(nn, xx, yy) {
 //
 // A chain's points are nodes iff:
 //   - any member has a missing neighbour (open-path endpoint), or
-//   - two members disagree on the unordered pair of neighbour coords.
+//   - two members disagree on the unordered pair of neighbour coords, or
+//   - the path is a line that doubles back at this point (both neighbours have
+//     the same coords).
 //
-function computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing) {
+// The last rule prevents simplification from removing the far end of a line that
+// goes out and back along the same route, and also the start of the line, if it
+// ends where it started. The start of any other closed line is not a node,
+// because lines that follow polygon boundaries should simplify like polygons.
+//
+function computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing, isLine) {
   var n = xx.length,
       isNode = new Uint8Array(n),
       done = new Uint8Array(n);
@@ -296,8 +305,11 @@ function computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing) {
     if (prev === -1 || next === -1) return 1;
     var refPX = xx[prev], refPY = yy[prev],
         refNX = xx[next], refNY = yy[next];
+    var doubled = refPX === refNX && refPY === refNY;
+    if (doubled && isLine && isLine[pathIds[start]]) return 1;
     var id = chainIds[start];
     while (id !== start) {
+      if (doubled && isLine && isLine[pathIds[id]]) return 1;
       var p = prevPoint(id), q = nextPoint(id);
       if (p === -1 || q === -1) return 1;
       var px = xx[p], py = yy[p], qx = xx[q], qy = yy[q];
@@ -342,4 +354,16 @@ function replaceArcIds(src, replacements) {
       return memo;
     }, []);
   }
+}
+
+// Returns an array of flags: 1 if an arc is used by a polyline layer, else 0
+function findLineArcs(dataset) {
+  var isLine = new Uint8Array(dataset.arcs.size());
+  dataset.layers.forEach(function(lyr) {
+    if (lyr.geometry_type != 'polyline') return;
+    forEachArcId(lyr.shapes, function(id) {
+      isLine[absArcId(id)] = 1;
+    });
+  });
+  return isLine;
 }

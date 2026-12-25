@@ -17,7 +17,7 @@ export function cleanShapes(shapes, arcs, type) {
 // Don't check winding order of polygon rings
 function cleanShape(shape, arcs, type) {
   return editShapeParts(shape, function(path) {
-    var cleaned = cleanPath(path, arcs);
+    var cleaned = cleanPath(path, arcs, type);
     if (type == 'polygon' && cleaned) {
       removeSpikesInPath(cleaned); // assumed by addIntersectionCuts()
       if (geom.getPlanarPathArea(cleaned, arcs) === 0) {
@@ -28,17 +28,14 @@ function cleanShape(shape, arcs, type) {
   });
 }
 
-function cleanPath(path, arcs) {
-  var nulls = 0;
-  for (var i=0, n=path.length; i<n; i++) {
-    if (arcs.arcIsDegenerate(path[i])) {
-      nulls++;
-      path[i] = null;
-    }
+function cleanPath(path, arcs, type) {
+  var cleaned = path.filter(function(id) {return !arcs.arcIsDegenerate(id);});
+  if (cleaned.length === 0 && type == 'polyline') {
+    // a line that goes out and back along the same route is not defective
+    cleaned = path.filter(function(id) {return !arcs.arcHasZeroLength(id);});
   }
-  return nulls > 0 ? path.filter(function(id) {return id !== null;}) : path;
+  return cleaned.length < path.length ? cleaned : path;
 }
-
 
 // Remove pairs of ids where id[n] == ~id[n+1] or id[0] == ~id[n-1];
 // (in place)

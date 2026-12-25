@@ -9,8 +9,10 @@ import { error } from '../utils/mapshaper-logging';
 // TODO: consider closing undershoots (see mapshaper-undershoots.js)
 export function cleanPolylineLayerGeometry(lyr, dataset, opts) {
   var arcs = dataset.arcs;
-  var filter = getArcPresenceTest(lyr.shapes, arcs);
-  var nodes = new NodeCollection(arcs, filter);
+  var nodes = getLayerNodes(lyr, arcs);
+  if (removeSpikes(lyr, nodes)) {
+    nodes = getLayerNodes(lyr, arcs);
+  }
   var arcIndex = new ClearableArcLookupIndex(arcs.size());
   lyr.shapes = lyr.shapes.map(function(shp, i) {
     if (!shp) return null;
@@ -19,7 +21,6 @@ export function cleanPolylineLayerGeometry(lyr, dataset, opts) {
 
     // remove multiple references to the same arc within the same part
     // (this could happen if the path doubles back to form a spike)
-    // TODO: remove spikes within a single arc
     arcIndex.clear();
     shp = uniqifyArcs(shp, arcIndex);
 
@@ -29,6 +30,33 @@ export function cleanPolylineLayerGeometry(lyr, dataset, opts) {
     shp = combineContiguousParts(shp, nodes, arcIndex);
     return shp;
   });
+}
+
+// Remove places where a line goes out to a dead end and back again: [..., id, ~id, ...]
+// A line that only consists of a spike is retained (one side of it is removed later)
+// Returns true if any spikes were removed
+function removeSpikes(lyr, nodes) {
+  var removed = false;
+  lyr.shapes = lyr.shapes.map(function(shp) {
+    return shp && shp.map(function(ids) {
+      var ids2 = [];
+      for (var i=0; i<ids.length; i++) {
+        if (ids[i + 1] === ~ids[i] && nodes.getConnectedArcs(ids[i]).length === 0) {
+          i++;
+        } else {
+          ids2.push(ids[i]);
+        }
+      }
+      if (ids2.length === 0 || ids2.length == ids.length) return ids;
+      removed = true;
+      return ids2;
+    });
+  });
+  return removed;
+}
+
+function getLayerNodes(lyr, arcs) {
+  return new NodeCollection(arcs, getArcPresenceTest(lyr.shapes, arcs));
 }
 
 function uniqifyArcs(shp, index) {
