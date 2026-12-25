@@ -1937,7 +1937,7 @@ Visvalingam simplification iteratively removes the least important point from a 
 
 Mapshaper's default simplification method uses Visvalingam simplification but weights the effective area of each point so that smaller-angle vertices are preferentially removed, resulting in a smoother appearance.
 
-When working with multiple polygon and polyline layers, the `-simplify` command is applied to all of the layers. To simplify one layer separately, use [`-target isolate`](#-target) first.
+`-simplify` also changes any layers that are grouped with the target layer: layers that were imported together using `combine-files`, or created from one another. To simplify one layer separately, use [`-target isolate`](#-target) first.
 
 **Options**
 
