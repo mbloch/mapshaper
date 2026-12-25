@@ -209,6 +209,70 @@ describe('mapshaper-each.js', function () {
       assert.deepEqual(JSON.parse(out['data.json']), featureColl);
     })
 
+    describe('assigning to this.geometry and this.geojson', function() {
+      function point(name, x) {
+        return {type: 'Feature', properties: {name}, geometry: {type: 'Point', coordinates: [x, 0]}};
+      }
+
+      async function run(features, cmd) {
+        var input = JSON.stringify({type: 'FeatureCollection', features});
+        var out = await api.applyCommands('-i data.json ' + cmd + ' -o out.json geojson-type=FeatureCollection', {'data.json': input});
+        return JSON.parse(out['out.json']).features;
+      }
+
+      var points = [point('a', 1), point('b', 2), point('c', 3)];
+      var setGeom = `this.geometry = {type: "Point", coordinates: [this.x + 10, 0]}`;
+
+      it('attributes assigned in the same expression are saved', async function() {
+        var expect = points.map((o, i) => ({name: o.properties.name, before: i + 1, after: i}));
+        var output = await run(points, `-each 'before = this.x, ${setGeom}, after = this.id'`);
+        assert.deepEqual(output.map(o => o.properties), expect);
+        assert.deepEqual(output.map(o => o.geometry.coordinates[0]), [11, 12, 13]);
+      });
+
+      it('this.properties can be replaced in the same expression', async function() {
+        var output = await run(points, `-each '${setGeom}, this.properties = {id: this.id}'`);
+        assert.deepEqual(output.map(o => o.properties), [{id: 0}, {id: 1}, {id: 2}]);
+      });
+
+      it('features excluded by where= are not changed', async function() {
+        var output = await run(points, `-each '${setGeom}' where='name == "b"'`);
+        assert.deepEqual(output, [points[0], point('b', 12), points[2]]);
+      });
+
+      it('features that are not assigned to are not changed', async function() {
+        var output = await run(points, `-each 'if (name != "b") ${setGeom}'`);
+        assert.deepEqual(output, [point('a', 11), points[1], point('c', 13)]);
+      });
+
+      it('assigning null to this.geometry keeps the feature', async function() {
+        var output = await run(points, `-each 'this.geometry = null' where='name == "b"'`);
+        assert.deepEqual(output.map(o => o.properties.name), ['a', 'b', 'c']);
+        assert.deepEqual(output.map(o => !!o.geometry), [true, false, true]);
+      });
+
+      it('assigning null to this.geojson removes the feature', async function() {
+        var output = await run(points, `-each 'this.geojson = null' where='name == "b"'`);
+        assert.deepEqual(output, [points[0], points[2]]);
+      });
+
+      it('assigning a FeatureCollection keeps the order of the features', async function() {
+        var fc = `{type: "FeatureCollection", features: [this.geojson, this.geojson]}`;
+        var output = await run(points, `-each 'this.geojson = ${fc}' where='name == "b"'`);
+        assert.deepEqual(output.map(o => o.properties.name), ['a', 'b', 'b', 'c']);
+      });
+
+      it('unedited polygons still share a boundary with each other', async function() {
+        var square = (name, x) => ({type: 'Feature', properties: {name}, geometry: {type: 'Polygon',
+          coordinates: [[[x, 0], [x + 1, 0], [x + 1, 1], [x, 1], [x, 0]]]}});
+        var output = await run([square('a', 1), square('b', 2), square('c', 3)],
+          `-each 'this.geometry = null' where='name == "c"' -each 'n = this.neighbors.join(), bbox = this.bbox, area = this.planarArea'`);
+        assert.deepEqual(output.map(o => o.properties.n), ['1', '0', '']);
+        assert.deepEqual(output[0].properties.bbox, [1, 0, 2, 1]);
+        assert.equal(output[0].properties.area, 1);
+      });
+    });
+
     it('this.geojson getter + setter', function(done) {
       var data = {
         type: 'Feature',

@@ -6,6 +6,8 @@ v0.8.31
 * Fixed `this.area` and other geometry properties not working in -buffer radius expressions, e.g. `-buffer 'Math.sqrt(this.area) / 10'`. Previously, this could remove the geometry of every feature without showing an error.
 * Added `this.neighbors` (an array of the ids of neighboring polygons) and `this.holeCount` to expressions for polygon layers (issue #441).
 * Added `format_wkt()` and `parse_wkt()` functions to expressions, for converting geometry to and from WKT. For example, `-each 'WKT = format_wkt(this.geometry)' -o data.csv` creates a CSV file with a WKT column (issue #456).
+* Fixed two bugs in -each expressions that assign to `this.geometry`: other fields assigned in the same expression were not saved, and features that were not assigned to, including features excluded by `where=`, were deleted. The second bug also affected `this.geojson`.
+* Assigning `null` to `this.geojson` in an -each expression now always deletes the feature, e.g. `-each 'this.geojson = null' where='POP == 0'`. Previously, this had no effect unless the expression also assigned a new value to another feature.
 * Fixed an error in `-classify non-adjacent` if a feature has no geometry.
 * Fixed polygons with two parts that share an edge being treated as their own neighbors by -data-fill and `-classify non-adjacent`.
 * [web] Fixed the command history sometimes losing a -target command that also renames a layer or is followed by other commands on the same line, if a different layer is selected next.
