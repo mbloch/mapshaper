@@ -16386,7 +16386,8 @@
     var keepZ = !!(opts && opts.preserve_simplification),
         interval = dataset.arcs.getRetainedInterval(),
         raw = dataset.arcs.getVertexData(),
-        cooked = buildPathTopology(raw.nn, raw.xx, raw.yy, keepZ ? raw.zz : null);
+        cooked = buildPathTopology(raw.nn, raw.xx, raw.yy, keepZ ? raw.zz : null,
+          findLineArcs(dataset));
     dataset.arcs.updateVertexData(cooked.nn, cooked.xx, cooked.yy, cooked.zz);
     if (cooked.zz) {
       dataset.arcs.setRetainedInterval(interval);
@@ -16411,6 +16412,7 @@
   // (x- and y-coords of all paths are concatenated into two arrays)
   //
   //    zz: [Float64Array] (optional) simplification thresholds of each point
+  //    isLine: [Array]  (optional) flags the paths that belong to polyline layers
   //
   // Returns:
   // {
@@ -16422,12 +16424,12 @@
   //
   // Negative arc ids in the paths array indicate a reversal of arc -(id + 1)
   //
-  function buildPathTopology(nn, xx, yy, zz) {
+  function buildPathTopology(nn, xx, yy, zz, isLine) {
     var pointCount = xx.length,
         chainIds = initPointChains(xx, yy),
         pathIds = initPathIds(pointCount, nn),
         pathIsRing = initPathIsRing(nn, xx, yy),
-        isNode = computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing),
+        isNode = computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing, isLine),
         index = new ArcIndex(pointCount),
         paths, retn;
     paths = convertPaths(nn);
@@ -16617,9 +16619,16 @@
   //
   // A chain's points are nodes iff:
   //   - any member has a missing neighbour (open-path endpoint), or
-  //   - two members disagree on the unordered pair of neighbour coords.
+  //   - two members disagree on the unordered pair of neighbour coords, or
+  //   - the path is a line that doubles back at this point (both neighbours have
+  //     the same coords).
   //
-  function computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing) {
+  // The last rule prevents simplification from removing the far end of a line that
+  // goes out and back along the same route, and also the start of the line, if it
+  // ends where it started. The start of any other closed line is not a node,
+  // because lines that follow polygon boundaries should simplify like polygons.
+  //
+  function computeIsNode(nn, xx, yy, chainIds, pathIds, pathIsRing, isLine) {
     var n = xx.length,
         isNode = new Uint8Array(n),
         done = new Uint8Array(n);
@@ -16656,8 +16665,11 @@
       if (prev === -1 || next === -1) return 1;
       var refPX = xx[prev], refPY = yy[prev],
           refNX = xx[next], refNY = yy[next];
+      var doubled = refPX === refNX && refPY === refNY;
+      if (doubled && isLine && isLine[pathIds[start]]) return 1;
       var id = chainIds[start];
       while (id !== start) {
+        if (doubled && isLine && isLine[pathIds[id]]) return 1;
         var p = prevPoint(id), q = nextPoint(id);
         if (p === -1 || q === -1) return 1;
         var px = xx[p], py = yy[p], qx = xx[q], qy = yy[q];
@@ -16702,6 +16714,18 @@
         return memo;
       }, []);
     }
+  }
+
+  // Returns an array of flags: 1 if an arc is used by a polyline layer, else 0
+  function findLineArcs(dataset) {
+    var isLine = new Uint8Array(dataset.arcs.size());
+    dataset.layers.forEach(function(lyr) {
+      if (lyr.geometry_type != 'polyline') return;
+      forEachArcId(lyr.shapes, function(id) {
+        isLine[absArcId(id)] = 1;
+      });
+    });
+    return isLine;
   }
 
   var Topology = /*#__PURE__*/Object.freeze({
@@ -24389,8 +24413,9 @@
   // layers: array of {layer: <>, dataset: <>} objects
   // pattern: is a layer identifier or a comma-sep. list of identifiers.
   // An identifier is a literal name, a pattern containing "*" wildcard or
-  // a 1-based index (1..n). A qualified identifier, like frame1:roads, is
-  // matched among the layers of a group, here the members of a map frame:
+  // a 1-based index (1..n). A whole number that is not the index of a layer, like
+  // 2020 or 06, is matched to layer names. A qualified identifier, like
+  // frame1:roads, is matched among the layers of a group, here the members of a map frame:
   // getQualifiedLayers('frame1') returns that group's layers, or null if there
   // is no such group, in which case the identifier is read as a plain name.
   function findMatchingLayers(layers, pattern, throws, getQualifiedLayers) {
@@ -24399,7 +24424,8 @@
     var index = {};
     pattern.split(',').forEach(function(subpattern, i) {
       var qualified = getQualifiedLayers ? parseQualifiedPattern(subpattern, getQualifiedLayers) : null;
-      var test = getLayerMatch(qualified ? qualified.pattern : subpattern);
+      var test = getLayerMatch(qualified ? qualified.pattern : subpattern,
+        qualified ? qualified.layers.length : layers.length);
       var matched = false;
       layers.forEach(function(o, layerId) {
         var groupId;
@@ -24413,11 +24439,11 @@
             }
             matched = true;
           }
-        } else if (layerId in index) {
-          matched = true;
         } else if (test(o.layer, layerId + 1)) {  // layers are 1-indexed
-          matchedLayers.push(o);
-          index[layerId] = true;
+          if (!(layerId in index)) {
+            matchedLayers.push(o);
+            index[layerId] = true;
+          }
           matched = true;
         }
       });
@@ -24440,12 +24466,19 @@
     } : null;
   }
 
-  function getLayerMatch(pattern) {
-    var isIndex = utils.isInteger(Number(pattern));
+  // @layerCount: number of layers that the pattern is matched against
+  function getLayerMatch(pattern, layerCount) {
+    var isIndex = isLayerIndex(pattern, layerCount);
     var nameRxp = isIndex ? null : utils.wildcardToRegExp(pattern);
     return function(lyr, i) {
       return isIndex ? String(i) == pattern : nameRxp.test(lyr.name || '');
     };
+  }
+
+  function isLayerIndex(pattern, layerCount) {
+    var i = Number(pattern);
+    // (an empty pattern is never matched to unnamed layers)
+    return pattern === '' || utils.isInteger(i) && String(i) == pattern && i >= 1 && i <= layerCount;
   }
 
   function countTargetLayers(targets) {
@@ -24457,7 +24490,9 @@
   // get an identifier for a layer that can be used in a target= option
   // (returns name if layer has a unique name, a qualified name like frame1:roads
   // if its name is unique in its frame, or else a numerical id, which can
-  // change as layers are added and moved)
+  // change as layers are added and moved). A layer with a whole number for a name
+  // also gets a numerical id, because target=2 is the second layer, not the layer
+  // named 2.
   function getLayerTargetId(catalog, lyr) {
     var nameCount = 0,
         id, qualified;
@@ -24466,6 +24501,7 @@
       if (lyr == o.layer) id = String(i + 1);
     });
     if (!id) error('Layer not found');
+    if (lyr.name && utils.isInteger(Number(lyr.name))) return id;
     if (nameCount == 1) return lyr.name;
     qualified = nameCount > 1 && catalog.getQualifiedLayerName ?
       catalog.getQualifiedLayerName(lyr) : null;
@@ -24478,7 +24514,6 @@
     expandCommandTargets: expandCommandTargets,
     findCommandTargets: findCommandTargets,
     findMatchingLayers: findMatchingLayers,
-    getLayerMatch: getLayerMatch,
     getLayerTargetId: getLayerTargetId,
     groupLayersByDataset: groupLayersByDataset$1
   });
@@ -25866,7 +25901,7 @@
   // Don't check winding order of polygon rings
   function cleanShape(shape, arcs, type) {
     return editShapeParts(shape, function(path) {
-      var cleaned = cleanPath(path, arcs);
+      var cleaned = cleanPath(path, arcs, type);
       if (type == 'polygon' && cleaned) {
         removeSpikesInPath(cleaned); // assumed by addIntersectionCuts()
         if (geom.getPlanarPathArea(cleaned, arcs) === 0) {
@@ -25877,17 +25912,14 @@
     });
   }
 
-  function cleanPath(path, arcs) {
-    var nulls = 0;
-    for (var i=0, n=path.length; i<n; i++) {
-      if (arcs.arcIsDegenerate(path[i])) {
-        nulls++;
-        path[i] = null;
-      }
+  function cleanPath(path, arcs, type) {
+    var cleaned = path.filter(function(id) {return !arcs.arcIsDegenerate(id);});
+    if (cleaned.length === 0 && type == 'polyline') {
+      // a line that goes out and back along the same route is not defective
+      cleaned = path.filter(function(id) {return !arcs.arcHasZeroLength(id);});
     }
-    return nulls > 0 ? path.filter(function(id) {return id !== null;}) : path;
+    return cleaned.length < path.length ? cleaned : path;
   }
-
 
   // Remove pairs of ids where id[n] == ~id[n+1] or id[0] == ~id[n-1];
   // (in place)
@@ -28120,8 +28152,10 @@
   // TODO: consider closing undershoots (see mapshaper-undershoots.js)
   function cleanPolylineLayerGeometry(lyr, dataset, opts) {
     var arcs = dataset.arcs;
-    var filter = getArcPresenceTest(lyr.shapes, arcs);
-    var nodes = new NodeCollection(arcs, filter);
+    var nodes = getLayerNodes(lyr, arcs);
+    if (removeSpikes(lyr, nodes)) {
+      nodes = getLayerNodes(lyr, arcs);
+    }
     var arcIndex = new ClearableArcLookupIndex(arcs.size());
     lyr.shapes = lyr.shapes.map(function(shp, i) {
       if (!shp) return null;
@@ -28130,7 +28164,6 @@
 
       // remove multiple references to the same arc within the same part
       // (this could happen if the path doubles back to form a spike)
-      // TODO: remove spikes within a single arc
       arcIndex.clear();
       shp = uniqifyArcs(shp, arcIndex);
 
@@ -28140,6 +28173,33 @@
       shp = combineContiguousParts(shp, nodes, arcIndex);
       return shp;
     });
+  }
+
+  // Remove places where a line goes out to a dead end and back again: [..., id, ~id, ...]
+  // A line that only consists of a spike is retained (one side of it is removed later)
+  // Returns true if any spikes were removed
+  function removeSpikes(lyr, nodes) {
+    var removed = false;
+    lyr.shapes = lyr.shapes.map(function(shp) {
+      return shp && shp.map(function(ids) {
+        var ids2 = [];
+        for (var i=0; i<ids.length; i++) {
+          if (ids[i + 1] === ~ids[i] && nodes.getConnectedArcs(ids[i]).length === 0) {
+            i++;
+          } else {
+            ids2.push(ids[i]);
+          }
+        }
+        if (ids2.length === 0 || ids2.length == ids.length) return ids;
+        removed = true;
+        return ids2;
+      });
+    });
+    return removed;
+  }
+
+  function getLayerNodes(lyr, arcs) {
+    return new NodeCollection(arcs, getArcPresenceTest(lyr.shapes, arcs));
   }
 
   function uniqifyArcs(shp, index) {
@@ -47964,9 +48024,7 @@ ${css.join('\n')}
   };
 
   function transformDataset(dataset, bounds, opts) {
-    var quantizer = useGridQuantization(opts) ?
-          getGridQuantizer(bounds, opts.precision) :
-          getBoundsQuantizer(bounds, dataset.arcs, opts),
+    var quantizer = getQuantizer(dataset, bounds, opts),
         repairArcs;
 
     if (dataset.arcs && opts.fix_geometry) {
@@ -47995,6 +48053,70 @@ ${css.join('\n')}
       scale: quantizer.scale,
       translate: quantizer.translate
     };
+  }
+
+  function getQuantizer(dataset, bounds, opts) {
+    var inputGrid = dataset.info && dataset.info.input_topojson_transform;
+    if (useGridQuantization(opts)) {
+      return getGridQuantizer(bounds, opts.precision);
+    }
+    if (inputGrid && !opts.quantization && !(opts.topojson_precision > 0) &&
+        datasetFitsGrid(dataset, inputGrid)) {
+      return getTransformQuantizer(inputGrid);
+    }
+    return getBoundsQuantizer(bounds, dataset.arcs, opts);
+  }
+
+  // Quantize to the grid of an existing TopoJSON transform
+  function getTransformQuantizer(o) {
+    function transform(x, y) {
+      return [(x - o.translate[0]) / o.scale[0], (y - o.translate[1]) / o.scale[1]];
+    }
+    return {
+      quantize: function(x, y) {
+        var p = transform(x, y);
+        return [Math.round(p[0]), Math.round(p[1])];
+      },
+      transform: transform,
+      scale: o.scale,
+      translate: o.translate
+    };
+  }
+
+  // Test if most of the vertices in a dataset are aligned to the quantization grid
+  // of the TopoJSON file that the dataset was imported from. Edits like filtering,
+  // dissolving and simplifying don't move vertices off the grid, and clipping or
+  // drawing adds some new vertices. If the dataset has been projected or rescaled,
+  // or if most of the data is from another source, the grid no longer applies.
+  function datasetFitsGrid(dataset, grid) {
+    var minPct = 0.9,
+        tolerance = 1e-4, // in grid units (for floating point errors)
+        transform = getTransformQuantizer(grid).transform,
+        arcIsUsed = getUsedArcTest(dataset),
+        count = 0,
+        aligned = 0;
+
+    function addPoint(x, y) {
+      var p = transform(x, y);
+      count++;
+      if (Math.abs(p[0] - Math.round(p[0])) < tolerance &&
+          Math.abs(p[1] - Math.round(p[1])) < tolerance) aligned++;
+    }
+
+    if (dataset.arcs) {
+      dataset.arcs.forEach2(function(arcId, i, n, xx, yy) {
+        if (arcIsUsed && !arcIsUsed(arcId)) return;
+        for (var j=i + n; i<j; i++) {
+          addPoint(xx[i], yy[i]);
+        }
+      });
+    }
+    dataset.layers.filter(layerHasPoints).forEach(function(lyr) {
+      forEachPoint(lyr.shapes, function(p) {
+        addPoint(p[0], p[1]);
+      });
+    });
+    return count > 0 && aligned / count >= minPct;
   }
 
   function useGridQuantization(opts) {
@@ -48193,6 +48315,7 @@ ${css.join('\n')}
   var TopojsonExport = /*#__PURE__*/Object.freeze({
     __proto__: null,
     calcExportBounds: calcExportBounds,
+    datasetFitsGrid: datasetFitsGrid,
     exportTopoJSON: exportTopoJSON,
     getGridQuantizer: getGridQuantizer
   });
@@ -56359,7 +56482,7 @@ ${css.join('\n')}
         type: 'flag'
       })
       .option('quantization', {
-        describe: '[TopoJSON] specify quantization (auto-set by default)',
+        describe: '[TopoJSON] set quantization (use precision= to match other files)',
         type: 'integer'
       })
       .option('no-quantization', {
@@ -57436,21 +57559,21 @@ ${css.join('\n')}
       .option('no-replace', noReplaceOpt);
 
     parser.command('divide')
-      .describe('divide lines by polygons, copy polygon data to lines')
+      .describe('divide lines by polygons or polygons by lines')
       .option('fields', {
-        describe: 'fields to copy (comma-sep.) (default is all but key field)',
+        describe: '(lines) polygon fields to copy (comma-sep.) (default is all)',
         type: 'strings'
       })
       .option('calc', {
-        describe: 'use a JS expression to assign values (for many-to-one joins)'
+        describe: '(lines) use a JS expression to assign values from polygons'
       })
       .option('force', {
-        describe: 'replace values from same-named fields',
+        describe: '(lines) replace values from same-named fields',
         type: 'flag'
       })
       .option('source', {
         DEFAULT: true,
-        describe: 'file or layer containing polygons'
+        describe: 'file or layer containing polygons (or lines)'
       })
       .option('target', targetOpt);
       // .option('no-replace', noReplaceOpt);
@@ -59181,7 +59304,7 @@ ${css.join('\n')}
     parser.command('check-geometry')
       .describe('check a layer for geometry issues')
       .option('detect', {
-        describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, winding, duplicates',
+        describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, spikes, winding, duplicates',
         type: 'strings'
       })
       .option('strict', {
@@ -61799,6 +61922,13 @@ ${css.join('\n')}
     if (cut) {
       buildTopology(dataset); // (also removes the original arcs of the cut shapes)
     }
+    if (isValidTransform(topology.transform)) {
+      // the original quantization grid can be reused on export
+      dataset.info.input_topojson_transform = {
+        scale: topology.transform.scale.concat(),
+        translate: topology.transform.translate.concat()
+      };
+    }
     importCRS(dataset, topology);
     if (topology.metadata) {
       importMetadata(dataset, topology.metadata);
@@ -61806,18 +61936,50 @@ ${css.join('\n')}
     return dataset;
   }
 
+  function isValidTransform(o) {
+    return !!o && [o.scale, o.translate].every(function(arr) {
+      return Array.isArray(arr) && arr.length == 2 && arr.every(utils.isFiniteNumber);
+    }) && o.scale[0] !== 0 && o.scale[1] !== 0;
+  }
+
   function decodePoints(shapes, transform) {
+    var decodeX = getDecoder(transform.scale[0], transform.translate[0]),
+        decodeY = getDecoder(transform.scale[1], transform.translate[1]);
     forEachPoint(shapes, function(p) {
-      p[0] = p[0] * transform.scale[0] + transform.translate[0];
-      p[1] = p[1] * transform.scale[1] + transform.translate[1];
+      p[0] = decodeX(p[0]);
+      p[1] = decodeY(p[1]);
     });
   }
 
+  // Returns a function for converting quantized x or y coordinates to decoded
+  // coordinates.
+  //
+  // If the quantization grid is anchored at the origin (like the output of
+  // -o precision=), points are decoded using their distance from the origin
+  // instead of their distance from the corner of the dataset. This way, a point
+  // gets exactly the same coordinates in every file that uses the same grid.
+  // (Otherwise, floating point errors would prevent about a quarter of
+  // coordinates from matching.)
+  function getDecoder(scale, translate) {
+    var inv = Math.round(1 / scale),
+        offs;
+    if (1 / inv === scale) { // e.g. 0.01, 0.25, 1
+      offs = Math.round(translate * inv);
+      if (offs / inv === translate) {
+        return function(c) { return (c + offs) / inv; };
+      }
+    } else if (scale > 1) {
+      offs = Math.round(translate / scale);
+      if (offs * scale === translate) {
+        return function(c) { return (c + offs) * scale; };
+      }
+    }
+    return function(c) { return c * scale + translate; };
+  }
+
   function decodeArcs(arcs, transform) {
-    var mx = transform.scale[0],
-        my = transform.scale[1],
-        bx = transform.translate[0],
-        by = transform.translate[1];
+    var decodeX = getDecoder(transform.scale[0], transform.translate[0]),
+        decodeY = getDecoder(transform.scale[1], transform.translate[1]);
 
     arcs.forEach(function(arc) {
       var prevX = 0,
@@ -61827,8 +61989,8 @@ ${css.join('\n')}
         xy = arc[i];
         x = xy[0] + prevX;
         y = xy[1] + prevY;
-        xy[0] = x * mx + bx;
-        xy[1] = y * my + by;
+        xy[0] = decodeX(x);
+        xy[1] = decodeY(y);
         prevX = x;
         prevY = y;
       }
@@ -61986,6 +62148,7 @@ ${css.join('\n')}
 
   var TopojsonImport = /*#__PURE__*/Object.freeze({
     __proto__: null,
+    getDecoder: getDecoder,
     importTopoJSON: importTopoJSON
   });
 
@@ -72233,6 +72396,7 @@ ${css.join('\n')}
   // Import multiple files to a single dataset.
   async function importFilesTogetherAsync(files, opts) {
     var unbuiltTopology = false;
+    var datasetsWithArcs = 0;
     var datasets = [];
     files = removeRasterImageSidecars(files);
     for (var fname of files) {
@@ -72240,15 +72404,20 @@ ${css.join('\n')}
       var importOpts = utils.defaults({no_topology: true, snap: false, snap_interval: null, files: [fname]}, opts);
       var imported = await importDatasetsFromFile(fname, importOpts);
       imported.forEach(function(dataset) {
-        if (dataset.arcs && dataset.arcs.size() > 0 && dataset.info.input_formats[0] != 'topojson') {
-          unbuiltTopology = true;
+        if (dataset.arcs && dataset.arcs.size() > 0) {
+          datasetsWithArcs++;
+          if (dataset.info.input_formats[0] != 'topojson') {
+            unbuiltTopology = true;
+          }
         }
         datasets.push(dataset);
       });
     }
     datasets = validateAndCleanGpkgSelection(datasets, opts);
     var combined = mergeDatasets(datasets);
-    if (unbuiltTopology && !opts.no_topology) {
+    // (TopoJSON files have their own topology, but paths that are shared between
+    // files still need to be identified)
+    if ((unbuiltTopology || datasetsWithArcs > 1) && !opts.no_topology) {
       cleanPathsAfterImport(combined, opts);
       buildTopology(combined);
     }
@@ -91551,12 +91720,122 @@ ${css.join('\n')}
     return dataset2;
   }
 
+  // Find places where a polygon ring doubles back along the same line. The doubled
+  // line can end in a tip (a spike), or it can connect two parts of a ring.
+  //
+  // These are not detected as segment intersections, because the two segments
+  // only meet at their endpoints. They can be present in the original data, or they
+  // can be caused by simplification: if two arcs connect the same two nodes, both
+  // of them can be reduced to the same straight line.
+  //
+  // Assumes that topology has been built, so vertices in the interior of an arc
+  // are not used by other arcs.
+  //
+  // Returns an array of objects with the same properties as segment intersections:
+  //   x, y: location of one end of the doubled line (usually the tip of a spike)
+  //   a, b: [first id, last id] The two overlapping sections of path (vertex ids,
+  //      ascending)
+  function findSpikes(layers, arcs) {
+    var spikes = [];
+    layers.forEach(function(lyr) {
+      if (lyr.geometry_type != 'polygon') return;
+      lyr.shapes.forEach(function(shp) {
+        findSpikesInShape(shp, arcs).forEach(o => spikes.push(o));
+      });
+    });
+    return spikes;
+  }
+
+  function findSpikesInShape(shp, arcs) {
+    var spikes = [];
+    (shp || []).forEach(function(ids) {
+      findSpikesInRing(ids, arcs, spikes);
+    });
+    return spikes;
+  }
+
+  function findSpikesInRing(ids, arcs, memo) {
+    var data = arcs.getVertexData(),
+        xx = data.xx,
+        yy = data.yy,
+        zz = data.zz,
+        zlim = arcs.getRetainedInterval(),
+        // Different arcs can't overlap unless one has been reduced to a straight line
+        // (this test avoids the cost of comparing coordinates in most rings)
+        hasFlatArc = !!zz && ids.length > 1 && ids.some(arcIsFlat),
+        paths = new Map(), // arcs that could be the first half of a doubled line
+        found = [],
+        segCount = 0, // number of segments in the ring
+        dupeCount = 0; // number of segments that belong to doubled lines
+
+    ids.forEach(function(id) {
+      var arcId = id < 0 ? ~id : id,
+          start = data.ii[arcId],
+          end = start + data.nn[arcId] - 1,
+          a = -1, // most recent two vertices
+          b = start,
+          n = 0, // number of segments in the arc
+          first, last, useKey, key, match;
+      for (var i=start+1; i<=end; i++) {
+        if (zz && zz[i] < zlim || xx[i] == xx[b] && yy[i] == yy[b]) continue;
+        if (a > -1 && xx[i] == xx[a] && yy[i] == yy[a]) {
+          found.push({x: xx[b], y: yy[b], a: [a, b], b: [b, i]});
+          dupeCount += 2;
+        }
+        a = b;
+        b = i;
+        n++;
+      }
+      if (n === 0) return; // arc has collapsed to a point
+      segCount += n;
+      if (ids.length == 1) return;
+      first = id < 0 ? end : start;
+      last = id < 0 ? start : end;
+      // Two different arcs can only overlap if they both consist of one segment
+      useKey = hasFlatArc && n == 1;
+      key = useKey ? getSegmentKey(first, last) : id;
+      match = paths.get(useKey ? getSegmentKey(last, first) : ~id);
+      if (match) {
+        found.push({x: xx[match.last], y: yy[match.last], a: match.ids, b: [start, end]});
+        dupeCount += n * 2;
+      }
+      paths.set(key, {ids: [start, end], last: last});
+    });
+
+    // Skip rings that have collapsed completely -- these are removed on export
+    if (found.length === 0 || dupeCount >= segCount ||
+        geom.getPlanarPathArea(ids, arcs) === 0) return;
+    found.forEach(function(o) {memo.push(o);});
+
+    // Test if all the interior vertices of an arc have been removed
+    function arcIsFlat(id) {
+      var arcId = id < 0 ? ~id : id,
+          start = data.ii[arcId],
+          end = start + data.nn[arcId] - 1;
+      for (var i=start+1; i<end; i++) {
+        if (zz[i] >= zlim) return false;
+      }
+      return end - start > 1;
+    }
+
+    function getSegmentKey(i, j) {
+      return xx[i] + ',' + yy[i] + ',' + xx[j] + ',' + yy[j];
+    }
+  }
+
+  var Spikes = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    findSpikes: findSpikes,
+    findSpikesInShape: findSpikesInShape
+  });
+
   // Names used by the detect= option and by the "issue" field of the output layer,
   // with the layer types that each check applies to
   var CHECKS = {
     'nulls': ['polygon', 'polyline', 'point'],
     'self-intersections': ['polygon', 'polyline'],
     'crossings': ['polygon', 'polyline'],
+    'spikes': ['polygon'],
     'winding': ['polygon'],
     'duplicates': ['polygon', 'polyline', 'point']
   };
@@ -91626,6 +91905,9 @@ ${css.join('\n')}
     }
     if (hasPaths && checks.includes('crossings')) {
       issues = issues.concat(getIntersections().crossings);
+    }
+    if (hasPaths && lyr.geometry_type == 'polygon' && checks.includes('spikes')) {
+      issues = issues.concat(findSpikeIssues(lyr, arcs));
     }
     if (hasPaths && lyr.geometry_type == 'polygon' && checks.includes('winding')) {
       issues = issues.concat(findWindingErrors(lyr, arcs, getIntersections));
@@ -91702,6 +91984,16 @@ ${css.join('\n')}
       crossings: getGroupedIssues(crossingGroups, 'crossings'),
       selfIntersectingArcs: selfIntersectingArcs
     };
+  }
+
+  function findSpikeIssues(lyr, arcs) {
+    var issues = [];
+    lyr.shapes.forEach(function(shp, shpId) {
+      findSpikesInShape(shp, arcs).forEach(function(o) {
+        issues.push({type: 'spikes', point: [o.x, o.y], ids: [shpId]});
+      });
+    });
+    return issues;
   }
 
   // Outer rings should be clockwise (in mapshaper's internal representation), and
@@ -91814,6 +92106,7 @@ ${css.join('\n')}
       formatCount('nulls', '%,d feature%s with no geometry'),
       formatCount('self-intersections', '%,d self-intersection%s'),
       formatCount('crossings', '%,d crossing%s between features'),
+      formatCount('spikes', '%,d spike%s'),
       formatCount('winding', '%,d polygon ring%s with incorrect winding order'),
       formatCount('duplicates', '%,d group%s of ' + duplicates)
     ].filter(Boolean);
@@ -103740,23 +104033,169 @@ ${css.join('\n')}
     return cmd.dissolve(layers, dataset, opts);
   };
 
+  // Divide polygons along the paths of a polyline layer
+  // Assumes that addIntersectionCuts() has been called and that both layers use
+  // the same arcs.
+  // Returns an array containing an array of one or more shapes for each polygon.
+  // Polygons that are not divided are returned unchanged. The pieces of a divided
+  // polygon are sorted from largest to smallest.
+  //
+  // Each polygon is divided separately, so overlapping polygons are supported.
+  //
+  function dividePolygonsByLines(polygonLyr, lineLyr, arcs) {
+    var isLineArc = getArcPresenceTest(lineLyr.shapes, arcs);
+    var isPolygonArc = getArcPresenceTest(polygonLyr.shapes, arcs);
+    var nodes = new NodeCollection(arcs, function(arcId) {
+      return isLineArc(arcId) || isPolygonArc(arcId);
+    });
+    var mosaicIndex = new MosaicIndex(polygonLyr, nodes, {flat: false});
+    return polygonLyr.shapes.map(function(shp, shpId) {
+      var tiles = shp ? mosaicIndex.getTileIdsByShapeId(shpId).map(function(tileId) {
+        return mosaicIndex.mosaic[tileId];
+      }) : [];
+      return divideTiles(tiles, isLineArc, arcs) || [shp];
+    });
+  }
+
+  // tiles: the mosaic tiles inside a polygon
+  // Returns an array of shapes, or null if the tiles are not divided by a line
+  function divideTiles(tiles, isLineArc, arcs) {
+    var tileIndex = indexTilesByArc(tiles);
+    var groups = new DisjointSets(tiles.length);
+    var cuts = [];
+    var areas = [];
+    var pieces, pieceIds;
+
+    // Combine adjacent tiles, unless they are separated by a line
+    // (tiles can also be separated by the edges of overlapping polygons)
+    tileIndex.forEach(function(tileA, arcId) {
+      var tileB = tileIndex.get(~arcId);
+      if (tileB === undefined || tileB === tileA) return;
+      if (isLineArc(absArcId(arcId))) {
+        cuts.push([tileA, tileB]);
+      } else {
+        groups.merge(tileA, tileB);
+      }
+    });
+
+    // Two groups on either side of a line are separate pieces. (If both sides of a
+    // line are in the same group, the line doesn't go all the way across.)
+    pieces = new Set();
+    cuts.forEach(function(cut) {
+      var a = groups.find(cut[0]);
+      var b = groups.find(cut[1]);
+      if (a !== b) {
+        pieces.add(a);
+        pieces.add(b);
+      }
+    });
+    if (pieces.size === 0) return null;
+
+    tiles.forEach(function(tile, i) {
+      var id = groups.find(i);
+      areas[id] = (areas[id] || 0) + geom.getShapeArea(tile, arcs);
+    });
+    pieceIds = Array.from(pieces).sort(function(a, b) {
+      return areas[b] - areas[a];
+    });
+    return dissolvePolygonGeometry(tiles, function(i) {
+      // parts that are not touched by a line are added to the largest piece
+      return Math.max(pieceIds.indexOf(groups.find(i)), 0);
+    });
+  }
+
+  // Returns a Map from (directed) arc ids to the index of the tile on the inside
+  // of the arc
+  function indexTilesByArc(tiles) {
+    var index = new Map();
+    tiles.forEach(function(tile, i) {
+      tile.forEach(function(ring) {
+        ring.forEach(function(arcId) {
+          index.set(arcId, i);
+        });
+      });
+    });
+    return index;
+  }
+
+  function DisjointSets(n) {
+    var parents = [];
+    for (var i=0; i<n; i++) parents.push(i);
+
+    this.find = function(i) {
+      while (parents[i] !== i) {
+        parents[i] = parents[parents[i]];
+        i = parents[i];
+      }
+      return i;
+    };
+
+    this.merge = function(a, b) {
+      parents[this.find(a)] = this.find(b);
+    };
+  }
+
+  // Divide polylines by polygons or polygons by polylines
   cmd.divide = function(targetLayers, targetDataset, source, opts) {
-    targetLayers.forEach(requirePolylineLayer);
+    var dividePolygons = targetLayers.length > 0 && targetLayers[0].geometry_type == 'polygon';
+    if (dividePolygons) {
+      targetLayers.forEach(function(lyr) {
+        requirePolygonLayer(lyr, 'Target layers should all be polygons or all be polylines');
+      });
+      if (opts.fields || opts.calc) {
+        stop$1('The fields= and calc= options are not supported when dividing polygons');
+      }
+    } else {
+      targetLayers.forEach(requirePolylineLayer);
+    }
+    // Check the source layer before merging, because merging modifies the target layers
+    var sourceDataset = normalizeOverlaySource(source, targetDataset, opts);
+    if (dividePolygons) {
+      requirePolylineLayer(sourceDataset.layers[0], 'Dividing polygons requires a polyline source layer');
+    } else {
+      requirePolygonLayer(sourceDataset.layers[0], 'Dividing polylines requires a polygon source layer');
+    }
     targetLayers.forEach(function(lyr) {
       noteLayerWillChange(lyr, {operation: 'divide', unit: 'shapes-data'});
     });
-    var mergedDataset = mergeLayersForOverlay(targetLayers, targetDataset, source, opts);
+    var mergedDataset = mergeLayersForOverlay2(targetLayers, targetDataset, sourceDataset);
     var nodes = addIntersectionCuts(mergedDataset, opts);
-    var polygonLyr = mergedDataset.layers.pop();
-    requirePolygonLayer(polygonLyr);
+    var sourceLyr = mergedDataset.layers.pop();
     // Assume that topology is now built
     noteDatasetWillChange(targetDataset, {operation: 'divide', unit: 'arcs'});
     targetDataset.arcs = mergedDataset.arcs;
     markDatasetChanged(targetDataset, {operation: 'divide', unit: 'arcs'});
-    targetLayers.forEach(function(polylineLyr) {
-      dividePolylineLayer(polylineLyr, polygonLyr, nodes, opts);
+    targetLayers.forEach(function(lyr) {
+      if (dividePolygons) {
+        dividePolygonLayer(lyr, sourceLyr, nodes.arcs);
+      } else {
+        dividePolylineLayer(lyr, sourceLyr, nodes, opts);
+      }
     });
   };
+
+  function dividePolygonLayer(polygonLyr, lineLyr, arcs) {
+    var records = polygonLyr.data ? polygonLyr.data.getRecords() : null;
+    var shapes2 = [];
+    var records2 = [];
+    var dividedCount = 0;
+    dividePolygonsByLines(polygonLyr, lineLyr, arcs).forEach(function(pieces, i) {
+      if (pieces.length > 1) dividedCount++;
+      pieces.forEach(function(shp, j) {
+        shapes2.push(shp);
+        if (records) {
+          records2.push(j === 0 ? records[i] : copyRecord(records[i]));
+        }
+      });
+    });
+    message(utils.format('Divided %,d of %,d polygon feature%s', dividedCount,
+      polygonLyr.shapes.length, utils.pluralSuffix(polygonLyr.shapes.length)));
+    polygonLyr.shapes = shapes2;
+    if (records) {
+      polygonLyr.data = new DataTable(records2);
+    }
+    markLayerChanged(polygonLyr, {operation: 'divide', unit: 'shapes-data'});
+  }
 
   function dividePolylineLayer(polylineLyr, polygonLyr, nodes, opts) {
     var index = new PathIndex(polygonLyr.shapes, nodes.arcs);
@@ -123622,9 +124061,11 @@ ${css.join('\n')}
     utils.extend(ctx, ctx.global);
 
     var output = await compileTemplate(expression, ctx);
-    if (hasFunctionCall(output, ctx)) {
+    if (!isCommandString(output) && hasFunctionCall(getLiteralText(expression), ctx)) {
       // also evaluate function calls that are not enclosed in curly braces
       // (convenience syntax)
+      // (interpolated values are not checked for function calls, because they may
+      // contain generated commands or text from a data file)
       output = await evalExpression(output, ctx);
     }
     return output;
@@ -123674,8 +124115,8 @@ ${css.join('\n')}
 
   // Divides a string into substrings; even-index strings contain literal strings,
   // Odd-indexed strings contain curly-brace-delimited template expressions.
-  // JSON objects are treated as literal strings; other top-level curly braces are
-  //    assumed to be embedded expressions.
+  // JSON objects and JS object literals are treated as literal strings; other
+  //    top-level curly braces are assumed to be embedded expressions.
   // For example:  parseTemplateParts('{"hello"}, world!') => ['', '{"hello"}', ', world!']
   //
   function parseTemplateParts(str) {
@@ -123700,8 +124141,8 @@ ${css.join('\n')}
         if (depth < 0) {
           // unexpected... throw an error?
           depth++;
-        } else if (depth == 0 && isValidJSON(part)) {
-          // embedded JSON objects are not template parts -- undo
+        } else if (depth == 0 && (isValidJSON(part) || isObjectLiteral(part))) {
+          // embedded objects are not template parts -- undo
           part = parts.pop() + part;
         } else if (depth == 0) {
           parts.push(part);
@@ -123713,11 +124154,38 @@ ${css.join('\n')}
     return parts;
   }
 
+  // Returns the parts of a template that are not embedded expressions
+  function getLiteralText(template) {
+    return parseTemplateParts(template).filter((s, i) => i % 2 === 0).join(' ');
+  }
+
+  // Tests if a string starts with a command name, like -each
+  function isCommandString(str) {
+    return /^\s*-[a-z]/i.test(str);
+  }
+
   // Tests if an expression string contains a call to an indexed function
   // defs: Object containing functions indexed by function name
   function hasFunctionCall(str, defs) {
     var rxp = /([$_a-z][$_a-z0-9]*)\(/ig;
     return Array.from(str.matchAll(rxp)).some(match => match[1] in defs);
+  }
+
+  // Tests if a string enclosed in curly braces is a JS object literal, like
+  // {a: true}, and not an embedded expression. Strings that could be either one,
+  // like {name}, are assumed to be embedded expressions.
+  function isObjectLiteral(str) {
+    return isValidExpression(str) && !isValidExpression(str.slice(1, -1));
+  }
+
+  // Tests if a string can be compiled as a JS expression (without running it)
+  function isValidExpression(str) {
+    try {
+      Function('return (' + str + ');');
+    } catch(e) {
+      return false;
+    }
+    return true;
   }
 
   function isValidJSON(str) {
@@ -125341,8 +125809,8 @@ ${css.join('\n')}
     message(lines.join('\n   '));
   }
 
-  // Remove line-segment intersections introduced by simplification by rolling
-  // back simplification along intersecting segments.
+  // Remove line-segment intersections and polygon spikes introduced by
+  // simplification by rolling back simplification along the affected segments.
   //
   // This method can't remove intersections that are present in the original
   // dataset. If the unsimplified versions of two intersecting segments also
@@ -125350,23 +125818,30 @@ ${css.join('\n')}
   // original intersection onto an adjacent segment. This kind of intersection is
   // not recognized as original until some vertices have been restored.)
   //
-  // arcFilter (optional): returns false for arcs to leave out, see
-  //   findSegmentIntersections()
-  function postSimplifyRepair(arcs, arcFilter) {
-    var intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter}),
+  function postSimplifyRepair(dataset) {
+    var arcs = dataset.arcs,
+        arcFilter = getUsedArcTest(dataset), // unused arcs are left out
+        // Spikes are repaired first, because restoring a vertex could cause an
+        // intersection. Repairing intersections can't cause a spike.
+        spikeCount = repairSpikes(arcs, dataset.layers || []),
+        intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter}),
         remaining = repairIntersections(arcs, intersections, arcFilter);
-    if (intersections.length > 0) {
-      message(getRepairMessage(intersections.length, remaining.length));
+    if (intersections.length > 0 || spikeCount > 0) {
+      message(getRepairMessage(intersections.length, remaining.length, spikeCount));
     }
   }
 
   // (exported for testing)
-  function getRepairMessage(countPre, countPost) {
+  function getRepairMessage(countPre, countPost, spikeCount) {
     var countFixed = countPre - countPost,
         parts = [];
     if (countFixed > 0) {
       parts.push(utils.format("Repaired %'i intersection%s", countFixed,
           utils.pluralSuffix(countFixed)));
+    }
+    if (spikeCount > 0) {
+      parts.push(utils.format("Repaired %'i spike%s", spikeCount,
+          utils.pluralSuffix(spikeCount)));
     }
     if (countPost > 0) {
       parts.push(utils.format("%'i pre-existing intersection%s remain%s", countPost,
@@ -125384,6 +125859,68 @@ ${css.join('\n')}
       intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter});
     }
     return intersections;
+  }
+
+  // Restore a vertex along each doubled line that was caused by simplification, so
+  // that the two sides of the line are no longer the same (see findSpikes()).
+  // Returns the number of repairs
+  // (export for GUI)
+  function repairSpikes(arcs, layers) {
+    var data = arcs.getVertexData(),
+        zlim = arcs.getRetainedInterval(),
+        count = 0;
+    if (!data.zz || !(zlim > 0)) return 0;
+    findSpikes(layers, arcs).forEach(function(o) {
+      // (there is no target if the same line has already been repaired, e.g. if it is
+      // part of several layers)
+      var target = getSpikeRepairTarget(o, zlim, data);
+      if (target == -1) return;
+      data.zz[target] = zlim;
+      count++;
+    });
+    return count;
+  }
+
+  // Test if repairSpikes() would be able to roll back any simplification
+  // spikes: output from findSpikes()
+  // (export for GUI)
+  function spikesAreRepairable(arcs, spikes) {
+    var data = arcs.getVertexData(),
+        zlim = arcs.getRetainedInterval();
+    return !!data.zz && zlim > 0 && spikes.some(function(o) {
+      return getSpikeRepairTarget(o, zlim, data) > -1;
+    });
+  }
+
+  // Returns the id of the most significant removed vertex along the two sides of a
+  // spike, or -1 if the spike can't be repaired
+  function getSpikeRepairTarget(o, zlim, data) {
+    var zz = data.zz, ai, bi;
+    if (!isSimplifiedSegment(o.a, zlim, zz) || !isSimplifiedSegment(o.b, zlim, zz) ||
+        originalPathsOverlap(o.a, o.b, data.xx, data.yy)) return -1;
+    ai = findNextRemovableVertex(zz, zlim, o.a[0], o.a[1]);
+    bi = findNextRemovableVertex(zz, zlim, o.b[0], o.b[1]);
+    return bi == -1 || ai != -1 && zz[ai] > zz[bi] ? ai : bi;
+  }
+
+  // Test if all the interior vertices in a section of path have been removed
+  function isSimplifiedSegment(path, zlim, zz) {
+    for (var i=path[0]+1; i<path[1]; i++) {
+      if (zz[i] >= zlim) return false;
+    }
+    return true;
+  }
+
+  // Test if two sections of path have the same vertices, in either direction
+  function originalPathsOverlap(a, b, xx, yy) {
+    var n = a[1] - a[0];
+    return n == b[1] - b[0] && (test(b[0], 1) || test(b[1], -1));
+    function test(j, step) {
+      for (var i=0; i<=n; i++) {
+        if (xx[a[0] + i] != xx[j + i * step] || yy[a[0] + i] != yy[j + i * step]) return false;
+      }
+      return true;
+    }
   }
 
   // Test if repairIntersections() would be able to roll back any simplification
@@ -125563,7 +126100,9 @@ ${css.join('\n')}
     getRepairMessage: getRepairMessage,
     intersectionsAreRepairable: intersectionsAreRepairable,
     postSimplifyRepair: postSimplifyRepair,
-    repairIntersections: repairIntersections
+    repairIntersections: repairIntersections,
+    repairSpikes: repairSpikes,
+    spikesAreRepairable: spikesAreRepairable
   });
 
   function keepEveryPolygon(arcData, layers) {
@@ -125716,7 +126255,7 @@ ${css.join('\n')}
     }
 
     if (!opts.no_repair && arcs.getRetainedInterval() > 0) {
-      postSimplifyRepair(arcs, getUsedArcTest(dataset));
+      postSimplifyRepair(dataset);
     }
 
     if (opts.stats) {
@@ -126173,7 +126712,7 @@ ${css.join('\n')}
         namer;
 
     if (opts.ids) {
-      namer = getIdSplitFunction(opts.ids);
+      namer = getIdSplitFunction(lyr0, opts.ids);
     } else {
       namer = getSplitNameFunction(lyr0, expression);
     }
@@ -126215,13 +126754,21 @@ ${css.join('\n')}
     });
     markLayerChanged(lyr0, {operation: 'split', unit: 'shared-shapes-data'});
 
+    if (opts.ids && opts.ids.includes(0)) {
+      // the first feature is selected, so the selection's layer was created first
+      splitLayers.reverse();
+    }
+
     return splitLayers;
   };
 
-  function getIdSplitFunction(ids) {
+  // Names the layer of unselected features like states-1 and the layer of selected
+  // features like states-2 (these are also their positions in the output)
+  function getIdSplitFunction(lyr, ids) {
     var set = new Set(ids);
+    var getName = getSplitNameFunction(lyr);
     return function(i) {
-      return set.has(i) ? '1' : '2';
+      return getName(set.has(i) ? 1 : 0);
     };
   }
 
@@ -128143,7 +128690,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.29";
+  var version = "0.8.30";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
@@ -130772,6 +131319,7 @@ ${css.join('\n')}
     Scalebar,
     SegmentGeom,
     SegmentIntersection,
+    Spikes,
     SegmentIntersectionRepair,
     ShapeIter$1,
     ShapeUtils,

@@ -88,8 +88,8 @@
 <h2 id="spherical-vs-planar-geometry">Spherical vs planar geometry</h2>
 <p>By default, Mapshaper simplifies lat/long coordinates on the surface of a sphere, using 3D geometry. This applies a consistent amount of simplification across the whole globe, including near the poles. If your data is in a projected coordinate system, simplification uses 2D planar geometry.</p>
 <h2 id="avoiding-self-intersections">Avoiding self-intersections</h2>
-<p>Heavy simplification can pull adjacent polygon edges across each other, producing self-intersections. The <code>-simplify</code> command detects and tries to remove intersections automatically by rolling back simplification where the intersections occur. Intersections that were already present in the original data are left alone. In the web UI, you can enable &quot;detect line intersections&quot; on the Display panel to show intersections as red dots. In this mode, you will see a button for repairing intersections caused by simplification.</p>
-<p>The <a href="/docs/reference.html#-clean"><code>-clean</code></a> command will also remove intersections:</p>
+<p>Heavy simplification can pull adjacent polygon edges across each other, producing self-intersections. The <code>-simplify</code> command detects and tries to remove intersections automatically by rolling back simplification where the intersections occur. It also repairs spikes: places where simplification has caused a polygon&#39;s outline to double back along the same line. Intersections and spikes that were already present in the original data are left alone. In the web UI, you can enable &quot;detect line intersections&quot; on the Display panel to show intersections and spikes as red dots. In this mode, you will see a button for repairing intersections caused by simplification.</p>
+<p>The <a href="/docs/reference.html#-clean"><code>-clean</code></a> command will also remove intersections and spikes:</p>
 <pre><code class="hljs language-bash">mapshaper provinces.shp -simplify 5% -clean -o provinces.geojson
 </code></pre>
 <h2 id="simplifying-multiple-layers-consistently">Simplifying multiple layers consistently</h2>

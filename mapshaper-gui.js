@@ -6814,6 +6814,7 @@
         repairBtn = el.findChild(".repair-btn"),
         optBox = gui.container.findChild('.intersections-opt'),
         _simplifiedXX, // saved simplified intersections, for repair
+        _spikes, // spikes in the active layer
         _unsimplifiedXX; // saved unsimplified intersection data, for performance
 
     gui.on('simplify_drag_start', function() {
@@ -6836,6 +6837,10 @@
       var e = model.getActiveLayer();
       if (!_simplifiedXX || !e.dataset.arcs) return;
       noteArcsSimplificationWillChange(e.dataset.arcs, {operation: 'repairIntersections'});
+      if (internal.repairSpikes(e.dataset.arcs, e.dataset.layers) > 0) {
+        // restoring a vertex could cause an intersection
+        _simplifiedXX = findIntersections(e.dataset);
+      }
       _simplifiedXX = internal.repairIntersections(e.dataset.arcs, _simplifiedXX,
         internal.getUsedArcTest(e.dataset));
       markArcsSimplificationChanged(e.dataset.arcs, {operation: 'repairIntersections'});
@@ -6872,15 +6877,25 @@
       }
     }, 10);
 
-    // Intersections that were present before simplification can't be repaired
+    // Problems that were present before simplification can't be repaired
     function updateRepairBtn() {
-      if (intersectionsAreOn() && gui.getMode() == 'simplify' &&
-        _simplifiedXX?.length > 0 && internal.intersectionsAreRepairable(
-          model.getActiveLayer().dataset.arcs, _simplifiedXX)) {
-        repairBtn.show();
-      } else {
-        repairBtn.hide();
+      var arcs = model.getActiveLayer()?.dataset.arcs;
+      if (intersectionsAreOn() && gui.getMode() == 'simplify' && _simplifiedXX) {
+        if (internal.intersectionsAreRepairable(arcs, _simplifiedXX) ||
+            internal.spikesAreRepairable(arcs, _spikes)) {
+          repairBtn.show();
+          return;
+        }
       }
+      repairBtn.hide();
+    }
+
+    function findIntersections(dataset) {
+      return internal.findSegmentIntersections(dataset.arcs, {
+        unique: true,
+        tolerance: 0,
+        arcFilter: internal.getUsedArcTest(dataset)
+      });
     }
 
     function intersectionsAreOn() {
@@ -6892,6 +6907,7 @@
     function reset() {
       hide();
       _simplifiedXX = null;
+      _spikes = null;
       _unsimplifiedXX = null;
     }
 
@@ -6915,14 +6931,9 @@
         reset();
         return;
       }
-      var intersectionOpts = {
-        unique: true,
-        tolerance: 0,
-        arcFilter: internal.getUsedArcTest(e.dataset)
-      };
       if (arcs.getRetainedInterval() > 0) {
         // simplification
-        _simplifiedXX = internal.findSegmentIntersections(arcs, intersectionOpts);
+        _simplifiedXX = findIntersections(e.dataset);
       } else {
         // no simplification
         _simplifiedXX = null; // clear any old simplified XX
@@ -6930,7 +6941,7 @@
           // re-use previously generated intersection data (optimization)
         } else {
           // console.time('xx');
-          _unsimplifiedXX = internal.findSegmentIntersections(arcs, intersectionOpts);
+          _unsimplifiedXX = findIntersections(e.dataset);
           // console.timeEnd('xx');
         }
       }
@@ -6939,10 +6950,11 @@
 
     function showIntersections(xx, lyr, arcs) {
       var pointLyr, count = 0, html;
+      _spikes = internal.findSpikes([lyr], arcs);
       el.show();
       readout.show();
-      if (xx.length > 0) {
-        pointLyr = internal.getIntersectionLayer(xx, lyr, arcs);
+      if (xx.length + _spikes.length > 0) {
+        pointLyr = internal.getIntersectionLayer(xx.concat(_spikes), lyr, arcs);
         count = internal.countPointsInLayer(pointLyr);
       }
       if (count == 0) {
@@ -6950,7 +6962,7 @@
         html = '<span class="icon black"></span>No self-intersections';
       } else {
         map.setIntersectionLayer(pointLyr, {layers:[pointLyr]});
-        html = utils.format('<span class="icon"></span>%s line intersection%s', count, utils.pluralSuffix(count));
+        html = '<span class="icon"></span>' + formatCounts(count - _spikes.length, _spikes.length);
       }
       readout.html(html);
       updateRepairBtn();
@@ -6958,6 +6970,14 @@
   }
 
   utils.inherit(IntersectionControl, EventDispatcher);
+
+  function formatCounts(intersections, spikes) {
+    return [[intersections, 'line intersection'], [spikes, 'spike']].filter(function(o) {
+      return o[0] > 0;
+    }).map(function(o) {
+      return utils.format('%s %s%s', o[0], o[1], utils.pluralSuffix(o[0]));
+    }).join(', ');
+  }
 
   function noteArcsSimplificationWillChange(arcs, detail) {
     if (internal.UndoTracking && internal.UndoTracking.noteArcsSimplificationWillChange) {

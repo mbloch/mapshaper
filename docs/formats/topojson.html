@@ -57,6 +57,10 @@ mapshaper world.topojson -o format=geojson world.geojson
 mapshaper provinces.shp -o provinces.topojson
 mapshaper provinces.shp -o quantization=10000 provinces.topojson
 mapshaper countries.shp states.shp -o singles output/
+
+<span class="hljs-comment"># Files that share a quantization grid, so their boundaries match</span>
+mapshaper tile1.shp -o precision=0.001 tile1.topojson
+mapshaper tile2.shp -o precision=0.001 tile2.topojson
 </code></pre>
 <h3 id="format-specific-input-options">Format-specific input options</h3>
 <ul>
@@ -66,6 +70,7 @@ mapshaper countries.shp states.shp -o singles output/
 <h3 id="format-specific-output-options">Format-specific output options</h3>
 <ul>
 <li><code>quantization=</code> &mdash; number of distinct integer values that x and y coordinates are quantized to, <em>per axis</em>. For example, <code>quantization=10000</code> produces a 10000&times;10000 integer grid regardless of the bounding box&#39;s aspect ratio (x and y use independent scales). Lower values produce smaller files at the cost of precision. Equivalent to the <a href="https://github.com/topojson/topojson-server/blob/master/README.md#topoquantize"><code>topoquantize</code></a> CLI&#39;s parameter.</li>
+<li><code>precision=</code> &mdash; set the size of the quantization grid in coordinate units, e.g. <code>precision=0.001</code>. Files exported with the same value share a grid (see <a href="#matching-coordinates-in-several-files">below</a>).</li>
 <li><code>topojson-precision=</code> &mdash; alternative way to set quantization, expressed as a fraction of the average segment length.</li>
 <li><code>no-quantization</code> &mdash; emit full-precision arc coordinates.</li>
 <li><code>singles</code> &mdash; write each layer as a separate file, named after the layer.</li>
@@ -78,11 +83,18 @@ mapshaper countries.shp states.shp -o singles output/
 <h3 id="practical-notes">Practical notes</h3>
 <ul>
 <li>Quantization is on by default with a value calibrated to the geometry (about 0.02 of the average segment length), which keeps files compact while staying visually lossless. Use the <code>quantization=</code> option to override the default.</li>
+<li>If the data was imported from a quantized TopoJSON file, Mapshaper reuses the quantization grid of the original file, so coordinates that you haven&#39;t edited stay the same. This doesn&#39;t apply if most of the vertices no longer fit the original grid, for example after using <code>-proj</code>. If you simplify a file that has a very fine grid, setting <code>quantization=</code> to a lower value can make the output smaller.</li>
 <li>Use <code>no-quantization</code> to save coordinates losslessly.</li>
 <li>TopoJSON does not store coordinate system metadata. If your data is in a projected coordinate system, you&#39;ll need to manage the projection separately.</li>
 <li>Output is minified by default; pass <code>prettify</code> for human-readable JSON.</li>
 <li>Aggressive quantization can introduce visible misalignments and sliver overlaps. If this happens, raise the <code>quantization=</code> value.</li>
 </ul>
+<h3 id="matching-coordinates-in-several-files">Matching coordinates in several files</h3>
+<p>By default, and when using <code>quantization=</code>, the quantization grid is based on the extent of each file. If you export adjacent areas to separate files, the same point gets slightly different coordinates in each file, so shared boundaries don&#39;t match exactly.</p>
+<p>To avoid this, use <code>precision=</code> with the same value for every file. The grid is anchored at the origin (0, 0) instead of the corner of the dataset, so a point gets the same coordinates in every file. If you combine the files later, mapshaper can identify their shared boundaries:</p>
+<pre><code class="hljs language-bash">mapshaper tile1.topojson tile2.topojson combine-files -merge-layers target=* -o combined.topojson
+</code></pre>
+<p><code>precision=</code> uses the units of the data: degrees for latitude-longitude coordinates (0.001 degrees is about 100 meters), or usually meters for projected coordinates. If you are simplifying the data, simplify it before dividing it into separate files. Boundaries that are simplified separately may not match.</p>
 <h2 id="external-resources">External resources</h2>
 <ul>
 <li><a href="https://github.com/topojson/topojson-specification">TopoJSON specification</a> &mdash; the format spec on GitHub.</li>
@@ -100,7 +112,7 @@ mapshaper countries.shp states.shp -o singles output/
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-3"><a href="#cli-examples">CLI examples</a></li><li class="lvl-3"><a href="#format-specific-input-options">Format-specific input options</a></li><li class="lvl-3"><a href="#format-specific-output-options">Format-specific output options</a></li><li class="lvl-3"><a href="#practical-notes">Practical notes</a></li><li class="lvl-2"><a href="#external-resources">External resources</a></li><li class="lvl-2"><a href="#see-also">See also</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-3"><a href="#cli-examples">CLI examples</a></li><li class="lvl-3"><a href="#format-specific-input-options">Format-specific input options</a></li><li class="lvl-3"><a href="#format-specific-output-options">Format-specific output options</a></li><li class="lvl-3"><a href="#practical-notes">Practical notes</a></li><li class="lvl-3"><a href="#matching-coordinates-in-several-files">Matching coordinates in several files</a></li><li class="lvl-2"><a href="#external-resources">External resources</a></li><li class="lvl-2"><a href="#see-also">See also</a></li></ul>
   </aside>
 
 </div>

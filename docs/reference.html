@@ -71,7 +71,7 @@ mapshaper provinces.shp \
 <h3 id="common-options">Common options</h3>
 <p>The following options are documented here, because they are used by many commands.</p>
 <p><code>name=</code> Rename the layer (or layers) modified by a command.</p>
-<p><code>target=</code> Specify the layer or layers targeted by a command. Takes the name of a layer, the number of a layer (first layer is 1), or a comma-separated list of layer names or numbers. Names may contain the <code>*</code> wildcard.</p>
+<p><code>target=</code> Specify the layer or layers targeted by a command. Takes the name of a layer, the number of a layer (first layer is 1), or a comma-separated list of layer names or numbers. Names may contain the <code>*</code> wildcard. If a layer&#39;s name is a number, like <code>2020</code>, it can be targeted by name as long as there is no layer in that position.</p>
 <p><code>+</code> Use the output of a command to create a new layer or layers instead of replacing the target layer(s). Use together with the <code>name=</code> option to assign a name to the new layer(s).</p>
 <h4 id="example-2">Example</h4>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Make a derived layer containing a subset of features</span>
@@ -260,7 +260,7 @@ mapshaper countries_wgs84.shp encoding=latin1 -info
 <p><code>extension=</code>  (Topo/GeoJSON) set file extension (default is &quot;.json&quot;).</p>
 <p><code>prettify</code>  (Topo/GeoJSON) Format output for readability.</p>
 <p><code>singles</code>  (TopoJSON) Save each output layer as a separate file. Each output file and the TopoJSON object that it contains are named after the corresponding data layer. </p>
-<p><code>quantization=</code>     (TopoJSON) Specify quantization as the maximum number of differentiable points along either dimension. Equivalent to the quantization parameter used by the <a href="https://github.com/topojson/topojson-client#topoquantize">topoquantize</a> command line program. By default, mapshaper applies quantization equivalent to 0.02 of the average segment length.</p>
+<p><code>quantization=</code>     (TopoJSON) Specify quantization as the maximum number of differentiable points along either dimension. Equivalent to the quantization parameter used by the <a href="https://github.com/topojson/topojson-client#topoquantize">topoquantize</a> command line program. By default, mapshaper applies quantization equivalent to 0.02 of the average segment length, or reuses the quantization of the original file if the data was imported from TopoJSON. The default quantization grid is based on the extent of the dataset, so the same point can get different coordinates in different files. To make several files share a grid, use <code>precision=</code> instead.</p>
 <p><code>no-quantization</code>  (TopoJSON) Arc coordinates are encoded at full precision and without delta-encoding.</p>
 <p><code>presimplify</code> (TopoJSON) Add a threshold value to each arc vertex in the z position (i.e. [x, y, z]). Useful for dynamically simplifying paths using vertex filtering. Given W as the width of the map viewport in pixels, S as the ratio of content width to viewport width, and pz as the presimplify value of a point, the following expression tests if the point should be excluded from the output path: <code>pz &gt; 0 &amp;&amp; pz &lt; 10000 / (W * S)</code>.</p>
 <p><code>topojson-precision=</code>	(TopoJSON) Set quantization as a fraction of the average segment length.</p>
@@ -785,11 +785,21 @@ mapshaper counties.shp \
 <p>Deprecated alias for <a href="#-dissolve"><code>-dissolve</code></a>. The topology-repairing behavior of <code>-dissolve2</code> has been promoted to be the default behavior of <code>-dissolve</code>. Existing scripts that use <code>-dissolve2</code> will continue to work but print a deprecation notice.</p>
 </section>
 <section class="cmd-section" data-id="-divide" data-name="-divide" data-options="source fields calc target"><h3 id="-divide">-divide</h3>
-<p>Divide a polyline layer by a polygon layer. Line features that cross polygon boundaries are divided into separate features. Data fields from the polygon layer are copied to the line layer, as in the <code>-join</code> command.</p>
-<p><code>&lt;file|layer&gt;</code> or <code>source=</code> File or layer containing polygon features.</p>
-<p><code>fields=</code>  A comma-separated list of fields to copy from the polygon layer (see <code>-join</code> command).</p>
-<p><code>calc=</code> Use JS assignments and built-in functions to convert values from the polygon layer to (new) fields the target table (see <code>-join</code> command).</p>
+<p>Divide a polyline layer by a polygon layer, or divide a polygon layer by a polyline layer.</p>
+<p><strong>Dividing lines by polygons.</strong> Line features that cross polygon boundaries are divided into separate features. Data fields from the polygon layer are copied to the line layer, as in the <code>-join</code> command.</p>
+<p><strong>Dividing polygons by lines.</strong> Polygon features that are crossed by a line are divided into separate features. Each piece gets a copy of the original feature&#39;s data.</p>
+<ul>
+<li>A line only divides a polygon if it goes all the way across, either by itself or in combination with other lines. Lines that end inside a polygon have no effect.</li>
+<li>If a feature has parts that are not divided, like islands, they stay with the largest piece. Use <a href="#-explode"><code>-explode</code></a> first to make every part a separate feature.</li>
+<li>Overlapping polygons are divided separately, and still overlap afterwards.</li>
+</ul>
+<p><code>&lt;file|layer&gt;</code> or <code>source=</code> File or layer containing polygon features (for dividing lines) or polyline features (for dividing polygons).</p>
+<p><code>fields=</code>  (lines only) A comma-separated list of fields to copy from the polygon layer (see <code>-join</code> command).</p>
+<p><code>calc=</code> (lines only) Use JS assignments and built-in functions to convert values from the polygon layer to (new) fields the target table (see <code>-join</code> command).</p>
 <p>Other options: <code>target=</code></p>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Example: Divide counties along rivers</span>
+mapshaper counties.shp -divide rivers.shp -o divided_counties.shp
+</code></pre>
 </section>
 <section class="cmd-section" data-id="-dots" data-name="-dots" data-options="fields colors values save-as fill evenness per-dot copy-fields multipart name target"><h3 id="-dots">-dots</h3>
 <p>Fill polygons with random points, for making dot density maps. This command should be applied to projected layers.</p>
@@ -1341,7 +1351,7 @@ $ mapshaper data.json \
 <p><code>variable</code>  Apply a variable amount of simplification to the paths in a polygon or polygon layer. This flag changes the <code>interval=</code>, <code>percentage=</code> and <code>resolution=</code> options to accept JavaScript expressions instead of literal values. See <a href="/docs/guides/expressions.html">JavaScript expressions</a> for the available context.</p>
 <p><code>planar</code>  By default, mapshaper simplifies decimal degree coordinates in 3D space (using geocentric x,y,z coordinates). The <code>planar</code> option treats lng,lat coordinates as x,y coordinates on a Cartesian plane.</p>
 <p><code>keep-shapes</code>   Prevent polygon features from disappearing at high simplification. For multipart features, mapshaper preserves the part with the largest original bounding box.</p>
-<p><code>no-repair</code>	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. Intersections that were present before simplification are not affected. This option disables intersection repair.</p>
+<p><code>no-repair</code>	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. This option disables both kinds of repair.</p>
 <p><code>stats</code>  Display summary statistics relating to the geometry of simplified paths.</p>
 <p><strong>Examples</strong></p>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Simplify counties.shp using the default algorithm,</span>
@@ -1389,24 +1399,22 @@ mapshaper counties.shp -smooth 500m no-corners -o smoothed.json
 <p><a href="#common-options"><code>target=</code></a></p>
 </section>
 <section class="cmd-section" data-id="-split" data-name="-split" data-options="expression target"><h3 id="-split">-split</h3>
-<p>Distributes features in the target layer to multiple output layers. If the <code>expression=</code> option is present, features with the same value are grouped together. The value of the expression is used to name the split-apart fields. If no argument is supplied, split-apart layers are numbered.</p>
+<p>Distributes features in the target layer to multiple output layers. If the <code>expression=</code> option is present, features with the same value are grouped together. The value of the expression is used to name the split-apart layers. If no argument is supplied, the layers are named after the original layer and numbered.</p>
 <p><code>&lt;expression&gt;</code> or <code>expression=</code>  JS expression or name of the attribute field to split on.</p>
 <p>Common options: <code>+</code> <code>target=</code></p>
 <p><strong>Examples</strong></p>
-<pre><code class="hljs language-bash"><span class="hljs-comment"># Split features from a named layer into new GeoJSON files using a data field.</span>
-<span class="hljs-comment"># Output names use the original layer name + data values,</span>
-<span class="hljs-comment"># e.g. states-AK.json, states-AL.json, etc.</span>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Split features into new GeoJSON files using a data field.</span>
+<span class="hljs-comment"># Output names are data values,</span>
+<span class="hljs-comment"># e.g. AK.json, AL.json, etc.</span>
 mapshaper states.shp -<span class="hljs-built_in">split</span> STATE -o format=geojson
 
-<span class="hljs-comment"># Split features from an unnamed layer into new GeoJSON files</span>
-<span class="hljs-comment"># using a data field.</span>
-<span class="hljs-comment"># Output names contain data values,</span>
-<span class="hljs-comment"># e.g. AK.json, AL.json, etc.</span>
-mapshaper states.shp name=<span class="hljs-string">&#x27;&#x27;</span> -<span class="hljs-built_in">split</span> STATE -o format=geojson
+<span class="hljs-comment"># Use an expression to add the original layer name to the output names,</span>
+<span class="hljs-comment"># e.g. states-AK.json, states-AL.json, etc.</span>
+mapshaper states.shp -<span class="hljs-built_in">split</span> <span class="hljs-string">&#x27;&quot;states-&quot; + STATE&#x27;</span> -o format=geojson
 
 <span class="hljs-comment"># Split source features into individual GeoJSON files (no data field supplied).</span>
 <span class="hljs-comment"># Output names use source layer name + ascending number,</span>
-<span class="hljs-comment"># e.g. states-1, states-2, etc.</span>
+<span class="hljs-comment"># e.g. states-1.json, states-2.json, etc.</span>
 mapshaper states.shp -<span class="hljs-built_in">split</span> -o format=geojson
 </code></pre>
 </section>
@@ -1708,13 +1716,14 @@ mapshaper points.geojson \
   -o outlines.geojson
 </code></pre>
 </section>
-<section class="cmd-section" data-id="-check-geometry" data-name="-check-geometry" data-options="detect nulls self-intersections crossings winding duplicates strict issue ids name target rewind"><h3 id="-check-geometry">-check-geometry</h3>
+<section class="cmd-section" data-id="-check-geometry" data-name="-check-geometry" data-options="detect nulls self-intersections crossings spikes winding duplicates strict issue ids name target rewind"><h3 id="-check-geometry">-check-geometry</h3>
 <p>Check a layer for geometry issues and report how many are found. The layer is not modified.</p>
 <p><code>detect=</code>  Comma-separated list of issues to look for. The default is to look for all of the issues that apply to the layer&#39;s geometry type.</p>
 <ul>
 <li><code>nulls</code>  Features with no geometry. If <code>nulls</code> is included in the <code>detect=</code> list, all the records of a layer with no geometry (such as a CSV table) are reported.</li>
 <li><code>self-intersections</code>  [polygons, polylines] Places where a feature crosses itself, or touches itself at a location that is not a vertex of both paths.</li>
 <li><code>crossings</code>  [polygons, polylines] Places where the paths of different features cross, or touch at a location that is not a vertex of both paths. Crossings are normal in some layers (e.g. roads), but often indicate an error in a layer of adjacent polygons.</li>
+<li><code>spikes</code>  [polygons] Places where a polygon ring doubles back along the same line, forming a spike with no width or a line connecting two parts of the ring.</li>
 <li><code>winding</code>  [polygons] Outer rings and holes that have the wrong direction, including holes that are outside their polygon and polygons that are nested inside another part of the same feature.</li>
 <li><code>duplicates</code>  Groups of polygons or polylines that have the same geometry, or groups of points with identical coordinates.</li>
 </ul>
@@ -1722,7 +1731,7 @@ mapshaper points.geojson \
 <p><code>+</code>  Create a point layer containing the location of each issue. The layer has two data fields: <code>issue</code> (a name from the list above) and <code>ids</code>, a comma-separated list of the ids of the affected features. Ids start at 0, like <code>this.id</code> in <a href="/docs/guides/expressions.html">JavaScript expressions</a>. <code>nulls</code> issues have null geometry.</p>
 <p><code>name=</code>  Name of the layer created by the <code>+</code> option (default is &quot;issues&quot;).</p>
 <p>Common options: <code>target=</code></p>
-<p>Use <a href="#-clean"><code>-clean</code></a> to repair polygons with intersections, and <code>-clean rewind</code> to fix polygons with incorrect winding order. (Without the <code>rewind</code> option, <code>-clean</code> removes rings that have the wrong direction.)</p>
+<p>Use <a href="#-clean"><code>-clean</code></a> to repair polygons with intersections or spikes, and <code>-clean rewind</code> to fix polygons with incorrect winding order. (Without the <code>rewind</code> option, <code>-clean</code> removes rings that have the wrong direction.)</p>
 <p>GeoJSON and TopoJSON polygon rings are given a consistent direction when they are imported, so a ring that only has the wrong direction in the original file is not reported.</p>
 <p>Several layers can be checked with one command, e.g. <code>target=&#39;*&#39;</code>. Each layer is checked separately, so crossings between different layers are not reported.</p>
 <p><strong>Example</strong></p>
@@ -1848,6 +1857,7 @@ mapshaper -i data.geojson \
 </ul>
 <ul>
 <li>Embedded expressions are enclosed in curly braces (see below).</li>
+<li>Function calls can include object literals, like <code>-run &#39;getCommand({centroids: true})&#39;</code>. An object that could also be read as an embedded expression, like <code>{name}</code>, needs to be written out as <code>{name: name}</code>.</li>
 <li>Expressions can access <code>target</code> and <code>io</code> objects.</li>
 <li>Expressions can also access functions and data loaded with the <code>-require</code> command.</li>
 <li>Functions can be async.</li>

@@ -74,7 +74,7 @@
 </code></pre>
 <h2 id="detecting-line-intersections">Detecting line intersections</h2>
 <p>The web app can highlight self-intersections in your data: open the <strong>Display</strong> panel and tick &quot;detect line intersections&quot;. Intersections often indicate either a topology error in the source data or self-intersections introduced by simplification &mdash; the <strong>Repair</strong> button at the top-left of the map attempts to fix the latter.</p>
-<p>On the command line, <a href="/docs/reference.html#-check-geometry"><code>-check-geometry</code></a> reports self-intersections, crossings between features and several other geometry issues, and <code>-check-geometry +</code> creates a point layer showing where they are. <a href="/docs/reference.html#-clean"><code>-clean</code></a> and <a href="/docs/reference.html#-dissolve"><code>-dissolve</code></a> both detect and fix intersections.</p>
+<p>On the command line, <a href="/docs/reference.html#-check-geometry"><code>-check-geometry</code></a> reports self-intersections, crossings between features, spikes and several other geometry issues, and <code>-check-geometry +</code> creates a point layer showing where they are. <a href="/docs/reference.html#-clean"><code>-clean</code></a> and <a href="/docs/reference.html#-dissolve"><code>-dissolve</code></a> both detect and fix intersections.</p>
 <h2 id="notes-on-common-sources-of-topology-errors">Notes on common sources of topology errors</h2>
 <p>A few patterns to watch out for:</p>
 <ul>

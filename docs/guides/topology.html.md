@@ -55,7 +55,7 @@ mapshaper counties.shp -dissolve STATE_FIPS -o states.shp
 
 The web app can highlight self-intersections in your data: open the **Display** panel and tick "detect line intersections". Intersections often indicate either a topology error in the source data or self-intersections introduced by simplification &mdash; the **Repair** button at the top-left of the map attempts to fix the latter.
 
-On the command line, [`-check-geometry`](/docs/reference.html.md#-check-geometry) reports self-intersections, crossings between features and several other geometry issues, and `-check-geometry +` creates a point layer showing where they are. [`-clean`](/docs/reference.html.md#-clean) and [`-dissolve`](/docs/reference.html.md#-dissolve) both detect and fix intersections.
+On the command line, [`-check-geometry`](/docs/reference.html.md#-check-geometry) reports self-intersections, crossings between features, spikes and several other geometry issues, and `-check-geometry +` creates a point layer showing where they are. [`-clean`](/docs/reference.html.md#-clean) and [`-dissolve`](/docs/reference.html.md#-dissolve) both detect and fix intersections.
 
 ## Notes on common sources of topology errors
 

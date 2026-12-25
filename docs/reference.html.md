@@ -29,7 +29,7 @@ The following options are documented here, because they are used by many command
 
 `name=` Rename the layer (or layers) modified by a command.
 
-`target=` Specify the layer or layers targeted by a command. Takes the name of a layer, the number of a layer (first layer is 1), or a comma-separated list of layer names or numbers. Names may contain the `*` wildcard.
+`target=` Specify the layer or layers targeted by a command. Takes the name of a layer, the number of a layer (first layer is 1), or a comma-separated list of layer names or numbers. Names may contain the `*` wildcard. If a layer's name is a number, like `2020`, it can be targeted by name as long as there is no layer in that position.
 
 `+` Use the output of a command to create a new layer or layers instead of replacing the target layer(s). Use together with the `name=` option to assign a name to the new layer(s).
 
@@ -307,7 +307,7 @@ The `html` format writes a map as an HTML fragment and an image, in the manner o
 
 `singles`  (TopoJSON) Save each output layer as a separate file. Each output file and the TopoJSON object that it contains are named after the corresponding data layer. 
 
-`quantization=`     (TopoJSON) Specify quantization as the maximum number of differentiable points along either dimension. Equivalent to the quantization parameter used by the [topoquantize](https://github.com/topojson/topojson-client#topoquantize) command line program. By default, mapshaper applies quantization equivalent to 0.02 of the average segment length.
+`quantization=`     (TopoJSON) Specify quantization as the maximum number of differentiable points along either dimension. Equivalent to the quantization parameter used by the [topoquantize](https://github.com/topojson/topojson-client#topoquantize) command line program. By default, mapshaper applies quantization equivalent to 0.02 of the average segment length, or reuses the quantization of the original file if the data was imported from TopoJSON. The default quantization grid is based on the extent of the dataset, so the same point can get different coordinates in different files. To make several files share a grid, use `precision=` instead.
 
 `no-quantization`  (TopoJSON) Arc coordinates are encoded at full precision and without delta-encoding.
 
@@ -1046,15 +1046,28 @@ Deprecated alias for [`-dissolve`](#-dissolve). The topology-repairing behavior 
 
 ### -divide
 
-Divide a polyline layer by a polygon layer. Line features that cross polygon boundaries are divided into separate features. Data fields from the polygon layer are copied to the line layer, as in the `-join` command.
+Divide a polyline layer by a polygon layer, or divide a polygon layer by a polyline layer.
 
-`<file|layer>` or `source=` File or layer containing polygon features.
+**Dividing lines by polygons.** Line features that cross polygon boundaries are divided into separate features. Data fields from the polygon layer are copied to the line layer, as in the `-join` command.
 
-`fields=`  A comma-separated list of fields to copy from the polygon layer (see `-join` command).
+**Dividing polygons by lines.** Polygon features that are crossed by a line are divided into separate features. Each piece gets a copy of the original feature's data.
 
-`calc=` Use JS assignments and built-in functions to convert values from the polygon layer to (new) fields the target table (see `-join` command).
+- A line only divides a polygon if it goes all the way across, either by itself or in combination with other lines. Lines that end inside a polygon have no effect.
+- If a feature has parts that are not divided, like islands, they stay with the largest piece. Use [`-explode`](#-explode) first to make every part a separate feature.
+- Overlapping polygons are divided separately, and still overlap afterwards.
+
+`<file|layer>` or `source=` File or layer containing polygon features (for dividing lines) or polyline features (for dividing polygons).
+
+`fields=`  (lines only) A comma-separated list of fields to copy from the polygon layer (see `-join` command).
+
+`calc=` (lines only) Use JS assignments and built-in functions to convert values from the polygon layer to (new) fields the target table (see `-join` command).
 
 Other options: `target=`
+
+```bash
+# Example: Divide counties along rivers
+mapshaper counties.shp -divide rivers.shp -o divided_counties.shp
+```
 
 ### -dots
 
@@ -1923,7 +1936,7 @@ When working with multiple polygon and polyline layers, the `-simplify` command 
 
 `keep-shapes`   Prevent polygon features from disappearing at high simplification. For multipart features, mapshaper preserves the part with the largest original bounding box.
 
-`no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. Intersections that were present before simplification are not affected. This option disables intersection repair.
+`no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. This option disables both kinds of repair.
 
 `stats`  Display summary statistics relating to the geometry of simplified paths.
 
@@ -2000,7 +2013,7 @@ Sort features in a data layer using a JavaScript expression.
 
 ### -split
 
-Distributes features in the target layer to multiple output layers. If the `expression=` option is present, features with the same value are grouped together. The value of the expression is used to name the split-apart fields. If no argument is supplied, split-apart layers are numbered.
+Distributes features in the target layer to multiple output layers. If the `expression=` option is present, features with the same value are grouped together. The value of the expression is used to name the split-apart layers. If no argument is supplied, the layers are named after the original layer and numbered.
 
 `<expression>` or `expression=`  JS expression or name of the attribute field to split on.
 
@@ -2008,20 +2021,18 @@ Common options: `+` `target=`
 
 **Examples**
 ```bash
-# Split features from a named layer into new GeoJSON files using a data field.
-# Output names use the original layer name + data values,
-# e.g. states-AK.json, states-AL.json, etc.
+# Split features into new GeoJSON files using a data field.
+# Output names are data values,
+# e.g. AK.json, AL.json, etc.
 mapshaper states.shp -split STATE -o format=geojson
 
-# Split features from an unnamed layer into new GeoJSON files
-# using a data field.
-# Output names contain data values,
-# e.g. AK.json, AL.json, etc.
-mapshaper states.shp name='' -split STATE -o format=geojson
+# Use an expression to add the original layer name to the output names,
+# e.g. states-AK.json, states-AL.json, etc.
+mapshaper states.shp -split '"states-" + STATE' -o format=geojson
 
 # Split source features into individual GeoJSON files (no data field supplied).
 # Output names use source layer name + ascending number,
-# e.g. states-1, states-2, etc.
+# e.g. states-1.json, states-2.json, etc.
 mapshaper states.shp -split -o format=geojson
 ```
 
@@ -2504,6 +2515,7 @@ Check a layer for geometry issues and report how many are found. The layer is no
 - `nulls`  Features with no geometry. If `nulls` is included in the `detect=` list, all the records of a layer with no geometry (such as a CSV table) are reported.
 - `self-intersections`  [polygons, polylines] Places where a feature crosses itself, or touches itself at a location that is not a vertex of both paths.
 - `crossings`  [polygons, polylines] Places where the paths of different features cross, or touch at a location that is not a vertex of both paths. Crossings are normal in some layers (e.g. roads), but often indicate an error in a layer of adjacent polygons.
+- `spikes`  [polygons] Places where a polygon ring doubles back along the same line, forming a spike with no width or a line connecting two parts of the ring.
 - `winding`  [polygons] Outer rings and holes that have the wrong direction, including holes that are outside their polygon and polygons that are nested inside another part of the same feature.
 - `duplicates`  Groups of polygons or polylines that have the same geometry, or groups of points with identical coordinates.
 
@@ -2515,7 +2527,7 @@ Check a layer for geometry issues and report how many are found. The layer is no
 
 Common options: `target=`
 
-Use [`-clean`](#-clean) to repair polygons with intersections, and `-clean rewind` to fix polygons with incorrect winding order. (Without the `rewind` option, `-clean` removes rings that have the wrong direction.)
+Use [`-clean`](#-clean) to repair polygons with intersections or spikes, and `-clean rewind` to fix polygons with incorrect winding order. (Without the `rewind` option, `-clean` removes rings that have the wrong direction.)
 
 GeoJSON and TopoJSON polygon rings are given a consistent direction when they are imported, so a ring that only has the wrong direction in the original file is not reported.
 
@@ -2689,6 +2701,7 @@ Run mapshaper commands from a [command file](/docs/essentials/command-line.html.
 - A JS expression or template containing embedded expressions, for generating one or more mapshaper commands.
 
 * Embedded expressions are enclosed in curly braces (see below).
+* Function calls can include object literals, like `-run 'getCommand({centroids: true})'`. An object that could also be read as an embedded expression, like `{name}`, needs to be written out as `{name: name}`.
 * Expressions can access `target` and `io` objects.
 * Expressions can also access functions and data loaded with the `-require` command.
 * Functions can be async.
