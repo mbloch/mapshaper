@@ -29,7 +29,7 @@ The following options are documented here, because they are used by many command
 
 `name=` Rename the layer (or layers) modified by a command.
 
-`target=` Specify the layer or layers targeted by a command. Takes the name of a layer, the number of a layer (first layer is 1), or a comma-separated list of layer names or numbers. Names may contain the `*` wildcard.
+`target=` Specify the layer or layers targeted by a command. Takes the name of a layer, the number of a layer (first layer is 1), or a comma-separated list of layer names or numbers. Names may contain the `*` wildcard. If a layer's name is a number, like `2020`, it can be targeted by name as long as there is no layer in that position.
 
 `+` Use the output of a command to create a new layer or layers instead of replacing the target layer(s). Use together with the `name=` option to assign a name to the new layer(s).
 
@@ -2000,7 +2000,7 @@ Sort features in a data layer using a JavaScript expression.
 
 ### -split
 
-Distributes features in the target layer to multiple output layers. If the `expression=` option is present, features with the same value are grouped together. The value of the expression is used to name the split-apart fields. If no argument is supplied, split-apart layers are numbered.
+Distributes features in the target layer to multiple output layers. If the `expression=` option is present, features with the same value are grouped together. The value of the expression is used to name the split-apart layers. If no argument is supplied, the layers are named after the original layer and numbered.
 
 `<expression>` or `expression=`  JS expression or name of the attribute field to split on.
 
@@ -2008,20 +2008,18 @@ Common options: `+` `target=`
 
 **Examples**
 ```bash
-# Split features from a named layer into new GeoJSON files using a data field.
-# Output names use the original layer name + data values,
-# e.g. states-AK.json, states-AL.json, etc.
+# Split features into new GeoJSON files using a data field.
+# Output names are data values,
+# e.g. AK.json, AL.json, etc.
 mapshaper states.shp -split STATE -o format=geojson
 
-# Split features from an unnamed layer into new GeoJSON files
-# using a data field.
-# Output names contain data values,
-# e.g. AK.json, AL.json, etc.
-mapshaper states.shp name='' -split STATE -o format=geojson
+# Use an expression to add the original layer name to the output names,
+# e.g. states-AK.json, states-AL.json, etc.
+mapshaper states.shp -split '"states-" + STATE' -o format=geojson
 
 # Split source features into individual GeoJSON files (no data field supplied).
 # Output names use source layer name + ascending number,
-# e.g. states-1, states-2, etc.
+# e.g. states-1.json, states-2.json, etc.
 mapshaper states.shp -split -o format=geojson
 ```
 

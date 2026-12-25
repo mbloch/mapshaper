@@ -31,6 +31,47 @@ describe('mapshaper-split.js', function () {
     });
   })
 
+  describe('ids= option (used by the web UI Split button)', function () {
+    var csv = 'NAME\na\nb\nc\n';
+
+    async function split(ids, file) {
+      var input = {};
+      input[file || 'states.csv'] = csv;
+      var out = await api.applyCommands(`-i ${file || 'states.csv'} -split ids=${ids}` +
+        ` -each 'pos=1' target=1 -each 'pos=2' target=2 -o target=*`, input);
+      return Object.fromEntries(Object.entries(out).map(o => [o[0], String(o[1])]));
+    }
+
+    it('selection is second and is named -2, whichever features are selected', async function() {
+      assert.deepEqual(await split('1'), {
+        'states-1.csv': 'NAME,pos\na,1\nc,1',
+        'states-2.csv': 'NAME,pos\nb,2'
+      });
+      assert.deepEqual(await split('0'), {
+        'states-1.csv': 'NAME,pos\nb,1\nc,1',
+        'states-2.csv': 'NAME,pos\na,2'
+      });
+      assert.deepEqual(await split('2,0'), {
+        'states-1.csv': 'NAME,pos\nb,1',
+        'states-2.csv': 'NAME,pos\na,2\nc,2'
+      });
+    });
+
+    it('unnamed layer', function() {
+      var lyr = {data: new api.internal.DataTable([{foo: 'a'}, {foo: 'b'}])};
+      var layers = api.cmd.splitLayer(lyr, null, {ids: [0]});
+      assert.deepEqual(layers.map(o => o.name), ['split-1', 'split-2']);
+      assert.deepEqual(layers[1].data.getRecords(), [{foo: 'a'}]);
+    });
+
+    it('all features are selected', function() {
+      var lyr = {name: 'states', data: new api.internal.DataTable([{foo: 'a'}, {foo: 'b'}])};
+      var layers = api.cmd.splitLayer(lyr, null, {ids: [0, 1]});
+      assert.equal(layers.length, 1);
+      assert.equal(layers[0].data.size(), 2);
+    });
+  })
+
   describe('splitLayer()', function () {
     it('divides a layer into multiple named layers', function () {
       var records = [{foo: "spruce"}, {foo: "fir"}, {foo: "apple"}, {foo: "fir"}];

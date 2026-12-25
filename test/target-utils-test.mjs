@@ -1,4 +1,5 @@
 import assert from 'assert';
+import api from '../mapshaper.js';
 import { findMatchingLayers as findMatchingLayerRefs } from '../src/dataset/mapshaper-target-utils';
 
 
@@ -44,6 +45,20 @@ describe('mapshaper-target-utils.js', function () {
        [{name: 'layer1'}, {name: 'points'}]);
     })
 
+    it("a number that is not the index of a layer matches a layer name", function() {
+      var layers = [{name: '2020'}, {name: '06'}, {name: '1'}];
+      assert.deepEqual(findMatchingLayers(layers, '2020'), [{name: '2020'}]);
+      assert.deepEqual(findMatchingLayers(layers, '06'), [{name: '06'}]);
+      assert.deepEqual(findMatchingLayers(layers, '3,2020'), [{name: '1'}, {name: '2020'}]);
+      assert.deepEqual(findMatchingLayers(layers, '2021'), []);
+    })
+
+    it("an index takes priority over a name", function() {
+      var layers = [{name: '2'}, {name: '1'}];
+      assert.deepEqual(findMatchingLayers(layers, '1'), [{name: '2'}]);
+      assert.deepEqual(findMatchingLayers(layers, '2'), [{name: '1'}]);
+    })
+
     it("no dupes", function() {
       var layers = [{name: 'points'}, {name: 'layer2'}];
       assert.deepEqual(findMatchingLayers(layers, '2,layer2,layer*,2'),
@@ -65,6 +80,19 @@ describe('mapshaper-target-utils.js', function () {
       assert.deepEqual(findMatchingLayerRefs(layers, 'foo', true), layers);
     })
 
+  })
+
+  describe('getLayerTargetId()', function () {
+    it('layers with numbers for names are identified by position', function() {
+      var layers = ['2', '1', '2020', '06', 'states'].map(name => ({name}));
+      var catalog = new api.internal.Catalog();
+      catalog.addDataset({layers, info: {}});
+      var ids = layers.map(lyr => api.internal.getLayerTargetId(catalog, lyr));
+      assert.deepEqual(ids, ['1', '2', '3', '4', 'states']);
+      layers.forEach(function(lyr, i) {
+        assert.equal(catalog.findCommandTargets(ids[i])[0].layers[0], lyr);
+      });
+    })
   })
 
 

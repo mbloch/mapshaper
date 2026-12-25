@@ -47,8 +47,9 @@ export function groupLayersByDataset(arr) {
 // layers: array of {layer: <>, dataset: <>} objects
 // pattern: is a layer identifier or a comma-sep. list of identifiers.
 // An identifier is a literal name, a pattern containing "*" wildcard or
-// a 1-based index (1..n). A qualified identifier, like frame1:roads, is
-// matched among the layers of a group, here the members of a map frame:
+// a 1-based index (1..n). A whole number that is not the index of a layer, like
+// 2020 or 06, is matched to layer names. A qualified identifier, like
+// frame1:roads, is matched among the layers of a group, here the members of a map frame:
 // getQualifiedLayers('frame1') returns that group's layers, or null if there
 // is no such group, in which case the identifier is read as a plain name.
 export function findMatchingLayers(layers, pattern, throws, getQualifiedLayers) {
@@ -57,7 +58,8 @@ export function findMatchingLayers(layers, pattern, throws, getQualifiedLayers) 
   var index = {};
   pattern.split(',').forEach(function(subpattern, i) {
     var qualified = getQualifiedLayers ? parseQualifiedPattern(subpattern, getQualifiedLayers) : null;
-    var test = getLayerMatch(qualified ? qualified.pattern : subpattern);
+    var test = getLayerMatch(qualified ? qualified.pattern : subpattern,
+      qualified ? qualified.layers.length : layers.length);
     var matched = false;
     layers.forEach(function(o, layerId) {
       var groupId;
@@ -98,12 +100,19 @@ function parseQualifiedPattern(subpattern, getQualifiedLayers) {
   } : null;
 }
 
-export function getLayerMatch(pattern) {
-  var isIndex = utils.isInteger(Number(pattern));
+// @layerCount: number of layers that the pattern is matched against
+function getLayerMatch(pattern, layerCount) {
+  var isIndex = isLayerIndex(pattern, layerCount);
   var nameRxp = isIndex ? null : utils.wildcardToRegExp(pattern);
   return function(lyr, i) {
     return isIndex ? String(i) == pattern : nameRxp.test(lyr.name || '');
   };
+}
+
+function isLayerIndex(pattern, layerCount) {
+  var i = Number(pattern);
+  // (an empty pattern is never matched to unnamed layers)
+  return pattern === '' || utils.isInteger(i) && String(i) == pattern && i >= 1 && i <= layerCount;
 }
 
 export function countTargetLayers(targets) {
@@ -115,7 +124,9 @@ export function countTargetLayers(targets) {
 // get an identifier for a layer that can be used in a target= option
 // (returns name if layer has a unique name, a qualified name like frame1:roads
 // if its name is unique in its frame, or else a numerical id, which can
-// change as layers are added and moved)
+// change as layers are added and moved). A layer with a whole number for a name
+// also gets a numerical id, because target=2 is the second layer, not the layer
+// named 2.
 export function getLayerTargetId(catalog, lyr) {
   var nameCount = 0,
       id, qualified;
@@ -124,6 +135,7 @@ export function getLayerTargetId(catalog, lyr) {
     if (lyr == o.layer) id = String(i + 1);
   });
   if (!id) error('Layer not found');
+  if (lyr.name && utils.isInteger(Number(lyr.name))) return id;
   if (nameCount == 1) return lyr.name;
   qualified = nameCount > 1 && catalog.getQualifiedLayerName ?
     catalog.getQualifiedLayerName(lyr) : null;

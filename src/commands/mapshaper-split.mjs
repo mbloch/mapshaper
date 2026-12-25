@@ -17,7 +17,7 @@ cmd.splitLayer = function(src, expression, optsArg) {
       namer;
 
   if (opts.ids) {
-    namer = getIdSplitFunction(opts.ids);
+    namer = getIdSplitFunction(lyr0, opts.ids);
   } else {
     namer = getSplitNameFunction(lyr0, expression);
   }
@@ -59,13 +59,21 @@ cmd.splitLayer = function(src, expression, optsArg) {
   });
   markLayerChanged(lyr0, {operation: 'split', unit: 'shared-shapes-data'});
 
+  if (opts.ids && opts.ids.includes(0)) {
+    // the first feature is selected, so the selection's layer was created first
+    splitLayers.reverse();
+  }
+
   return splitLayers;
 };
 
-function getIdSplitFunction(ids) {
+// Names the layer of unselected features like states-1 and the layer of selected
+// features like states-2 (these are also their positions in the output)
+function getIdSplitFunction(lyr, ids) {
   var set = new Set(ids);
+  var getName = getSplitNameFunction(lyr);
   return function(i) {
-    return set.has(i) ? '1' : '2';
+    return getName(set.has(i) ? 1 : 0);
   };
 }
 
