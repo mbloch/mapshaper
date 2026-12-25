@@ -2,6 +2,7 @@
 import api from '../mapshaper.js';
 import assert from 'assert';
 import { fixPath } from './helpers';
+import { getDecoder } from '../src/topojson/topojson-import';
 import { calcExportBounds, getGridQuantizer } from '../src/topojson/topojson-export';
 var TopoJSON = api.internal.topojson,
   ArcCollection = api.internal.ArcCollection,
@@ -99,6 +100,40 @@ describe('topojson-export.js and topojson-import.js', function () {
       var rightStart = rightArc[0];
       assert.deepEqual(leftEnd, rightStart);
       assert.equal(leftEnd[0], 10);
+    })
+
+    it('points get identical coordinates in files that share a grid (issue #124)', function () {
+      [0.0001, 0.001, 0.01, 0.1, 0.25, 1, 2.5, 100].forEach(function(precision) {
+        var bounds = [-179.123, -12.3, 4.56].map(x => new api.internal.Bounds(x, x / 2, 180, 90));
+        var quantizers = bounds.map(b => getGridQuantizer(b, precision));
+        for (var x = 5; x < 180; x += 1.2345) {
+          var decoded = quantizers.map(function(o) {
+            return getDecoder(o.scale[0], o.translate[0])(o.quantize(x, 0)[0]);
+          });
+          assert.strictEqual(decoded[0], decoded[1]);
+          assert.strictEqual(decoded[0], decoded[2]);
+          assert(Math.abs(decoded[0] - x) <= precision / 2 + 1e-9);
+        }
+      });
+    })
+
+    it('getDecoder() applies the transform if the grid is not anchored at the origin', function() {
+      assert.equal(getDecoder(0.036, -180)(100), 100 * 0.036 - 180);
+      assert.equal(getDecoder(0.01, 0.005)(3), 3 * 0.01 + 0.005);
+      assert.equal(getDecoder(2, 1)(3), 7);
+      assert.equal(getDecoder(-0.5, 10)(3), 8.5);
+    })
+
+    it('combine-files identifies boundaries shared by several TopoJSON files (issue #124)', async function() {
+      // two squares with a shared edge that has a vertex at (10.1, 5.3)
+      var a = {type: 'Polygon', coordinates: [[[0.3, 0.1], [0.3, 10.1], [10.1, 10.1], [10.1, 5.3], [10.1, 0.1], [0.3, 0.1]]]};
+      var b = {type: 'Polygon', coordinates: [[[10.1, 0.1], [10.1, 5.3], [10.1, 10.1], [20.7, 10.1], [20.7, 0.1], [10.1, 0.1]]]};
+      for (var opt of ['precision=0.1', 'no-quantization']) {
+        var files = await api.applyCommands(`-i a.json -o format=topojson ${opt} -i b.json -o format=topojson ${opt}`,
+          {'a.json': a, 'b.json': b});
+        var out = await api.applyCommands('-i a.json b.json combine-files -merge-layers target=* -innerlines -o out.json format=geojson', files);
+        assert.deepEqual(JSON.parse(out['out.json']).geometries[0].coordinates, [[10.1, 10.1], [10.1, 5.3], [10.1, 0.1]]);
+      }
     })
 
     it('decoded coordinates match no-quantization output', async function () {

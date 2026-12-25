@@ -81,17 +81,43 @@ export function importTopoJSON(topology, opts) {
 }
 
 function decodePoints(shapes, transform) {
+  var decodeX = getDecoder(transform.scale[0], transform.translate[0]),
+      decodeY = getDecoder(transform.scale[1], transform.translate[1]);
   forEachPoint(shapes, function(p) {
-    p[0] = p[0] * transform.scale[0] + transform.translate[0];
-    p[1] = p[1] * transform.scale[1] + transform.translate[1];
+    p[0] = decodeX(p[0]);
+    p[1] = decodeY(p[1]);
   });
 }
 
+// Returns a function for converting quantized x or y coordinates to decoded
+// coordinates.
+//
+// If the quantization grid is anchored at the origin (like the output of
+// -o precision=), points are decoded using their distance from the origin
+// instead of their distance from the corner of the dataset. This way, a point
+// gets exactly the same coordinates in every file that uses the same grid.
+// (Otherwise, floating point errors would prevent about a quarter of
+// coordinates from matching.)
+export function getDecoder(scale, translate) {
+  var inv = Math.round(1 / scale),
+      offs;
+  if (1 / inv === scale) { // e.g. 0.01, 0.25, 1
+    offs = Math.round(translate * inv);
+    if (offs / inv === translate) {
+      return function(c) { return (c + offs) / inv; };
+    }
+  } else if (scale > 1) {
+    offs = Math.round(translate / scale);
+    if (offs * scale === translate) {
+      return function(c) { return (c + offs) * scale; };
+    }
+  }
+  return function(c) { return c * scale + translate; };
+}
+
 function decodeArcs(arcs, transform) {
-  var mx = transform.scale[0],
-      my = transform.scale[1],
-      bx = transform.translate[0],
-      by = transform.translate[1];
+  var decodeX = getDecoder(transform.scale[0], transform.translate[0]),
+      decodeY = getDecoder(transform.scale[1], transform.translate[1]);
 
   arcs.forEach(function(arc) {
     var prevX = 0,
@@ -101,8 +127,8 @@ function decodeArcs(arcs, transform) {
       xy = arc[i];
       x = xy[0] + prevX;
       y = xy[1] + prevY;
-      xy[0] = x * mx + bx;
-      xy[1] = y * my + by;
+      xy[0] = decodeX(x);
+      xy[1] = decodeY(y);
       prevX = x;
       prevY = y;
     }

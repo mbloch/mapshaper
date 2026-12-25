@@ -317,6 +317,7 @@ function prepareImportFile(path, opts) {
 // Import multiple files to a single dataset.
 export async function importFilesTogetherAsync(files, opts) {
   var unbuiltTopology = false;
+  var datasetsWithArcs = 0;
   var datasets = [];
   files = removeRasterImageSidecars(files);
   for (var fname of files) {
@@ -324,15 +325,20 @@ export async function importFilesTogetherAsync(files, opts) {
     var importOpts = utils.defaults({no_topology: true, snap: false, snap_interval: null, files: [fname]}, opts);
     var imported = await importDatasetsFromFile(fname, importOpts);
     imported.forEach(function(dataset) {
-      if (dataset.arcs && dataset.arcs.size() > 0 && dataset.info.input_formats[0] != 'topojson') {
-        unbuiltTopology = true;
+      if (dataset.arcs && dataset.arcs.size() > 0) {
+        datasetsWithArcs++;
+        if (dataset.info.input_formats[0] != 'topojson') {
+          unbuiltTopology = true;
+        }
       }
       datasets.push(dataset);
     });
   }
   datasets = validateAndCleanGpkgSelection(datasets, opts);
   var combined = mergeDatasets(datasets);
-  if (unbuiltTopology && !opts.no_topology) {
+  // (TopoJSON files have their own topology, but paths that are shared between
+  // files still need to be identified)
+  if ((unbuiltTopology || datasetsWithArcs > 1) && !opts.no_topology) {
     cleanPathsAfterImport(combined, opts);
     buildTopology(combined);
   }
