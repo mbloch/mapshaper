@@ -7,6 +7,7 @@ import { getPresimplifyFunction } from '../topojson/topojson-presimplify';
 import { Bounds } from '../geom/mapshaper-bounds';
 import { exportMetadata } from '../dataset/mapshaper-metadata';
 import { explodePolygon } from '../commands/mapshaper-explode';
+import { forEachPoint } from '../points/mapshaper-point-utils';
 import { filterEmptyArcs, getAvgSegment2 } from '../paths/mapshaper-path-utils';
 import { getFeatureCount, transformPointsInLayer, layerHasPoints, getUsedArcTest } from '../dataset/mapshaper-layer-utils';
 import { exportIds } from '../geojson/geojson-export';
@@ -110,9 +111,7 @@ TopoJSON.exportTopology = function(dataset, opts) {
 };
 
 function transformDataset(dataset, bounds, opts) {
-  var quantizer = useGridQuantization(opts) ?
-        getGridQuantizer(bounds, opts.precision) :
-        getBoundsQuantizer(bounds, dataset.arcs, opts),
+  var quantizer = getQuantizer(dataset, bounds, opts),
       repairArcs;
 
   if (dataset.arcs && opts.fix_geometry) {
@@ -141,6 +140,70 @@ function transformDataset(dataset, bounds, opts) {
     scale: quantizer.scale,
     translate: quantizer.translate
   };
+}
+
+function getQuantizer(dataset, bounds, opts) {
+  var inputGrid = dataset.info && dataset.info.input_topojson_transform;
+  if (useGridQuantization(opts)) {
+    return getGridQuantizer(bounds, opts.precision);
+  }
+  if (inputGrid && !opts.quantization && !(opts.topojson_precision > 0) &&
+      datasetFitsGrid(dataset, inputGrid)) {
+    return getTransformQuantizer(inputGrid);
+  }
+  return getBoundsQuantizer(bounds, dataset.arcs, opts);
+}
+
+// Quantize to the grid of an existing TopoJSON transform
+function getTransformQuantizer(o) {
+  function transform(x, y) {
+    return [(x - o.translate[0]) / o.scale[0], (y - o.translate[1]) / o.scale[1]];
+  }
+  return {
+    quantize: function(x, y) {
+      var p = transform(x, y);
+      return [Math.round(p[0]), Math.round(p[1])];
+    },
+    transform: transform,
+    scale: o.scale,
+    translate: o.translate
+  };
+}
+
+// Test if most of the vertices in a dataset are aligned to the quantization grid
+// of the TopoJSON file that the dataset was imported from. Edits like filtering,
+// dissolving and simplifying don't move vertices off the grid, and clipping or
+// drawing adds some new vertices. If the dataset has been projected or rescaled,
+// or if most of the data is from another source, the grid no longer applies.
+export function datasetFitsGrid(dataset, grid) {
+  var minPct = 0.9,
+      tolerance = 1e-4, // in grid units (for floating point errors)
+      transform = getTransformQuantizer(grid).transform,
+      arcIsUsed = getUsedArcTest(dataset),
+      count = 0,
+      aligned = 0;
+
+  function addPoint(x, y) {
+    var p = transform(x, y);
+    count++;
+    if (Math.abs(p[0] - Math.round(p[0])) < tolerance &&
+        Math.abs(p[1] - Math.round(p[1])) < tolerance) aligned++;
+  }
+
+  if (dataset.arcs) {
+    dataset.arcs.forEach2(function(arcId, i, n, xx, yy) {
+      if (arcIsUsed && !arcIsUsed(arcId)) return;
+      for (var j=i + n; i<j; i++) {
+        addPoint(xx[i], yy[i]);
+      }
+    });
+  }
+  dataset.layers.filter(layerHasPoints).forEach(function(lyr) {
+    forEachPoint(lyr.shapes, function(p) {
+      addPoint(p[0], p[1]);
+    });
+  });
+  return count > 0 && aligned / count >= minPct;
 }
 
 function useGridQuantization(opts) {

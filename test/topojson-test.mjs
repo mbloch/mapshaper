@@ -38,6 +38,76 @@ describe('topojson-export.js and topojson-import.js', function () {
 
   })
 
+  describe('reusing the quantization grid of a TopoJSON input file (issue #654)', function () {
+    // two squares and a triangle; the scale is different in x and y
+    var transform = {scale: [0.036003600360036005, 0.016927109510951093], translate: [-180, -85.609038]};
+    var input = {
+      type: 'Topology',
+      transform: transform,
+      arcs: [
+        [[6000, 7000], [0, 500], [500, 3], [0, -503], [-500, 0]],
+        [[7000, 7000], [0, 500], [250, 1], [250, -1], [0, -500], [-500, 0]],
+        [[100, 90], [40, 70], [33, -61], [-73, -9]]
+      ],
+      objects: {
+        shapes: {
+          type: 'GeometryCollection',
+          geometries: [
+            {type: 'Polygon', arcs: [[0]], properties: {id: 'a'}},
+            {type: 'Polygon', arcs: [[1]], properties: {id: 'b'}},
+            {type: 'Polygon', arcs: [[2]], properties: {id: 'c'}}
+          ]
+        }
+      }
+    };
+
+    async function run(cmd, opts) {
+      var out = await api.applyCommands(`-i in.json ${cmd} -o out.json format=topojson ${opts || ''}`,
+        {'in.json': deepCopy(input)});
+      return JSON.parse(out['out.json']);
+    }
+
+    it('unedited file keeps its transform and coordinates', async function() {
+      var output = await run('');
+      assert.deepEqual(output.transform, transform);
+      assert.deepEqual(output.arcs, input.arcs);
+    })
+
+    it('grid is reused after removing features', async function() {
+      var output = await run(`-filter "id == 'b'"`);
+      assert.deepEqual(output.transform, transform);
+      assert.deepEqual(output.arcs, [input.arcs[1]]);
+    })
+
+    it('grid is reused after adding a few vertices', async function() {
+      var rect = (await run('-rectangle + name=r bbox=0,0,1,1 -target shapes', 'target=shapes'));
+      assert.deepEqual(rect.transform, transform);
+      var clipped = await run('-clip bbox=-180,-90,79.99,90');
+      assert.notDeepEqual(clipped.transform, transform); // too many of these vertices are new
+    })
+
+    it('grid is not reused if coordinates are transformed', async function() {
+      assert.notDeepEqual((await run('-affine shift=0.01,0')).transform, transform);
+      assert.notDeepEqual((await run('-proj robin')).transform, transform);
+      assert.notDeepEqual((await run('', 'width=500')).transform, transform);
+    })
+
+    it('quantization options override the original grid', async function() {
+      assert.notDeepEqual((await run('', 'quantization=1000')).transform, transform);
+      assert.notDeepEqual((await run('', 'topojson-precision=0.01')).transform, transform);
+      assert.deepEqual((await run('', 'precision=0.1')).transform.scale, [0.1, 0.1]);
+      assert.equal((await run('', 'no-quantization')).transform, undefined);
+    })
+
+    it('input without quantization gets the default grid', async function() {
+      var file = await run('', 'no-quantization');
+      var out = await api.applyCommands('-i in.json -o out.json format=topojson', {'in.json': file});
+      var output = JSON.parse(out['out.json']);
+      assert(!!output.transform);
+      assert.notDeepEqual(output.transform, transform);
+    })
+  })
+
   describe('-o precision= option with quantized output', function () {
     function decodeArc(topology, i) {
       var scale = topology.transform.scale,

@@ -73,11 +73,24 @@ export function importTopoJSON(topology, opts) {
   if (cut) {
     buildTopology(dataset); // (also removes the original arcs of the cut shapes)
   }
+  if (isValidTransform(topology.transform)) {
+    // the original quantization grid can be reused on export
+    dataset.info.input_topojson_transform = {
+      scale: topology.transform.scale.concat(),
+      translate: topology.transform.translate.concat()
+    };
+  }
   importCRS(dataset, topology);
   if (topology.metadata) {
     importMetadata(dataset, topology.metadata);
   }
   return dataset;
+}
+
+function isValidTransform(o) {
+  return !!o && [o.scale, o.translate].every(function(arr) {
+    return Array.isArray(arr) && arr.length == 2 && arr.every(utils.isFiniteNumber);
+  }) && o.scale[0] !== 0 && o.scale[1] !== 0;
 }
 
 function decodePoints(shapes, transform) {

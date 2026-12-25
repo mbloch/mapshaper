@@ -44,6 +44,7 @@ mapshaper tile2.shp -o precision=0.001 tile2.topojson
 ### Practical notes
 
 - Quantization is on by default with a value calibrated to the geometry (about 0.02 of the average segment length), which keeps files compact while staying visually lossless. Use the `quantization=` option to override the default.
+- If the data was imported from a quantized TopoJSON file, Mapshaper reuses the quantization grid of the original file, so coordinates that you haven't edited stay the same. This doesn't apply if most of the vertices no longer fit the original grid, for example after using `-proj`. If you simplify a file that has a very fine grid, setting `quantization=` to a lower value can make the output smaller.
 - Use `no-quantization` to save coordinates losslessly.
 - TopoJSON does not store coordinate system metadata. If your data is in a projected coordinate system, you'll need to manage the projection separately.
 - Output is minified by default; pass `prettify` for human-readable JSON.
