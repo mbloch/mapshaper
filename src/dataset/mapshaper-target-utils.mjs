@@ -73,11 +73,11 @@ export function findMatchingLayers(layers, pattern, throws, getQualifiedLayers) 
           }
           matched = true;
         }
-      } else if (layerId in index) {
-        matched = true;
       } else if (test(o.layer, layerId + 1)) {  // layers are 1-indexed
-        matchedLayers.push(o);
-        index[layerId] = true;
+        if (!(layerId in index)) {
+          matchedLayers.push(o);
+          index[layerId] = true;
+        }
         matched = true;
       }
     });

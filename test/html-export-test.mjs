@@ -151,7 +151,8 @@ describe('HTML output', function () {
     var TWO = frame('small', 300) + frame('large', 600);
 
     async function exportFrames(cmd, outOpts) {
-      return api.applyCommands(cmd + ' -o target=small,large,mid map.html ' + (outOpts || ''));
+      var names = ['small', 'large', 'mid'].filter(name => cmd.includes(`name=${name} `) || cmd.endsWith(`name=${name}`));
+      return api.applyCommands(cmd + ` -o target=${names.join(',')} map.html ` + (outOpts || ''));
     }
 
     // the CSS of each map in the file, by name

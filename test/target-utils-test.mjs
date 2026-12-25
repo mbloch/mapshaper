@@ -80,6 +80,17 @@ describe('mapshaper-target-utils.js', function () {
       assert.deepEqual(findMatchingLayerRefs(layers, 'foo', true), layers);
     })
 
+    it('unmatched layer throws if it comes after a layer that is matched', function() {
+      var layers = [{layer: {name: 'foo'}}, {layer: {name: 'baz'}}];
+      ['foo,bar', 'bar,foo', 'foo,bar*', '1,3', '*,bar'].forEach(function(pattern) {
+        assert.throws(function() {
+          findMatchingLayerRefs(layers, pattern, true);
+        }, /Missing layer/, pattern);
+      });
+      // (but not if a layer is matched twice)
+      assert.deepEqual(findMatchingLayerRefs(layers, 'foo,foo,1,*', true), layers);
+    })
+
   })
 
   describe('getLayerTargetId()', function () {
