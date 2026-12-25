@@ -106,7 +106,9 @@ export function validateOutputOpts(cmd) {
   if (arg == '-' || arg == '/dev/stdout') {
     o.stdout = true;
   } else if (arg && !pathInfo.extension) {
-    if (!cli.isDirectory(arg)) {
+    // a trailing slash identifies a directory that may not exist yet
+    // (cli.writeFileSync() creates missing directories)
+    if (!cli.isDirectory(arg) && !/[\\/]$/.test(arg)) {
       error('Unknown output option:', arg);
     }
     o.directory = arg;

@@ -48,6 +48,10 @@ describe('mapshaper-options.js', function () {
 
     good("-o", {});
     good("-o " + dir1, {directory: dir1});
+    // a trailing slash identifies a directory that doesn't exist yet
+    good("-o test/data/missing/", {directory: "test/data/missing/"});
+    good("-o test/data/missing/ format=csv", {directory: "test/data/missing/", format: "dsv", delimiter: ","});
+    bad("-o test/data/missing");
     good("-o output.topojson", {file: "output.topojson"});
     good("-o output.shp target=points", {file: "output.shp", target: "points"});
     good("-o cut-table output.json", {cut_table: true, file: "output.json"});
