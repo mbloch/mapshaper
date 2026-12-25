@@ -17,6 +17,10 @@ mapshaper world.topojson -o format=geojson world.geojson
 mapshaper provinces.shp -o provinces.topojson
 mapshaper provinces.shp -o quantization=10000 provinces.topojson
 mapshaper countries.shp states.shp -o singles output/
+
+# Files that share a quantization grid, so their boundaries match
+mapshaper tile1.shp -o precision=0.001 tile1.topojson
+mapshaper tile2.shp -o precision=0.001 tile2.topojson
 ```
 
 ### Format-specific input options
@@ -27,6 +31,7 @@ mapshaper countries.shp states.shp -o singles output/
 ### Format-specific output options
 
 - `quantization=` &mdash; number of distinct integer values that x and y coordinates are quantized to, *per axis*. For example, `quantization=10000` produces a 10000&times;10000 integer grid regardless of the bounding box's aspect ratio (x and y use independent scales). Lower values produce smaller files at the cost of precision. Equivalent to the [`topoquantize`](https://github.com/topojson/topojson-server/blob/master/README.md#topoquantize) CLI's parameter.
+- `precision=` &mdash; set the size of the quantization grid in coordinate units, e.g. `precision=0.001`. Files exported with the same value share a grid (see [below](#matching-coordinates-in-several-files)).
 - `topojson-precision=` &mdash; alternative way to set quantization, expressed as a fraction of the average segment length.
 - `no-quantization` &mdash; emit full-precision arc coordinates.
 - `singles` &mdash; write each layer as a separate file, named after the layer.
@@ -43,6 +48,18 @@ mapshaper countries.shp states.shp -o singles output/
 - TopoJSON does not store coordinate system metadata. If your data is in a projected coordinate system, you'll need to manage the projection separately.
 - Output is minified by default; pass `prettify` for human-readable JSON.
 - Aggressive quantization can introduce visible misalignments and sliver overlaps. If this happens, raise the `quantization=` value.
+
+### Matching coordinates in several files
+
+By default, and when using `quantization=`, the quantization grid is based on the extent of each file. If you export adjacent areas to separate files, the same point gets slightly different coordinates in each file, so shared boundaries don't match exactly.
+
+To avoid this, use `precision=` with the same value for every file. The grid is anchored at the origin (0, 0) instead of the corner of the dataset, so a point gets the same coordinates in every file. If you combine the files later, mapshaper can identify their shared boundaries:
+
+```bash
+mapshaper tile1.topojson tile2.topojson combine-files -merge-layers target=* -o combined.topojson
+```
+
+`precision=` uses the units of the data: degrees for latitude-longitude coordinates (0.001 degrees is about 100 meters), or usually meters for projected coordinates. If you are simplifying the data, simplify it before dividing it into separate files. Boundaries that are simplified separately may not match.
 
 ## External resources
 

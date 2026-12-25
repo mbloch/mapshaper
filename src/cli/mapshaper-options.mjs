@@ -460,7 +460,7 @@ export function getOptionParser() {
       type: 'flag'
     })
     .option('quantization', {
-      describe: '[TopoJSON] specify quantization (auto-set by default)',
+      describe: '[TopoJSON] set quantization (use precision= to match other files)',
       type: 'integer'
     })
     .option('no-quantization', {

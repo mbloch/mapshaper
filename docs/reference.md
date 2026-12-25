@@ -307,7 +307,7 @@ The `html` format writes a map as an HTML fragment and an image, in the manner o
 
 `singles`  (TopoJSON) Save each output layer as a separate file. Each output file and the TopoJSON object that it contains are named after the corresponding data layer. 
 
-`quantization=`     (TopoJSON) Specify quantization as the maximum number of differentiable points along either dimension. Equivalent to the quantization parameter used by the [topoquantize](https://github.com/topojson/topojson-client#topoquantize) command line program. By default, mapshaper applies quantization equivalent to 0.02 of the average segment length.
+`quantization=`     (TopoJSON) Specify quantization as the maximum number of differentiable points along either dimension. Equivalent to the quantization parameter used by the [topoquantize](https://github.com/topojson/topojson-client#topoquantize) command line program. By default, mapshaper applies quantization equivalent to 0.02 of the average segment length. The quantization grid is based on the extent of the dataset, so the same point can get different coordinates in different files. To make several files share a grid, use `precision=` instead.
 
 `no-quantization`  (TopoJSON) Arc coordinates are encoded at full precision and without delta-encoding.
 
