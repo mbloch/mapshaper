@@ -249,7 +249,6 @@ export var SimplifyControl = function(gui) {
       noteSimplifyUndoChanged();
       gui.session.updateSimplificationPct(pct);
       model.updated({'simplify_amount': true});
-      updateSliderDisplay();
     }
   }
 
@@ -278,11 +277,5 @@ export var SimplifyControl = function(gui) {
       flags: {simplify: true, info: true},
       entryPrefix: 'simplify-tool'
     });
-  }
-
-  function updateSliderDisplay() {
-    // TODO: display resolution and vertex count
-    // var dataset = model.getActiveLayer().dataset;
-    // var interval = dataset.arcs.getRetainedInterval();
   }
 };
