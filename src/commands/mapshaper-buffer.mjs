@@ -2,6 +2,7 @@ import { mergeDatasetsIntoDataset } from '../dataset/mapshaper-merging';
 import { makePolygonBuffer } from '../buffer/mapshaper-polygon-buffer';
 import { makePolylineBuffer, makeOffsetLines } from '../buffer/mapshaper-polyline-buffer';
 import { makePointBuffer } from '../buffer/mapshaper-point-buffer';
+import { resolveBufferRadius } from '../buffer/mapshaper-buffer-common';
 import { setOutputLayerName, copyLayer } from '../dataset/mapshaper-layer-utils';
 import {
   mergeOutputLayersIntoDataset,
@@ -58,6 +59,7 @@ function makeBufferLayer(lyr, dataset, opts) {
 
 function buildAndMergeBuffer(lyr, dataset, opts) {
   var dataset2;
+  opts = resolveBufferRadius(lyr, dataset, opts);
   if (opts.offset_left || opts.offset_right) {
     // offset-left/offset-right: emit the outside edge of the one-sided buffer
     // as a line layer, rather than the buffer polygon.

@@ -188,6 +188,24 @@ export function getBufferSimplifyFunction(dataset, opts) {
   };
 }
 
+// If the radius is an expression, evaluate it once for each feature and replace
+// it with a lookup function. The buffer pipelines get distances several times,
+// sometimes from a repaired, clipped or reprojected copy of the source layer, in
+// which geometry-based values like this.area could be different.
+// (Units are not converted here, because the CRS may also be different)
+export function resolveBufferRadius(lyr, dataset, opts) {
+  if (!opts.radius || parseConstantBufferDistance(opts.radius, getDatasetCRS(dataset))) {
+    return opts;
+  }
+  var expr = compileFeatureExpression(opts.radius, lyr, dataset.arcs);
+  var values = lyr.shapes.map(function(shp, i) {
+    return shp ? expr(i) : 0;
+  });
+  return Object.assign({}, opts, {radius: function(shpId) {return values[shpId];}});
+}
+
+// opts.radius: constant distance, JS expression or a function that receives a
+//   shape id (see resolveBufferRadius())
 export function getBufferDistanceFunction(lyr, dataset, opts) {
   if (!opts.radius) {
     stop('Missing expected radius parameter');
@@ -195,7 +213,8 @@ export function getBufferDistanceFunction(lyr, dataset, opts) {
   var crs = getDatasetCRS(dataset);
   var constDist = parseConstantBufferDistance(opts.radius, crs);
   if (constDist) return function() {return constDist;};
-  var expr = compileFeatureExpression(opts.radius, lyr, null); // no arcs
+  var expr = typeof opts.radius == 'function' ? opts.radius :
+    compileFeatureExpression(opts.radius, lyr, dataset.arcs);
   return function(shpId) {
     var val = expr(shpId);
     if (!val) return 0;

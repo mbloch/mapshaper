@@ -2391,6 +2391,10 @@ export function getOptionParser() {
       describe: 'prevent small polygon features from disappearing',
       type: 'flag'
     })
+    .option('min-vertices', {
+      describe: 'min. vertices in a polygon ring, until it is removed (e.g. 6)',
+      type: 'integer'
+    })
     .option('lock-box', {
       // describe: 'don't remove vertices along bbox edges'
       type: 'flag'

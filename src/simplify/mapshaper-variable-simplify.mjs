@@ -1,6 +1,7 @@
 import { forEachArcId } from '../paths/mapshaper-path-utils';
 import { compileFeatureExpression } from '../expressions/mapshaper-feature-expressions';
 import { getThresholdFunction } from '../simplify/mapshaper-simplify-pct';
+import { applyMinVertexCount } from '../simplify/mapshaper-min-vertices';
 import { finalizeSimplification, convertSimplifyInterval, convertSimplifyResolution,
   simplifyPaths, getStandardSimplifyOpts } from '../commands/mapshaper-simplify';
 import { layerHasPaths } from '../dataset/mapshaper-layer-utils';
@@ -39,6 +40,9 @@ cmd.variableSimplify = function(layers, dataset, opts) {
   }
 
   arcThresholds = calculateVariableThresholds(lyr, arcs, getShapeThreshold);
+  if (opts.min_vertices) {
+    applyMinVertexCount(arcs, dataset.layers, opts.min_vertices);
+  }
   applyArcThresholds(arcs, arcThresholds);
   arcs.setRetainedInterval(1e20); // set to a huge value
   noteDatasetInfoWillChange(dataset, {operation: 'variable-simplify'});

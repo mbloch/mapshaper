@@ -38,6 +38,9 @@ export function validateSimplifyOpts(cmd) {
   if (!o.interval && !o.percentage && !o.resolution) {
     error('Command requires an interval, percentage or resolution parameter');
   }
+  if ('min_vertices' in o && !(o.min_vertices >= 3)) {
+    error('Expected min-vertices= to be 3 or more');
+  }
 }
 
 export function validateSmoothOpts(cmd) {

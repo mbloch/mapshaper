@@ -1,18 +1,20 @@
 import { findNextRemovableVertex } from '../paths/mapshaper-path-utils';
+import { lockMinVertexCount } from '../simplify/mapshaper-min-vertices';
 import { verbose } from '../utils/mapshaper-logging';
 import geom from '../geom/mapshaper-geom';
 
-export function keepEveryPolygon(arcData, layers) {
+// @minVertices (optional) number of vertices to keep in each protected ring
+export function keepEveryPolygon(arcData, layers, minVertices) {
   layers.forEach(function(lyr) {
     if (lyr.geometry_type == 'polygon') {
-      protectLayerShapes(arcData, lyr.shapes);
+      protectLayerShapes(arcData, lyr.shapes, minVertices);
     }
   });
 }
 
-function protectLayerShapes(arcData, shapes) {
+function protectLayerShapes(arcData, shapes, minVertices) {
   shapes.forEach(function(shape) {
-    protectShape(arcData, shape);
+    protectShape(arcData, shape, minVertices);
   });
 }
 
@@ -20,7 +22,7 @@ function protectLayerShapes(arcData, shapes) {
 // @arcData an ArcCollection
 // @shape an array containing one or more arrays of arc ids, or null if null shape
 //
-export function protectShape(arcData, shape) {
+export function protectShape(arcData, shape, minVertices) {
   var maxArea = 0,
       arcCount = shape ? shape.length : 0,
       maxRing, area;
@@ -38,6 +40,9 @@ export function protectShape(arcData, shape) {
     verbose("[protectShape()] Invalid shape:", shape);
   } else {
     protectPolygonRing(arcData, maxRing);
+    if (minVertices > 0) {
+      lockMinVertexCount(arcData, maxRing, minVertices);
+    }
   }
 }
 

@@ -11,6 +11,7 @@ import utils from '../utils/mapshaper-utils';
 import Visvalingam from '../simplify/mapshaper-visvalingam';
 import DouglasPeucker from '../simplify/mapshaper-dp';
 import { keepEveryPolygon } from '../simplify/mapshaper-keep-shapes';
+import { applyMinVertexCount } from '../simplify/mapshaper-min-vertices';
 import { getWorldBounds } from '../geom/mapshaper-latlon';
 import { layerHasPaths, getImplicitlyTargetedLayerNames } from '../dataset/mapshaper-layer-utils';
 import {
@@ -46,6 +47,12 @@ cmd.simplify = function(dataset, opts, targetLayers) {
     stop("Missing a simplification amount");
   }
 
+  // This comes after percentage= is converted to an interval, because it changes
+  // the thresholds that the conversion is based on
+  if (opts.min_vertices) {
+    applyMinVertexCount(arcs, dataset.layers, opts.min_vertices);
+  }
+
   finalizeSimplification(dataset, opts);
   markArcsSimplificationChanged(arcs, {operation: 'simplify'});
   markDatasetInfoChanged(dataset, {operation: 'simplify'});
@@ -60,7 +67,7 @@ cmd.simplify = function(dataset, opts, targetLayers) {
 export function finalizeSimplification(dataset, opts) {
   var arcs = dataset.arcs;
   if (opts.keep_shapes) {
-    keepEveryPolygon(arcs, dataset.layers);
+    keepEveryPolygon(arcs, dataset.layers, opts.min_vertices);
   }
 
   if (!opts.no_repair && arcs.getRetainedInterval() > 0) {

@@ -635,6 +635,7 @@ For point layers, `-buffer` creates circular polygons. For polyline layers, it
 creates rounded or flat-ended line buffers. For polygon layers, positive buffers expand polygons and shrink holes; negative buffers shrink polygons and expand holes. Negative buffers are only supported for polygon layers.
 
 `<radius>` or `radius=` Buffer distance, as a constant or JavaScript expression.
+Expressions can use data fields and geometry properties like `this.area`.
 Distance units may be included in the radius value, for example `500m`, `2km`,
 `1mi` or `1000ft`. If no units are given, meters are assumed when the dataset
 has a known CRS. For datasets without CRS information, unitless radius values
@@ -1950,6 +1951,8 @@ When working with multiple polygon and polyline layers, the `-simplify` command 
 
 `keep-shapes`   Prevent polygon features from disappearing at high simplification. For multipart features, mapshaper preserves the part with the largest original bounding box.
 
+`min-vertices=`   Keep at least this many vertices in each polygon ring (if the original has that many), up to the point where the ring is small enough to be removed entirely. By default, small islands and holes are often reduced to triangles before they are removed. Values of `5` or `6` give them a more natural shape, while adding few vertices. This option doesn't prevent rings from being removed. With `keep-shapes`, the rings that are prevented from disappearing also keep this many vertices.
+
 `no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. This option disables both kinds of repair.
 
 `stats`  Display summary statistics relating to the geometry of simplified paths.
@@ -1962,6 +1965,9 @@ mapshaper counties.shp -simplify 10% -o simplified.shp
 
 # Use Douglas-Peucker simplification with a 100 meter threshold.
 mapshaper states.shp -simplify dp interval=100 -o simplified/
+
+# Keep small islands from turning into triangles.
+mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
 ```
 
 ### -smooth
