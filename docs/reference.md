@@ -2688,6 +2688,7 @@ Run mapshaper commands from a [command file](/docs/essentials/command-line.html#
 - A JS expression or template containing embedded expressions, for generating one or more mapshaper commands.
 
 * Embedded expressions are enclosed in curly braces (see below).
+* Function calls can include object literals, like `-run 'getCommand({centroids: true})'`. An object that could also be read as an embedded expression, like `{name}`, needs to be written out as `{name: name}`.
 * Expressions can access `target` and `io` objects.
 * Expressions can also access functions and data loaded with the `-require` command.
 * Functions can be async.

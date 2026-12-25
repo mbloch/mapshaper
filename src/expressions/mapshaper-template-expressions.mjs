@@ -73,8 +73,8 @@ export function applyReplacements(template, replacements) {
 
 // Divides a string into substrings; even-index strings contain literal strings,
 // Odd-indexed strings contain curly-brace-delimited template expressions.
-// JSON objects are treated as literal strings; other top-level curly braces are
-//    assumed to be embedded expressions.
+// JSON objects and JS object literals are treated as literal strings; other
+//    top-level curly braces are assumed to be embedded expressions.
 // For example:  parseTemplateParts('{"hello"}, world!') => ['', '{"hello"}', ', world!']
 //
 export function parseTemplateParts(str) {
@@ -99,8 +99,8 @@ export function parseTemplateParts(str) {
       if (depth < 0) {
         // unexpected... throw an error?
         depth++;
-      } else if (depth == 0 && isValidJSON(part)) {
-        // embedded JSON objects are not template parts -- undo
+      } else if (depth == 0 && (isValidJSON(part) || isObjectLiteral(part))) {
+        // embedded objects are not template parts -- undo
         part = parts.pop() + part;
       } else if (depth == 0) {
         parts.push(part);
@@ -127,6 +127,23 @@ function isCommandString(str) {
 export function hasFunctionCall(str, defs) {
   var rxp = /([$_a-z][$_a-z0-9]*)\(/ig;
   return Array.from(str.matchAll(rxp)).some(match => match[1] in defs);
+}
+
+// Tests if a string enclosed in curly braces is a JS object literal, like
+// {a: true}, and not an embedded expression. Strings that could be either one,
+// like {name}, are assumed to be embedded expressions.
+function isObjectLiteral(str) {
+  return isValidExpression(str) && !isValidExpression(str.slice(1, -1));
+}
+
+// Tests if a string can be compiled as a JS expression (without running it)
+function isValidExpression(str) {
+  try {
+    Function('return (' + str + ');');
+  } catch(e) {
+    return false;
+  }
+  return true;
 }
 
 function isValidJSON(str) {

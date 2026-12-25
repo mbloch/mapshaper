@@ -7,6 +7,7 @@ v0.8.30
 * Layers with a whole number for a name, like `2020` or `06`, can now be targeted by name, if there is no layer in that position. Previously, `target=2020` caused a "Missing layer" error.
 * Fixed `target=` ignoring missing layers that are listed after a layer that exists. For example, `target=states,typo` now stops with a "Missing layer" error, like `target=typo,states`. Previously, `typo` was skipped without a warning.
 * Fixed -run trying to evaluate commands as JavaScript if they contain a function call, e.g. `-run "-each 'name = getName()'"`, or if text inserted by a template expression contains the name of a function (issue #645).
+* Function calls in -run expressions can now include object literals, e.g. `-run "getCommand({centroids: true})"`. Previously, the object was interpreted as a template expression, causing an error (issue #645).
 * [web] The Split button in the selection tool now names the new layers after the original layer, e.g. `states-1` for the unselected features and `states-2` for the selection, and always puts the selection second. Previously, the layers were named `1` and `2`, often in the opposite order from their layer numbers (issue #449).
 * [web] Fixed commands being applied to the wrong layer if a layer has a whole number for a name.
 
