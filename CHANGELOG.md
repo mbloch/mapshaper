@@ -11,6 +11,8 @@ v0.8.30
 * Fixed -i `combine-files` not detecting boundaries that are shared between TopoJSON files (issue #124).
 * TopoJSON files that were exported with the same `precision=` value now get exactly matching coordinates when they are imported. Previously, many coordinates had tiny differences caused by floating point rounding, which prevented shared boundaries from being detected (issue #124).
 * When a quantized TopoJSON file is edited and exported as TopoJSON, the original quantization grid (the `transform` property) is now reused by default, so unedited coordinates stay the same. The default grid is used instead if the data has been projected or rescaled. Use `quantization=` or `precision=` to override this (issue #654).
+* The -divide command can now divide polygons by lines, e.g. `-divide rivers.shp`. Each piece becomes a separate feature with a copy of the original feature's data (issues #239 and #457).
+* Fixed -divide corrupting the target layer in the web UI if the source layer had the wrong geometry type.
 * [web] The Split button in the selection tool now names the new layers after the original layer, e.g. `states-1` for the unselected features and `states-2` for the selection, and always puts the selection second. Previously, the layers were named `1` and `2`, often in the opposite order from their layer numbers (issue #449).
 * [web] Fixed commands being applied to the wrong layer if a layer has a whole number for a name.
 

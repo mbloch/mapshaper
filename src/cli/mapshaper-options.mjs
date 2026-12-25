@@ -1537,21 +1537,21 @@ export function getOptionParser() {
     .option('no-replace', noReplaceOpt);
 
   parser.command('divide')
-    .describe('divide lines by polygons, copy polygon data to lines')
+    .describe('divide lines by polygons or polygons by lines')
     .option('fields', {
-      describe: 'fields to copy (comma-sep.) (default is all but key field)',
+      describe: '(lines) polygon fields to copy (comma-sep.) (default is all)',
       type: 'strings'
     })
     .option('calc', {
-      describe: 'use a JS expression to assign values (for many-to-one joins)'
+      describe: '(lines) use a JS expression to assign values from polygons'
     })
     .option('force', {
-      describe: 'replace values from same-named fields',
+      describe: '(lines) replace values from same-named fields',
       type: 'flag'
     })
     .option('source', {
       DEFAULT: true,
-      describe: 'file or layer containing polygons'
+      describe: 'file or layer containing polygons (or lines)'
     })
     .option('target', targetOpt);
     // .option('no-replace', noReplaceOpt);

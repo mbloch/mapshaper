@@ -1046,15 +1046,28 @@ Deprecated alias for [`-dissolve`](#-dissolve). The topology-repairing behavior 
 
 ### -divide
 
-Divide a polyline layer by a polygon layer. Line features that cross polygon boundaries are divided into separate features. Data fields from the polygon layer are copied to the line layer, as in the `-join` command.
+Divide a polyline layer by a polygon layer, or divide a polygon layer by a polyline layer.
 
-`<file|layer>` or `source=` File or layer containing polygon features.
+**Dividing lines by polygons.** Line features that cross polygon boundaries are divided into separate features. Data fields from the polygon layer are copied to the line layer, as in the `-join` command.
 
-`fields=`  A comma-separated list of fields to copy from the polygon layer (see `-join` command).
+**Dividing polygons by lines.** Polygon features that are crossed by a line are divided into separate features. Each piece gets a copy of the original feature's data.
 
-`calc=` Use JS assignments and built-in functions to convert values from the polygon layer to (new) fields the target table (see `-join` command).
+- A line only divides a polygon if it goes all the way across, either by itself or in combination with other lines. Lines that end inside a polygon have no effect.
+- If a feature has parts that are not divided, like islands, they stay with the largest piece. Use [`-explode`](#-explode) first to make every part a separate feature.
+- Overlapping polygons are divided separately, and still overlap afterwards.
+
+`<file|layer>` or `source=` File or layer containing polygon features (for dividing lines) or polyline features (for dividing polygons).
+
+`fields=`  (lines only) A comma-separated list of fields to copy from the polygon layer (see `-join` command).
+
+`calc=` (lines only) Use JS assignments and built-in functions to convert values from the polygon layer to (new) fields the target table (see `-join` command).
 
 Other options: `target=`
+
+```bash
+# Example: Divide counties along rivers
+mapshaper counties.shp -divide rivers.shp -o divided_counties.shp
+```
 
 ### -dots
 

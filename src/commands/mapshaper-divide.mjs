@@ -3,8 +3,11 @@ import { joinTables } from '../join/mapshaper-join-tables';
 import { forEachShapePart } from '../paths/mapshaper-shape-utils';
 import { requirePolygonLayer } from '../dataset/mapshaper-layer-utils';
 import { addIntersectionCuts } from '../paths/mapshaper-intersection-cuts';
-import { mergeLayersForOverlay } from '../clipping/mapshaper-overlay-utils';
+import { mergeLayersForOverlay2, normalizeOverlaySource } from '../clipping/mapshaper-overlay-utils';
 import { requirePolylineLayer } from '../dataset/mapshaper-layer-utils';
+import { dividePolygonsByLines } from '../polygons/mapshaper-polygon-division';
+import { copyRecord } from '../datatable/mapshaper-data-utils';
+import { message, stop } from '../utils/mapshaper-logging';
 import cmd from '../mapshaper-cmd';
 import { PathIndex } from '../paths/mapshaper-path-index';
 import { DataTable } from '../datatable/mapshaper-data-table';
@@ -17,23 +20,67 @@ import {
   noteLayerWillChange
 } from '../undo/mapshaper-undo-tracking';
 
+// Divide polylines by polygons or polygons by polylines
 cmd.divide = function(targetLayers, targetDataset, source, opts) {
-  targetLayers.forEach(requirePolylineLayer);
+  var dividePolygons = targetLayers.length > 0 && targetLayers[0].geometry_type == 'polygon';
+  if (dividePolygons) {
+    targetLayers.forEach(function(lyr) {
+      requirePolygonLayer(lyr, 'Target layers should all be polygons or all be polylines');
+    });
+    if (opts.fields || opts.calc) {
+      stop('The fields= and calc= options are not supported when dividing polygons');
+    }
+  } else {
+    targetLayers.forEach(requirePolylineLayer);
+  }
+  // Check the source layer before merging, because merging modifies the target layers
+  var sourceDataset = normalizeOverlaySource(source, targetDataset, opts);
+  if (dividePolygons) {
+    requirePolylineLayer(sourceDataset.layers[0], 'Dividing polygons requires a polyline source layer');
+  } else {
+    requirePolygonLayer(sourceDataset.layers[0], 'Dividing polylines requires a polygon source layer');
+  }
   targetLayers.forEach(function(lyr) {
     noteLayerWillChange(lyr, {operation: 'divide', unit: 'shapes-data'});
   });
-  var mergedDataset = mergeLayersForOverlay(targetLayers, targetDataset, source, opts);
+  var mergedDataset = mergeLayersForOverlay2(targetLayers, targetDataset, sourceDataset);
   var nodes = addIntersectionCuts(mergedDataset, opts);
-  var polygonLyr = mergedDataset.layers.pop();
-  requirePolygonLayer(polygonLyr);
+  var sourceLyr = mergedDataset.layers.pop();
   // Assume that topology is now built
   noteDatasetWillChange(targetDataset, {operation: 'divide', unit: 'arcs'});
   targetDataset.arcs = mergedDataset.arcs;
   markDatasetChanged(targetDataset, {operation: 'divide', unit: 'arcs'});
-  targetLayers.forEach(function(polylineLyr) {
-    dividePolylineLayer(polylineLyr, polygonLyr, nodes, opts);
+  targetLayers.forEach(function(lyr) {
+    if (dividePolygons) {
+      dividePolygonLayer(lyr, sourceLyr, nodes.arcs);
+    } else {
+      dividePolylineLayer(lyr, sourceLyr, nodes, opts);
+    }
   });
 };
+
+function dividePolygonLayer(polygonLyr, lineLyr, arcs) {
+  var records = polygonLyr.data ? polygonLyr.data.getRecords() : null;
+  var shapes2 = [];
+  var records2 = [];
+  var dividedCount = 0;
+  dividePolygonsByLines(polygonLyr, lineLyr, arcs).forEach(function(pieces, i) {
+    if (pieces.length > 1) dividedCount++;
+    pieces.forEach(function(shp, j) {
+      shapes2.push(shp);
+      if (records) {
+        records2.push(j === 0 ? records[i] : copyRecord(records[i]));
+      }
+    });
+  });
+  message(utils.format('Divided %,d of %,d polygon feature%s', dividedCount,
+    polygonLyr.shapes.length, utils.pluralSuffix(polygonLyr.shapes.length)));
+  polygonLyr.shapes = shapes2;
+  if (records) {
+    polygonLyr.data = new DataTable(records2);
+  }
+  markLayerChanged(polygonLyr, {operation: 'divide', unit: 'shapes-data'});
+}
 
 function dividePolylineLayer(polylineLyr, polygonLyr, nodes, opts) {
   var index = new PathIndex(polygonLyr.shapes, nodes.arcs);
