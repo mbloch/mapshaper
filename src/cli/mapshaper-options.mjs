@@ -3279,27 +3279,6 @@ export function getOptionParser() {
     .option('target', targetOpt)
     .option('no-replace', noReplaceOpt);
 
-  parser.command('check-geometry')
-    .describe('check a layer for geometry issues')
-    .option('detect', {
-      describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, spikes, winding, duplicates',
-      type: 'strings'
-    })
-    .option('strict', {
-      describe: 'stop with an error if any detect= issues are found',
-      type: 'flag'
-    })
-    .option('name', {
-      describe: 'name of the layer created by the + option'
-    })
-    .option('target', targetOpt)
-    .option('no-replace', {
-      alias: '+',
-      type: 'flag',
-      label: '+, no-replace',
-      describe: 'create a point layer showing the location of each issue'
-    });
-
   parser.command('cluster')
     .describe('group polygons into compact clusters')
     .option('id-field', {
@@ -3571,6 +3550,27 @@ export function getOptionParser() {
     .option('target', targetOpt)
     .option('to-layer', noReplaceOpt2)
     .option('name', nameOpt2);
+
+  parser.command('check-geometry')
+    .describe('check a layer for geometry issues')
+    .option('detect', {
+      describe: 'list of issues to look for (default is all): nulls, self-intersections, crossings, spikes, winding, duplicates',
+      type: 'strings'
+    })
+    .option('strict', {
+      describe: 'stop with an error if any detect= issues are found',
+      type: 'flag'
+    })
+    .option('name', {
+      describe: 'name of the layer created by the + option'
+    })
+    .option('target', targetOpt)
+    .option('no-replace', {
+      alias: '+',
+      type: 'flag',
+      label: '+, no-replace',
+      describe: 'create a point layer showing the location of each issue'
+    });
 
   parser.command('colors')
     .describe('print list of color scheme names');
