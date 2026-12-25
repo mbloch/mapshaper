@@ -2,6 +2,7 @@ import utils from '../utils/mapshaper-utils';
 import { blend } from '../color/blending';
 import { roundToDigits2 } from '../geom/mapshaper-rounding';
 import { formatDMS, parseDMS } from '../geom/mapshaper-dms';
+import { formatWKT, parseWKT } from '../geom/mapshaper-wkt-geometry';
 import { distance2D } from '../geom/mapshaper-basic-geom';
 import { getWGS84GeodesicDistanceFunction } from '../geom/mapshaper-geodesic';
 import { stop } from '../utils/mapshaper-logging';
@@ -14,6 +15,8 @@ export function addFeatureExpressionUtils(env) {
     blend: blend,
     format_dms: formatDMS,
     parse_dms: parseDMS,
+    format_wkt: formatWKT,
+    parse_wkt: parseWKT,
     distance_xy: distance_xy,
     distance_lonlat: distance_lonlat
   });

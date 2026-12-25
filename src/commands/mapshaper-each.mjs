@@ -6,6 +6,7 @@ import { dissolveArcs } from '../paths/mapshaper-arc-dissolve';
 import { replaceLayerContents } from '../dataset/mapshaper-dataset-utils';
 import { getIdFilter, combineFilters } from './mapshaper-filter';
 
+import { stop } from '../utils/mapshaper-logging';
 import cmd from '../mapshaper-cmd';
 
 cmd.evaluateEachFeature = function(lyr, dataset, expArg, opts) {
@@ -45,6 +46,11 @@ cmd.evaluateEachFeature = function(lyr, dataset, expArg, opts) {
 
   var replacement = exprOpts.geojson_editor ? exprOpts.geojson_editor.done() : null;
   if (replacement) {
+    if (replacement.layers.length > 1) {
+      stop('Expression created several types of geometry:',
+        replacement.layers.map(o => o.geometry_type || 'null').join(', ') + '.',
+        'A layer can only contain one type.');
+    }
     replaceLayerContents(lyr, dataset, replacement);
   }
 };

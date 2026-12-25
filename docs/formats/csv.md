@@ -42,7 +42,7 @@ mapshaper data.csv -o delimiter=";" out.csv
 ### Practical notes
 
 - The delimiter is auto-detected from the extension (`.csv` &rarr; comma, `.tsv` &rarr; tab). Use `-i format=csv` to force CSV parsing for a differently-named file (e.g. `.txt`).
-- When exporting non-point geometry to CSV, Mapshaper writes only the attribute table. Use [`-points`](/docs/reference.html#-points) first if you want to export point coordinates as `lon`/`lat` columns.
+- When exporting non-point geometry to CSV, Mapshaper writes only the attribute table. Use [`-points`](/docs/reference.html#-points) first if you want to export point coordinates as `lon`/`lat` columns, or add a [WKT column](#wkt-geometry) to export the full geometry.
 - BOM-prefixed files (typically from Excel) are handled transparently on read.
 - Output has no quoting unless a value contains the delimiter, a quote or a newline.
 
@@ -64,6 +64,29 @@ mapshaper -i data.csv field-types=GEOID:str,population:num,year:str -info
 ```
 
 A symptom of getting this wrong is a join silently dropping all rows because `02134` (string) doesn't match `2134` (number).
+
+### WKT geometry
+
+Many databases and GIS applications can exchange geometry as a CSV column containing WKT (well-known text), like `POINT (30 10)`. Use the `format_wkt()` function in an [`-each`](/docs/reference.html#-each) expression to create a WKT column. This example rounds coordinates to six decimal places:
+
+```bash
+mapshaper data.shp \
+  -each 'WKT = format_wkt(this.geometry, 6)' \
+  -o data.csv
+```
+
+To import a CSV file with a WKT column, convert the WKT to geometry with `parse_wkt()`, then delete the column:
+
+```bash
+mapshaper data.csv \
+  -each 'this.geometry = parse_wkt(WKT)' \
+  -drop fields=WKT \
+  -o data.geojson
+```
+
+- WKT doesn't include a coordinate system. If your coordinates are projected, use [`-proj init=`](/docs/reference.html#-proj) to set the coordinate system after importing the geometry.
+- All of the geometry in a layer must be the same type (points, lines or polygons). If a file contains several types, use `-filter` to select one type first, e.g. `-filter 'WKT.includes("POLYGON")'`.
+- Excel cells are limited to 32,767 characters, which is too short for many detailed shapes. If you need to use Excel, try simplifying the shapes and rounding the coordinates.
 
 ### Prefiltering large CSVs
 

@@ -265,6 +265,8 @@ These are always in scope inside feature expressions:
 - `sprintf(fmt, ...)` &mdash; printf-style formatter (uses [printj](https://github.com/SheetJS/printj) syntax).
 - `format_dms(coord [, fmt])` &mdash; Format a number as a degrees/minutes/seconds string. Common formats: `'DD° MM′ SS.SSSSS″ [NS]'`, `'DdMmSs [EW]'`, `'[+-]DDDMM.MMMMM'`, `'[-]DD.DDDDD°'`.
 - `parse_dms(string [, fmt])` &mdash; Parse a DMS string back to a number.
+- `format_wkt(geometry [, decimals])` &mdash; Convert a GeoJSON geometry, like `this.geometry`, to a WKT string. Coordinates are not rounded unless `decimals` is given. Returns `null` if there is no geometry.
+- `parse_wkt(string)` &mdash; Convert a WKT string to a GeoJSON geometry, which can be assigned to `this.geometry`. Returns `null` if the string is empty. See [examples](/docs/formats/csv.html#wkt-geometry).
 - `blend(c1, c2, ...)` &mdash; Mix CSS color strings together (returns a hex string).
 - `distance_lonlat(lon1, lat1, lon2, lat2)` &mdash; Distance in meters between two points given in decimal degrees, on the WGS84 ellipsoid. Returns `null` if a coordinate is missing or a latitude is outside the range -90 to 90.
 - `distance_xy(x1, y1, x2, y2)` &mdash; Straight-line (Euclidean) distance between two points in projected coordinates. Returns `null` if a coordinate is missing.
