@@ -13,6 +13,8 @@ import { forEachArcId } from '../paths/mapshaper-path-utils';
 //    The function returns an array of unique ids of neighboring shapes, or
 //    an empty array if a shape has no neighbors.
 //
+// A shape is not its own neighbor, even if two of its rings share an arc.
+//
 export function getNeighborLookupFunction(lyr, arcs) {
   var classifier = getArcClassifier(lyr, arcs, {reusable: true});
   var classify = classifier(onShapes);
@@ -22,6 +24,7 @@ export function getNeighborLookupFunction(lyr, arcs) {
 
   function onShapes(a, b) {
     if (b == -1) return -1; // outer edges are b == -1
+    if (a == b) return -1; // arc is shared by two rings of the same shape
     return a == currShapeId ? b : a;
   }
 
@@ -36,14 +39,15 @@ export function getNeighborLookupFunction(lyr, arcs) {
   }
 
   return function(shpId, cb) {
+    var shp = lyr.shapes[shpId] || []; // shape may be null
     currShapeId = shpId;
     if (cb) {
       callback = cb;
-      forEachArcId(lyr.shapes[shpId], onArc);
+      forEachArcId(shp, onArc);
       callback = null;
     } else {
       neighbors = [];
-      forEachArcId(lyr.shapes[shpId], onArc);
+      forEachArcId(shp, onArc);
       return neighbors;
     }
   };

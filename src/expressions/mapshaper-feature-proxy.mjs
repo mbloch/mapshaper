@@ -1,6 +1,7 @@
 
 import { findAnchorPoint } from '../points/mapshaper-anchor-points';
 import { getInnerPctCalcFunction } from '../geom/mapshaper-perimeter-calc';
+import { getNeighborLookupFunction } from '../polygons/mapshaper-polygon-neighbors';
 import { layerHasPaths, layerHasPoints } from '../dataset/mapshaper-layer-utils';
 import { addLayerGetters } from '../expressions/mapshaper-layer-proxy';
 import { addGetters } from '../expressions/mapshaper-expression-utils';
@@ -23,6 +24,7 @@ export function initFeatureProxy(lyr, arcs, optsArg) {
       _isPlanar = hasPaths && arcs.isPlanar(),
       ctx = {},
       calcInnerPct,
+      getNeighbors,
       _bounds, _centroid, _innerXY, _xy, _ids, _id;
 
   // all contexts have this.id and this.layer
@@ -164,6 +166,16 @@ export function initFeatureProxy(lyr, arcs, optsArg) {
         innerPct: function() {
           if (!calcInnerPct) calcInnerPct = getInnerPctCalcFunction(arcs, lyr.shapes);
           return calcInnerPct(_ids);
+        },
+        // ids of features that share a boundary with this feature
+        neighbors: function() {
+          if (!getNeighbors) getNeighbors = getNeighborLookupFunction(lyr, arcs);
+          return getNeighbors(_id);
+        },
+        holeCount: function() {
+          return (_ids || []).filter(function(ring) {
+            return geom.getPlanarPathArea(ring, arcs) < 0;
+          }).length;
         },
         originalArea: function() {
           // Get area

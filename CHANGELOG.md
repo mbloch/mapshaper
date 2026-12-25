@@ -4,6 +4,9 @@ v0.8.31
 * Added the -simplify `min-vertices=` option, which prevents small islands and holes from being reduced to triangles before they are removed, e.g. `-simplify 5% min-vertices=6` (issue #22).
 * The -filter-islands command can now be used with lines: `min-length=` removes groups of connected lines with a combined length below a threshold, e.g. `-filter-islands min-length=1km` removes small pieces of a road network that are not connected to the main network (issue #373).
 * Fixed `this.area` and other geometry properties not working in -buffer radius expressions, e.g. `-buffer 'Math.sqrt(this.area) / 10'`. Previously, this could remove the geometry of every feature without showing an error.
+* Added `this.neighbors` (an array of the ids of neighboring polygons) and `this.holeCount` to expressions for polygon layers (issue #441).
+* Fixed an error in `-classify non-adjacent` if a feature has no geometry.
+* Fixed polygons with two parts that share an edge being treated as their own neighbors by -data-fill and `-classify non-adjacent`.
 * [web] Fixed the command history sometimes losing a -target command that also renames a layer or is followed by other commands on the same line, if a different layer is selected next.
 
 v0.8.30

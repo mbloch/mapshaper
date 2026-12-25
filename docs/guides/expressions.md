@@ -210,6 +210,8 @@ Inside command files, you can also break a long expression across lines with `\`
 | `this.perimeter` | Perimeter length (meters for unprojected lat/long) |
 | `this.compactness` | Polsby-Popper compactness ratio (0&ndash;1) |
 | `this.innerPct` | Fraction of the perimeter that is shared with neighboring polygons |
+| `this.neighbors` | Array containing the ids of neighboring polygons, or an empty array if there are none. Polygons that only touch at a point are not neighbors. See [example](#finding-neighboring-polygons). |
+| `this.holeCount` | Number of holes, including holes that are filled by other polygons |
 | `this.centroidX`, `this.centroidY` | Centroid coordinates (computed from the largest ring; ignores holes) |
 | `this.innerX`, `this.innerY` | An interior point useful for placing a label or symbol |
 
@@ -227,6 +229,17 @@ Inside command files, you can also break a long expression across lines with `\`
 | `this.x`, `this.y` | Coordinates of the first point of the (possibly multi-) feature. Read/write. |
 
 > **Why it matters for unprojected data:** `this.area` and `this.length` use *spherical* (not planar or ellipsoidal) geometry on lat/long datasets. Results are in square meters / meters and accurate to within ~0.5% for most use cases. If you need ellipsoidal accuracy, project first with `-proj`.
+
+### Finding neighboring polygons
+
+The ids in `this.neighbors` are the same as `this.id`, so you can use them to look up the data records of neighboring features. This example adds the number of neighbors and a list of their names to each feature:
+
+```bash
+mapshaper states.shp \
+  -each 'COUNT = this.neighbors.length' \
+  -each 'NAMES = this.neighbors.map(id => this.layer.data[id].NAME).join(", ")' \
+  -o
+```
 
 ## Layer-level properties (`this.layer`)
 
