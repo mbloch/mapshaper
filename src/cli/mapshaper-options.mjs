@@ -1590,6 +1590,10 @@ export function getOptionParser() {
       describe: 'number for scaling data values (e.g. 10 per dot)',
       type: 'number'
     })
+    .option('balanced', {
+      describe: 'round each field total across polygons before distributing dots (requires per-dot)',
+      type: 'flag'
+    })
     .option('copy-fields', {
       describe: 'list of fields to copy from polygons to dots',
       type: 'strings'

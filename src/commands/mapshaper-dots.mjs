@@ -31,12 +31,13 @@ cmd.dots = function(lyr, arcs, opts) {
   }
 
   var records = lyr.data ? lyr.data.getRecords() : [];
+  var counts = opts.balanced && getBalancedDotCounts(lyr.shapes, records, opts);
   var shapes2 = [];
   var records2 = [];
   lyr.shapes.forEach(function(shp, i) {
     var d = records[i];
     if (!d) return;
-    var data =  makeDotsForShape(shp, arcs, d, opts);
+    var data = makeDotsForShape(shp, arcs, d, opts, counts && counts[i]);
     for (var j=0, n=data.shapes.length; j<n; j++) {
       shapes2.push(data.shapes[j]);
       records2.push(data.attributes[j]);
@@ -52,13 +53,64 @@ cmd.dots = function(lyr, arcs, opts) {
   return [lyr2];
 };
 
-function makeDotsForShape(shp, arcs, rec, opts) {
+// Largest remainders minimize the sum of absolute per-polygon errors
+// for each field, subject to its rounded layer total.
+export function getBalancedDotCounts(shapes, records, opts) {
+  var unit = opts.per_dot;
+  if (!Number.isFinite(unit) || unit <= 0) stop('Expected a positive per-dot value');
+  var counts = shapes.map(function() { return []; });
+  var deficit = new Float64Array(shapes.length);
+  opts.fields.forEach(function(field, j) {
+    var total = 0, correction = 0, allocated = 0, candidates = [];
+    shapes.forEach(function(shp, i) {
+      var val = shp && records[i] ? +records[i][field] : 0;
+      if (!(val > 0)) val = 0;
+      var whole = Math.floor(val / unit);
+      var rem = val - whole * unit;
+      counts[i][j] = whole;
+      // Compensate for drift when many small values add up to half a dot.
+      var y = val - correction;
+      var sum = total + y;
+      correction = (sum - total) - y;
+      total = sum;
+      allocated += whole;
+      if (rem > 0) candidates.push({i: i, rem: rem});
+    });
+    var target = Math.round(total / unit);
+    if (!Number.isSafeInteger(target)) stop('Invalid dot count for field:', field);
+    // When remainders tie, favor polygons short of their share in previous fields.
+    candidates.sort(function(a, b) {
+      return b.rem - a.rem || deficit[b.i] - deficit[a.i];
+    });
+    // Spread any remaining ties through input order instead of assigning
+    // a contiguous block of dots to the first polygons in a sorted layer.
+    var left = target - allocated, start = 0;
+    while (start < candidates.length) {
+      var first = candidates[start], end = start + 1;
+      while (end < candidates.length && candidates[end].rem == first.rem &&
+          deficit[candidates[end].i] == deficit[first.i]) end++;
+      var n = end - start, take = Math.min(left, n), given = 0;
+      for (var k = 0; k < n; k++) {
+        var d = candidates[start + k];
+        var extra = Math.round((k + 1) * take / n) - given;
+        counts[d.i][j] += extra;
+        deficit[d.i] += d.rem - extra * unit;
+        given += extra;
+      }
+      left -= take;
+      start = end;
+    }
+  });
+  return counts;
+}
+
+function makeDotsForShape(shp, arcs, rec, opts, counts) {
   var retn = {
     shapes: [],
     attributes: []
   };
   if (!shp) return retn;
-  var counts = opts.fields.map(function(f) {
+  counts = counts || opts.fields.map(function(f) {
     var val = rec[f] || 0;
     if (opts.per_dot > 0) {
       val = Math.round(val / opts.per_dot);

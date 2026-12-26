@@ -1102,6 +1102,14 @@ Fill polygons with random points, for making dot density maps. This command shou
 
 `per-dot=` A number for scaling data values. For example, use `per-dot=100` to make a map that displays one dot per 100 people (or whatever entity is being visualized).
 
+`balanced` With `per-dot=`, round each field's total for the layer and assign the remaining dots to the polygons with the largest remainders. For example, with `per-dot=5 balanced`, values of 2 and 1 produce one dot in the first polygon. By default each polygon is rounded separately and neither gets a dot. Ties favor polygons that received fewer dots than their share in earlier fields, then spread dots evenly through the tied polygons in input order. Dot positions are still randomized.
+
+To balance each region separately, split the layer before allocating dots and merge the results:
+
+```bash
+mapshaper districts.geojson -split region -dots fields=population per-dot=5 balanced copy-fields=region -merge-layers -o dots.geojson
+```
+
 `copy-fields=` List of fields to copy from the original polygon layer to each dot feature.
 
 `multipart` Combine groups of same-color dots into multi-part features.
