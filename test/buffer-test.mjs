@@ -247,7 +247,7 @@ describe('mapshaper-buffer.js', function () {
     // At large radius on a short rectangular edge, round joins from opposite
     // corners meet along the top; expect a smooth arc, not a single-spike nipple.
     it('geodesic buffer of Idaho rectangle has smooth outer top at 300km', async function () {
-      var file = 'repro-clean-outline-winding/02_idaho_rectangle.json';
+      var file = 'test/data/features/buffer/02_idaho_rectangle.json';
       var out = await api.applyCommands(
         '-i ' + file + ' -buffer 300km -o format=geojson buffer.json');
       var geom = getOutputGeometries(out)[0];
@@ -775,7 +775,7 @@ describe('mapshaper-buffer.js', function () {
     });
     it('full idaho 150km buffer stays one part (gap-patch arc probes)', async function () {
       var out = await api.applyCommands(
-        '-i repro-clean-outline-winding/02_idaho.geojson -buffer 150km -o buffer.json');
+        '-i test/data/features/buffer/02_idaho.geojson -buffer 150km -o buffer.json');
       var g = getOutputGeometries(out)[0];
       var polys = g.type == 'Polygon' ? [g.coordinates] : g.coordinates;
       assert.equal(polys.length, 1, 'missing arc probes splits the buffer into extra parts');
@@ -2398,7 +2398,7 @@ describe('mapshaper-buffer.js', function () {
 
     it('removes outline artifact holes from large geodesic topological buffer', async function () {
       var out = await api.applyCommands(
-        '-i repro-clean-outline-winding/02_idaho.geojson ' +
+        '-i test/data/features/buffer/02_idaho.geojson ' +
         '-buffer 150km topological -o format=geojson buffer.json'
       );
       var areas = getSignedRingAreas(getOutputGeometries(out)[0]);
@@ -3108,8 +3108,8 @@ describe('mapshaper-buffer.js', function () {
 
     // Micro-gap at the seam must be tiny in path coordinate units (1e-6).
     it('closed jagged ring matches open-line buffer along shared path', async function () {
-      var ringFile = 'repro-clean-outline-winding/01_line_ring.json';
-      var openFile = 'repro-clean-outline-winding/01_line_open.json';
+      var ringFile = 'test/data/features/buffer/01_line_ring.json';
+      var openFile = 'test/data/features/buffer/01_line_open.json';
       var ring = getOutputGeometries(await api.applyCommands(
         '-i ' + ringFile + ' -buffer 200km -o buffer.json'))[0];
       var open = getOutputGeometries(await api.applyCommands(
