@@ -2221,7 +2221,7 @@ Common options: `name=` `+` `target=`
 
 ### -union
 
-Create a composite layer (a polygon mosaic without overlaps) from two or more target polygon layers.
+Create a composite layer (a polygon mosaic without overlaps) from two or more target polygon layers. Holes and enclosed gaps that are not covered by any source polygon are not included in the output.
 
 Data values are copied from source features to output features. (Areal interpolation may
 be added in the future. The `-join` command currently supports areal interpolation between polygon layers using the `-join interpolate=<fields>` option.) Same-named fields in source layers are renamed in the output layer. For example, two source-layer fields named "id" will be renamed to "id_1" and "id_2".
