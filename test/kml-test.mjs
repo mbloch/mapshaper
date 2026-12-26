@@ -28,6 +28,19 @@ describe('kml i/o', function () {
     assert(out['a.kml'].includes('<value>2024-02-29</value>'));
   })
 
+  it('null values are empty', async function() {
+    var input = [{x: 1, y: 2, pop: null, note: 'null'}, {x: 3, y: 4, pop: 5, note: ''}];
+    var out = await api.applyCommands('-i a.json -points -o a.kml', {'a.json': input});
+    var out2 = await api.applyCommands('-i a.kml -filter-fields pop,note -o a.json format=json', out);
+    assert.deepEqual(JSON.parse(out2['a.json']), [{pop: '', note: 'null'}, {pop: '5', note: ''}]);
+  })
+
+  it('null values in a "visibility" field do not hide the feature', async function() {
+    var input = [{x: 1, y: 2, visibility: null}, {x: 3, y: 4, visibility: 0}];
+    var out = await api.applyCommands('-i a.json -points -o a.kml', {'a.json': input});
+    assert.deepEqual(out['a.kml'].match(/<visibility>.*?<\/visibility>/g), ['<visibility>0</visibility>']);
+  })
+
   it('-o foo.kmz produces zipped KML and round-trips', async function() {
     var file = 'test/data/kml/Albania.kmz';
     var cmd = `-i ${file} -o out.kmz`;
