@@ -181,6 +181,93 @@ describe('mapshaper-buffer.js', function () {
     });
   })
 
+  describe('flat-cap buffers of lines that bend near an end', function () {
+    async function buffer(coords, opts) {
+      var line = {type: 'LineString', coordinates: scale(coords)};
+      var out = await api.applyCommands('-i line.json -buffer ' + opts + ' -o buffer.json', {
+        'line.json': line
+      });
+      return JSON.parse(out['buffer.json']).geometries[0];
+    }
+
+    // planar coordinates (outside the lat-long range)
+    function scale(coords) {
+      return coords.map(p => [p[0] * 1000, p[1] * 1000]);
+    }
+
+    function ringArea(ring) {
+      var sum = 0;
+      for (var i = 1; i < ring.length; i++) {
+        sum += ring[i - 1][0] * ring[i][1] - ring[i][0] * ring[i - 1][1];
+      }
+      return Math.abs(sum) / 2e6;
+    }
+
+    function polygonArea(geom) {
+      assert.equal(geom.type, 'Polygon');
+      return ringArea(geom.coordinates[0]) -
+        geom.coordinates.slice(1).reduce((memo, ring) => memo + ringArea(ring), 0);
+    }
+
+    function almostEqual(a, b, pct) {
+      assert(Math.abs(a - b) < b * (pct || 0.005), a + ' should be close to ' + b);
+    }
+
+    it('short last segment', async function () {
+      var geom = await buffer([[0, 0], [20, 0], [20, 3]], '8000 cap-style=flat');
+      // band of long segment + rest of the band of short segment + round join
+      almostEqual(polygonArea(geom), 20 * 16 + 8 * 3 + Math.PI * 64 / 4);
+    });
+
+    it('short first and last segments', async function () {
+      var geom = await buffer([[0, 3], [0, 0], [20, 0], [20, 3]], '8000 cap-style=flat');
+      almostEqual(polygonArea(geom), 20 * 16 + 2 * (8 * 3 + Math.PI * 64 / 4));
+    });
+
+    it('short last segment, lat-long coordinates', async function () {
+      var line = {type: 'LineString', coordinates: [[0, 0], [0.2, 0], [0.2, 0.03]]};
+      var out = await api.applyCommands(
+        '-i line.json -buffer 8km cap-style=flat -each "area = this.area / 1e6" -o buffer.json',
+        {'line.json': line});
+      var k = Math.PI / 180 * 6378.137;
+      almostEqual(JSON.parse(out['buffer.json']).features[0].properties.area,
+        0.2 * k * 16 + 8 * 0.03 * k + Math.PI * 64 / 4, 0.01);
+    });
+
+    it('both segments are shorter than the radius', async function () {
+      // the buffer includes the wedge on the inside of the bend
+      var geom = await buffer([[0, 0], [3, 0], [3, 3]], '12000 cap-style=flat');
+      var r = 12;
+      // area of the part of a quarter circle that is within 3 units of its edge
+      var strip = (3 * Math.sqrt(r * r - 9) + r * r * Math.asin(3 / r)) / 2;
+      var bands = 2 * 3 * 2 * r - 9;
+      var overlap = 2 * strip - 9; // overlap of bands and inside wedge
+      almostEqual(polygonArea(geom), bands + Math.PI * r * r / 2 - overlap, 0.01);
+      assert.equal(geom.coordinates.length, 1);
+    });
+
+    it('straight ends are flat', async function () {
+      var geom = await buffer([[0, 0], [20, 0]], '8000 cap-style=flat');
+      almostEqual(polygonArea(geom), 320, 1e-6);
+      assert.equal(geom.coordinates[0].length, 5);
+    });
+
+    it('closed lines do not have caps', async function () {
+      var ring = [[0, 0], [20, 0], [20, 20], [0, 20], [0, 0]];
+      var flat = await buffer(ring, '2000 cap-style=flat');
+      var round = await buffer(ring, '2000');
+      assert.deepEqual(flat, round);
+    });
+
+    it('a hole past the end of a line is retained', async function () {
+      var line = [[14, 0], [0, 0], [0, -10], [24, -10], [24, 10], [-6, 10]];
+      var geom = await buffer(line, '5500 cap-style=flat');
+      assert.equal(geom.coordinates.length, 2);
+      // hole is bounded by the flat cap and by three sides of the loop
+      almostEqual(ringArea(geom.coordinates[1]), 4.5 * 9, 0.01);
+    });
+  })
+
   describe('negative buffer of a polygon with a very shallow corner', function () {
     it('buffer does not disappear', async function () {
       var polygon = {

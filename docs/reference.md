@@ -653,7 +653,9 @@ circle. The default is 72.
 and caps. The default is 8.
 
 `cap-style=flat|round` [lines] End cap style for line buffers. The default is
-`round`.
+`round`. A flat-cap buffer is the area covered by moving a straight edge, twice as
+wide as the buffer radius, along the line at a right angle to it. If a line bends near
+one of its ends, the buffer can extend past the end of the line.
 
 `topological` [polygons] Buffer only unshared polygon boundaries, such as coastlines and empty holes. Buffer areas do not cover any
 original polygon areas, and overlapping buffer areas are partitioned between features by proximity, so each point in a contested area is assigned to the nearest source polygon.

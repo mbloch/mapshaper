@@ -524,6 +524,38 @@ crossings. Innerlines 2km per-feature |area - oracle|: fine 267.8k m^2 total
 floor, by design; was -118k with the gate alone). `coarse-bridge` remains as
 the unguarded force-everywhere escape hatch.
 
+## Flat caps (2026-12)
+
+**Definition.** A flat-cap buffer is the area swept by a segment of length 2r that moves
+along the path at a right angle to it and rotates at each bend: a band on both sides of
+each segment, plus a wedge on both sides of each bend. The wedge on the inside of a bend
+only matters if the segments on both sides of the bend are short relative to r. Without
+it, a tight curve gets a series of separate "fingers" that depend on the placement of
+its vertices.
+
+**Failure mode.** The outline ring winds +1 around each band and outer wedge and -1
+around each inner wedge. The -1 is normally offset by the two overlapping bands, but near
+an end of the path the last band can be too short, leaving a total of 0. A flat-cap outline
+equals the round-cap outline less a half disk past each end, so gaps can only occur
+inside these half disks. `addFlatCapPatches()` adds the bands and wedges that extend into
+them. Nothing is added if the path is straight near its ends.
+
+**Closed lines** have no ends, so the micro-gap is always closed with round caps.
+
+**Hole filter.** Distance from the path can't identify an artifact past a flat cap, so
+holes there are also tested against the definition (`holeIsPastFlatCap()`).
+
+**Validation.** Compared to the definition (built from separate polygons with shapely),
+with `tolerance=0`: no differences for 1500 random planar lines, 600 lat-long lines at 60N
+and across the antimeridian, and the open lines of `state_innerlines` at 1, 5 and 20km.
+With the default tolerance, the output can differ by a large area near an end, because a
+very small bend can sweep a large wedge past the end of the line. This is
+desirable: wedges caused by wiggles smaller than the tolerance are left out.
+
+**Cost.** Unnoticeable at typical sizes. The worst case is `tolerance=0` with a radius that
+is very large relative to the segments (innerlines at 20km: 1.4s -> 10s; 0.4s -> 0.7s with
+the default tolerance).
+
 ## One-sided buffers: winding-fill construction, no lobe-removal pass (current default)
 
 One-sided line buffers (`left`/`right`, and the `offset-*` lines that build on
@@ -822,3 +854,6 @@ as in `buffer-inspect/offset_{left,right}.geojson`.
 
 Known gaps: antimeridian splitting is not applied to offset output yet (local
 data is unaffected).
+
+A line that hooks back at its end can lose its entire offset, e.g. planar
+`[[0,0],[30,0],[30,5],[25,5]]` (x1000) with `-buffer 4000 offset-left` (2026-12).

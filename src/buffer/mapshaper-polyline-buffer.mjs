@@ -95,7 +95,9 @@ function makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical) {
   var sideOpts = oneSided ? {
     side: opts.right ? -1 : 1,
     roundCaps: (opts.cap_style || 'round') == 'round'
-  } : null;
+  } : {
+    flatCaps: opts.cap_style == 'flat'
+  };
   var datasets = [];
   lyr.shapes.forEach(function(shape, i) {
     var distance = distanceFn(i);
@@ -524,8 +526,16 @@ export function filterOutlineArtifactHolesFromShape(bufShape, bufArcs, srcShape,
     if (!sourceSegments) {
       sourceSegments = getSourceSegments(srcShape, srcArcs, spherical);
     }
-    return !holeIsBufferArtifact(points, sourceSegments, distance,
-      intervalPct, sagPct, spherical);
+    if (!holeIsBufferArtifact(points, sourceSegments, distance, intervalPct,
+        sagPct, spherical)) return true;
+    // Distance from the path isn't enough to identify an artifact if the hole is
+    // past the end of a line with flat caps
+    if (!sideOpts || !sideOpts.flatCaps) return false;
+    if (!sourceParts) {
+      sourceParts = getContinuousPathParts(srcShape, srcArcs, spherical);
+    }
+    return holeIsPastFlatCap(points, sourceParts, distance, intervalPct, sagPct,
+      spherical);
   }
 }
 
@@ -602,6 +612,69 @@ function holeIsBufferArtifact(points, sourceSegments, distance, intervalPct, sag
   if (maxNorm < boundaryTol) return true; // boundary strictly inside the buffer
   if (probes.length > 0) return true; // all interior probes below the real-hole minimum
   return minNorm < 0.5; // no probes: fall back to the deep-dip signature
+}
+
+// Test if (part of) a hole is past the end of a line with flat caps, in an area that is
+// not covered by any other part of the line's buffer.
+function holeIsPastFlatCap(points, sourceParts, distance, intervalPct, sagPct, spherical) {
+  var depthPct = 1 - intervalPct - sagPct - 0.001;
+  var ends = getPathEnds(sourceParts);
+  var probes = ends.length === 0 ? [] : getHoleInteriorProbes(points).concat(
+    getHoleEdgeProbes(points, getRingBufferDistance(points, distance, spherical)));
+  return probes.some(function(p) {
+    var r = getLocalBufferDistance(p, distance, spherical);
+    return ends.some(function(end) {
+      var dx = p[0] - end.x, dy = p[1] - end.y;
+      return dx * dx + dy * dy < r * r && dx * end.ux + dy * end.uy > 0;
+    }) && !pointIsInFlatCapBuffer(p, sourceParts, r * depthPct);
+  });
+}
+
+// Returns the location and (outward) direction of each end of the open paths
+function getPathEnds(parts) {
+  var ends = [];
+  parts.forEach(function(part) {
+    var n = part.length;
+    if (n < 2 || part[0][0] === part[n - 1][0] && part[0][1] === part[n - 1][1]) return;
+    addEnd(part[0], part[1]);
+    addEnd(part[n - 1], part[n - 2]);
+  });
+  return ends;
+
+  function addEnd(p, inner) {
+    ends.push({x: p[0], y: p[1], ux: p[0] - inner[0], uy: p[1] - inner[1]});
+  }
+}
+
+// Test if a point is alongside a segment or in the wedge on either side of a bend
+// (see addFlatCapPatches())
+function pointIsInFlatCapBuffer(p, parts, r) {
+  return parts.some(function(part) {
+    var n = part.length;
+    var closed = part[0][0] === part[n - 1][0] && part[0][1] === part[n - 1][1];
+    var prev = closed && n > 2 ? part[n - 2] : null;
+    var a, b, dx, dy, px, py, dot, cross, lenSq, prevDot;
+    for (var i = 0; i < n - 1; i++) {
+      a = part[i];
+      b = part[i + 1];
+      dx = b[0] - a[0];
+      dy = b[1] - a[1];
+      px = p[0] - a[0];
+      py = p[1] - a[1];
+      lenSq = dx * dx + dy * dy;
+      dot = px * dx + py * dy;
+      cross = px * dy - py * dx;
+      if (dot >= 0 && dot <= lenSq && cross * cross <= r * r * lenSq) return true;
+      // On the outside of a bend, a point in the wedge is past the end of one segment
+      // and before the start of the next one. On the inside, it's the opposite.
+      if (prev && px * px + py * py <= r * r) {
+        prevDot = px * (a[0] - prev[0]) + py * (a[1] - prev[1]);
+        if (prevDot >= 0 && dot <= 0 || prevDot <= 0 && dot >= 0) return true;
+      }
+      prev = a;
+    }
+    return false;
+  });
 }
 
 // One-sided counterpart of holeIsBufferArtifact(). A one-sided buffer is
@@ -753,6 +826,37 @@ function angleDelta2(a, b) {
   while (d > Math.PI) d -= 2 * Math.PI;
   while (d < -Math.PI) d += 2 * Math.PI;
   return d;
+}
+
+// Get the projected coordinates of each path, with continuous x coordinates if a path
+// crosses the antimeridian. (Paths that cross are also added on either side of the map.)
+function getContinuousPathParts(shape, arcs, spherical) {
+  var iter = new ShapeIter(arcs);
+  var width = projectBufferPoint(360, 0, spherical)[0];
+  var parts = [];
+  (shape || []).forEach(function(path) {
+    var points = [];
+    var offs = 0, crosses = false, prevX;
+    iter.init(path);
+    while (iter.hasNext()) {
+      if (spherical && points.length > 0 && Math.abs(iter.x - prevX) > 180) {
+        offs += iter.x > prevX ? -360 : 360;
+        crosses = true;
+      }
+      points.push(projectBufferPoint(iter.x + offs, iter.y, spherical));
+      prevX = iter.x;
+    }
+    if (points.length < 2) return;
+    parts.push(points);
+    if (crosses) {
+      parts.push(shiftPoints(points, -width), shiftPoints(points, width));
+    }
+  });
+  return parts;
+}
+
+function shiftPoints(points, dx) {
+  return points.map(function(p) { return [p[0] + dx, p[1]]; });
 }
 
 function getSourcePathParts(shape, arcs, spherical) {

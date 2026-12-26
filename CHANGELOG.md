@@ -4,6 +4,8 @@ v0.8.33
 * Empty strings in numeric, boolean and date fields are now exported as missing values to the same formats. Previously, an empty string could turn the entire field into text, or become 0 in FlatGeobuf output.
 * The -buffer command is much faster if many line buffers overlap each other and one of them crosses the antimeridian. The output is also much smaller (PR #730).
 * Fixed line buffers with flat caps sometimes containing small extra polygons that overlapped the rest of the buffer.
+* Fixed line buffers with flat caps missing part of their area if a line bends near one of its ends (within about one buffer radius).
+* Fixed flat-cap buffers of closed lines missing an area at the first vertex, and fixed holes being filled near the ends of lines.
 
 v0.8.32
 * The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).

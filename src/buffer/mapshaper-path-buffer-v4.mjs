@@ -20,12 +20,16 @@ import {
   bearingDegrees2D,
   getPlanarSegmentEndpoint
 } from '../geom/mapshaper-geodesic';
-import { distance2D, R2D, R } from '../geom/mapshaper-basic-geom';
+import { distance2D, pointSegDistSq2, R2D, R } from '../geom/mapshaper-basic-geom';
 
 var POLAR_BUFFER_MARGIN_DEGREES = 1e-4;
 
 // Combine gap patches with each other if there are more than this many of them
 var MAX_SEPARATE_PATCHES = 16;
+
+// Amount to shrink the rings that fill gaps at flat caps, as a fraction of the buffer
+// distance, so their edges don't coincide with edges of the main outline
+var FLAT_CAP_PATCH_INSET = 1e-4;
 
 // Distance at which to place the vertices of a round join whose chords span
 // stepAngle degrees, so that the chord MIDPOINTS -- not the vertices -- lie on
@@ -194,9 +198,12 @@ export function getPolylineBufferMaker(dataset, opts) {
     }
     // Closed two-sided line rings: open with a sub-tolerance gap at the first
     // vertex so the open-path outline builder applies (round caps close the
-    // seam). Gap size is in the same coordinate units as verts.
+    // seam, even if cap-style=flat, because a closed line doesn't have ends).
+    // Gap size is in the same coordinate units as verts.
+    var pathCapStyle = capStyle;
     if (!oneSidedBuffer && !opts.band_method && !pathIsOpen(verts)) {
       verts = openClosedRingWithMicroGap(verts);
+      pathCapStyle = 'round';
     }
     if (!opts.band_method && pathIsOpen(verts) && (!oneSidedBuffer || opts.outline)) {
       // Fast path for ordinary two-sided line buffers: emit one closed
@@ -212,7 +219,7 @@ export function getPolylineBufferMaker(dataset, opts) {
       // spanning a whole border (e.g. a state's Canada boundary) that chord is a
       // multi-degree spike. The two-sided stadium caps both ends instead; the
       // mosaic union with the source polygon absorbs the inner (interior) half.
-      var built = makeTwoSidedOutlineRing(verts, dist);
+      var built = makeTwoSidedOutlineRing(verts, dist, pathCapStyle);
       var out;
       if (opts.no_loop_removal) {
         out = [built.ring];
@@ -231,6 +238,9 @@ export function getPolylineBufferMaker(dataset, opts) {
       if (built.fanApartBends.length) {
         addFanApartGapPatches(out, verts, built.fanApartBends, dist,
           ringSignedArea(out[0]) >= 0);
+      }
+      if (pathCapStyle == 'flat') {
+        addFlatCapPatches(out, verts, dist);
       }
       return out;
     }
@@ -376,8 +386,153 @@ export function getPolylineBufferMaker(dataset, opts) {
 
     function addPatch(a, b) {
       if (a[0] === b[0] && a[1] === b[1]) return;
-      patches.push(makeTwoSidedOutlineRing([a, b], dist).ring);
+      patches.push(makeTwoSidedOutlineRing([a, b], dist, capStyle).ring);
     }
+  }
+
+  // Fill gaps in the outline of a flat-cap buffer near the ends of a path.
+  //
+  // The buffer is the area swept by a line segment as wide as the buffer that moves along
+  // the path at a right angle to it, and rotates at each bend. So it consists of a band on
+  // both sides of each segment and a wedge on both sides of each bend. The outline winds
+  // once around each of these, except that the wedge on the inside of a bend is wound in
+  // the opposite direction. This is normally offset by the two bands that overlap there.
+  // But if a path bends close to one of its ends, the last band can be too short to
+  // overlap the entire wedge, and part of the buffer ends up with a winding number of 0.
+  // (A round cap would cover this area.)
+  //
+  // An outline with flat caps is the same as one with round caps, less a half disk past
+  // each end of the path. So gaps can only occur inside these half disks, and they can be
+  // filled by adding any bands and wedges that extend into them. The added rings are
+  // part of the buffer, so they can't make it too large.
+  function addFlatCapPatches(out, verts, dist) {
+    var n = verts.length;
+    var bandIds = {}, leftWedgeIds = {}, rightWedgeIds = {};
+    var wedgeDist = dist * (1 - FLAT_CAP_PATCH_INSET);
+    var patches = [];
+    if (n < 3) return;
+    findPatches(verts[0], verts[1]);
+    findPatches(verts[n - 1], verts[n - 2]);
+    // (patches are added in path order, so combineRingSequence() can combine wedges with
+    // the bands on either side)
+    for (var i = 0; i < n - 1; i++) {
+      if (leftWedgeIds[i]) addPatch(getWedgeRing(verts, i, true, wedgeDist));
+      if (rightWedgeIds[i]) addPatch(getWedgeRing(verts, i, false, wedgeDist));
+      if (bandIds[i]) addPatch(makeFlatCapBandPatch(verts, i, dist));
+    }
+    if (patches.length > MAX_SEPARATE_PATCHES) {
+      patches = combineRingSequence(patches);
+    }
+    patches.forEach(function(ring) {
+      // the outline is clockwise (see makeTwoSidedOutlineRing())
+      if (ringSignedArea(ring) > 0) ring.reverse();
+      out.push(ring);
+    });
+
+    function addPatch(ring) {
+      if (ring) patches.push(ring);
+    }
+
+    // Find the bands and wedges that extend past the flat cap at one end of the path
+    function findPatches(end, inner) {
+      var bearing = bearingDegrees2D(inner[0], inner[1], end[0], end[1]);
+      var p = getOffsetPoint(end[0], end[1], bearing, dist);
+      var r = distance2D(end[0], end[1], p[0], p[1]);
+      var ux = (p[0] - end[0]) / r;
+      var uy = (p[1] - end[1]) / r;
+      // (the size of the buffer varies with latitude in Mercator coordinates)
+      var maxDistSq = r * r * 4.5;
+      var a, b, isNear;
+      var prevIsNear = false;
+      for (var i = 0; i < n - 1; i++) {
+        a = verts[i];
+        b = verts[i + 1];
+        isNear = pointSegDistSq2(end[0], end[1], a[0], a[1], b[0], b[1]) < maxDistSq;
+        if (isNear && !bandIds[i] && extendsPastCap(getBandRing(a, b, dist))) {
+          bandIds[i] = true;
+        }
+        if (i > 0 && (isNear || prevIsNear)) {
+          if (!leftWedgeIds[i] && extendsPastCap(getWedgeRing(verts, i, true, dist))) {
+            leftWedgeIds[i] = true;
+          }
+          if (!rightWedgeIds[i] && extendsPastCap(getWedgeRing(verts, i, false, dist))) {
+            rightWedgeIds[i] = true;
+          }
+        }
+        prevIsNear = isNear;
+      }
+
+      // Test if part of a convex ring is inside the half disk past the end of the path
+      function extendsPastCap(ring) {
+        var minDist = r * 1e-3; // ignore very small gaps
+        var prev = null, prevDist, p, d, k, hit, q;
+        for (var j = 0; ring && j < ring.length; j++) {
+          p = ring[j];
+          d = (p[0] - end[0]) * ux + (p[1] - end[1]) * uy - minDist;
+          hit = null;
+          if (prev && (d > 0) != (prevDist > 0)) {
+            k = prevDist / (prevDist - d);
+            hit = [prev[0] + (p[0] - prev[0]) * k, prev[1] + (p[1] - prev[1]) * k];
+          }
+          if (hit && q) {
+            // the edge of the ring along the cap
+            if (segmentIsInReach(q, hit)) return true;
+          }
+          if (hit) q = hit;
+          if (prev && (d > 0 || prevDist > 0) &&
+              segmentIsInReach(prevDist > 0 ? prev : hit, d > 0 ? p : hit)) return true;
+          prev = p;
+          prevDist = d;
+        }
+        return false;
+      }
+
+      function segmentIsInReach(a, b) {
+        return pointSegDistSq2(end[0], end[1], a[0], a[1], b[0], b[1]) < r * r;
+      }
+    }
+  }
+
+  // Returns a ring around the band on both sides of a segment
+  function getBandRing(a, b, dist) {
+    var bearing = bearingDegrees2D(a[0], a[1], b[0], b[1]);
+    return [
+      a.slice(0, 2),
+      getOffsetPoint(a[0], a[1], bearing - 90, dist),
+      getOffsetPoint(b[0], b[1], bearing - 90, dist),
+      b.slice(0, 2),
+      getOffsetPoint(b[0], b[1], bearing + 90, dist),
+      getOffsetPoint(a[0], a[1], bearing + 90, dist),
+      a.slice(0, 2)
+    ];
+  }
+
+  // The ring's vertices match the vertices of adjacent wedges and bands, so there are no
+  // cracks between them. The ends of the path are inset, to avoid the edge of the cap.
+  function makeFlatCapBandPatch(verts, i, dist) {
+    var a = verts[i], b = verts[i + 1];
+    var inset = dist * FLAT_CAP_PATCH_INSET;
+    var bearing = bearingDegrees2D(a[0], a[1], b[0], b[1]);
+    var a2 = i > 0 ? a : getOffsetPoint(a[0], a[1], bearing, inset);
+    var b2 = i < verts.length - 2 ? b : getOffsetPoint(b[0], b[1], bearing + 180, inset);
+    if ((b2[0] - a2[0]) * (b[0] - a[0]) + (b2[1] - a2[1]) * (b[1] - a[1]) <= 0) {
+      return null; // segment is too short to inset
+    }
+    return getBandRing(a2, b2, dist - inset);
+  }
+
+  // Returns a ring around the wedge between the ends of two adjacent bands, on one side
+  // of the path, or null if the path is straight.
+  function getWedgeRing(verts, i, leftSide, dist) {
+    var a = verts[i - 1], b = verts[i], c = verts[i + 1];
+    var bearing1 = bearingDegrees2D(a[0], a[1], b[0], b[1]);
+    var bearing2 = bearingDegrees2D(b[0], b[1], c[0], c[1]);
+    var angle = getJoinAngle(bearing1, bearing2);
+    // (arcs are made in the clockwise direction)
+    var start = (angle > 0 ? bearing1 : bearing2) + (leftSide ? -90 : 90);
+    if (Math.abs(angle) < 1e-6) return null;
+    return [b.slice(0, 2), getOffsetPoint(b[0], b[1], start, dist)].concat(
+      makeInscribedRoundJoin(b[0], b[1], start, Math.abs(angle), dist), [b.slice(0, 2)]);
   }
 
   function ringSignedArea(ring) {
@@ -1013,7 +1168,7 @@ export function getPolylineBufferMaker(dataset, opts) {
     return delta;
   }
 
-  function makeTwoSidedOutlineRing(verts, dist) {
+  function makeTwoSidedOutlineRing(verts, dist, capStyle) {
     // Build the two offset sides in opposite traversal order, so both sides
     // are generated with the same left-offset join logic.
     var n = verts.length;
@@ -1025,8 +1180,8 @@ export function getPolylineBufferMaker(dataset, opts) {
     var pn = verts[n - 1];
     // End cap connects the left side to the reversed right side; start cap
     // closes the ring back to the beginning of the left side.
-    var endCap = makeCap(pn[0], pn[1], lastBearing - 90, dist);
-    var startCap = makeCap(p0[0], p0[1], firstBearing + 90, dist);
+    var endCap = makeCap(pn[0], pn[1], lastBearing - 90, dist, capStyle);
+    var startCap = makeCap(p0[0], p0[1], firstBearing + 90, dist, capStyle);
     var ring = left.points.concat(endCap, right.points, startCap);
     ring.push(ring[0].concat());
     // Source-vertex position parallel to ring[]. The right side was traced in
@@ -1337,7 +1492,7 @@ export function getPolylineBufferMaker(dataset, opts) {
     return points;
   }
 
-  function makeCap(x, y, startDir, dist) {
+  function makeCap(x, y, startDir, dist, capStyle) {
     return capStyle == 'round' ? makeRoundCap(x, y, startDir, dist) :
       [getOffsetPoint(x, y, startDir + 180, dist)];
   }
