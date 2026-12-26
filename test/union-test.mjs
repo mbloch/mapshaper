@@ -89,4 +89,51 @@ describe('mapshaper-union.js', function () {
       done();
     });
   })
+
+  it('holes in the source polygons are not added as features', async function() {
+    var a = {
+      type: 'Feature',
+      properties: {a: 1},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]],
+          [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]
+        ]
+      }
+    };
+    var b = {
+      type: 'Feature',
+      properties: {b: 2},
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[8, 8], [8, 18], [18, 18], [18, 8], [8, 8]]]
+      }
+    };
+    var cmd = '-i a.json b.json combine-files -union -o target=union';
+    var out = await api.applyCommands(cmd, {'a.json': a, 'b.json': b});
+    var features = JSON.parse(out['union.json']).features;
+    assert.deepEqual(_.pluck(features, 'properties'), [
+      {a: 1, b: null},
+      {a: 1, b: 2},
+      {a: null, b: 2}
+    ]);
+    // the hole is still a hole
+    assert.equal(features[0].geometry.coordinates.length, 2);
+  });
+
+  it('a gap enclosed by polygons of different layers is not added as a feature', async function() {
+    var a = {
+      type: 'Polygon',
+      coordinates: [[[0, 0], [0, 6], [2, 6], [2, 2], [6, 2], [6, 0], [0, 0]]]
+    };
+    var b = {
+      type: 'Polygon',
+      coordinates: [[[6, 2], [4, 2], [4, 4], [2, 4], [2, 6], [6, 6], [6, 2]]]
+    };
+    var cmd = '-i a.json b.json combine-files -union -o target=union format=geojson';
+    var out = await api.applyCommands(cmd, {'a.json': a, 'b.json': b});
+    var output = JSON.parse(out['union.json']);
+    assert.equal((output.features || output.geometries).length, 2);
+  });
 });
