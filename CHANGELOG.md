@@ -1,6 +1,6 @@
 v0.8.32
 * The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).
-* The -buffer `topological` option is several times faster in most cases, and hundreds of times faster if the buffers are much larger than the polygons.
+* The -buffer `topological` option is faster, especially if the buffers are large compared to the polygons (up to hundreds of times faster).
 * The lines that divide overlapping topological buffers are more accurate. This includes fixes for areas that were assigned to the wrong polygon, and for polygons that share a border but don't have matching vertices.
 * Faster buffers for detailed coastlines and features with many small islands.
 * Fixed negative buffers of some polygons disappearing or losing a large area.
