@@ -8,6 +8,7 @@ v0.8.32
 * Fixed small spurious holes in buffers that reach a pole.
 * Fixed topological buffers sometimes missing the area on the other side of the antimeridian.
 * The -o command now creates a missing output directory if the path ends with a slash, e.g. `-o output/` (PR #726).
+* Fixed large numbers losing digits in Shapefile and DBF output. Numbers with more than 18 digits, and negative numbers with 18 digits, could become 10 or more times smaller, and nodata values like -3.4028234663852886e+38 lost their exponent (PR #728).
 
 v0.8.31
 * Added the -target `isolate` option, for separating a layer from other layers that share its boundaries. After this, commands like -snap, -simplify and -proj only change the isolated layer (issue #636).
