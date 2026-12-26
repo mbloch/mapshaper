@@ -21,7 +21,7 @@ export function getFormattedStringify(numArrayKeys) {
     if (key in keyIndex && utils.isArray(val)) {
       var str = JSON.stringify(val);
       // make sure the array does not contain any strings
-      if (str.indexOf('"' == -1)) {
+      if (str.indexOf('"') == -1) {
         return sentinel + str.replace(/,/g, ', ') + sentinel;
       }
     }
