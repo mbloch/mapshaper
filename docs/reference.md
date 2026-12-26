@@ -267,7 +267,7 @@ Save content of the target layer(s) to a file or files.
 
 **Options**
 
-`<file>|<directory>|-`  Name of output file or directory. Use `-` to export text-based formats to `/dev/stdout`.
+`<file>|<directory>|-`  Name of output file or directory. A missing directory is created if the name ends with a slash, e.g. `-o output/`. Use `-` to export text-based formats to `/dev/stdout`.
 
 `format=shapefile|geojson|topojson|flatgeobuf|geopackage|geoparquet|geotiff|json|dbf|csv|tsv|svg|html` Specify output format. If the `format=` option is missing, Mapshaper tries to infer the format from the output filename. If no filename is given, Mapshaper exports to the same format as the input format. A frame, which has no input format, is exported as SVG.
 

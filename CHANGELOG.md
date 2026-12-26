@@ -7,6 +7,7 @@ v0.8.32
 * Fixed large buffers near the poles sometimes losing a feature, along with the attribute data of the entire layer.
 * Fixed small spurious holes in buffers that reach a pole.
 * Fixed topological buffers sometimes missing the area on the other side of the antimeridian.
+* The -o command now creates a missing output directory if the path ends with a slash, e.g. `-o output/` (PR #726).
 
 v0.8.31
 * Added the -target `isolate` option, for separating a layer from other layers that share its boundaries. After this, commands like -snap, -simplify and -proj only change the isolated layer (issue #636).
