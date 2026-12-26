@@ -6,7 +6,7 @@ import {
   magicbytes,
   SIZE_PREFIX_LEN
 } from '../flatgeobuf/mapshaper-flatgeobuf-lib';
-import { getColumnType, getValueType } from '../datatable/mapshaper-data-utils';
+import { getFieldTypes, reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
 import { stop, message } from '../utils/mapshaper-logging';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
 import {
@@ -66,23 +66,17 @@ function getFlatGeobufColumns(lyr) {
 }
 
 function getFlatGeobufColumnType(name, records) {
-  var type = getColumnType(name, records);
-  if (type == 'object') return 12; // ColumnType.Json
-  // Values that don't match the type of a column would be lost
-  if (!fieldContainsOnlyType(type, name, records)) return 11; // ColumnType.String
-  if (type == 'boolean') return 2; // ColumnType.Bool
-  if (type == 'number') return getFlatGeobufNumberType(name, records);
-  if (type == 'date') return 13; // ColumnType.DateTime
+  var types = getFieldTypes(name, records);
+  if (types[0] == 'object') return 12; // ColumnType.Json
+  if (types.length > 1) {
+    // Values that don't match the type of a column would be lost
+    reportMixedTextField(name, records);
+    return 11; // ColumnType.String
+  }
+  if (types[0] == 'boolean') return 2; // ColumnType.Bool
+  if (types[0] == 'number') return getFlatGeobufNumberType(name, records);
+  if (types[0] == 'date') return 13; // ColumnType.DateTime
   return 11; // ColumnType.String
-}
-
-// Empty strings are treated as missing values
-function fieldContainsOnlyType(type, name, records) {
-  return records.every(function(rec) {
-    var val = rec ? rec[name] : null;
-    var valType = getValueType(val);
-    return valType === null || valType == type || val === '';
-  });
 }
 
 function getFlatGeobufNumberType(name, records) {

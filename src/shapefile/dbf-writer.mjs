@@ -2,6 +2,7 @@
 import { encodeString, decodeString, stringIsAscii } from '../text/mapshaper-encodings';
 import { findFieldNames, getUniqFieldNames } from '../datatable/mapshaper-data-utils';
 import { formatDateValue } from '../datatable/mapshaper-date-format';
+import { reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
 import { error, message, warn } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import { BinArray } from '../utils/mapshaper-binarray';
@@ -52,6 +53,9 @@ function exportRecords(records, encoding, fieldOrder) {
   var fieldBuffers = encodeFieldNames(fieldNames, headerEncoding); // array of 11-byte buffers
   var fieldData = fields.map(function(name, i) {
     var info = getFieldInfo(records, name, dataEncoding);
+    if (info.type == 'C') {
+      reportMixedTextField(name, records);
+    }
     if (info.warning) {
       message('[' + name + '] ' + info.warning);
     }
@@ -385,21 +389,25 @@ function getFieldInfo(arr, name, encoding) {
 // The first value determines the type of a field, unless a numeric, boolean or
 // date field also contains other kinds of values, like 'n/a'. These don't fit in
 // the field, so it is exported as text instead. Empty strings are treated as
-// missing values.
+// missing values, unless the field contains nothing else.
 function discoverFieldType(arr, name) {
-  var type = null, val, valType;
+  var type = null, hasEmptyString = false, val, valType;
   for (var i=0, n=arr.length; i<n; i++) {
     val = arr[i][name];
+    if (val === '') {
+      hasEmptyString = true;
+      continue;
+    }
     valType = getDbfValueType(val);
     if (valType === null) continue;
     if (type === null) {
       type = valType;
       if (type != 'N' && type != 'L' && type != 'D') break;
-    } else if (valType != type && valType.length == 1 && val !== '') {
+    } else if (valType != type && valType.length == 1) {
       return 'C';
     }
   }
-  return type;
+  return type === null && hasEmptyString ? 'C' : type;
 }
 
 // Returns a DBF type code, the JS type of a value that can't be exported or null

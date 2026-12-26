@@ -4,6 +4,7 @@ import { runningInBrowser } from '../mapshaper-env';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
 import { stop, warn } from '../utils/mapshaper-logging';
 import { formatDateValue, isMidnightUTC } from '../datatable/mapshaper-date-format';
+import { reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
 import utils from '../utils/mapshaper-utils';
 import require from '../mapshaper-require';
 
@@ -176,7 +177,11 @@ function getFieldTypes(cursor, opts) {
   var properties = cursor.properties;
   if (!properties) return [];
   return getPropertyNames(properties, opts).map(function(name) {
-    return {name: name, type: inferColumnType(properties, name)};
+    var type = inferColumnType(properties, name);
+    if (type == 'STRING') {
+      reportMixedTextField(name, properties);
+    }
+    return {name: name, type: type};
   });
 }
 
@@ -203,8 +208,10 @@ function inferColumnType(properties, name) {
   return type || 'STRING';
 }
 
+// Empty strings are treated as missing values (a field that contains nothing
+// else is exported as text)
 function inferValueType(value) {
-  if (value === null || value === undefined) return null;
+  if (value === null || value === undefined || value === '') return null;
   if (typeof value == 'boolean') return 'BOOLEAN';
   if (typeof value == 'number') {
     if (!Number.isFinite(value)) return 'STRING';
@@ -227,6 +234,7 @@ function inferValueType(value) {
 function normalizeFieldValue(value, type) {
   if (value === undefined) return null;
   if (value === null) return null;
+  if (value === '' && type != 'STRING') return null;
   if (utils.isDate(value)) {
     if (isNaN(+value)) return null;
     // (dates are converted to strings if a field contains mixed types)

@@ -8,6 +8,7 @@ import { getDatasetBounds } from '../dataset/mapshaper-dataset-utils';
 import { getLayerBounds } from '../dataset/mapshaper-layer-utils';
 import { crsToPrj, tryParseCrsString } from '../crs/mapshaper-projections';
 import { formatDateValue, isMidnightUTC } from '../datatable/mapshaper-date-format';
+import { reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
 import utils from '../utils/mapshaper-utils';
 
 export async function exportGeoPackage(dataset, opts) {
@@ -158,8 +159,16 @@ function inferFieldTypesFromLayer(lyr, dataset, opts) {
     });
   });
   if (!sawFeature) return null;
+  // Features without geometry are not exported
+  var records = lyr.data ? lyr.data.getRecords().filter(function(rec, i) {
+    return !!lyr.shapes[i];
+  }) : [];
   return Object.keys(index).map(function(name) {
-    return {name: name, type: index[name]};
+    var type = index[name] == 'EMPTY' ? 'TEXT' : index[name];
+    if (type == 'TEXT') {
+      reportMixedTextField(name, records);
+    }
+    return {name: name, type: type};
   });
 }
 
@@ -232,6 +241,7 @@ function useFeatureProperties(fields, opts) {
 
 function inferValueType(value) {
   if (value === null || value === undefined) return null;
+  if (value === '') return 'EMPTY'; // treated as a missing value
   if (utils.isDate(value)) {
     if (isNaN(+value)) return null; // invalid dates are exported as null
     return isMidnightUTC(value) ? 'DATE' : 'DATETIME';
@@ -243,7 +253,8 @@ function inferValueType(value) {
 }
 
 function mergeFieldTypes(a, b) {
-  if (a == b) return a;
+  if (a == b || b == 'EMPTY') return a;
+  if (a == 'EMPTY') return b;
   if (a == 'INTEGER' && b == 'REAL' || a == 'REAL' && b == 'INTEGER') {
     return 'REAL';
   }
@@ -482,6 +493,7 @@ function getSourceSrsWithoutReprojection(tableSrs, fallbackSrs) {
 // Convert a value to the format that is stored in the database
 function normalizeValue(value, type) {
   if (value === null || value === undefined) return null;
+  if (value === '' && type != 'TEXT') return null;
   if (type == 'TEXT' && utils.isDate(value)) { // field contains mixed types
     return formatDateValue(value);
   }

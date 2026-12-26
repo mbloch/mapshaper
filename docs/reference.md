@@ -273,6 +273,8 @@ Save content of the target layer(s) to a file or files.
 
 The `json` format is an array of objects containing data properties for each feature.
 
+In formats with one data type per field (Shapefile, DBF, FlatGeobuf, GeoPackage and GeoParquet), a field that contains several types of data, such as numbers and strings, is exported as text. Empty strings in a numeric, boolean or date field are exported as missing values.
+
 The `html` format writes a map as an HTML fragment and an image, in the manner of the [ai2html](https://github.com/newsdev/ai2html) script for Adobe Illustrator.
 
 `target=` Specify layer(s) to export (comma-separated list). The default target is the output layer(s) of the previous command. Use `target=*` to select all layers.
