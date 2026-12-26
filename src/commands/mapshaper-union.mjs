@@ -41,25 +41,29 @@ cmd.union = function(targetLayers, targetDataset, opts) {
     shapes: allShapes
   };
   var mosaicIndex = new MosaicIndex(mergedLyr, nodes, {flat: false});
-  var mosaicShapes = mosaicIndex.mosaic;
-  var mosaicRecords = mosaicShapes.map(function(shp, i) {
+  var unionShapes = [];
+  var unionRecords = [];
+  mosaicIndex.mosaic.forEach(function(shp, i) {
     var mergedIds = mosaicIndex.getSourceIdsByTileId(i);
     var values = [];
     var lyrInfo, srcId, rec;
+    // skip holes and enclosed gaps, which are not covered by any source polygon
+    if (mergedIds.length === 0) return;
     for (var lyrId=0, n=layerData.length; lyrId < n; lyrId++) {
       lyrInfo = layerData[lyrId];
       srcId = unionFindOriginId(mergedIds, lyrInfo.offset, lyrInfo.size);
       rec = srcId == -1 || lyrInfo.records === null ? null : lyrInfo.records[srcId];
       unionAddDataValues(values, lyrInfo.fields, rec);
     }
-    return unionMakeDataRecord(unionFields, values);
+    unionShapes.push(shp);
+    unionRecords.push(unionMakeDataRecord(unionFields, values));
   });
 
   var unionLyr = {
     name: 'union',
     geometry_type: 'polygon',
-    shapes: mosaicShapes,
-    data: new DataTable(mosaicRecords)
+    shapes: unionShapes,
+    data: new DataTable(unionRecords)
   };
   return [unionLyr];
 };
