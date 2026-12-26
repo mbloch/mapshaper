@@ -20,7 +20,7 @@ cmd.union = function(targetLayers, targetDataset, opts) {
   targetLayers.forEach(function(lyr, i) {
     var fields = lyr.data ? lyr.data.getFields() : [];
     if (opts.fields) {
-      fields = opts.fields.indexOf('*') > 1 ? fields :
+      fields = opts.fields.indexOf('*') > -1 ? fields :
         fields.filter(function(name) {return opts.fields.indexOf(name) > -1;});
     }
     layerData.push({
