@@ -254,6 +254,8 @@ function normalizeProperties(properties, columns) {
       // DateTime columns contain ISO timestamps; dates can also occur in String
       // columns, if a field contains mixed types
       val = column.type == 13 ? val.toJSON() : formatDateValue(val);
+    } else if (val === '' && column.type != 11 && column.type != 12) {
+      val = null; // e.g. an empty string would become 0 in a numeric column
     }
     copy[column.name] = val === undefined ? null : val;
   });

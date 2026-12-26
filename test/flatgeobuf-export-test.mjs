@@ -321,6 +321,30 @@ describe('flatgeobuf export', function () {
     assert.deepEqual(roundtrip.layers[0].data.getRecords().map(rec => rec.date), ['2024-02-29', 'n/a']);
   });
 
+  async function roundtripValues(values) {
+    var input = values.map(function(val, i) { return {x: i, y: i, val: val}; });
+    var output = await api.applyCommands('-i in.json -points -o out.fgb', {'in.json': input});
+    var roundtrip = await api.internal.importContentAsync({
+      fgb: {filename: 'out.fgb', content: output['out.fgb']}
+    }, {});
+    return {
+      type: getHeaderMeta(output['out.fgb']).columns.find(col => col.name == 'val').type,
+      values: roundtrip.layers[0].data.getRecords().map(rec => rec.val ?? null)
+    };
+  }
+
+  it('a field containing numbers and strings is exported to a String column', async function() {
+    var out = await roundtripValues([5, 'n/a', null, 7.5]);
+    assert.equal(out.type, 11); // ColumnType.String
+    assert.deepEqual(out.values, ['5', 'n/a', null, '7.5']);
+  });
+
+  it('empty strings in a numeric field are exported as missing values', async function() {
+    var out = await roundtripValues([5, '', 7]);
+    assert.equal(out.type, 5); // ColumnType.Int
+    assert.deepEqual(out.values, [5, null, 7]);
+  });
+
   it('preserves EPSG code from dataset.info.flatgeobuf_crs on export', async function () {
     var src = fixPath('data/flatgeobuf/countries.fgb');
     var imported = await api.internal.importFileAsync(src, {});

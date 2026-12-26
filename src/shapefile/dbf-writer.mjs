@@ -1,6 +1,7 @@
 
 import { encodeString, decodeString, stringIsAscii } from '../text/mapshaper-encodings';
 import { findFieldNames, getUniqFieldNames } from '../datatable/mapshaper-data-utils';
+import { formatDateValue } from '../datatable/mapshaper-date-format';
 import { error, message, warn } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import { BinArray } from '../utils/mapshaper-binarray';
@@ -211,6 +212,8 @@ function initDateField(info, arr, name) {
 }
 
 function convertValueToString(s) {
+  // Dates can occur in text fields, if a field contains mixed types
+  if (s instanceof Date) s = formatDateValue(s);
   return s === undefined || s === null ? '' : String(s);
 }
 
@@ -379,17 +382,33 @@ function getFieldInfo(arr, name, encoding) {
   return info;
 }
 
+// The first value determines the type of a field, unless a numeric, boolean or
+// date field also contains other kinds of values, like 'n/a'. These don't fit in
+// the field, so it is exported as text instead. Empty strings are treated as
+// missing values.
 function discoverFieldType(arr, name) {
-  var val;
+  var type = null, val, valType;
   for (var i=0, n=arr.length; i<n; i++) {
     val = arr[i][name];
-    if (utils.isString(val)) return "C";
-    if (utils.isNumber(val)) return "N";
-    if (utils.isBoolean(val)) return "L";
-    if (val instanceof Date) return "D";
-    if (val) return (typeof val);
+    valType = getDbfValueType(val);
+    if (valType === null) continue;
+    if (type === null) {
+      type = valType;
+      if (type != 'N' && type != 'L' && type != 'D') break;
+    } else if (valType != type && valType.length == 1 && val !== '') {
+      return 'C';
+    }
   }
-  return null;
+  return type;
+}
+
+// Returns a DBF type code, the JS type of a value that can't be exported or null
+function getDbfValueType(val) {
+  if (utils.isString(val)) return "C";
+  if (utils.isNumber(val)) return "N";
+  if (utils.isBoolean(val)) return "L";
+  if (val instanceof Date) return "D";
+  return val ? typeof val : null;
 }
 
 function getDecimalFormatter(size, decimals) {
