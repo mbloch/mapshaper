@@ -162,6 +162,25 @@ describe('mapshaper-buffer.js', function () {
     });
   })
 
+  describe('flat-cap buffer of a line that is short relative to the radius', function () {
+    // Removing a spurious hole used to leave behind a small polygon that was
+    // inside the hole and now overlapped the surrounding polygon
+    it('does not contain overlapping parts', async function () {
+      var line = {
+        type: 'LineString',
+        coordinates: [[10.76528, 50.78655], [10.77151, 50.78238], [10.77008, 50.78464],
+          [10.77171, 50.783], [10.77719, 50.78791], [10.77882, 50.78561],
+          [10.78161, 50.78475], [10.78086, 50.78844]]
+      };
+      var out = await api.applyCommands('-i line.json -buffer 5km cap-style=flat -o buffer.json', {
+        'line.json': line
+      });
+      var geom = JSON.parse(out['buffer.json']).geometries[0];
+      assert.equal(geom.type, 'Polygon');
+      assert.equal(geom.coordinates.length, 1);
+    });
+  })
+
   describe('negative buffer of a polygon with a very shallow corner', function () {
     it('buffer does not disappear', async function () {
       var polygon = {

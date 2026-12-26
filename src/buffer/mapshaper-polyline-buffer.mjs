@@ -11,6 +11,7 @@ import { importGeoJSON } from '../geojson/geojson-import';
 import { countCrosses, removePolygonCrosses } from '../geom/mapshaper-antimeridian-cuts';
 import { getPlanarPathArea, getPlanarPathArea2 } from '../geom/mapshaper-polygon-geom';
 import { exportPathData } from '../paths/mapshaper-path-export';
+import { PathIndex } from '../paths/mapshaper-path-index';
 import { groupPolygonRings } from '../polygons/mapshaper-ring-nesting';
 import { R, D2R } from '../geom/mapshaper-basic-geom';
 import { ShapeIter } from '../paths/mapshaper-shape-iter';
@@ -488,8 +489,21 @@ export function filterOutlineArtifactHolesFromShape(bufShape, bufArcs, srcShape,
     coverageIndex) {
   var sourceSegments = null;
   var sourceParts = null;
+  var keptHoles = [];
+  var removedHoles = [];
   var shape2 = (bufShape || []).filter(function(path) {
     var isHole = getPlanarPathArea(path, bufArcs) < 0;
+    var keep = testRing(path, isHole);
+    if (isHole) (keep ? keptHoles : removedHoles).push(path);
+    return keep;
+  });
+  if (removedHoles.length > 0) {
+    shape2 = removeRingsInsideHoles(shape2, removedHoles, keptHoles, bufArcs);
+  }
+  return shape2.length > 0 ? shape2 : null;
+
+  // Returns false if a ring is an artifact
+  function testRing(path, isHole) {
     var points = getProjectedRingPoints(path, bufArcs, spherical);
     var projDist = getRingBufferDistance(points, distance, spherical);
     if (getRingArea(points) < (0.01 * projDist) * (0.01 * projDist)) {
@@ -512,8 +526,27 @@ export function filterOutlineArtifactHolesFromShape(bufShape, bufArcs, srcShape,
     }
     return !holeIsBufferArtifact(points, sourceSegments, distance,
       intervalPct, sagPct, spherical);
+  }
+}
+
+// A hole can contain other parts of the same buffer. When an artifact hole is
+// removed, the buffer covers the entire area of the hole, so any parts inside it
+// need to be removed too, or else they would overlap the surrounding polygon.
+// (Parts inside a real hole are retained, even if the real hole is nested inside
+// an artifact hole.)
+function removeRingsInsideHoles(shape, removedHoles, keptHoles, arcs) {
+  var index = null;
+  if (shape.length - keptHoles.length < 2) return shape; // no nested parts
+  return shape.filter(function(path) {
+    if (getPlanarPathArea(path, arcs) < 0) return true;
+    if (!index) {
+      index = new PathIndex(removedHoles.concat(keptHoles).map(function(path) {
+        return [path];
+      }), arcs);
+    }
+    var holeId = index.findSmallestEnclosingPolygon(path);
+    return holeId == -1 || holeId >= removedHoles.length;
   });
-  return shape2.length > 0 ? shape2 : null;
 }
 
 // Get the nominal buffer distance in projected units, at the vertex closest to the
