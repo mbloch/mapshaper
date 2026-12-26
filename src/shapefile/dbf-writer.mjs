@@ -124,20 +124,27 @@ function getRecordSize(fieldSizes) {
 
 function initNumericField(info, arr, name) {
   var MAX_FIELD_SIZE = 18,
-      data, size;
+      EXPONENTIAL_FIELD_SIZE = 24, // e.g. -1.7976931348623157e+308
+      range = getFixedNotationRange(arr, name),
+      size;
 
-  data = getNumericFieldInfo(arr, name);
-  info.decimals = data.decimals;
-  size = Math.max(data.max.toFixed(info.decimals).length,
-      data.min.toFixed(info.decimals).length);
+  info.decimals = getNumericFieldInfo(arr, name).decimals;
+  size = getFixedSize(info.decimals);
   if (size > MAX_FIELD_SIZE) {
-    size = MAX_FIELD_SIZE;
-    info.decimals -= size - MAX_FIELD_SIZE;
-    if (info.decimals < 0) {
-      error ("Dbf#getFieldInfo() Out-of-range error.");
-    }
+    // Numbers that don't fit are cut off when they are written. This may only
+    // remove decimals, so the field needs to have room for all the integer digits.
+    size = Math.max(MAX_FIELD_SIZE, getFixedSize(0));
+  }
+  if (range.hasExponential) {
+    // GDAL reads narrower fields without decimals as integers
+    size = Math.max(size, EXPONENTIAL_FIELD_SIZE);
   }
   info.size = size;
+
+  function getFixedSize(decimals) {
+    return Math.max(range.max.toFixed(decimals).length,
+      range.min.toFixed(decimals).length);
+  }
 
   var formatter = getDecimalFormatter(size, info.decimals);
   info.write = function(i, bin) {
@@ -148,6 +155,31 @@ function initNumericField(info, arr, name) {
     }
     bin.writeString(str, size);
   };
+}
+
+// Number#toFixed() uses exponential notation for numbers of this size
+function isExponential(val) {
+  return Math.abs(val) >= 1e21;
+}
+
+// Returns the range of the numbers that toFixed() formats in fixed notation and
+// a flag for the presence of numbers that it formats in exponential notation.
+function getFixedNotationRange(arr, name) {
+  var min = 0, max = 0, hasExponential = false, val;
+  for (var i=0, n=arr.length; i<n; i++) {
+    val = arr[i][name];
+    if (!utils.isFiniteNumber(val)) {
+      continue;
+    }
+    if (isExponential(val)) {
+      hasExponential = true;
+    } else if (val < min) {
+      min = val;
+    } else if (val > max) {
+      max = val;
+    }
+  }
+  return {min: min, max: max, hasExponential: hasExponential};
 }
 
 function initBooleanField(info, arr, name) {
@@ -387,6 +419,9 @@ function getNumericFieldInfo(arr, name) {
     if (val < min || val > max) {
       if (val < min) min = val;
       if (val > max) max = val;
+      // e.g. nodata values; these have no decimals and shouldn't affect the
+      // precision of the other numbers
+      if (isExponential(val)) continue;
       while (Math.abs(val) >= power) {
         power *= 10;
         eps *= 10;

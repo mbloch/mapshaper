@@ -363,6 +363,34 @@ describe('dbf-writer.js', function () {
       assert.deepEqual(records2, records);
     })
 
+    it('large numbers keep their magnitude', function() {
+      function roundtrip(arr) {
+        var records = arr.map(function(n) {return {foo: n};});
+        return importRecords(Dbf.exportRecords(records, 'ascii')).map(function(rec) {return rec.foo;});
+      }
+      [
+        [1e18],
+        [1212092628029698048, 1],
+        [-123456789012345680, 5],
+        [-1.5e19, 2],
+        [1e21, 123456],
+        [-3.4028234663852886e+38, 12.5, 7], // nodata value of 32-bit rasters
+        [1.7976931348623157e308, -1.7976931348623157e308, 0.25]
+      ].forEach(function(arr) {
+        assert.deepEqual(roundtrip(arr), arr);
+      });
+    })
+
+    it('numeric fields are only wider than 18 characters if needed', function() {
+      function size(arr) {
+        return Dbf.getFieldInfo(arr.map(function(n) {return {foo: n};}), 'foo', 'ascii').size;
+      }
+      assert.equal(size([123456789012345680]), 18);
+      assert.equal(size([-123456789012345680]), 19);
+      assert.equal(size([0.123456789012345, 999999.5]), 18);
+      assert.equal(size([1e21]), 24);
+    })
+
     it('dates', function() {
       var records = [
         {a: new Date(Date.UTC(2013, 0, 1))},
