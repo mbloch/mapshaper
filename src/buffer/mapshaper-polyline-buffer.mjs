@@ -49,10 +49,7 @@ export function makePolylineBuffer(lyr, dataset, opts) {
     // self-overlap instead.
     var result = makePolylineBufferPerFeature(lyr, dataset,
       Object.assign({}, opts, {winding_fill: true, remove_lobes: false,
-        no_loop_removal: true}));
-    if (spherical && splitAntimeridianBufferDataset(result)) {
-      dissolveBufferDataset2(result, {winding_fill: true});
-    }
+        no_loop_removal: true}), spherical);
     timeEnd('buffer');
     return result;
   }
@@ -64,14 +61,20 @@ export function makePolylineBuffer(lyr, dataset, opts) {
     var debugDissolveOpts = getOutlineBufferDissolveOpts(opts);
     dataset2 = importGeoJSON(makeShapeBufferGeoJSON(lyr, dataset, opts), {});
     dissolveBufferDataset2(dataset2, debugDissolveOpts);
+    if (spherical) splitAntimeridianBufferDataset(dataset2);
   } else {
     dataset2 = makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical);
   }
-  if (spherical && splitAntimeridianBufferDataset(dataset2) && !debug) {
-    dissolveBufferDataset2(dataset2, {winding_fill: true});
-  }
   timeEnd('buffer');
   return dataset2;
+}
+
+// Split before merging so that a single crossing doesn't trigger a mosaic
+// of every pair of overlapping buffers in the layer (issue #727).
+function splitLineBufferAtAntimeridian(dataset) {
+  if (splitAntimeridianBufferDataset(dataset)) {
+    dissolveBufferDataset2(dataset, {winding_fill: true});
+  }
 }
 
 // Two-sided buffer pipeline, run per source feature. Each feature's outline
@@ -105,6 +108,7 @@ function makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical) {
       applyOutlineArtifactHoleFilter(ds.layers[0], ds.arcs, lyr, dataset, opts,
         spherical, {oneSided: oneSided, sideOpts: sideOpts, srcIndex: i});
     }
+    if (spherical) splitLineBufferAtAntimeridian(ds);
     datasets.push(ds);
   });
   if (!datasets.length) {
@@ -136,7 +140,7 @@ function makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical) {
 // it). The path layer is dropped after intersection cutting (it has served its
 // topological purpose; no wrong-side removal pass uses it -- see
 // makePolylineBuffer).
-function makePolylineBufferPerFeature(lyr, dataset, opts) {
+function makePolylineBufferPerFeature(lyr, dataset, opts, spherical) {
   var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
   var makerOpts = Object.assign({geometry_type: lyr.geometry_type}, opts);
   var makeShapeBuffer = getPolylineBufferMaker(dataset, makerOpts);
@@ -153,6 +157,7 @@ function makePolylineBufferPerFeature(lyr, dataset, opts) {
     feats.push(makePathFeature(shape, i, pathIter));
     var ds = importGeoJSON(getBufferGeoJSON(feats), {});
     dissolveBufferDataset2(ds, dissolveOpts);
+    if (spherical) splitLineBufferAtAntimeridian(ds);
     datasets.push(ds);
   });
   if (!datasets.length) {
