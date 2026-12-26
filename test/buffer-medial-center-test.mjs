@@ -1,6 +1,6 @@
 import assert from 'assert';
 import {
-  buildSegmentGrid,
+  buildSegmentIndex,
   recenterMedialChain
 } from '../src/buffer/mapshaper-buffer-voronoi';
 
@@ -35,7 +35,7 @@ function parallelChannel(top, reach) {
     {owner: 0, points: [[0, 0], [100, 0]]},
     {owner: 1, points: [[100, top], [0, top]]}
   ]);
-  return buildSegmentGrid(verts, [reach, reach]);
+  return buildSegmentIndex(verts, [reach, reach]);
 }
 
 // same, but the upper bank dips to y = @neck at x = 50
@@ -44,7 +44,7 @@ function pinchedChannel(top, neck, reach) {
     {owner: 0, points: [[0, 0], [100, 0]]},
     {owner: 1, points: [[100, top], [75, top], [50, neck], [25, top], [0, top]]}
   ]);
-  return buildSegmentGrid(verts, [reach, reach]);
+  return buildSegmentIndex(verts, [reach, reach]);
 }
 
 describe('mapshaper-buffer-voronoi.mjs medial centering', function () {

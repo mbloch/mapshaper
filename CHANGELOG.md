@@ -1,3 +1,13 @@
+v0.8.32
+* The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).
+* The -buffer `topological` option is several times faster in most cases, and hundreds of times faster if the buffers are much larger than the polygons.
+* The lines that divide overlapping topological buffers are more accurate. This includes fixes for areas that were assigned to the wrong polygon, and for polygons that share a border but don't have matching vertices.
+* Faster buffers for detailed coastlines and features with many small islands.
+* Fixed negative buffers of some polygons disappearing or losing a large area.
+* Fixed large buffers near the poles sometimes losing a feature, along with the attribute data of the entire layer.
+* Fixed small spurious holes in buffers that reach a pole.
+* Fixed topological buffers sometimes missing the area on the other side of the antimeridian.
+
 v0.8.31
 * Added the -target `isolate` option, for separating a layer from other layers that share its boundaries. After this, commands like -snap, -simplify and -proj only change the isolated layer (issue #636).
 * The -snap command now displays a message if it also changes layers that were not targeted, like -simplify and -proj do. The -clean, -dissolve and -mosaic commands do the same if the `snap-interval=` option is used (issue #636).

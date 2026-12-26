@@ -1,3 +1,5 @@
+import { quicksortIds } from '../paths/mapshaper-snapping';
+
 // Removes small self-overlap "fold-back" loops from a constructed two-sided
 // buffer outline ring before it is handed to the dissolve.
 //
@@ -231,7 +233,7 @@ function collapseRingLoopsPass(ring, maxGap, srcPos, turnPrefix, maxTurn, covera
   // neither a turn gate nor a cumulative-turn prefix; the other two paths
   // (source-turn, geometric) have no coverage check and keep the turn gate.
   var ringTurn = (!gated && !coverage) ? ringAbsTurnPrefix(ring) : null;
-  // The y-band edge index and the parent orientation are built lazily, on the
+  // The edge index and the parent orientation are built lazily, on the
   // first candidate that survives to the coverage check: most rings (and most
   // passes) never get that far, and both are O(ring length) to compute.
   var covIndex = null;
@@ -277,7 +279,7 @@ function collapseRingLoopsPass(ring, maxGap, srcPos, turnPrefix, maxTurn, covera
         // safe folds. The turn gate was both leaving valid interior loops
         // uncollapsed (tight hairpins whose source turn exceeds the cap) and
         // slowing the pipeline by deferring their removal to the dissolve.
-        if (!covIndex) covIndex = buildEdgeYIndex(ring, n);
+        if (!covIndex) covIndex = buildRingIndex(ring, n);
         if (!collapseKeepsAreaCovered(ring, n, hit, segmentEnd, nextRingIndex, s, covIndex, fillFloor, clipBudget)) {
           continue; // dropping this loop would uncover or fill real area -- leave it
         }
@@ -470,23 +472,10 @@ function collapseUncoveredArea(ring, n, X, b, nextRingIndex, s, index, floor) {
   }
   lx0[lc] = ring[s][0]; ly0[lc] = ring[s][1]; lx1[lc] = X[0]; ly1[lc] = X[1]; lc++;
   if (smallNet && !loopEdgesCross(lx0, ly0, lx1, ly1, lc)) return -1; // simple: |net| == area
-  // Collect the ring edges whose y-range meets the loop's band (the only ones
-  // that can cross any scanline); reuse module scratch to avoid per-call garbage.
-  var band = scr.band, le = 0;
-  var gen = ++index.gen, stamp = index.stamp, start = index.start, edges = index.edges;
-  var kb, klo = index.binOf(miny), khi = index.binOf(maxy);
-  for (kb = klo; kb <= khi; kb++) {
-    for (var p = start[kb]; p < start[kb + 1]; p++) {
-      var ei = edges[p];
-      if (stamp[ei] === gen) continue;
-      stamp[ei] = gen;
-      var ay = ring[ei][1], by = ring[ei + 1][1];
-      if (ay < miny && by < miny || ay > maxy && by > maxy) continue;
-      if (ring[ei][0] > maxx && ring[ei + 1][0] > maxx) continue; // entirely right of loop
-      band[le++] = ei;
-    }
-  }
-  var u = loopUncoveredArea(ring, band, le, lx0, ly0, lx1, ly1, lc, minx, maxx, miny, maxy, scr, floor, index);
+  // Collect the parts of the ring that can cross any scanline to the left of the
+  // loop's right side
+  var le = collectRingEdges(ring, index, minx, maxx, miny, maxy, scr);
+  var u = loopUncoveredArea(ring, le, lx0, ly0, lx1, ly1, lc, minx, maxx, miny, maxy, scr, floor, index);
   _lastLoop.count = lc;
   _lastLoop.minx = minx;
   _lastLoop.maxx = maxx;
@@ -509,35 +498,96 @@ function loopEdgesCross(lx0, ly0, lx1, ly1, lc) {
   return false;
 }
 
-// y-band index of ring edges: bins the ring's y-range so a scanline query at
-// [miny, maxy] returns only edges reaching that band instead of scanning all n.
-// start[k]..start[k+1] are indices into `edges` for bin k; `stamp`/`gen` dedup an
-// edge that spans several bins during a single query.
-function buildEdgeYIndex(ring, n) {
-  var yMin = Infinity, yMax = -Infinity, i;
-  for (i = 0; i < n; i++) { var y = ring[i][1]; if (y < yMin) yMin = y; if (y > yMax) yMax = y; }
-  var B = n < 32 ? 1 : Math.min(4096, Math.max(16, n >> 2));
-  var binH = (yMax - yMin) / B || 1;
-  var binOf = function (y) { var k = ((y - yMin) / binH) | 0; return k < 0 ? 0 : (k >= B ? B - 1 : k); };
-  var start = new Int32Array(B + 1);
-  for (i = 0; i < n; i++) {
-    var ya = ring[i][1], yb = ring[i + 1][1];
-    var lo = binOf(ya < yb ? ya : yb), hi = binOf(ya < yb ? yb : ya);
-    for (var k = lo; k <= hi; k++) start[k + 1]++;
+// Index for finding the ring edges that are near a loop: a tree of bounding boxes,
+// in which each leaf contains RING_LEAF_SIZE consecutive edges and each parent node
+// contains RING_NODE_SIZE consecutive child nodes.
+var RING_LEAF_SIZE = 8;
+var RING_NODE_SIZE = 4;
+
+function buildRingIndex(ring, n) {
+  var levels = [];
+  var size = RING_LEAF_SIZE;
+  var count = Math.ceil(n / size);
+  var boxes = new Float64Array(count * 4);
+  var i, j, k, x, y, o;
+  for (i = 0; i < count; i++) {
+    var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+    for (j = i * size, k = Math.min(n, j + size); j <= k; j++) {
+      x = ring[j][0]; y = ring[j][1];
+      if (x < minx) minx = x;
+      if (x > maxx) maxx = x;
+      if (y < miny) miny = y;
+      if (y > maxy) maxy = y;
+    }
+    o = i * 4;
+    boxes[o] = minx; boxes[o + 1] = miny; boxes[o + 2] = maxx; boxes[o + 3] = maxy;
   }
-  for (i = 0; i < B; i++) start[i + 1] += start[i];
-  var edges = new Int32Array(start[B]);
-  var cur = start.slice(0, B);
-  for (i = 0; i < n; i++) {
-    var a2 = ring[i][1], b2 = ring[i + 1][1];
-    var lo2 = binOf(a2 < b2 ? a2 : b2), hi2 = binOf(a2 < b2 ? b2 : a2);
-    for (var k2 = lo2; k2 <= hi2; k2++) edges[cur[k2]++] = i;
+  levels.push({boxes: boxes, size: size, count: count});
+  while (count > 1) {
+    var parentCount = Math.ceil(count / RING_NODE_SIZE);
+    var parents = new Float64Array(parentCount * 4);
+    for (i = 0; i < parentCount; i++) {
+      o = i * 4;
+      parents[o] = parents[o + 1] = Infinity;
+      parents[o + 2] = parents[o + 3] = -Infinity;
+    }
+    for (i = 0; i < count; i++) {
+      j = i * 4;
+      o = Math.floor(i / RING_NODE_SIZE) * 4;
+      if (boxes[j] < parents[o]) parents[o] = boxes[j];
+      if (boxes[j + 1] < parents[o + 1]) parents[o + 1] = boxes[j + 1];
+      if (boxes[j + 2] > parents[o + 2]) parents[o + 2] = boxes[j + 2];
+      if (boxes[j + 3] > parents[o + 3]) parents[o + 3] = boxes[j + 3];
+    }
+    size *= RING_NODE_SIZE;
+    count = parentCount;
+    boxes = parents;
+    levels.push({boxes: boxes, size: size, count: count});
   }
-  return { binOf: binOf, start: start, edges: edges, stamp: new Int32Array(n), gen: 0,
+  return { levels: levels, n: n,
     // sign of the winding number of the area covered by the ring
     coverSign: ringSignedArea(ring) > 0 ? -1 : 1,
     // loops that have already been removed from the ring in the current pass
     removed: [] };
+}
+
+// Find the ring edges that cross the y-range of a loop's bounding box, except for
+// edges to the right of the box. Writes the ids of the first and last vertices to
+// scr.band0 and scr.band1, and returns the number of edges.
+// Edges to the left of the box only contribute to the winding number at the box's
+// left edge. A run of consecutive edges changes this number by the same amount as a
+// straight line from the start to the end of the run, so an entire node of the tree
+// can be replaced by one edge.
+function collectRingEdges(ring, index, minx, maxx, miny, maxy, scr) {
+  var levels = index.levels, n = index.n;
+  var band0 = scr.band0, band1 = scr.band1;
+  var count = 0;
+  visit(levels.length - 1, 0);
+  return count;
+
+  function visit(level, i) {
+    var o = i * 4;
+    var boxes = levels[level].boxes, size = levels[level].size;
+    if (boxes[o + 1] > maxy || boxes[o + 3] < miny || boxes[o] > maxx) return;
+    var first = i * size;
+    var last = Math.min(n, first + size);
+    var j;
+    if (boxes[o + 2] < minx) {
+      band0[count] = first;
+      band1[count++] = last;
+    } else if (level > 0) {
+      var end = Math.min(levels[level - 1].count, (i + 1) * RING_NODE_SIZE);
+      for (j = i * RING_NODE_SIZE; j < end; j++) visit(level - 1, j);
+    } else {
+      for (j = first; j < last; j++) {
+        var ay = ring[j][1], by = ring[j + 1][1];
+        if (ay < miny && by < miny || ay > maxy && by > maxy) continue;
+        if (ring[j][0] > maxx && ring[j + 1][0] > maxx) continue;
+        band0[count] = j;
+        band1[count++] = j + 1;
+      }
+    }
+  }
 }
 
 var _covScratch = null;
@@ -548,7 +598,7 @@ function coverageScratch(cap) {
       cap: cap,
       lx0: new Float64Array(cap), ly0: new Float64Array(cap),
       lx1: new Float64Array(cap), ly1: new Float64Array(cap),
-      band: new Int32Array(cap),
+      band0: new Int32Array(cap), band1: new Int32Array(cap),
       xs: new Float64Array(cap), df: new Int8Array(cap),
       dl: new Int8Array(cap), order: new Int32Array(cap)
     };
@@ -570,10 +620,11 @@ function coverageScratch(cap) {
 //     collapse would swallow -- undetectable by the uncovered measure alone,
 //     since filling adds coverage rather than removing it.
 // Returns the uncovered area and writes the filled area to _lastFillArea.
-// `band` lists the indices of ring edges that can reach the loop's y-band.
+// The first @be entries of scr.band0 and scr.band1 are the ring edges that can reach
+// the loop's y-band (see collectRingEdges).
 var _lastFillArea = 0;
 var _lastClipX = 0, _lastClipY = 0;
-function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, miny, maxy, scr, floor, index) {
+function loopUncoveredArea(ring, be, lx0, ly0, lx1, ly1, le, minx, maxx, miny, maxy, scr, floor, index) {
   var coverSign = index.coverSign;
   var h = maxy - miny;
   _lastFillArea = 0;
@@ -589,6 +640,7 @@ function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, m
   var rows = Math.round(h / (target > 0 ? target : h));
   if (rows < 8) rows = 8; else if (rows > MAX_COVERAGE_ROWS) rows = MAX_COVERAGE_ROWS;
   var dy = h / rows;
+  var band0 = scr.band0, band1 = scr.band1;
   var xs = scr.xs, df = scr.df, dl = scr.dl, order = scr.order;
   var total = 0, fill = 0, momX = 0, momY = 0, r, i, before, after;
   // Find the edges that cross each scanline (visiting each edge once is much
@@ -597,14 +649,17 @@ function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, m
   rc.count = 0;
   for (r = 0; r < rows; r++) {
     rc.first[r] = -1;
-    rc.baseFull[r] = rc.baseLoop[r] = 0;
+    rc.baseFull[r] = 0;
+    rc.xmin[r] = Infinity;
+    rc.xmax[r] = -Infinity;
+  }
+  // The loop's edges have to be added first (see addRowCrossings)
+  for (i = 0; i < le; i++) {
+    addRowCrossings(rc, lx0[i], ly0[i], lx1[i], ly1[i], true, miny, dy, rows);
   }
   for (i = 0; i < be; i++) {
-    var e = band[i], p1 = ring[e], p2 = ring[e + 1];
-    addRowCrossings(rc, p1[0], p1[1], p2[0], p2[1], false, minx, maxx, miny, dy, rows);
-  }
-  for (i = 0; i < le; i++) {
-    addRowCrossings(rc, lx0[i], ly0[i], lx1[i], ly1[i], true, minx, maxx, miny, dy, rows);
+    var p1 = ring[band0[i]], p2 = ring[band1[i]];
+    addRowCrossings(rc, p1[0], p1[1], p2[0], p2[1], false, miny, dy, rows);
   }
   // Subtract loops that have already been removed. (Two loops can cover the same
   // area, e.g. where a path doubles back on itself. One of them has to be kept.)
@@ -615,20 +670,19 @@ function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, m
       var y0 = o2.y0[j], y1 = o2.y1[j];
       if (y0 < miny && y1 < miny || y0 > maxy && y1 > maxy ||
           o2.x0[j] >= maxx && o2.x1[j] >= maxx) continue;
-      addRowCrossings(rc, o2.x1[j], y1, o2.x0[j], y0, false, minx, maxx, miny, dy, rows);
+      addRowCrossings(rc, o2.x1[j], y1, o2.x0[j], y0, false, miny, dy, rows);
     }
   }
   for (r = 0; r < rows; r++) {
     var y = miny + (r + 0.5) * dy;
-    // Winding just left of the loop's x-range (base), plus the crossings that
-    // fall inside [minx, maxx] (only these need sorting). Crossings right of the
-    // loop are irrelevant to intervals within the range and are dropped.
-    var baseWf = rc.baseFull[r], baseWl = rc.baseLoop[r], m = 0;
+    // Winding number of the ring just left of the loop, plus the crossings between
+    // the loop's left and right edges (only these need sorting).
+    var m = 0;
     for (i = rc.first[r]; i != -1; i = rc.next[i]) {
       xs[m] = rc.xs[i]; df[m] = rc.df[i]; dl[m] = rc.dl[i]; order[m] = m; m++;
     }
     sortByX(order, xs, m);
-    var wf = baseWf, wl = baseWl, prevx = minx;
+    var wf = rc.baseFull[r], wl = 0, prevx = minx;
     for (i = 0; i < m; i++) {
       var o = order[i], xk = xs[o];
       if (wl !== 0 && xk > prevx) {
@@ -641,15 +695,6 @@ function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, m
         else if (after && !before) fill += xk - prevx;
       }
       wf += df[o]; wl += dl[o]; prevx = xk;
-    }
-    if (wl !== 0 && maxx > prevx) {
-      before = wf * coverSign > 0;
-      after = (wf - wl) * coverSign > 0;
-      if (before && !after) {
-        total += maxx - prevx;
-        momX += (maxx + prevx) / 2 * (maxx - prevx); momY += y * (maxx - prevx);
-      }
-      else if (after && !before) fill += maxx - prevx;
     }
   }
   _lastFillArea = fill * dy;
@@ -664,42 +709,61 @@ var _rowCrossings = {
   count: 0,
   first: new Int32Array(MAX_COVERAGE_ROWS),
   last: new Int32Array(MAX_COVERAGE_ROWS),
-  baseFull: new Int32Array(MAX_COVERAGE_ROWS), // winding number at the left edge
-  baseLoop: new Int32Array(MAX_COVERAGE_ROWS),
+  baseFull: new Int32Array(MAX_COVERAGE_ROWS), // winding number left of the loop
+  xmin: new Float64Array(MAX_COVERAGE_ROWS), // x-range of the loop
+  xmax: new Float64Array(MAX_COVERAGE_ROWS),
   xs: [], df: [], dl: [], next: []
 };
 
-function addRowCrossings(rc, x1, y1, x2, y2, isLoop, minx, maxx, miny, dy, rows) {
+// Add the places where an edge of the loop or an edge of the ring crosses a scanline.
+// The loop's edges are added first; then, ring edges to the left of the loop only
+// change the winding number on that side, and edges to the right are ignored.
+function addRowCrossings(rc, x1, y1, x2, y2, isLoop, miny, dy, rows) {
   var up = y2 > y1;
-  // Pad the range of rows by one, to allow for rounding; the exact test is below
-  var r0 = Math.floor(((up ? y1 : y2) - miny) / dy - 0.5) - 1;
-  var r1 = Math.ceil(((up ? y2 : y1) - miny) / dy - 0.5) + 1;
-  if (r0 < 0) r0 = 0;
-  if (r1 > rows - 1) r1 = rows - 1;
-  for (var r = r0; r <= r1; r++) {
-    var y = miny + (r + 0.5) * dy;
-    if ((y1 <= y) === (y2 <= y)) continue;
-    var x = x1 + (y - y1) / (y2 - y1) * (x2 - x1);
-    var sign = up ? 1 : -1;
-    if (x <= minx) {
-      if (isLoop) rc.baseLoop[r] += sign;
-      else rc.baseFull[r] += sign;
-    } else if (x < maxx) {
-      var id = rc.count++;
-      rc.xs[id] = x;
-      rc.df[id] = isLoop ? 0 : sign;
-      rc.dl[id] = isLoop ? sign : 0;
-      rc.next[id] = -1;
-      if (rc.first[r] == -1) rc.first[r] = id;
-      else rc.next[rc.last[r]] = id;
-      rc.last[r] = id;
+  var sign = up ? 1 : -1;
+  var start = firstRowFrom(up ? y1 : y2, miny, dy, rows);
+  var end = firstRowFrom(up ? y2 : y1, miny, dy, rows);
+  for (var r = start; r < end; r++) {
+    var x = x1 + (miny + (r + 0.5) * dy - y1) / (y2 - y1) * (x2 - x1);
+    if (isLoop) {
+      if (x < rc.xmin[r]) rc.xmin[r] = x;
+      if (x > rc.xmax[r]) rc.xmax[r] = x;
+    } else if (x <= rc.xmin[r]) {
+      rc.baseFull[r] += sign;
+      continue;
+    } else if (x >= rc.xmax[r]) {
+      continue;
     }
+    var id = rc.count++;
+    rc.xs[id] = x;
+    rc.df[id] = isLoop ? 0 : sign;
+    rc.dl[id] = isLoop ? sign : 0;
+    rc.next[id] = -1;
+    if (rc.first[r] == -1) rc.first[r] = id;
+    else rc.next[rc.last[r]] = id;
+    rc.last[r] = id;
   }
 }
 
-// Insertion sort of index array `order[0..m)` by xs[order[k]] ascending. m is
-// small per scanline (edges straddling the row), so this beats a comparator sort.
+// Index of the first scanline with a y coordinate of at least @y
+function firstRowFrom(y, miny, dy, rows) {
+  var r = Math.ceil((y - miny) / dy - 0.5);
+  if (r < 0) r = 0;
+  if (r > rows) r = rows;
+  // (correct for rounding)
+  while (r > 0 && miny + (r - 0.5) * dy >= y) r--;
+  while (r < rows && miny + (r + 0.5) * dy < y) r++;
+  return r;
+}
+
+// Sort index array `order[0..m)` by xs[order[k]] ascending. Most scanlines only have
+// a few crossings, so an insertion sort is fastest. If many parts of a buffer overlap
+// (e.g. a large buffer around an intricate coastline), there can be thousands.
 function sortByX(order, xs, m) {
+  if (m > 24) {
+    quicksortIds(xs, order, 0, m - 1);
+    return;
+  }
   for (var i = 1; i < m; i++) {
     var oi = order[i], xi = xs[oi], j = i - 1;
     while (j >= 0 && xs[order[j]] > xi) { order[j + 1] = order[j]; j--; }

@@ -1,7 +1,7 @@
 import Delaunator from 'delaunator';
-import Flatbush from 'flatbush';
 import { smoothArcCoords } from '../smooth/mapshaper-smooth-algos';
-import { pointSegDistSq2 } from '../geom/mapshaper-basic-geom';
+import { traceBisector } from '../buffer/mapshaper-buffer-bisector';
+import { SegmentTree } from '../buffer/mapshaper-buffer-segment-tree';
 import { findMedian } from '../utils/mapshaper-utils';
 import { profileStart, profileEnd, profileEnabled } from '../utils/mapshaper-profile';
 import { message } from '../utils/mapshaper-logging';
@@ -42,43 +42,6 @@ var MAX_SITES = 60000;
 // floor/maxSpacing ratio at which small mosaics already sample cleanly.
 var FLOOR_DISTANCE_FRACTION = 0.1;
 
-// Soft cap on the number of entries in the boundary-segment grid, used to floor
-// the cell size (see buildSegmentGrid). The cell otherwise tracks the buffer
-// distance alone, so a small distance on a large input gives cells far shorter
-// than a single boundary segment and the index grows in inverse proportion to
-// the distance: a nationwide mosaic buffered at 1m spans ~1e7 cells, which costs
-// hundreds of megabytes and seconds of build time before any distance is
-// measured. A wider cell is always correct -- the 3x3 query window only requires
-// cell >= reach -- it just puts more segments in each bucket, so the budget
-// trades index size against bucket scan length. This value keeps the average
-// bucket near one segment on a nationwide mosaic, so the queries stay as cheap as
-// they are at large buffer distances.
-var GRID_INSERTION_BUDGET = 5e5;
-
-// Rungs of the widening box search in treeGapAtPoint, and the factor between
-// them: four rungs a factor of 16 apart, so the search starts at 1/4096 of the
-// reach and climbs to it in three more steps. The step is coarse deliberately.
-// The rungs cost a geometric series dominated by the last, so a query that has
-// to climb the whole ladder pays only a few percent more than one that jumps
-// straight to the top, while a short ladder keeps the fixed per-search cost
-// down. Both numbers are fixed, and the last rung is always the full reach,
-// which is what bounds the query: it makes at most LADDER_RUNGS searches
-// whatever the input, and cannot widen past the reach.
-var LADDER_RUNGS = 4;
-var LADDER_STEP = 16;
-var LADDER_BASE = Math.pow(LADDER_STEP, LADDER_RUNGS - 1);
-
-// Window size (segments in the 3x3 cell neighborhood) above which gapAtPoint
-// asks the tree instead of scanning. A scan rejects a segment belonging to the
-// query point's own feature in a couple of nanoseconds, so a window of a few
-// thousand still costs about what one tree query does -- that equivalence is
-// what the threshold marks, and below it the scan wins on fixed costs alone.
-// Purely a speed tradeoff: the two paths return the same distance, so this can
-// be retuned freely. Measured on two county mosaics, scanning up to this size
-// left the cheapest cases at their original speed while still handing over
-// early enough to keep the widest buffers off the scan's quadratic path.
-var WINDOW_SCAN_LIMIT = 3000;
-
 // Soft target total site count. coarsen scales the gap-proportional spacing up
 // until the predicted total falls under this, keeping the Delaunay bounded on
 // dense shared-border mosaics while leaving sparse inputs at coarsen=1 (fully
@@ -96,7 +59,7 @@ export function buildInterFeatureMedialLines(shapes, coordDistances, arcs, opts)
     message('[medial] sample sites: ' + sites.coords.length);
   }
   profileStart('medial:computeSegments');
-  var medial = computeMedialSegments(sites, coordDistances, sites.grid);
+  var medial = computeMedialSegments(sites, coordDistances, sites.index);
   profileEnd('medial:computeSegments');
   if (medial.segments.length === 0) return null;
   // Stitch the individual Voronoi edges (2-point segments that meet at shared
@@ -106,23 +69,24 @@ export function buildInterFeatureMedialLines(shapes, coordDistances, arcs, opts)
   var chains = assembleChains(medial.segments, medial.coords);
   profileEnd('medial:assembleChains');
   profileStart('medial:recenter');
-  chains = chains.map(function(chain) {
-    return recenterMedialChain(chain, sites.grid);
+  chains.forEach(function(chain) {
+    chain.points = recenterMedialChain(chain.points, sites.index);
   });
   profileEnd('medial:recenter');
   if (opts.smooth) {
     profileStart('medial:smooth');
-    chains = chains.map(function(chain) {
+    chains.forEach(function(chain) {
       // Smoothing uses one kernel width for the whole chain (see
       // smoothMedialChain), so on a channel whose width varies it can bow the
       // line out of the narrow stretches; re-center again to pull it back.
-      return recenterMedialChain(smoothMedialChain(chain, sites.grid), sites.grid);
+      chain.points = recenterMedialChain(smoothMedialChain(chain.points, sites.index),
+        sites.index);
     });
     profileEnd('medial:smooth');
   }
-  // Extend each chain's endpoints outward along their terminal tangent. A medial
-  // chain is a cut-line: it only subdivides a contested buffer tile if it spans
-  // from boundary to boundary, so the mosaic builder keeps it (an end that
+  // Extend each chain's unconnected endpoints outward along their terminal tangent.
+  // A medial chain is a cut-line: it only subdivides a contested buffer tile if it
+  // spans from boundary to boundary, so the mosaic builder keeps it (an end that
   // terminates in a tile's interior is acyclic and detachAcyclicArcs prunes the
   // whole path). The sampled-site Voronoi stops a fraction of the site spacing
   // short of where two source rings meet (the gap pinches shut), leaving that end
@@ -130,6 +94,8 @@ export function buildInterFeatureMedialLines(shapes, coordDistances, arcs, opts)
   // node against it; the overshoot lands outside the contested region and is
   // self-pruned. Without this, a whole river-gap tile is left uncut and assigned
   // wholesale to one feature (e.g. the Columbia between Oregon and Washington).
+  // (Endpoints that are connected to other chains are not extended: these lines
+  // would divide the surrounding area into many unneeded tiles.)
   var extendDist = 0;
   for (var di = 0; di < coordDistances.length; di++) {
     if (coordDistances[di] > extendDist) extendDist = coordDistances[di];
@@ -137,29 +103,131 @@ export function buildInterFeatureMedialLines(shapes, coordDistances, arcs, opts)
   // Local gap partitioning joins multi-owner junctions before extending only
   // the remaining outer endpoints; it opts out of this blanket extension.
   if (extendDist > 0 && !opts.no_extend) {
-    chains = chains.map(function(chain) {
-      return extendChainEndpoints(chain, extendDist, sites.grid);
+    chains.forEach(function(chain) {
+      extendChainEndpoints(chain, extendDist, sites.index);
     });
   }
   return {
     type: 'MultiLineString',
-    coordinates: chains
+    coordinates: chains.map(function(chain) { return chain.points; })
   };
 }
 
-// Extend an open chain past both endpoints by @len along the direction of the
-// terminal segment (so the cut-line pokes out of the contested tile at each end
-// and nodes against the enclosing boundary). Zero-length terminal segments and
-// chains shorter than 2 points are left unchanged.
+// Extend a chain past its unconnected endpoints, so the cut-line pokes out of the
+// contested tile at each end and nodes against the enclosing boundary.
 function extendChainEndpoints(chain, len, ctx) {
-  if (!chain || chain.length < 2) return chain;
-  var out = chain.concat();
-  var head = projectPast(out[0], out[1], len * scaleAt(ctx, out[0][1]));
-  if (head) out.unshift(head);
-  var n = out.length;
-  var tail = projectPast(out[n - 1], out[n - 2], len * scaleAt(ctx, out[n - 1][1]));
-  if (tail) out.push(tail);
-  return out;
+  if (chain.points.length < 2) return;
+  if (!chain.closedEnd) {
+    chain.points = extendChain(chain.points, chain, len, ctx);
+  }
+  if (!chain.closedStart) {
+    chain.points = extendChain(chain.points.reverse(), chain, len, ctx).reverse();
+  }
+}
+
+// Extend the end of a chain. If the end is in an area where the gap between two
+// polygons gets wider, the line follows the middle of the gap to the edge of the
+// overlap. The edges of the two buffers meet at this point; a line that misses it by a
+// small distance would leave an opening between the area belonging to one polygon and
+// the area belonging to the other.
+// At other ends (e.g. where a gap closes), the line gets extended by @len in the same
+// direction. Zero-length terminal segments are left unchanged.
+function extendChain(points, chain, len, ctx) {
+  var n = points.length;
+  var i = n - 1;
+  var traced, end;
+  var inner = points;
+  var p;
+  // The last vertices of a chain are often outside the overlap
+  while (i > 0 && !pointIsInOverlap(points[i], chain, ctx)) {
+    p = pointIsInOverlap(points[i - 1], chain, ctx) ? null :
+      findOverlapOnSegment(points[i - 1], points[i], chain, ctx);
+    if (p) {
+      inner = points.slice(0, i).concat([p]);
+      break;
+    }
+    i--;
+  }
+  if (i > 0 || pointIsInOverlap(points[0], chain, ctx)) {
+    traced = traceChainEnd(inner, i, chain, ctx);
+    if (traced) return inner.slice(0, i).concat(traced);
+  }
+  end = projectPast(points[n - 1], points[n - 2], len * scaleAt(ctx, points[n - 1][1]));
+  return end ? points.concat([end]) : points;
+}
+
+// i: index of the vertex to start from
+function traceChainEnd(points, i, chain, ctx) {
+  var p = points[i];
+  var a = ctx.tree.findNearestInFeature(p[0], p[1], Infinity, chain.f1);
+  var b = ctx.tree.findNearestInFeature(p[0], p[1], Infinity, chain.f2);
+  var minDist = Math.max(a.dist, b.dist) / 2;
+  var j = i - 1;
+  var dx, dy, from, to, res;
+  segmentFoot(ctx.seg, a.id, p[0], p[1], footA);
+  segmentFoot(ctx.seg, b.id, p[0], p[1], footB);
+  // The line should be perpendicular to a line between the nearest points on the two
+  // polygons. (The last segments of a chain can be jagged, so they are only used for
+  // choosing between the two opposite directions.)
+  dx = footB[1] - footA[1];
+  dy = footA[0] - footB[0];
+  if (dx === 0 && dy === 0) return null;
+  while (j > 0 && getPointDistance(points[j], p) < minDist) j--;
+  if (i === 0) {
+    // only the first vertex is inside the overlap
+    from = p;
+    to = points[1];
+  } else {
+    from = points[j];
+    to = p;
+  }
+  if (dx * (to[0] - from[0]) + dy * (to[1] - from[1]) > 0) {
+    res = traceBisector(p, Math.atan2(dy, dx), chain.f1, chain.f2, ctx);
+  } else {
+    res = traceBisector(p, Math.atan2(-dy, -dx), chain.f2, chain.f1, ctx);
+  }
+  return res.complete ? res.points : null;
+}
+
+function getPointDistance(a, b) {
+  var dx = a[0] - b[0], dy = a[1] - b[1];
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+function pointIsInOverlap(p, chain, ctx) {
+  var scale = scaleAt(ctx, p[1]);
+  return getFeatureDistance(p, chain.f1, ctx) < ctx.radii[chain.f1] * scale &&
+    getFeatureDistance(p, chain.f2, ctx) < ctx.radii[chain.f2] * scale;
+}
+
+// Find a point inside the overlap on (or next to) a segment that ends outside the
+// overlap. (A long segment can cross a narrow overlap, leaving no vertices inside it, and
+// a smoothed line can miss a very narrow overlap by a small distance.)
+// Returns null if no point is found.
+function findOverlapOnSegment(a, b, chain, ctx) {
+  var dx = b[0] - a[0], dy = b[1] - a[1];
+  var len2 = dx * dx + dy * dy;
+  var t = 0.5;
+  var p, near1, near2;
+  if (!(len2 > 0)) return null;
+  for (var i = 0; i < 4; i++) {
+    p = [a[0] + t * dx, a[1] + t * dy];
+    if (pointIsInOverlap(p, chain, ctx)) return p;
+    // move to the point between the nearest parts of the two polygons
+    near1 = ctx.tree.findNearestInFeature(p[0], p[1], Infinity, chain.f1);
+    near2 = ctx.tree.findNearestInFeature(p[0], p[1], Infinity, chain.f2);
+    segmentFoot(ctx.seg, near1.id, p[0], p[1], footA);
+    segmentFoot(ctx.seg, near2.id, p[0], p[1], footB);
+    p = [(footA[0] + footB[0]) / 2, (footA[1] + footB[1]) / 2];
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
+    if (!(t > 0 && t < 1)) return null;
+    if (pointIsInOverlap(p, chain, ctx)) return p;
+  }
+  return null;
+}
+
+function getFeatureDistance(p, id, ctx) {
+  return ctx.tree.findNearestInFeature(p[0], p[1], Infinity, id).dist;
 }
 
 // Point at distance @len beyond @from, going away from @toward (i.e. continuing
@@ -193,9 +261,9 @@ export function buildInterFeatureDelaunay(shapes, coordDistances, arcs, getScale
   for (var i = 0; i < triangles.length; i += 3) {
     var ia = triangles[i], ib = triangles[i + 1], ic = triangles[i + 2];
     var reach = Math.max(
-      bridgingReach(ia, ib, coords, owner, coordDistances, sites.grid),
-      bridgingReach(ib, ic, coords, owner, coordDistances, sites.grid),
-      bridgingReach(ic, ia, coords, owner, coordDistances, sites.grid));
+      bridgingReach(ia, ib, coords, owner, coordDistances, sites.index),
+      bridgingReach(ib, ic, coords, owner, coordDistances, sites.index),
+      bridgingReach(ic, ia, coords, owner, coordDistances, sites.index));
     if (reach <= 0) continue; // no contested edge
     var a = coords[ia], b = coords[ib], c = coords[ic];
     var cc = circumcenter(a, b, c);
@@ -233,6 +301,14 @@ function bridgingReach(i, j, coords, owner, coordDistances, ctx) {
 // Degree-2 vertices lie mid-path; degree-1 (hull-ray ends) and degree-3+ (where
 // 3+ features meet) vertices are junctions. Each returned chain runs between two
 // junctions (or around an isolated loop).
+// A degree-2 vertex is also a junction if its edges divide different pairs of
+// features (this happens if the third edge was left out, because it is not inside
+// an overlap). The path can turn sharply at this kind of vertex; smoothing the
+// corner would pull the line away from it and leave an opening between two areas.
+//
+// Returns an array of {points, f1, f2, closedStart, closedEnd} objects. f1 and f2 are
+// the ids of the features on either side. closedStart and
+// closedEnd are true if the chain is connected to another chain.
 function assembleChains(segments, coords) {
   var nodes = new Array(coords.length);
   function getNode(id) {
@@ -243,13 +319,18 @@ function assembleChains(segments, coords) {
   var edges = segments.map(function(seg) {
     var a = getNode(seg[0]);
     var b = getNode(seg[1]);
-    var edge = {a: a, b: b, used: false};
+    var edge = {a: a, b: b, used: false,
+      f1: Math.min(seg[2], seg[3]), f2: Math.max(seg[2], seg[3])};
     a.edges.push(edge);
     b.edges.push(edge);
     return edge;
   });
   function other(edge, node) {
     return edge.a === node ? edge.b : edge.a;
+  }
+  function isMidpoint(node) {
+    var e = node.edges;
+    return e.length === 2 && e[0].f1 === e[1].f1 && e[0].f2 === e[1].f2;
   }
   function walk(start, firstEdge) {
     var chain = [start.coord];
@@ -259,18 +340,24 @@ function assembleChains(segments, coords) {
       edge.used = true;
       node = other(edge, node);
       chain.push(node.coord);
-      if (node.edges.length !== 2) break; // junction or dangling end
+      if (!isMidpoint(node)) break; // junction or dangling end
       var next = node.edges[0] === edge ? node.edges[1] : node.edges[0];
       if (next.used) break; // closed loop back to start
       edge = next;
     }
-    return chain;
+    return {
+      points: chain,
+      f1: firstEdge.f1,
+      f2: firstEdge.f2,
+      closedStart: start.edges.length > 1,
+      closedEnd: node.edges.length > 1
+    };
   }
   var chains = [];
   // Chains anchored at junctions / dangling ends first...
   for (var id = 0; id < nodes.length; id++) {
     var node = nodes[id];
-    if (!node || node.edges.length === 2) continue;
+    if (!node || isMidpoint(node)) continue;
     node.edges.forEach(function(edge) {
       if (!edge.used) chains.push(walk(node, edge));
     });
@@ -290,14 +377,14 @@ function assembleChains(segments, coords) {
 // while still averaging out the discrete-sampling zigzag. 0.4 measured a worst-
 // case deviation of ~0.3 of the half-width across buffer distances from 8 to
 // 80 km on the Columbia gap.
-var MEDIAL_SMOOTH_CLEARANCE_FACTOR = 0.4;
+var MEDIAL_SMOOTH_CLEARANCE_FACTOR = 0.1;
 
 // Replace the discrete-sampling zigzag of a raw medial polyline with a smooth
 // centerline using the shared scale-aware Gaussian low-pass filter.
 //
 // The smoothing distance is keyed to the medial's own local clearance (its
 // distance to the nearest source = the channel half-width, read from the segment
-// grid), NOT to the buffer distance. This decoupling is deliberate: in fill-gaps
+// index), NOT to the buffer distance. This decoupling is deliberate: in fill-gaps
 // a user may pick a buffer distance far larger than the actual gaps (to be sure
 // the gaps close), and a distance-keyed kernel would then be wide enough to bow
 // the medial clean out of a narrow channel and mispartition it. Keyed to the
@@ -309,7 +396,7 @@ var MEDIAL_SMOOTH_CLEARANCE_FACTOR = 0.4;
 // curvature-correction term (gain>0) has a transition-band overshoot that would
 // re-amplify the very zigzag we are removing. Open-path endpoints are preserved
 // exactly, so extendChainEndpoints' terminal-tangent extension still works.
-function smoothMedialChain(points, grid) {
+function smoothMedialChain(points, index) {
   var n = points.length;
   if (n < 3) return points;
   var xx = new Float64Array(n);
@@ -318,7 +405,7 @@ function smoothMedialChain(points, grid) {
   for (var i = 0; i < n; i++) {
     xx[i] = points[i][0];
     yy[i] = points[i][1];
-    var c = clearanceAt(grid, points[i][0], points[i][1]);
+    var c = clearanceAt(index, points[i][0], points[i][1]);
     if (isFinite(c)) clearances.push(c);
   }
   var halfWidth = findMedian(clearances); // NaN when no clearance was measured
@@ -338,26 +425,10 @@ function smoothMedialChain(points, grid) {
 }
 
 // Distance from (x, y) to the nearest source segment of any feature -- the
-// medial clearance, i.e. the local channel half-width -- probing the 3x3
-// grid-cell neighborhood (cell == max reach). Infinity if no segment is near or
-// the grid is absent.
-function clearanceAt(grid, x, y) {
-  if (!grid) return Infinity;
-  grid = gridAt(grid, y);
-  var seg = grid.seg;
-  var cx = grid.colOf(x), cy = grid.rowOf(y), best = Infinity;
-  for (var gx = cx - 1; gx <= cx + 1; gx++) {
-    for (var gy = cy - 1; gy <= cy + 1; gy++) {
-      var bucket = grid.grid.get(grid.cellKey(gx, gy));
-      if (!bucket) continue;
-      for (var b = 0; b < bucket.length; b++) {
-        var s = bucket[b];
-        var d2 = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-        if (d2 < best) best = d2;
-      }
-    }
-  }
-  return Math.sqrt(best);
+// medial clearance, i.e. the local channel half-width. Infinity if no segment is
+// near or the index is absent.
+function clearanceAt(index, x, y) {
+  return index ? nearestSegment(index, x, y, -1).dist : Infinity;
 }
 
 // A medial vertex counts as off-center when its distance to the nearer bank
@@ -398,7 +469,30 @@ export function recenterMedialChain(points, ctx) {
   }
   var last = points[points.length - 1];
   if (!samePoint(last, out[out.length - 1])) out.push(last);
+  return out.length >= 2 ? removeSpikes(out) : points;
+}
+
+// Remove interior vertices where a path doubles back on itself. A line between two
+// polygons never does this, but moving vertices one at a time can change the order of
+// the vertices along the line.
+var MIN_SPIKE_COS = Math.cos(150 * Math.PI / 180);
+function removeSpikes(points) {
+  var out = [points[0]];
+  for (var i = 1; i < points.length; i++) {
+    // (removing a vertex can expose another spike)
+    while (out.length > 1 && isSpike(out[out.length - 2], out[out.length - 1], points[i])) {
+      out.pop();
+    }
+    if (!samePoint(points[i], out[out.length - 1])) out.push(points[i]);
+  }
   return out.length >= 2 ? out : points;
+}
+
+function isSpike(a, b, c) {
+  var abx = b[0] - a[0], aby = b[1] - a[1];
+  var bcx = c[0] - b[0], bcy = c[1] - b[1];
+  var len2 = (abx * abx + aby * aby) * (bcx * bcx + bcy * bcy);
+  return abx * bcx + aby * bcy < MIN_SPIKE_COS * Math.sqrt(len2);
 }
 
 // Straighten the runs of vertices at each end of a chain that lie inside a
@@ -425,7 +519,6 @@ function straightenChainTails(points, ctx) {
 }
 
 function insideAnyPolygon(ctx, p) {
-  ctx = gridAt(ctx, p[1]);
   var near = nearestSegment(ctx, p[0], p[1], -1);
   return near.id !== -1 && insideOwnerPolygon(ctx.seg, near.id, p[0], p[1]);
 }
@@ -434,7 +527,6 @@ function insideAnyPolygon(ctx, p) {
 // a valid centerline point or only one feature is in range.
 var footA = [0, 0], footB = [0, 0]; // scratch, not retained
 function recenteredVertex(ctx, p) {
-  ctx = gridAt(ctx, p[1]);
   var near = nearestSegment(ctx, p[0], p[1], -1);
   if (near.id === -1) return p;
   var far = nearestSegment(ctx, p[0], p[1], ctx.seg.feat[near.id]);
@@ -443,7 +535,9 @@ function recenteredVertex(ctx, p) {
   // vertex could be the centerline of. Past the mouth of a gap the opposite bank
   // can be arbitrarily far away, and pulling the vertex to the midpoint of that
   // pair would move it hundreds of metres off any boundary.
-  if (far.dist > ctx.seg.reach[near.id] + ctx.seg.reach[far.id]) return p;
+  var reach = (ctx.radii[ctx.seg.feat[near.id]] + ctx.radii[ctx.seg.feat[far.id]]) *
+    scaleAt(ctx, p[1]);
+  if (far.dist > reach) return p;
   var offCenter = near.dist < far.dist * MEDIAL_BALANCE_TOLERANCE;
   if (!offCenter && !insideOwnerPolygon(ctx.seg, near.id, p[0], p[1])) return p;
   segmentFoot(ctx.seg, near.id, p[0], p[1], footA);
@@ -467,26 +561,11 @@ function insideOwnerPolygon(seg, s, x, y) {
   return cross * seg.side[s] < 0;
 }
 
-// The nearest indexed source segment to (x, y), skipping segments owned by
-// @excludeFeat (-1 excludes nothing). Probes the 3x3 grid-cell neighborhood
-// (cell == max reach). id is -1 when the window holds no eligible segment.
+// The nearest source segment to (x, y), skipping segments owned by @excludeFeat
+// (-1 excludes nothing). id is -1 if there is no segment within the largest possible
+// distance between two features with overlapping buffers.
 function nearestSegment(ctx, x, y, excludeFeat) {
-  var seg = ctx.seg;
-  var cx = ctx.colOf(x), cy = ctx.rowOf(y);
-  var bestId = -1, best = Infinity;
-  for (var gx = cx - 1; gx <= cx + 1; gx++) {
-    for (var gy = cy - 1; gy <= cy + 1; gy++) {
-      var bucket = ctx.grid.get(ctx.cellKey(gx, gy));
-      if (!bucket) continue;
-      for (var b = 0; b < bucket.length; b++) {
-        var s = bucket[b];
-        if (seg.feat[s] === excludeFeat) continue;
-        var d2 = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-        if (d2 < best) { best = d2; bestId = s; }
-      }
-    }
-  }
-  return {id: bestId, dist: Math.sqrt(best)};
+  return ctx.tree.findNearest(x, y, 2 * ctx.maxRadius * scaleAt(ctx, y), excludeFeat);
 }
 
 // Closest point to (x, y) on indexed segment @s, clamped to its endpoints,
@@ -609,9 +688,8 @@ function collectSites(shapes, coordDistances, arcs, getScale) {
   // proportionally finer than wide ones; on sparse inputs it stays 1 (fully
   // adaptive). The per-vertex gap is computed directly from the boundary geometry
   // in a single pass, then we densify once.
-  var grid = getScale ? getBandedGrid(verts, coordDistances, getScale) :
-    buildSegmentGrid(verts, coordDistances);
-  var gaps = computeVertexGaps(grid, verts, coordDistances);
+  var index = buildSegmentIndex(verts, coordDistances, getScale);
+  var gaps = computeVertexGaps(index, verts, coordDistances);
   // No contested channel anywhere: every vertex is either out of reach of every
   // other feature (open coast) or within the touching threshold of one (where the
   // source boundary already partitions). densify + Delaunay would only allocate
@@ -619,8 +697,8 @@ function collectSites(shapes, coordDistances, arcs, getScale) {
   // mosaics whose features are all farther than a buffer-diameter apart take this
   // path; a mosaic with even one real gap continues.
   if (!hasContestedGap(gaps, maxDistance)) return null;
-  var coarsen = fitCoarsen(verts, gaps, coordDistances, spacingFloor, grid);
-  var sites = densifyVertices(verts, gaps, coordDistances, spacingFloor, coarsen, grid);
+  var coarsen = fitCoarsen(verts, gaps, coordDistances, spacingFloor, index);
+  var sites = densifyVertices(verts, gaps, coordDistances, spacingFloor, coarsen, index);
   // Triangulate only the sites bordering a real gap. Its medial segments come
   // exclusively from cross-feature edges, and the well-shaped triangles that
   // bridge a gap have their apex within reach too (a far apex makes a thin
@@ -628,317 +706,54 @@ function collectSites(shapes, coordDistances, arcs, getScale) {
   // extrapolated as an outward ray). Dropping the touching interior borders and
   // the no-feature coastline shrinks the one remaining Delaunay and avoids
   // building a redundant medial where the source boundary already partitions.
-  var kept = keptSites(sites, grid, coordDistances);
-  // Keep the segment grid with the sites so computeMedialSegments can re-measure
+  var kept = keptSites(sites, index, coordDistances);
+  // Keep the segment index with the sites so computeMedialSegments can re-measure
   // the true source gap when the sample-pair proximity test is too coarse.
-  kept.grid = grid;
+  kept.index = index;
   return kept;
-}
-
-// Ratio of the largest to the smallest scale within a band (see getBandedGrid)
-var BAND_SCALE_RATIO = 1.5;
-
-// Get a set of segment grids for a coordinate space with a variable scale. In
-// Mercator coordinates, a buffer of a given size is much larger near the poles
-// than at the equator. The cells of a grid are as large as the largest buffer, so
-// with a single grid, one polygon at a high latitude would make all queries slow.
-// Instead, there is a separate grid for each range of scales. Grids are created
-// when they are first used.
-function getBandedGrid(verts, coordDistances, getScale) {
-  var bands = new Map();
-  return {
-    getScale: getScale,
-    gridAt: function(y) {
-      var i = Math.floor(Math.log(getScale(y)) / Math.log(BAND_SCALE_RATIO));
-      var id = y < 0 ? -1 - i : i;
-      if (!bands.has(id)) bands.set(id, buildBandGrid(y < 0, i));
-      return bands.get(id);
-    }
-  };
-
-  function buildBandGrid(south, i) {
-    var scale = Math.pow(BAND_SCALE_RATIO, i + 1);
-    var distances = coordDistances.map(function(d) { return d * scale; });
-    // Queries use a window of 3x3 cells; segments that are farther than two buffer
-    // distances from the band are never needed.
-    var margin = 2 * distances.reduce(function(memo, d) { return Math.max(memo, d); }, 0);
-    var paths = [];
-    verts.paths.forEach(function(path) {
-      var pts = path.points;
-      var start = -1;
-      for (var j = 1; j <= pts.length; j++) {
-        var included = j < pts.length && segmentInBand(pts[j - 1][1], pts[j][1]);
-        if (included && start == -1) start = j - 1;
-        if (!included && start > -1) {
-          paths.push({owner: path.owner, forward: path.forward, points: pts.slice(start, j)});
-          start = -1;
-        }
-      }
-    });
-    return buildSegmentGrid({paths: paths}, distances);
-
-    function segmentInBand(y1, y2) {
-      var lo = Math.min(y1, y2) - margin;
-      var hi = Math.max(y1, y2) + margin;
-      if (south) {
-        var tmp = lo;
-        lo = -hi;
-        hi = -tmp;
-      }
-      // (the scale increases with distance from y=0)
-      return hi >= 0 && getScale(hi) >= Math.pow(BAND_SCALE_RATIO, i) &&
-        (lo <= 0 || getScale(lo) <= scale);
-    }
-  }
-}
-
-function gridAt(ctx, y) {
-  return ctx.gridAt ? ctx.gridAt(y) : ctx;
 }
 
 function scaleAt(ctx, y) {
   return ctx && ctx.getScale ? ctx.getScale(y) : 1;
 }
 
-// Bucket every boundary segment into a uniform grid so the nearest cross-feature
-// segment to an arbitrary point can be found by probing its 3x3 cell
-// neighborhood. The cell is at least the maximum reach (sum of the two largest
-// buffer distances), so any in-reach segment is guaranteed to fall in that 3x3
-// window. Returns null when there is no positive reach. Reused for both the
-// per-vertex gap (drives adaptive sampling) and the per-site keep test
-// (gapAtPoint).
-export function buildSegmentGrid(verts, coordDistances) {
-  var paths = verts.paths;
-  var maxDist = 0;
-  for (var d = 0; d < coordDistances.length; d++) {
-    if (coordDistances[d] > maxDist) maxDist = coordDistances[d];
-  }
-  var reach = 2 * maxDist; // upper bound on any pair's reach
-  if (!(reach > 0)) return null;
-  var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
-  var totalLen = 0;
-  paths.forEach(function(path) {
+// Index the boundary segments, for measuring distances to the source polygons.
+// getScale: see buildInterFeatureMedialLines()
+// Returns null if all of the buffer distances are zero.
+export function buildSegmentIndex(verts, coordDistances, getScale) {
+  var maxRadius = coordDistances.reduce(function(memo, d) { return Math.max(memo, d); }, 0);
+  if (!(maxRadius > 0)) return null;
+  var seg = {x0: [], y0: [], x1: [], y1: [], feat: [], side: []};
+  verts.paths.forEach(function(path) {
     var pts = path.points;
-    for (var i = 0; i < pts.length; i++) {
-      if (pts[i][0] < xmin) xmin = pts[i][0];
-      if (pts[i][0] > xmax) xmax = pts[i][0];
-      if (pts[i][1] < ymin) ymin = pts[i][1];
-      if (pts[i][1] > ymax) ymax = pts[i][1];
-      if (i > 0) {
-        var sdx = pts[i][0] - pts[i - 1][0];
-        var sdy = pts[i][1] - pts[i - 1][1];
-        totalLen += Math.sqrt(sdx * sdx + sdy * sdy);
-      }
-    }
-  });
-  // A segment occupies about len/cell cells, so the whole index is about
-  // totalLen/cell entries; widening the cell to fit the budget bounds it (see
-  // GRID_INSERTION_BUDGET). The reach is the floor, not the target: a cell
-  // narrower than the reach would break the 3x3 query window.
-  var cell = Math.max(reach, totalLen / GRID_INSERTION_BUDGET);
-  // +1 cell index shift keeps probed -1 neighbors non-negative; rowSpan packs
-  // (col, row) into a collision-free integer key.
-  var rowSpan = Math.floor((ymax - ymin) / cell) + 3;
-  function cellKey(cx, cy) { return (cx + 1) * rowSpan + (cy + 1); }
-  // Points outside the grid are moved to just outside the edge, because the center
-  // of an almost flat triangle can be so far away that adding 1 to the index of its
-  // cell has no effect (which caused an infinite loop).
-  var maxCol = Math.floor((xmax - xmin) / cell) + 2;
-  var maxRow = Math.floor((ymax - ymin) / cell) + 2;
-  function colOf(x) {
-    return Math.max(-2, Math.min(maxCol, Math.floor((x - xmin) / cell)));
-  }
-  function rowOf(y) {
-    return Math.max(-2, Math.min(maxRow, Math.floor((y - ymin) / cell)));
-  }
-  var seg = {x0: [], y0: [], x1: [], y1: [], feat: [], reach: [], side: []};
-  var grid = new Map();
-
-  // Index a segment into every cell it crosses, column by column: within one
-  // column the segment covers a single y-range (it is a straight line clipped to
-  // that column's x-range), so the exact row span is two floor()s. This costs
-  // O(len/cell) entries, where stamping the segment's bounding box instead costs
-  // O((len/cell)^2) for a diagonal segment -- on a nationwide input buffered by a
-  // few meters that quadratic term ran to ~1e9 entries and exceeded the runtime's
-  // maximum Map size.
-  function addSegment(ax, ay, bx, by, idx) {
-    if (ax > bx) {
-      var tx = ax; ax = bx; bx = tx;
-      var ty = ay; ay = by; by = ty;
-    }
-    var dx = bx - ax, dy = by - ay;
-    var cxa = colOf(ax), cxb = colOf(bx);
-    for (var gx = cxa; gx <= cxb; gx++) {
-      var yLo = ay, yHi = by;
-      if (dx > 0) {
-        // clip the segment to this column and take the y-range of the piece
-        var xLo = Math.max(ax, xmin + gx * cell);
-        var xHi = Math.min(bx, xmin + (gx + 1) * cell);
-        yLo = ay + dy * (xLo - ax) / dx;
-        yHi = ay + dy * (xHi - ax) / dx;
-      }
-      var gya = rowOf(Math.min(yLo, yHi));
-      var gyb = rowOf(Math.max(yLo, yHi));
-      for (var gy = gya; gy <= gyb; gy++) {
-        var key = cellKey(gx, gy);
-        var bucket = grid.get(key);
-        if (bucket) bucket.push(idx); else grid.set(key, [idx]);
-      }
-    }
-  }
-
-  paths.forEach(function(path) {
-    var pts = path.points;
-    var feat = path.owner;
-    var featReach = coordDistances[feat];
     var side = path.forward === false ? -1 : 1;
-    for (var k = 0; k + 1 < pts.length; k++) {
-      var ax = pts[k][0], ay = pts[k][1], bx = pts[k + 1][0], by = pts[k + 1][1];
-      var idx = seg.feat.length;
-      seg.x0.push(ax); seg.y0.push(ay); seg.x1.push(bx); seg.y1.push(by);
-      seg.feat.push(feat); seg.reach.push(featReach); seg.side.push(side);
-      addSegment(ax, ay, bx, by, idx);
+    for (var i = 0; i + 1 < pts.length; i++) {
+      seg.x0.push(pts[i][0]); seg.y0.push(pts[i][1]);
+      seg.x1.push(pts[i + 1][0]); seg.y1.push(pts[i + 1][1]);
+      seg.feat.push(path.owner);
+      seg.side.push(side);
     }
   });
-  return {seg: seg, grid: grid, cellKey: cellKey, colOf: colOf, rowOf: rowOf,
-    index: buildSegmentTree(seg), maxReach: maxDist};
-}
-
-// R-tree over the same segments, used only by gapAtPoint and only where the
-// grid's query window has grown expensive (see there). The grid remains the
-// index of record: it answers every other probe in this file.
-function buildSegmentTree(seg) {
-  var n = seg.feat.length;
-  if (n === 0) return null;
-  var index = new Flatbush(n);
-  for (var i = 0; i < n; i++) {
-    var x0 = seg.x0[i], x1 = seg.x1[i], y0 = seg.y0[i], y1 = seg.y1[i];
-    index.add(Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1));
-  }
-  index.finish();
-  return index;
+  return {
+    seg: seg,
+    tree: new SegmentTree(seg),
+    radii: coordDistances,
+    maxRadius: maxRadius,
+    sameRadius: coordDistances.every(function(d) { return d === maxRadius; }),
+    getScale: getScale || null
+  };
 }
 
 // The channel width at (x, y): distance to the nearest different-feature segment
 // within their combined reach, or Infinity if none. Works for any point, not
 // just original vertices, so a long edge whose endpoints are out of reach but
 // whose middle crosses a gap is still measured correctly at the interior sites.
-// Answered from whichever index is cheaper here. Both return the same number,
-// so the choice is a speed decision only: the window scan costs one pass over
-// the segments in the point's grid cells, which is nothing on a sparse
-// neighborhood but grows as the square of the buffer distance (the cell is
-// floored at the reach), while the tree search does not grow that way but pays
-// fixed costs on every call.
 export function gapAtPoint(ctx, x, y, feat, reachF) {
-  ctx = gridAt(ctx, y);
-  var n = collectWindow(ctx, x, y);
-  if (ctx.index && windowSize > WINDOW_SCAN_LIMIT) {
-    return treeGapAtPoint(ctx, x, y, feat, reachF);
-  }
-  return scanWindow(ctx.seg, n, x, y, feat, reachF, Infinity);
-}
-
-// Number of segments in the 3x3 cell window last collected by collectWindow.
-var windowSize = 0;
-// Scratch list of that window's buckets, reused across calls to keep the query
-// allocation-free. Safe because a query never re-enters gapAtPoint: the buckets
-// are consumed by scanWindow before anything else runs.
-var windowBuckets = [];
-
-// Gather the buckets of the 3x3 cell neighborhood around (x, y) into the
-// scratch list, returning how many there are and setting windowSize to the
-// total segment count. The cell is at least the maximum reach, so this window
-// is guaranteed to hold every segment within reach of the point.
-function collectWindow(ctx, x, y) {
-  var cx = ctx.colOf(x), cy = ctx.rowOf(y);
-  var n = 0;
-  windowSize = 0;
-  for (var gx = cx - 1; gx <= cx + 1; gx++) {
-    for (var gy = cy - 1; gy <= cy + 1; gy++) {
-      var bucket = ctx.grid.get(ctx.cellKey(gx, gy));
-      if (!bucket) continue;
-      windowBuckets[n++] = bucket;
-      windowSize += bucket.length;
-    }
-  }
-  return n;
-}
-
-// Exhaustive scan of the collected window: distance to the nearest
-// different-feature segment within their combined reach, or @best if none is
-// closer.
-function scanWindow(seg, n, x, y, feat, reachF, best) {
-  for (var i = 0; i < n; i++) {
-    var bucket = windowBuckets[i];
-    for (var b = 0; b < bucket.length; b++) {
-      var s = bucket[b];
-      if (seg.feat[s] === feat) continue;
-      var reach = reachF + seg.reach[s];
-      var dsq = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-      if (dsq <= reach * reach) {
-        var dist = Math.sqrt(dsq);
-        if (dist < best) best = dist;
-      }
-    }
-  }
-  return best;
-}
-
-// Same query answered from the R-tree, by widening a box search along a fixed
-// ladder of radii until the answer it holds is provably the global one.
-//
-// The invariant that makes an intermediate rung conclusive: a box of half-width
-// r contains the whole disc of radius r, so every segment closer than r to the
-// point is among the hits. If the nearest in-reach hit is itself within r, no
-// unreturned segment can beat it and the search can stop. Otherwise the answer
-// might lie in the annulus beyond r and the next rung has to look.
-//
-// The ladder is what keeps the cost sane in both directions. Starting small
-// makes the common case -- a point on one bank of a narrow gap, its neighbor a
-// few meters away -- cost one search of a tiny box, independent of the buffer
-// distance. Ending at the full reach makes the rare case -- a point with no
-// feature anywhere near it, so nothing can be proven short of exhausting the
-// reach -- cost the geometric sum of the rungs, a small multiple of going there
-// directly. The step is coarse so that there are only a handful of rungs.
-//
-// A previous attempt used neighbors() to take the k nearest instead. It was
-// much worse here, because a query that cannot find k in-reach candidates makes
-// neighbors() heap-walk every leaf in the whole reach disc -- and points with
-// no feature within reach are exactly what a coastline is made of.
-function treeGapAtPoint(ctx, x, y, feat, reachF) {
-  var seg = ctx.seg;
-  var index = ctx.index;
-  // Nothing beyond the largest possible pair reach can pass the test below, so
-  // the ladder tops out there rather than searching the whole extent.
-  var maxDist = reachF + ctx.maxReach;
-  var filter = function(s) { return seg.feat[s] !== feat; };
-  var r = maxDist / LADDER_BASE;
-  for (var k = 0; k < LADDER_RUNGS - 1; k++) {
-    var best = nearestInBox(seg, index, x, y, r, reachF, filter);
-    if (best <= r) return best;
-    r *= LADDER_STEP;
-  }
-  // The top rung covers every segment that could be in reach at all, so its
-  // answer is final even when nothing was found.
-  return nearestInBox(seg, index, x, y, maxDist, reachF, filter);
-}
-
-// Distance from (x, y) to the nearest segment that passes @filter and lies
-// within its pair reach, considering only segments whose bounding box meets the
-// box of half-width @r. Infinity if there is none.
-function nearestInBox(seg, index, x, y, r, reachF, filter) {
-  var ids = index.search(x - r, y - r, x + r, y + r, filter);
-  var best = Infinity;
-  for (var i = 0; i < ids.length; i++) {
-    var s = ids[i];
-    var reach = reachF + seg.reach[s];
-    var dsq = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-    if (dsq <= reach * reach) {
-      var dist = Math.sqrt(dsq);
-      if (dist < best) best = dist;
-    }
-  }
-  return best;
+  var scale = scaleAt(ctx, y);
+  var getReach = ctx.sameRadius ? null : function(id) {
+    return reachF + ctx.radii[id] * scale;
+  };
+  return ctx.tree.findNearest(x, y, reachF + ctx.maxRadius * scale, feat, getReach).dist;
 }
 
 // Local gap at each original vertex (drives adaptive sampling, see
@@ -969,7 +784,7 @@ function computeVertexGaps(ctx, verts, coordDistances) {
 // True when medial vertex c lies in the buffer overlap of features fp and fq:
 // within fp's radius of an fp-owned source segment AND within fq's radius of an
 // fq-owned source segment. Measured against the actual source segments via the
-// grid, so it is correct regardless of how coarsely the banks were sampled --
+// index, so it is correct regardless of how coarsely the banks were sampled --
 // unlike the sample-pair distance, which overestimates the gap when the nearest
 // samples on opposite banks are staggered or far from the true closest approach.
 // Slack on each reach when rescuing a cross-feature edge whose sample endpoints
@@ -984,31 +799,8 @@ var MEDIAL_OVERLAP_SLACK = 1.3;
 
 function medialVertexInOverlap(ctx, c, fp, fq, rp, rq) {
   var sp = rp * MEDIAL_OVERLAP_SLACK, sq = rq * MEDIAL_OVERLAP_SLACK;
-  return pointFeatureDistSq(ctx, c[0], c[1], fp) <= sp * sp &&
-    pointFeatureDistSq(ctx, c[0], c[1], fq) <= sq * sq;
-}
-
-// Squared distance from (x, y) to the nearest segment owned by feature @feat,
-// probing the 3x3 grid-cell neighborhood (cell == max reach, so any segment
-// within a single feature's radius is in the window). Infinity if none.
-function pointFeatureDistSq(ctx, x, y, feat) {
-  ctx = gridAt(ctx, y);
-  var seg = ctx.seg, grid = ctx.grid;
-  var cx = ctx.colOf(x), cy = ctx.rowOf(y);
-  var best = Infinity;
-  for (var gx = cx - 1; gx <= cx + 1; gx++) {
-    for (var gy = cy - 1; gy <= cy + 1; gy++) {
-      var bucket = grid.get(ctx.cellKey(gx, gy));
-      if (!bucket) continue;
-      for (var b = 0; b < bucket.length; b++) {
-        var s = bucket[b];
-        if (seg.feat[s] !== feat) continue;
-        var d2 = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-        if (d2 < best) best = d2;
-      }
-    }
-  }
-  return best;
+  return ctx.tree.findNearestInFeature(c[0], c[1], sp, fp).id !== -1 &&
+    ctx.tree.findNearestInFeature(c[0], c[1], sq, fq).id !== -1;
 }
 
 // Keep only the sites that border a real gap: a different feature within reach
@@ -1093,24 +885,40 @@ export function hasContestedGap(gaps, maxDistance) {
 
 // The spacing for a path segment: the tighter of its two endpoints' gap-derived
 // spacings (so a segment straddling a narrowing gap samples at the finer rate).
-// Infinity means "do not densify" (see spacingFromGap). When both endpoints are
-// open-coast but the segment is long enough that its middle could still pass
-// within reach of another feature, the midpoint is probed via @ctx so a
-// contested channel bounded by long unvertexed edges is not missed.
+// Infinity means "do not densify" (see spacingFromGap). The middle of the segment is
+// also measured in two cases where neither endpoint shows that there is a gap:
+// - both endpoints are open coast, but the segment is long enough that its middle
+//   could still pass within reach of another feature.
+// - both endpoints touch another feature (e.g. a small country with one coastal edge
+//   between two shared borders). The endpoints are not used as sites, so without
+//   sites in the middle, there would be no lines dividing this feature from others.
 function segmentSpacing(path, k, gaps, maxSpacing, spacingFloor, coarsen, ctx) {
   var gA = gaps[path.vids[k]], gB = gaps[path.vids[k + 1]];
   var sA = spacingFromGap(gA, maxSpacing, spacingFloor, coarsen);
   var sB = spacingFromGap(gB, maxSpacing, spacingFloor, coarsen);
   var s = Math.min(sA, sB);
-  if (isFinite(s) || !ctx) return s;
-  // both endpoints open: only a long segment can hide a contested middle
-  // (shorter than the reach, either endpoint would have seen it)
+  var minGap = maxSpacing * TOUCHING_GAP_FRACTION;
+  var touching = gA < minGap && gB < minGap;
+  if (!ctx || isFinite(s) && !touching) return s;
   var a = path.points[k], b = path.points[k + 1];
   var dx = b[0] - a[0], dy = b[1] - a[1];
-  if (dx * dx + dy * dy <= 4 * maxSpacing * maxSpacing) return s;
-  var midGap = gapAtPoint(ctx, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
-    path.owner, maxSpacing);
-  return spacingFromGap(midGap, maxSpacing, spacingFloor, coarsen);
+  var len = Math.sqrt(dx * dx + dy * dy);
+  // (if a segment is shorter than this, its endpoints give the same result)
+  if (len <= 2 * (touching ? minGap : maxSpacing)) return s;
+  var midGap = getMidpointGap(path, k, maxSpacing, ctx);
+  if (!touching) return spacingFromGap(midGap, maxSpacing, spacingFloor, coarsen);
+  if (!isFinite(midGap) || midGap < minGap) return s;
+  return Math.min(spacingFromGap(midGap, maxSpacing, spacingFloor, coarsen), len / 2);
+}
+
+function getMidpointGap(path, k, reach, ctx) {
+  var a = path.points[k], b = path.points[k + 1];
+  if (!path.midGaps) path.midGaps = [];
+  if (path.midGaps[k] === undefined) {
+    path.midGaps[k] = gapAtPoint(ctx, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
+      path.owner, reach);
+  }
+  return path.midGaps[k];
 }
 
 // Re-sample every candidate path: emit each original vertex (tagged with its
@@ -1274,27 +1082,20 @@ function computeMedialSegments(sites, coordDistances, ctx) {
     // common, cheap case. When they are farther apart, the bisector might still
     // be contested -- the nearest sample pair overestimates the true source gap
     // where banks are sampled coarsely or staggered. Re-measure the actual gap
-    // at the medial vertex against the source segments (the grid) and rescue the
+    // at the medial vertex against the source segments (the index) and rescue the
     // edge if it really lies in the buffer overlap. Without the rescue the medial
     // axis fragments at such spots, leaving the equidistant cut wall open so the
     // overlap face is never subdivided and a whole contested corridor is assigned
     // to one feature (a feature wrapping a neighbor's enclosed island).
     var near = siteDist <= reach;
     if (opp === -1) {
-      if (!near && !(ctx && medialVertexInOverlap(ctx, c1, fp, fq, rp, rq))) continue;
       // Hull edge: the Voronoi edge here is an unbounded ray (the bisector of
       // two sites on the convex hull). Emit it as an outward ray from the
       // circumcenter so the medial line reaches and crosses the buffer
       // boundary -- otherwise an interior medial segment that ends at this
       // circumcenter would dangle inside a tile and be pruned, leaving no cut.
       // The excess outside the buffers is trimmed by detachAcyclicArcs.
-      var third = coords[triangles[nextHalfedge(nextHalfedge(e))]];
-      var end = outwardRayEnd(c1, coords[p], coords[q], third, reach);
-      if (end) {
-        var rayId = verts.length;
-        verts.push(end);
-        segments.push([t1, rayId]);
-      }
+      addVoronoiEdge(p, q, t1, -1, coords[triangles[nextHalfedge(nextHalfedge(e))]], rp, rq, near);
       continue;
     }
     // interior edge: emit once (at the lower halfedge index)
@@ -1302,37 +1103,66 @@ function computeMedialSegments(sites, coordDistances, ctx) {
     var t2 = triangleOfEdge(opp);
     var c2 = verts[t2];
     if (!c2) continue;
-    if (!near && !(ctx &&
-        (medialVertexInOverlap(ctx, c1, fp, fq, rp, rq) ||
-         medialVertexInOverlap(ctx, c2, fp, fq, rp, rq)))) continue;
-    var sx = c1[0] - c2[0], sy = c1[1] - c2[1];
-    var segLen = Math.sqrt(sx * sx + sy * sy);
-    // a real medial edge inside the overlap is short (on the order of the site
-    // spacing plus the gap); a very long segment comes from a near-degenerate
-    // triangle whose circumcenter is wild, so drop it
-    if (segLen > 3 * (reach + siteDist)) continue;
-    segments.push([t1, t2]);
+    addVoronoiEdge(p, q, t1, t2, null, rp, rq, near);
   }
   return {segments: segments, coords: verts};
-}
 
-// Endpoint of the outward Voronoi ray for a hull edge (p, q) whose triangle's
-// third vertex is @third: starts at the circumcenter @c, runs along the edge's
-// perpendicular bisector, away from @third (outward), a length proportional to
-// the buffer reach so it clears the buffer boundary.
-function outwardRayEnd(c, p, q, third, reach) {
-  var ex = q[0] - p[0], ey = q[1] - p[1];
-  var nx = -ey, ny = ex; // a normal to the edge
-  var mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-  // orient the normal away from the third vertex (outward from the hull)
-  if (nx * (mx - third[0]) + ny * (my - third[1]) < 0) {
-    nx = -nx;
-    ny = -ny;
+  // Add the Voronoi edge between sites p and q
+  // v1, v2: ids of the vertices at either end; v2 is -1 if the edge is a ray that goes
+  //   outwards from the hull of the sites, away from @third (a point)
+  // rp, rq: buffer distances
+  // near: the sites are close enough for the buffers to overlap (if false, the source
+  //   polygons are measured; see above)
+  // The ends of an edge can be extremely far away, if the sites are almost in a straight
+  // line (e.g. if two polygons are side by side along a straight coast). The part of the
+  // edge near the sites may still be needed for dividing an overlap, so the edge is
+  // clipped instead of being left out.
+  function addVoronoiEdge(p, q, v1, v2, third, rp, rq, near) {
+    var a = coords[p], b = coords[q];
+    var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    var nx = a[1] - b[1], ny = b[0] - a[0]; // direction of the edge
+    var len = Math.sqrt(nx * nx + ny * ny);
+    var maxDist = 3 * (rp + rq);
+    var d1, d2;
+    if (!(len > 0)) return;
+    nx /= len;
+    ny /= len;
+    if (third && nx * (mx - third[0]) + ny * (my - third[1]) < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    // distances along the edge from the point between the two sites
+    d1 = getOffset(verts[v1]);
+    d2 = third ? Infinity : getOffset(verts[v2]);
+    if (d1 > maxDist && d2 > maxDist || d1 < -maxDist && d2 < -maxDist) return;
+    d1 = Math.max(-maxDist, Math.min(d1, maxDist));
+    d2 = Math.max(-maxDist, Math.min(d2, maxDist));
+    // The point on the edge that is nearest to the sites is also tested, because an edge
+    // can cross a narrow overlap and end on either side of it.
+    if (!near && !(ctx && (inOverlap(d1) || inOverlap(d2) ||
+        d1 * d2 < 0 && inOverlap(0)))) return;
+    segments.push([
+      Math.abs(d1) === maxDist ? addVertex(d1) : v1,
+      Math.abs(d2) === maxDist ? addVertex(d2) : v2,
+      owner[p], owner[q]
+    ]);
+
+    function getOffset(v) {
+      return (v[0] - mx) * nx + (v[1] - my) * ny;
+    }
+
+    function getPoint(d) {
+      return [mx + nx * d, my + ny * d];
+    }
+
+    function addVertex(d) {
+      return verts.push(getPoint(d)) - 1;
+    }
+
+    function inOverlap(d) {
+      return medialVertexInOverlap(ctx, getPoint(d), owner[p], owner[q], rp, rq);
+    }
   }
-  var len = Math.sqrt(nx * nx + ny * ny);
-  if (len === 0 || !isFinite(len)) return null;
-  var L = 3 * reach;
-  return [c[0] + nx / len * L, c[1] + ny / len * L];
 }
 
 function circumcenter(a, b, c) {

@@ -3,7 +3,7 @@ import {
   densifyVertices,
   hasContestedGap,
   spacingFromGap,
-  buildSegmentGrid
+  buildSegmentIndex
 } from '../src/buffer/mapshaper-buffer-voronoi';
 
 // densifyVertices used to sample open coastline at spacing = buffer distance,
@@ -107,7 +107,7 @@ describe('mapshaper-buffer-voronoi.mjs densify guards', function () {
       ];
       var verts = makeVerts(paths);
       var dist = [250, 250];
-      var ctx = buildSegmentGrid(verts, dist);
+      var ctx = buildSegmentIndex(verts, dist);
       var gaps = [];
       for (var i = 0; i < verts.count; i++) gaps[i] = Infinity;
       // mark the short square's facing-edge endpoints as contested (as

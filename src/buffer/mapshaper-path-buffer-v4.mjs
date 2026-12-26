@@ -4,6 +4,7 @@ import { ShapeIter } from '../paths/mapshaper-shape-iter';
 import { BufferBuilder } from './mapshaper-buffer-builder';
 import { bufferSegmentIntersection, getBufferSimplifyFunction, useGapPatch } from './mapshaper-buffer-common';
 import { buildVertsSegmentIndex, wedgeIsExposed } from './mapshaper-wedge-exposure';
+import { combineRingSequence } from './mapshaper-buffer-union';
 import { chooseSeamEdge } from './mapshaper-buffer-seam-edge';
 import { removeBufferRingLoops, removeBufferRingLoopsIterative, BUFFER_LOOP_WINDOW, BUFFER_LOOP_FILL_AREA_FRAC } from './mapshaper-buffer-loop-removal';
 import DouglasPeucker from '../simplify/mapshaper-dp';
@@ -22,6 +23,9 @@ import {
 import { distance2D, R2D, R } from '../geom/mapshaper-basic-geom';
 
 var POLAR_BUFFER_MARGIN_DEGREES = 1e-4;
+
+// Combine gap patches with each other if there are more than this many of them
+var MAX_SEPARATE_PATCHES = 16;
 
 // Distance at which to place the vertices of a round join whose chords span
 // stepAngle degrees, so that the chord MIDPOINTS -- not the vertices -- lie on
@@ -348,24 +352,32 @@ export function getPolylineBufferMaker(dataset, opts) {
   // vertex index).
   function addFanApartGapPatches(out, sideVerts, bends, dist, parentCCW) {
     var patched = {};
+    var patches = [];
     for (var b = 0; b < bends.length; b++) {
       var k = bends[b];
       if (k - 1 >= 0 && !patched[k - 1]) {
         patched[k - 1] = true;
-        pushPatch(out, [sideVerts[k - 1], sideVerts[k]], dist, parentCCW);
+        addPatch(sideVerts[k - 1], sideVerts[k]);
       }
       if (k + 1 < sideVerts.length && !patched[k]) {
         patched[k] = true;
-        pushPatch(out, [sideVerts[k], sideVerts[k + 1]], dist, parentCCW);
+        addPatch(sideVerts[k], sideVerts[k + 1]);
       }
     }
-  }
+    // An intricate path can have thousands of patches, which overlap each other almost
+    // completely if the buffer is wide.
+    if (patches.length > MAX_SEPARATE_PATCHES) {
+      patches = combineRingSequence(patches);
+    }
+    patches.forEach(function(ring) {
+      if ((ringSignedArea(ring) >= 0) !== parentCCW) ring.reverse();
+      out.push(ring);
+    });
 
-  function pushPatch(out, seg, dist, parentCCW) {
-    if (seg[0][0] === seg[1][0] && seg[0][1] === seg[1][1]) return;
-    var ring = makeTwoSidedOutlineRing(seg, dist).ring;
-    if ((ringSignedArea(ring) >= 0) !== parentCCW) ring.reverse();
-    out.push(ring);
+    function addPatch(a, b) {
+      if (a[0] === b[0] && a[1] === b[1]) return;
+      patches.push(makeTwoSidedOutlineRing([a, b], dist).ring);
+    }
   }
 
   function ringSignedArea(ring) {
@@ -1399,14 +1411,22 @@ export function getPolylineBufferMaker(dataset, opts) {
   // offset edges in Mercator are rotated relative to their source segments
   // (increasingly so at high latitudes), so extending along the source bearings
   // (the fallback for zero-length edges) can place the elbow far from both tips.
+  //
+  // Returns null if the elbow is too far from the source vertex. Elbows are only
+  // used for shallow bends, so they should be close to the buffer distance. The
+  // direction of an edge is unreliable if its endpoints are almost the same (e.g.
+  // when an arc is offset towards its center by the length of its radius), and then
+  // the lines can meet thousands of buffer distances away, creating a spike.
   function elbowJoin(a, b, c, d, bearing1, bearing2, cx, cy, dist) {
     var k = 2 ** 13;
-    var len = getJoinExtensionDistance(cx, cy, b, c, dist) * k;
+    var extent = getJoinExtensionDistance(cx, cy, b, c, dist);
+    var len = extent * k;
     if (a[0] != b[0] || a[1] != b[1]) bearing1 = bearingDegrees2D(a[0], a[1], b[0], b[1]);
     if (c[0] != d[0] || c[1] != d[1]) bearing2 = bearingDegrees2D(c[0], c[1], d[0], d[1]);
     var b2 = getPlanarSegmentEndpoint(b[0], b[1], bearing1, len);
     var c2 = getPlanarSegmentEndpoint(c[0], c[1], bearing2 + 180, len);
-    return bufferSegmentIntersection(a, b2, c2, d);
+    var hit = bufferSegmentIntersection(a, b2, c2, d);
+    return hit && distance2D(hit[0], hit[1], cx, cy) < extent * 2 ? hit : null;
   }
 
   function getJoinExtensionDistance(cx, cy, a, b, dist) {

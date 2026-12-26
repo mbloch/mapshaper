@@ -486,8 +486,7 @@ export function filterOutlineArtifactHolesFromShape(bufShape, bufArcs, srcShape,
   var shape2 = (bufShape || []).filter(function(path) {
     var isHole = getPlanarPathArea(path, bufArcs) < 0;
     var points = getProjectedRingPoints(path, bufArcs, spherical);
-    var scale = getLocalBufferDistance(points[0], 1, spherical);
-    var projDist = distance * scale; // nominal buffer distance in projected units
+    var projDist = getRingBufferDistance(points, distance, spherical);
     if (getRingArea(points) < (0.01 * projDist) * (0.01 * projDist)) {
       // degenerate sliver ring (either sign): always an artifact
       return false;
@@ -512,6 +511,17 @@ export function filterOutlineArtifactHolesFromShape(bufShape, bufArcs, srcShape,
   return shape2.length > 0 ? shape2 : null;
 }
 
+// Get the nominal buffer distance in projected units, at the vertex closest to the
+// equator. (The Mercator scale is extremely large at the poles, where polar buffers
+// often have vertices.)
+function getRingBufferDistance(points, distance, spherical) {
+  var p = points[0];
+  for (var i = 1; spherical && i < points.length; i++) {
+    if (Math.abs(points[i][1]) < Math.abs(p[1])) p = points[i];
+  }
+  return getLocalBufferDistance(p, distance, spherical);
+}
+
 // Decide whether a dissolved hole is an artifact of the outline fast path.
 // All distances are compared as fractions of the local buffer distance.
 // - The interior of a real hole is, by definition, farther from the source
@@ -528,7 +538,7 @@ export function filterOutlineArtifactHolesFromShape(bufShape, bufArcs, srcShape,
 function holeIsBufferArtifact(points, sourceSegments, distance, intervalPct, sagPct, spherical) {
   var keepTol = 1 - intervalPct - 0.001; // interior at/above this = real hole
   var boundaryTol = 1 - intervalPct - sagPct - 0.001;
-  var projDist = getLocalBufferDistance(points[0], distance, spherical);
+  var projDist = getRingBufferDistance(points, distance, spherical);
   var probes = getHoleInteriorProbes(points);
   var i, p, dNorm;
   if (probes.concat(getHoleEdgeProbes(points, projDist)).some(function(p) {

@@ -165,7 +165,7 @@ export function sortIds(a, ids) {
   return ids;
 }
 
-function quicksortIds(a, ids, lo, hi) {
+export function quicksortIds(a, ids, lo, hi) {
   if (hi - lo > 24) {
     var pivot = a[ids[lo + hi >> 1]],
         i = lo,

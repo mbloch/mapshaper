@@ -1,6 +1,7 @@
 
 import api from '../mapshaper.js';
 import assert from 'assert';
+import fs from 'fs';
 
 
 describe('mapshaper-buffer.js', function () {
@@ -108,6 +109,84 @@ describe('mapshaper-buffer.js', function () {
           'line.json': line
         });
       }, /near the poles is not supported/);
+    });
+  })
+
+  describe('overlapping lat-long buffers (issue #727)', function () {
+    var data = {type: 'FeatureCollection', features: []};
+    for (var i = 0; i < 12; i++) {
+      data.features.push({
+        type: 'Feature',
+        properties: {id: i},
+        geometry: {type: 'Polygon', coordinates: [[[i / 10, 50], [i / 10, 50.1],
+          [i / 10 + 0.08, 50.12], [i / 10 + 0.1, 50], [i / 10, 50]]]}
+      });
+    }
+
+    it('features are not changed by the buffers that overlap them', async function () {
+      var cmd = '-i a.json -buffer 50km -o out.json';
+      var together = await api.applyCommands(cmd, {'a.json': data});
+      var features = JSON.parse(together['out.json']).features;
+      assert.equal(features.length, 12);
+      for (var i = 0; i < 12; i++) {
+        var single = {type: 'FeatureCollection', features: [data.features[i]]};
+        var out = await api.applyCommands(cmd, {'a.json': single});
+        var expected = JSON.parse(out['out.json']).features[0];
+        assert.equal(features[i].geometry.coordinates[0].length,
+          expected.geometry.coordinates[0].length);
+      }
+    });
+  })
+
+  describe('negative buffer of a polygon with a very shallow corner', function () {
+    it('buffer does not disappear', async function () {
+      var polygon = {
+        type: 'Polygon',
+        coordinates: [[
+          [-121.71668060095783, 46.35977772641764], [-121.71699083112402, 45.69714428739672],
+          [-121.71709910351682, 45.4603027235464], [-121.71709990738682, 45.45853319700543],
+          [-121.71808575497684, 45.45506236158961], [-121.72001778782754, 45.45179310149609],
+          [-123.97949255510987, 45.44306898382106], [-121.71668060095783, 46.35977772641764]
+        ]]
+      };
+      var out = await api.applyCommands("-i a.json -buffer -2km tolerance=0 -each 'km2 = this.area / 1e6' -o out.json format=json",
+        {'a.json': polygon});
+      var km2 = JSON.parse(out['out.json'])[0].km2;
+      assert(Math.abs(km2 - 7927.5) < 1);
+    });
+  })
+
+  describe('large buffers that reach a pole', function () {
+    var file = 'test/data/features/buffer/greenland_simplified.json';
+
+    async function bufferTwoIslands(radius) {
+      var data = {type: 'FeatureCollection', features: [{
+        type: 'Feature',
+        properties: {name: 'A'},
+        geometry: JSON.parse(fs.readFileSync(file))
+      }, {
+        type: 'Feature',
+        properties: {name: 'B'},
+        geometry: {type: 'Polygon', coordinates: [[[-20, 64], [-20, 66], [-15, 66], [-15, 64], [-20, 64]]]}
+      }]};
+      var out = await api.applyCommands(`-i a.json -buffer ${radius} -each 'holes = this.holeCount, km2 = this.area / 1e6' -o out.json format=json`,
+        {'a.json': data});
+      return JSON.parse(out['out.json']);
+    }
+
+    it('features and attributes are not lost', async function () {
+      for (var radius of ['1000km', '1200km', '1500km']) {
+        var records = await bufferTwoIslands(radius);
+        assert.deepEqual(records.map(function(d) { return d.name; }), ['A', 'B']);
+        assert(records[0].km2 > records[1].km2 && records[1].km2 > 3e6);
+      }
+    });
+
+    it('buffers do not have spurious holes', async function () {
+      for (var radius of ['800km', '900km', '1100km']) {
+        var records = await bufferTwoIslands(radius);
+        assert.deepEqual(records.map(function(d) { return d.holes; }), [0, 0]);
+      }
     });
   })
 

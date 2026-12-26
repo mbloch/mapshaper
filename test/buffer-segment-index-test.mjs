@@ -1,18 +1,14 @@
 import assert from 'assert';
 import {
-  buildSegmentGrid,
+  buildSegmentIndex,
   gapAtPoint
 } from '../src/buffer/mapshaper-buffer-voronoi';
 import { pointSegDistSq2 } from '../src/geom/mapshaper-basic-geom';
 
-// The medial construction answers "how far is the nearest segment of another
-// feature, within reach?" from two indexes over the same segments: a uniform
-// grid scanned over the query point's 3x3 cell neighborhood, and an R-tree
-// searched over a widening box. Which one runs is a speed decision, so these
-// tests check both against brute force, check that the grid stays bounded when
-// the buffer distance is much smaller than a boundary segment (the case that
-// used to exceed the maximum Map size), and pin the cost against the buffer
-// distance (the axis the grid alone scaled quadratically on).
+// The medial construction asks "how far is the nearest segment of another feature,
+// within reach?" for every boundary vertex. These tests check the index that answers
+// this against brute force, and check that the cost of a query does not depend on how
+// many segments are within the buffer distance.
 
 function makeVerts(paths) {
   var count = 0;
@@ -39,25 +35,6 @@ function bruteGap(paths, coordDistances, x, y, feat) {
   return best;
 }
 
-function gridEntryCount(ctx) {
-  var n = 0;
-  ctx.grid.forEach(function(bucket) { n += bucket.length; });
-  return n;
-}
-
-// Segments in the 3x3 cell window around a point -- what gapAtPoint weighs when
-// deciding whether to scan the window or ask the tree.
-function windowLoad(ctx, x, y) {
-  var cx = ctx.colOf(x), cy = ctx.rowOf(y), n = 0;
-  for (var gx = cx - 1; gx <= cx + 1; gx++) {
-    for (var gy = cy - 1; gy <= cy + 1; gy++) {
-      var bucket = ctx.grid.get(ctx.cellKey(gx, gy));
-      if (bucket) n += bucket.length;
-    }
-  }
-  return n;
-}
-
 // deterministic PRNG so a failure is reproducible
 function makeRandom(seed) {
   var s = seed;
@@ -67,59 +44,22 @@ function makeRandom(seed) {
   };
 }
 
-describe('mapshaper-buffer-voronoi.mjs segment grid', function () {
+describe('mapshaper-buffer-voronoi.mjs segment index', function () {
 
-  describe('buildSegmentGrid()', function () {
+  describe('buildSegmentIndex()', function () {
     it('returns null without a positive reach', function () {
       var verts = makeVerts([
         {owner: 0, points: [[0, 0], [10, 0]]},
         {owner: 1, points: [[0, 1], [10, 1]]}
       ]);
-      assert.strictEqual(buildSegmentGrid(verts, [0, 0]), null);
-    });
-
-    // A diagonal segment's bounding box covers (len/cell)^2 cells but the
-    // segment itself crosses only about len/cell of them. Indexing the box is
-    // what used to blow the index up on a large input with a small buffer
-    // distance (~1e9 entries for a nationwide mosaic buffered at 1m).
-    it('indexes a long diagonal segment in O(len/cell) cells', function () {
-      var paths = [
-        {owner: 0, points: [[0, 0], [1000, 1000]]},
-        {owner: 1, points: [[0, 10], [1000, 1010]]}
-      ];
-      var dist = 0.5; // cell = 2 * dist = 1, so the diagonal spans ~1000 cells
-      var ctx = buildSegmentGrid(makeVerts(paths), [dist, dist]);
-      var entries = gridEntryCount(ctx);
-      assert(entries < 6000, 'expected a few thousand entries, got ' + entries);
-    });
-
-    // The cell cannot shrink below the reach (that would break the 3x3 query
-    // window), so a small buffer distance on a large extent is bounded by
-    // widening the cell instead.
-    it('bounds the index when the reach is tiny relative to the extent', function () {
-      var random = makeRandom(11);
-      var paths = [];
-      for (var i = 0; i < 200; i++) {
-        var pts = [];
-        for (var k = 0; k < 20; k++) {
-          pts.push([random() * 1e6, random() * 1e6]);
-        }
-        paths.push({owner: i % 2, points: pts});
-      }
-      var dist = 0.05; // reach 0.1 against a 1e6-wide extent
-      var ctx = buildSegmentGrid(makeVerts(paths), [dist, dist]);
-      var entries = gridEntryCount(ctx);
-      // 3800 segments over a 1e6 extent: at cell = reach this would need ~1e10
-      // entries. The insertion budget is 5e5; allow slack for the per-segment
-      // minimum of one entry.
-      assert(entries < 1e6, 'index bounded by the insertion budget, got ' + entries);
+      assert.strictEqual(buildSegmentIndex(verts, [0, 0]), null);
     });
   });
 
   describe('gapAtPoint()', function () {
 
     it('points that are extremely far away do not cause an infinite loop', function () {
-      var ctx = buildSegmentGrid(makeVerts([
+      var ctx = buildSegmentIndex(makeVerts([
         {owner: 0, points: [[0, 0], [100, 0]]},
         {owner: 1, points: [[0, 5], [100, 5]]}
       ]), [10, 10]);
@@ -129,8 +69,7 @@ describe('mapshaper-buffer-voronoi.mjs segment grid', function () {
     // The contract: the measured gap equals the true distance to the nearest
     // other-feature segment when that segment is within their combined reach,
     // and is Infinity when none is. Fuzzed against brute force, with long
-    // diagonal segments and a reach far smaller than a segment, so every query
-    // depends on the grid covering the cells its segments actually cross.
+    // diagonal segments and a reach far smaller than a segment.
     // Query points are scattered around the boundary vertices, which is both
     // where the callers query and where in-reach pairs actually occur -- points
     // drawn from the whole extent are almost never within reach of anything.
@@ -149,7 +88,7 @@ describe('mapshaper-buffer-voronoi.mjs segment grid', function () {
         paths.push({owner: i % 2, points: pts});
       }
       var coordDistances = [dist, dist];
-      var ctx = buildSegmentGrid(makeVerts(paths), coordDistances);
+      var ctx = buildSegmentIndex(makeVerts(paths), coordDistances);
       var mismatches = 0, inReach = 0;
       for (var q = 0; q < 4000; q++) {
         var path = paths[Math.floor(random() * paths.length)];
@@ -165,28 +104,24 @@ describe('mapshaper-buffer-voronoi.mjs segment grid', function () {
       return {mismatches: mismatches, inReach: inReach};
     }
 
-    it('matches brute force when the cell equals the reach', function () {
+    it('matches brute force', function () {
       var res = fuzz(7, 20, 1000, 400);
       assert(res.inReach > 100, 'fuzz should find in-reach pairs, got ' + res.inReach);
       assert.equal(res.mismatches, 0);
     });
 
-    it('matches brute force when the cell is widened by the budget', function () {
+    it('matches brute force when the reach is tiny relative to the extent', function () {
       var res = fuzz(23, 0.02, 1e6, 3e5);
       assert(res.inReach > 100, 'fuzz should find in-reach pairs, got ' + res.inReach);
       assert.equal(res.mismatches, 0);
     });
 
-    // The two fuzz cases above stay under the window-scan threshold, so they
-    // only exercise the grid. This one packs enough segments around each query
-    // point to send it to the R-tree instead, which has to agree exactly: the
-    // index is chosen for speed alone and may never change the answer.
-    it('matches brute force on a crowded neighborhood, where the tree answers', function () {
+    it('matches brute force on a crowded neighborhood with different radii', function () {
       var random = makeRandom(101);
       var paths = [];
       var coordDistances = [];
-      // 200 features x 60 segments in a 400-unit extent, with a reach wide
-      // enough that a query's cell window holds thousands of them.
+      // 200 features x 60 segments in a 400-unit extent, with thousands of segments
+      // within reach of each query.
       for (var i = 0; i < 200; i++) {
         var x = random() * 400;
         var y = random() * 400;
@@ -197,11 +132,9 @@ describe('mapshaper-buffer-voronoi.mjs segment grid', function () {
           pts.push([x, y]);
         }
         paths.push({owner: i, points: pts});
-        coordDistances.push(40);
+        coordDistances.push(20 + i % 3 * 20);
       }
-      var ctx = buildSegmentGrid(makeVerts(paths), coordDistances);
-      assert(windowLoad(ctx, 200, 200) > 3000,
-        'test needs a crowded window to reach the tree, got ' + windowLoad(ctx, 200, 200));
+      var ctx = buildSegmentIndex(makeVerts(paths), coordDistances);
       var mismatches = 0, inReach = 0;
       for (var q = 0; q < 600; q++) {
         var path = paths[Math.floor(random() * paths.length)];
@@ -218,14 +151,8 @@ describe('mapshaper-buffer-voronoi.mjs segment grid', function () {
       assert.equal(mismatches, 0);
     });
 
-    // Cost axis. The query used to scan the whole 3x3 cell window, and the cell
-    // is floored at the reach, so widening the buffer distance grew the work
-    // per query as the square of the distance -- on a county mosaic that turned
-    // a 4-second command into one that ran for a quarter of an hour. The bound
-    // here is loose (the answer set genuinely does grow with the reach, just
-    // not quadratically) but the old behavior overshoots it by an order of
-    // magnitude: measured on this input, a 16x wider reach cost 79x more before
-    // and 5x more after.
+    // The bound is loose, because more segments are within reach as the distance grows,
+    // but a query that visits all of them exceeds it by an order of magnitude.
     it('query cost does not grow quadratically with the buffer distance', function () {
       this.timeout(20000);
       var random = makeRandom(5);
@@ -252,7 +179,7 @@ describe('mapshaper-buffer-voronoi.mjs segment grid', function () {
       function timeQueries(dist) {
         var coordDistances = [];
         for (var f = 0; f < paths.length; f++) coordDistances.push(dist);
-        var ctx = buildSegmentGrid(verts, coordDistances);
+        var ctx = buildSegmentIndex(verts, coordDistances);
         var t = Date.now();
         for (var j = 0; j < queries.length; j++) {
           gapAtPoint(ctx, queries[j][0], queries[j][1], queries[j][2], dist);

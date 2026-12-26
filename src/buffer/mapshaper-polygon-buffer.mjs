@@ -19,13 +19,18 @@ import {
   buildInterFeatureMedialLines,
   buildInterFeatureDelaunay
 } from '../buffer/mapshaper-buffer-voronoi';
+import utils from '../utils/mapshaper-utils';
+import { SegmentTree } from './mapshaper-buffer-segment-tree';
+import { getNearestPolygonFunction } from './mapshaper-buffer-tile-owner';
+import { bufferPathsInGroups, combinePolygons, getPolygonMultiPolygonCoords } from '../buffer/mapshaper-buffer-union';
 import { getSharedCornerCuts } from '../buffer/mapshaper-buffer-corner-cuts';
 import { clipLayersByBBox, clipLayersInPlace } from '../commands/mapshaper-clip-erase';
-import { mergeDatasets } from '../dataset/mapshaper-merging';
+import { mergeDatasets, mergeDatasetsIntoDataset } from '../dataset/mapshaper-merging';
+import { dissolveArcs } from '../paths/mapshaper-arc-dissolve';
 import { copyDataset } from '../dataset/mapshaper-dataset-utils';
 import { parseMeasure2 } from '../geom/mapshaper-units';
 import { getPathCentroid } from '../points/mapshaper-polygon-centroid';
-import { R, R2D, pointSegDistSq2 } from '../geom/mapshaper-basic-geom';
+import { R, R2D, pointSegDistSq2, distance2D, greatCircleDistance } from '../geom/mapshaper-basic-geom';
 import { getPointToShapeDistance } from '../geom/mapshaper-path-geom';
 import { getShapeArea, getPlanarPathArea, getPlanarPathArea2, getSphericalPathArea2 } from '../geom/mapshaper-polygon-geom';
 import { countCrosses, splitPathAtAntimeridian } from '../geom/mapshaper-antimeridian-cuts';
@@ -86,6 +91,10 @@ export function makePolygonBuffer(lyr, dataset, opts) {
   if (repaired) {
     lyr = repaired.layer;
     dataset = repaired.dataset;
+  }
+  if (opts.topological) {
+    dataset = getDatasetWithSharedBorders(lyr, dataset);
+    lyr = dataset.layers[0];
   }
   dataset = matchArcsToCRS(dataset, spherical);
   // debug-mosaic is implemented only for line buffers; for polygons it has no
@@ -161,6 +170,7 @@ export function makePolygonBuffer(lyr, dataset, opts) {
     // extent and clip to the world rectangle instead of wrapping at the
     // antimeridian (see makePolarPolygonBuffer).
     var polar = makePolarPolygonBuffer(lyr, dataset, opts);
+    removeArtifactHoles(polar, lyr, dataset, opts, spherical);
     cullSubTolerancePolygonArtifacts(polar, lyr, dataset, opts);
     return polar;
   }
@@ -176,35 +186,95 @@ export function makePolygonBuffer(lyr, dataset, opts) {
   // unknown coordinates'.
   setDatasetCrsInfo(dataset2, getDatasetCrsInfo(dataset));
   if (spherical) {
+    // Each feature has already been dissolved; only the features that get divided
+    // at the antimeridian need to be dissolved again.
+    var splitIds = getAntimeridianFeatureIds(dataset2);
     splitAntimeridianBufferDataset(dataset2);
-    if (output.dissolveAfterSplit) {
-      dissolveBufferDataset2(dataset2, opts);
+    if (output.dissolveAfterSplit && splitIds.length > 0) {
+      dissolveBufferFeatures(dataset2, opts, splitIds);
     }
   }
-  if (useOutlineGrowArtifactFilter(opts)) {
-    applyOutlineArtifactHoleFilter(dataset2.layers[0], dataset2.arcs,
-      lyr, dataset, opts, spherical, {
-        skipShape: function(shape, arcs) {
-          return shapeHasFillInsideHole(shape, arcs);
-        },
-        // Under the topological path a hole is often a tile withheld from this
-        // feature because it is a neighbour's territory (see
-        // getTopologicalBufferTileIds). The distance test cannot tell those from
-        // dissolve artifacts -- both lie inside this feature's own buffer -- so
-        // it deleted them, giving this feature ground another feature also
-        // claims. It got worse as the radius grew, since a bigger buffer leaves
-        // a shallower ring behind: across 3108 US counties it double-covered
-        // 7.6km2 at R=500m and 507km2 at R=5km, mostly Virginia's independent
-        // cities inside the counties enclosing them, and on 01_thin_gap_detail2
-        // at 5km it consumed one of the two features outright. Holes that no
-        // other feature covers are still the filter's to judge.
-        coverageIndex: opts.topological ?
-          new PathIndex(dataset2.layers[0].shapes.filter(Boolean), dataset2.arcs) :
-          null
-      });
-  }
+  removeArtifactHoles(dataset2, lyr, dataset, opts, spherical);
   cullSubTolerancePolygonArtifacts(dataset2, lyr, dataset, opts);
   return dataset2;
+}
+
+// Add missing vertices where one polygon's corner touches the side of another polygon.
+// (Without these, the two polygons' common border would not be identified as shared.)
+// Returns a dataset containing a copy of the layer
+function getDatasetWithSharedBorders(lyr, dataset) {
+  var copy = copyDataset({info: dataset.info, arcs: dataset.arcs, layers: [lyr]});
+  if (copy.arcs) addIntersectionCuts(copy, {rebuild_topology: true});
+  return copy;
+}
+
+// Remove spurious holes that are left after dissolving the outline of a buffer
+function removeArtifactHoles(dataset2, lyr, dataset, opts, spherical) {
+  if (!useOutlineGrowArtifactFilter(opts) || !dataset2.arcs) return;
+  applyOutlineArtifactHoleFilter(dataset2.layers[0], dataset2.arcs,
+    lyr, dataset, opts, spherical, {
+      skipShape: function(shape, arcs) {
+        return shapeHasFillInsideHole(shape, arcs);
+      },
+      // Under the topological path a hole is often a tile withheld from this
+      // feature because it is a neighbour's territory (see
+      // getTopologicalBufferTileIds). The distance test cannot tell those from
+      // dissolve artifacts -- both lie inside this feature's own buffer -- so
+      // it deleted them, giving this feature ground another feature also
+      // claims. It got worse as the radius grew, since a bigger buffer leaves
+      // a shallower ring behind: across 3108 US counties it double-covered
+      // 7.6km2 at R=500m and 507km2 at R=5km, mostly Virginia's independent
+      // cities inside the counties enclosing them, and on 01_thin_gap_detail2
+      // at 5km it consumed one of the two features outright. Holes that no
+      // other feature covers are still the filter's to judge.
+      coverageIndex: opts.topological ?
+        new PathIndex(dataset2.layers[0].shapes.filter(Boolean), dataset2.arcs) :
+        null
+    });
+}
+
+// Get the ids of features that splitAntimeridianBufferDataset() will divide
+function getAntimeridianFeatureIds(dataset) {
+  var lyr = dataset.layers[0];
+  if (!dataset.arcs) return [];
+  return utils.range(lyr.shapes.length).filter(function(i) {
+    if (!lyr.shapes[i]) return false;
+    var bounds = dataset.arcs.getMultiShapeBounds(lyr.shapes[i]);
+    return bounds.xmin < -180 || bounds.xmax > 180;
+  });
+}
+
+// Remove overlaps between the parts of each feature in a buffer layer
+// ids: (optional) ids of the features to dissolve (default is all features)
+//
+// Features are dissolved one at a time, because dissolving a layer of overlapping
+// buffers creates a mosaic containing every intersection between the buffers. The
+// number of tiles grows with the square of the number of overlapping features
+// (see issue #727). The features of a topological buffer don't overlap, and they
+// are dissolved together, so that they share arcs along their common boundaries.
+function dissolveBufferFeatures(dataset, opts, ids) {
+  if (opts.topological) {
+    dissolveBufferDataset2(dataset, opts);
+    return;
+  }
+  var lyr = dataset.layers[0];
+  if (!dataset.arcs) return;
+  var datasets = [];
+  (ids || utils.range(lyr.shapes.length)).forEach(function(i) {
+    var geom = lyr.shapes[i] ? getPolygonGeometry(lyr.shapes[i], dataset.arcs) : null;
+    if (!geom) return;
+    var tmp = getBufferDataset(geom.coordinates);
+    if (!tmp.arcs) return;
+    setDatasetCrsInfo(tmp, getDatasetCrsInfo(dataset));
+    dissolveBufferDataset2(tmp, opts);
+    tmp.layers[0].featureId = i;
+    datasets.push(tmp);
+  });
+  if (datasets.length === 0) return;
+  mergeDatasetsIntoDataset(dataset, datasets).forEach(function(lyr2) {
+    lyr.shapes[lyr2.featureId] = lyr2.shapes[0];
+  });
+  dissolveArcs(dataset); // remove unused arcs
 }
 
 // arcs.isPlanar() guesses the type of coordinates from their range. This is wrong
@@ -1081,20 +1151,19 @@ function getBoundaryBufferMaker(dataset, opts) {
 function getBoundaryBandFunction(dataset, opts) {
   var spherical = isLatLngCRS(getDatasetCRS(dataset));
   var maker = getBoundaryBufferMaker(dataset, opts);
-  var dissolveOpts = getOutlineBufferDissolveOpts(opts);
   var simplifyFn = getBufferSimplifyFunction(dataset, opts);
   var quadSegs = opts.quad_segs >= 2 ? opts.quad_segs : 8;
   var sagPct = 1 - Math.cos(Math.PI / 4 / quadSegs);
 
   // Returns {shape, arcs} or null
   return function(shape, distance) {
-    var retn = maker(shape, distance);
-    var feats = (Array.isArray(retn) ? retn : [retn]).filter(Boolean);
-    if (feats.length === 0) return null;
-    var band = importGeoJSON({type: 'FeatureCollection', features: feats},
-      {type: 'polygon'});
+    var coords = bufferPathsInGroups(shape, dataset.arcs, function(paths) {
+      return dissolveOffsetRingsToCoords(getBufferMultiPolygonCoords(paths, distance, maker), opts);
+    });
+    var band;
+    if (coords.length === 0) return null;
+    band = getBufferDataset(coords);
     if (!band.arcs) return null;
-    dissolveBufferDataset2(band, dissolveOpts);
     var intervalPct = simplifyFn ? simplifyFn(distance) / distance : 0;
     var bandShape = filterOutlineArtifactHolesFromShape(band.layers[0].shapes[0],
       band.arcs, shape, dataset.arcs, distance, intervalPct, sagPct, false, null,
@@ -1189,11 +1258,11 @@ function splitShapeRingsByArea(shape, arcs) {
 function makeOutlineBufferGeometry(shape, arcs, distance, opts, outerMaker,
     holeEroder) {
   var rings = splitShapeRingsByArea(shape, arcs);
-  var outerLoops = rings.outer.length > 0 ?
-    getBufferMultiPolygonCoords(rings.outer, distance, outerMaker) : [];
-  if (outerLoops.length === 0) return null;
-  // Resolve the outer offset loops' self-overlaps into clean grown polygons.
-  var coords = dissolveOffsetRingsToCoords(outerLoops, opts, true);
+  var coords = bufferPathsInGroups(rings.outer, arcs, function(paths) {
+    var outerLoops = getBufferMultiPolygonCoords(paths, distance, outerMaker);
+    // Resolve the outer offset loops' self-overlaps into clean grown polygons.
+    return dissolveOffsetRingsToCoords(outerLoops, opts);
+  });
   if (coords.length === 0) return null;
   if (rings.holes.length > 0) {
     // Shrink the holes (an inward offset): treat each hole
@@ -1235,8 +1304,11 @@ function subtractHolesFromOuter(outerCoords, holeCoords) {
   return getPolygonMultiPolygonCoords(merged, dataset.arcs);
 }
 
-// World rectangle (lng/lat) the polar buffer is clipped to.
-var POLAR_WORLD_BBOX = [-180, -90, 180, 90];
+// Rectangle (lng/lat) for removing the parts of a polar buffer that extend past the
+// antimeridian. The top and bottom are beyond the poles, because buffers can have edges
+// along a pole, and clipping sometimes removes an entire polygon that has edges running
+// along the clipping rectangle.
+var POLAR_WORLD_BBOX = [-180, -91, 180, 91];
 var POLAR_BUFFER_MARGIN_DEGREES = 1e-4;
 
 function polygonBufferNeedsPolarMode(lyr, dataset, opts) {
@@ -1522,7 +1594,7 @@ function makePolarPolygonBuffer(lyr, dataset, opts) {
   var dataset2 = importGeoJSON(output.geojson, {type: 'polygon'});
   if (dataset2.arcs) {
     if (output.dissolveAfterSplit) {
-      dissolveBufferDataset2(dataset2, opts);
+      dissolveBufferFeatures(dataset2, opts);
     }
     if (!sourceReachesAntimeridian(dataset)) {
       splitAntimeridianBufferDataset(dataset2);
@@ -1669,19 +1741,21 @@ function makePositivePolygonBufferGeometry(shape, distance, dataset, opts,
     distance, opts, leftBufferMaker);
 }
 
+// Topological buffers are made by combining the source polygons, the area of the
+// buffers and lines that divide the area between neighboring polygons into a
+// mosaic, then assigning each tile to a polygon.
 function makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
     uniqueArcTest, getBand, bandMaker) {
   var shapes = lyr.shapes || [];
   var distances = [];
-  var sourceIds = [];
-  var bufferIds = [];
+  var sourceIds = []; // ids of source polygons in the mosaic layer
+  var edges = [];     // unshared parts of each polygon's boundary
   var tmpGeometries = [];
   var hasPositiveDistance = false;
-  var geometries, tmpDataset;
+  var geometries, zones, tmpDataset;
 
   shapes.forEach(function(shape, i) {
     sourceIds[i] = -1;
-    bufferIds[i] = -1;
     distances[i] = distanceFn(i);
     if (distances[i] < 0) {
       stop('The topological buffer option does not support negative distances');
@@ -1689,43 +1763,28 @@ function makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
     if (!shape) return;
     sourceIds[i] = tmpGeometries.length;
     tmpGeometries.push(getPolygonGeometry(shape, dataset.arcs));
-  });
-
-  profileStart('topo:offsets');
-  shapes.forEach(function(shape, i) {
-    var distance = distances[i];
-    var bufferCoords, band;
-    if (!distance || !shape) return;
+    if (!distances[i]) return;
     hasPositiveDistance = true;
-    var paths = getPolygonBufferPathData(shape, uniqueArcTest).paths;
-    if (opts.band_method) {
-      bufferCoords = getBufferMultiPolygonCoords(paths, distance, bandMaker);
-    } else {
-      // The buffer only needs to cover the area near the unshared parts of the
-      // polygon's boundary, because the source polygon is added later.
-      band = paths.length > 0 ? getBand(paths, distance) : null;
-      bufferCoords = band ? getPolygonMultiPolygonCoords(band.shape, band.arcs) : [];
-    }
-    if (bufferCoords.length > 0) {
-      bufferIds[i] = tmpGeometries.length;
-      tmpGeometries.push({
-        type: 'MultiPolygon',
-        coordinates: bufferCoords
-      });
-    }
+    edges[i] = getPolygonBufferPathData(shape, uniqueArcTest).paths;
   });
-  profileEnd('topo:offsets');
 
-  if (!hasPositiveDistance || tmpGeometries.length === 0) {
-    geometries = shapes.map(function() { return null; });
-  } else {
+  if (hasPositiveDistance) {
+    profileStart('topo:offsets');
+    zones = getTopologicalBufferZones(lyr, dataset, opts, distances, edges, getBand, bandMaker);
+    profileEnd('topo:offsets');
+    zones.forEach(function(zone) {
+      zone.id = tmpGeometries.length;
+      tmpGeometries.push({type: 'MultiPolygon', coordinates: zone.coordinates});
+    });
     tmpDataset = importGeoJSON({
       type: 'GeometryCollection',
       geometries: tmpGeometries
     }, {type: 'polygon'});
     geometries = makeTopologicalPolygonBufferGeometries(shapes, distances,
-      sourceIds, bufferIds, tmpDataset, dataset.arcs,
-      medialSmoothingEnabled(opts, distances));
+      sourceIds, edges, zones, tmpDataset, dataset.arcs,
+      medialSmoothingEnabled(opts, distances), getBand);
+  } else {
+    geometries = shapes.map(function() { return null; });
   }
   return {
     geojson: {
@@ -1736,8 +1795,109 @@ function makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
   };
 }
 
+// Limit on the complexity of a dissolved outline (see getOutlineComplexity()).
+// Above this limit, buffering the entire outline is slower than buffering the source
+// polygons separately, and very large outlines (e.g. a detailed coastline of the
+// United States) can exceed the maximum size of a JavaScript Map.
+var MAX_COMBINED_OUTLINE_COMPLEXITY = 1e7;
+
+// Get the areas covered by the buffers of one or more polygons
+// Returns an array of {coordinates: <MultiPolygon coordinates>, shapeIds: []} objects
+function getTopologicalBufferZones(lyr, dataset, opts, distances, edges, getBand,
+    bandMaker) {
+  var shapeIds = utils.range(lyr.shapes.length).filter(function(i) {
+    return edges[i] && edges[i].length > 0;
+  });
+  var coords;
+  if (!opts.band_method && buffersHaveSameSize(lyr.shapes, distances)) {
+    if (getOutlineComplexity(edges, distances, dataset.arcs) > MAX_COMBINED_OUTLINE_COMPLEXITY) {
+      coords = combinePolygons(shapeIds.map(getBandCoords));
+    } else {
+      coords = getCombinedBufferCoords(lyr, dataset, opts, distances[shapeIds[0]]);
+    }
+    return coords.length > 0 ? [{coordinates: coords, shapeIds: shapeIds}] : [];
+  }
+  return shapeIds.map(function(i) {
+    return {
+      coordinates: opts.band_method ?
+        getBufferMultiPolygonCoords(edges[i], distances[i], bandMaker) :
+        getBandCoords(i),
+      shapeIds: [i]
+    };
+  }).filter(function(zone) {
+    return zone.coordinates.length > 0;
+  });
+
+  // The buffer only needs to cover the area near the unshared parts of the
+  // polygon's boundary, because the source polygon is added later.
+  function getBandCoords(i) {
+    var band = getBand(edges[i], distances[i]);
+    return band ? getPolygonMultiPolygonCoords(band.shape, band.arcs) : [];
+  }
+}
+
+// Estimate how much the buffer of an outline overlaps itself:
+// (number of segments) * (average number of segments in a length equal to the radius)
+function getOutlineComplexity(edges, distances, arcs) {
+  var calcLen = arcs.isPlanar() ? distance2D : greatCircleDistance;
+  var n = 0, len = 0, maxDist = 0;
+  edges.forEach(function(paths, i) {
+    (paths || []).forEach(function(ids) {
+      maxDist = Math.max(maxDist, distances[i]);
+      ids.forEach(function(id) {
+        arcs.forEachArcSegment(id, function(i, j, xx, yy) {
+          n++;
+          len += calcLen(xx[i], yy[i], xx[j], yy[j]);
+        });
+      });
+    });
+  });
+  return len > 0 ? n * n * maxDist / len : 0;
+}
+
+function buffersHaveSameSize(shapes, distances) {
+  var distances2 = distances.filter(function(d, i) { return !!shapes[i]; });
+  return utils.uniq(distances2).length == 1;
+}
+
+// If all the buffers are the same size, then a point is inside a polygon's buffer if
+// it is inside the buffer of the dissolved layer and the polygon is the nearest one.
+// This means that individual buffers are not needed. (With many overlapping
+// buffers, combining them in a mosaic is slow, because the number of tiles grows with
+// the square of the number of buffers).
+function getCombinedBufferCoords(lyr, dataset, opts, distance) {
+  var spherical = isLatLngCRS(getDatasetCRS(dataset));
+  var opts2 = Object.assign({}, opts, {
+    topological: false,
+    radius: function() { return distance; }
+  });
+  var tmp = copyDataset({info: dataset.info, arcs: dataset.arcs, layers: [lyr]});
+  var tmpLyr = tmp.layers[0];
+  var output, parts;
+  addIntersectionCuts(tmp, {});
+  tmpLyr = dissolvePolygonLayer2(tmpLyr, tmp, {quiet: true, silent: true});
+  tmpLyr = {
+    geometry_type: 'polygon',
+    shapes: getPolygonRingGroupShapes(tmpLyr.shapes[0], tmp.arcs)
+  };
+  tmp = matchArcsToCRS(Object.assign({}, tmp, {layers: [tmpLyr]}), spherical);
+  output = makeOutlinePolygonBufferGeoJSON(tmpLyr, tmp, opts2);
+  parts = importGeoJSON(output.geojson, {type: 'polygon'});
+  if (!parts.arcs) return [];
+  applyOutlineArtifactHoleFilter(parts.layers[0], parts.arcs, tmpLyr, tmp, opts2,
+    spherical, {});
+  return combinePolygons(parts.layers[0].shapes.filter(Boolean).map(function(shp) {
+    return getPolygonMultiPolygonCoords(shp, parts.arcs);
+  }));
+}
+
+// A tile extends past the edge of a polygon's buffer if part of it is farther from the
+// polygon than the buffer distance (or the distance to the nearest polygon) times this
+var LEAK_TOLERANCE = 1.1;
+var MAX_LEAK_REPAIRS = 3;
+
 function makeTopologicalPolygonBufferGeometries(shapes, distances, sourceIds,
-    bufferIds, tmpDataset, sourceArcs, medialSmooth) {
+    edges, zones, tmpDataset, sourceArcs, medialSmooth, getBand) {
   // Inject inter-feature Voronoi (medial-axis) cut lines so the buffer mosaic's
   // contested tiles are subdivided along the equidistant boundary before the
   // tiles are assigned (see assignment by nearest source below).
@@ -1746,30 +1906,35 @@ function makeTopologicalPolygonBufferGeometries(shapes, distances, sourceIds,
   var dataset = injectMedialCutLines(tmpDataset, shapes, distances, space,
     medialSmooth);
   profileEnd('topo:medial');
-  var tmpLyr = dataset.layers.filter(function(l) {
-    return l.geometry_type == 'polygon';
-  })[0];
-  profileStart('topo:intersectionCuts');
-  var nodes = addIntersectionCuts(dataset, {rebuild_topology: true});
-  profileEnd('topo:intersectionCuts');
-  profileStart('topo:mosaicIndex');
-  var mosaicIndex = new MosaicIndex(tmpLyr, nodes, {flat: false, no_holes: false});
-  profileEnd('topo:mosaicIndex');
+  var areas = getSourceShapeAreas(shapes, sourceArcs);
+  var splitIds = []; // polygons with a buffer outline that has been added to the mosaic
+  var mosaicIndex, tilesByShape, leakyIds;
+  // Buffers that barely overlap can lack a dividing line, letting a tile extend into
+  // another polygon's buffer. This is fixed by adding the outlines of the polygons'
+  // own buffers to the mosaic. (Usually no outlines are needed.)
+  for (var i = 0; i <= MAX_LEAK_REPAIRS; i++) {
+    mosaicIndex = makeTopologicalMosaic(dataset);
+    profileStart('topo:assignTiles');
+    tilesByShape = assignBufferTiles(shapes, distances, edges, zones, sourceIds,
+      space, areas, mosaicIndex);
+    leakyIds = i == MAX_LEAK_REPAIRS || zones.length != 1 ? [] :
+      findLeakyPolygons(tilesByShape, distances, edges, space, mosaicIndex);
+    leakyIds = utils.difference(leakyIds, splitIds);
+    profileEnd('topo:assignTiles');
+    if (leakyIds.length === 0) break;
+    splitIds = splitIds.concat(leakyIds);
+    dataset = addBufferOutlines(dataset, leakyIds.map(function(id) {
+      return getBand(edges[id], distances[id]);
+    }));
+  }
   var pathfind = getRingIntersector(mosaicIndex.nodes);
-  var sourceIdIndex = getIdLookup(sourceIds);
-  var bufferIdIndex = getIdToFeatureIdLookup(bufferIds);
-  var sourceAreas = getSourceShapeAreas(shapes, sourceArcs);
-  var ownerCtx = createTileOwnerContext(shapes, space, sourceAreas,
-    mosaicIndex.nodes.arcs);
   profileStart('topo:assignTiles');
   var result = shapes.map(function(shape, i) {
-    var distance = distances[i];
-    var tileIds;
-    if (!distance || !shape) return null;
-    tileIds = getTopologicalBufferTileIds(sourceIds[i], bufferIds[i],
-      i, mosaicIndex, sourceIdIndex, bufferIdIndex, ownerCtx);
+    if (!distances[i] || !shape) return null;
+    var tileIds = utils.uniq(mosaicIndex.getTileIdsByShapeId(sourceIds[i])
+      .concat(tilesByShape[i] || []));
     // No artifact-hole filtering here. Every hole in this geometry is a tile
-    // withheld from this feature on purpose (see getTopologicalBufferTileIds),
+    // withheld from this feature on purpose (see assignBufferTiles),
     // so there is nothing for a single-shape heuristic to clean up and it can
     // only do harm: the interior-point territory test it used to run missed the
     // holes it could not sample, and filling those handed a neighbour's ground
@@ -1778,6 +1943,90 @@ function makeTopologicalPolygonBufferGeometries(shapes, distances, sourceIds,
   });
   profileEnd('topo:assignTiles');
   return result;
+}
+
+function makeTopologicalMosaic(dataset) {
+  var lyr = dataset.layers.filter(function(l) {
+    return l.geometry_type == 'polygon';
+  })[0];
+  var nodes, mosaicIndex;
+  profileStart('topo:intersectionCuts');
+  nodes = addIntersectionCuts(dataset, {rebuild_topology: true});
+  profileEnd('topo:intersectionCuts');
+  profileStart('topo:mosaicIndex');
+  mosaicIndex = new MosaicIndex(lyr, nodes, {flat: false, no_holes: false});
+  profileEnd('topo:mosaicIndex');
+  return mosaicIndex;
+}
+
+// Find polygons that have been assigned a tile that extends past the edge of the
+// polygon's own buffer, and the polygons that are closest to those parts of the tile.
+// Returns an array of shape ids
+function findLeakyPolygons(tilesByShape, distances, edges, space, mosaicIndex) {
+  var coordDistances = space.getCoordDistances(distances);
+  var tree = getEdgeTree(edges, space.arcs);
+  var ids = [];
+  tilesByShape.forEach(function(tileIds, shapeId) {
+    tileIds.forEach(function(tileId) {
+      mosaicIndex.mosaic[tileId].forEach(function(ring) {
+        var iter = mosaicIndex.nodes.arcs.getShapeIter(ring);
+        while (iter.hasNext()) {
+          checkPoint(space.project([iter.x, iter.y]), shapeId);
+        }
+      });
+    });
+  });
+  return utils.uniq(ids);
+
+  function checkPoint(p, shapeId) {
+    var maxDist = coordDistances[shapeId] * (space.getScale ? space.getScale(p[1]) : 1);
+    var near;
+    if (tree.findNearestInFeature(p[0], p[1], maxDist * LEAK_TOLERANCE, shapeId).id > -1) {
+      return;
+    }
+    // (comparing distances is needed because distances in projected coordinates are
+    // inaccurate if the radius is very large)
+    near = tree.findNearest(p[0], p[1], Infinity, -1);
+    if (tree.findNearestInFeature(p[0], p[1], near.dist * LEAK_TOLERANCE, shapeId).id == -1) {
+      ids.push(shapeId, tree.getFeatureId(near.id));
+    }
+  }
+}
+
+function getEdgeTree(edges, arcs) {
+  var seg = {x0: [], y0: [], x1: [], y1: [], feat: []};
+  edges.forEach(function(paths, shapeId) {
+    paths.forEach(function(ids) {
+      var iter = arcs.getShapeIter(ids);
+      var x, y;
+      if (!iter.hasNext()) return;
+      x = iter.x;
+      y = iter.y;
+      while (iter.hasNext()) {
+        seg.x0.push(x);
+        seg.y0.push(y);
+        seg.x1.push(x = iter.x);
+        seg.y1.push(y = iter.y);
+        seg.feat.push(shapeId);
+      }
+    });
+  });
+  return new SegmentTree(seg);
+}
+
+// bands: array of {shape, arcs} objects (or null)
+function addBufferOutlines(dataset, bands) {
+  var lines = [];
+  bands.filter(Boolean).forEach(function(band) {
+    getPolygonMultiPolygonCoords(band.shape, band.arcs).forEach(function(rings) {
+      lines = lines.concat(rings);
+    });
+  });
+  if (lines.length === 0) return dataset;
+  return mergeDatasets([dataset, importGeoJSON({
+    type: 'MultiLineString',
+    coordinates: lines
+  }, {})]);
 }
 
 // Build the working dataset for the topological mosaic: the source/buffer
@@ -1922,90 +2171,59 @@ function makeDelaunayDebugDataset(lyr, dataset, opts) {
     {type: 'polygon'});
 }
 
-function getTopologicalBufferTileIds(sourceId, bufferId, featureId, mosaicIndex,
-    sourceIdIndex, bufferIdIndex, ownerCtx) {
-  var ids = [];
-  var index = [];
-  addTileIds(ids, index, mosaicIndex.getTileIdsByShapeId(sourceId));
-  if (bufferId >= 0) {
-    addTileIds(ids, index, mosaicIndex.getTileIdsByShapeId(bufferId).filter(function(tileId) {
-      return !tileHasSourcePolygon(tileId, mosaicIndex, sourceIdIndex) &&
-        getBufferTileOwnerId(tileId, mosaicIndex, bufferIdIndex, ownerCtx) == featureId;
-    }));
-  }
-  return ids;
-}
-
-// Per-mosaic context for nearest-source tile ownership. Source-shape segment
-// indexes and tile representative points are built lazily and cached, since
-// only a fraction of tiles are contested.
-// space: coordinate space for measuring distances (see getPartitionSpace)
-function createTileOwnerContext(shapes, space, sourceAreas, mosaicArcs) {
-  return {
-    shapes: shapes,
-    space: space,
-    sourceAreas: sourceAreas,
-    mosaicArcs: mosaicArcs,
-    sourceIndexCache: [],
-    anchorCache: []
-  };
-}
-
-function addTileIds(memo, index, ids) {
-  ids.forEach(function(id) {
-    if (index[id]) return;
-    index[id] = true;
-    memo.push(id);
+// Assign each tile that is inside a buffer and outside all the source polygons to the
+// nearest polygon.
+//
+// Only polygons with a buffer that covers the tile are considered, so tiles are never
+// assigned to a polygon that is too far away. The dividing lines split tiles along the
+// equidistant boundary, so each tile lies on one polygon's near side. Ties go to the
+// largest polygon.
+//
+// Returns an array containing an array of tile ids for each shape
+function assignBufferTiles(shapes, distances, edges, zones, sourceIds, space, areas,
+    mosaicIndex) {
+  var tilesByShape = [];
+  var sourceIdIndex = getIdLookup(sourceIds);
+  var zoneIndex = [];
+  var maxDist = Math.max.apply(null, space.getCoordDistances(utils.uniq(distances)));
+  var paths = [];
+  var findNearestPolygon;
+  edges.forEach(function(arr, shapeId) {
+    arr.forEach(function(ids) { paths.push({owner: shapeId, ids: ids}); });
   });
-}
-
-function tileHasSourcePolygon(tileId, mosaicIndex, sourceIdIndex) {
-  return mosaicIndex.getSourceIdsByTileId(tileId).some(function(shapeId) {
-    return sourceIdIndex[shapeId];
+  findNearestPolygon = getNearestPolygonFunction(paths, space.arcs, areas);
+  zones.forEach(function(zone) { zoneIndex[zone.id] = zone; });
+  zones.forEach(function(zone) {
+    mosaicIndex.getTileIdsByShapeId(zone.id).forEach(function(tileId) {
+      var ids = mosaicIndex.getSourceIdsByTileId(tileId);
+      var tileZones, owner;
+      if (ids.some(function(id) { return sourceIdIndex[id]; })) return;
+      tileZones = ids.map(function(id) { return zoneIndex[id]; }).filter(Boolean);
+      if (tileZones[0] != zone) return; // tile gets assigned once
+      owner = findTileOwner(tileId, tileZones);
+      if (owner in tilesByShape) {
+        tilesByShape[owner].push(tileId);
+      } else {
+        tilesByShape[owner] = [tileId];
+      }
+    });
   });
-}
+  return tilesByShape;
 
-// Tiny relative tolerance for treating two source distances as equal (a tile
-// sitting on the equidistant boundary), falling back to the largest-area then
-// lowest-id rule for a deterministic result.
-var OWNER_DIST_EPS = 1e-6;
-
-// Owner of a contested buffer tile: among the features whose buffer covers the
-// tile, the one whose source polygon is nearest to the tile's representative
-// point. Choosing only among covering features means reassignment never creates
-// a coverage gap (the tile is inside every candidate's buffer); the Voronoi
-// cut-lines split tiles along the equidistant boundary so each sub-tile lies on
-// one source's near side. Ties (a tile straddling the boundary, or one the
-// medial axis did not reach) fall back to largest area then lowest id.
-function getBufferTileOwnerId(tileId, mosaicIndex, bufferIdIndex, ownerCtx) {
-  var candidates = [];
-  mosaicIndex.getSourceIdsByTileId(tileId).forEach(function(shapeId) {
-    var featureId = bufferIdIndex[shapeId];
-    if (featureId >= 0) candidates.push(featureId);
-  });
-  if (candidates.length === 0) return -1;
-  if (candidates.length === 1) return candidates[0];
-  var p = getTileAnchorPoint(tileId, mosaicIndex, ownerCtx);
-  if (!p) return pickLargestAreaFeature(candidates, ownerCtx.sourceAreas);
-  p = ownerCtx.space.project([p.x, p.y]);
-  var ownerId = -1;
-  var bestDist = Infinity;
-  var bestArea = -Infinity;
-  for (var i = 0; i < candidates.length; i++) {
-    var featureId = candidates[i];
-    var dist = getPointToSourceDistance(p[0], p[1], featureId, ownerCtx);
-    var area = ownerCtx.sourceAreas[featureId];
-    var tol = bestDist === Infinity ? 0 :
-      OWNER_DIST_EPS * Math.max(1, Math.abs(bestDist), Math.abs(dist));
-    if (dist < bestDist - tol ||
-        (Math.abs(dist - bestDist) <= tol &&
-          (area > bestArea || area == bestArea && featureId < ownerId))) {
-      ownerId = featureId;
-      bestDist = dist;
-      bestArea = area;
+  function findTileOwner(tileId, tileZones) {
+    var candidates = tileZones.length == 1 ? tileZones[0].shapeIds :
+      tileZones.reduce(function(memo, zone) { return memo.concat(zone.shapeIds); }, []);
+    var p, owner;
+    if (candidates.length == 1) return candidates[0];
+    p = getTileAnchorPoint(tileId, mosaicIndex);
+    if (p) {
+      p = space.project([p.x, p.y]);
+      owner = findNearestPolygon(p[0], p[1],
+        maxDist * (space.getScale ? space.getScale(p[1]) : 1),
+        zones.length > 1 ? function(id) { return candidates.includes(id); } : null);
     }
+    return owner >= 0 ? owner : pickLargestAreaFeature(candidates, areas);
   }
-  return ownerId;
 }
 
 function pickLargestAreaFeature(candidates, sourceAreas) {
@@ -2021,31 +2239,18 @@ function pickLargestAreaFeature(candidates, sourceAreas) {
   return ownerId;
 }
 
-// Representative interior point of a mosaic tile, cached by tile id. Uses the
+// Representative interior point of a mosaic tile. Uses the
 // pole of inaccessibility (findAnchorPoint), which is guaranteed to lie inside
 // the tile -- unlike the centroid, which for a thin or curved contested strip
 // (the sub-tiles the medial-axis cuts create along a narrow channel) can fall
 // outside the tile, on the wrong side of the equidistant boundary, and so
 // misclassify the strip's nearest source. The centroid is used only as a
 // fallback if the anchor probe fails.
-function getTileAnchorPoint(tileId, mosaicIndex, ownerCtx) {
-  if (tileId in ownerCtx.anchorCache) return ownerCtx.anchorCache[tileId];
+function getTileAnchorPoint(tileId, mosaicIndex) {
   var tile = mosaicIndex.mosaic[tileId];
-  var p = findAnchorPoint(tile, ownerCtx.mosaicArcs, TILE_ANCHOR_OPTS) ||
-    getPathCentroid(tile[0], ownerCtx.mosaicArcs) || null;
-  ownerCtx.anchorCache[tileId] = p;
-  return p;
-}
-
-// Distance from a point to a feature's source polygon, using a lazily-built and
-// cached chunk-bounds segment index (see buildShapeSegmentIndex).
-function getPointToSourceDistance(x, y, featureId, ownerCtx) {
-  var index = ownerCtx.sourceIndexCache[featureId];
-  if (!index) {
-    index = ownerCtx.sourceIndexCache[featureId] =
-      buildShapeSegmentIndex(ownerCtx.shapes[featureId], ownerCtx.space.arcs);
-  }
-  return getPointToIndexedShapeDistance(x, y, index);
+  var arcs = mosaicIndex.nodes.arcs;
+  return findAnchorPoint(tile, arcs, TILE_ANCHOR_OPTS) ||
+    getPathCentroid(tile[0], arcs) || null;
 }
 
 function getSourceShapeAreas(shapes, arcs) {
@@ -2058,14 +2263,6 @@ function getIdLookup(ids) {
   var index = [];
   ids.forEach(function(id) {
     if (id >= 0) index[id] = true;
-  });
-  return index;
-}
-
-function getIdToFeatureIdLookup(ids) {
-  var index = [];
-  ids.forEach(function(id, i) {
-    if (id >= 0) index[id] = i;
   });
   return index;
 }
@@ -2483,18 +2680,6 @@ function ringIsOnSourceBoundary(points, shapeIndex, threshold) {
   return count > 0 && sum / count < threshold;
 }
 
-function getPolygonMultiPolygonCoords(shape, arcs) {
-  var data = exportPathData(shape, arcs, 'polygon');
-  if (data.pointCount === 0) return [];
-  return groupPolygonRings(data.pathData, arcs, false).map(function(paths) {
-    return paths.map(function(path) {
-      return path.points.map(function(p) {
-        return p.concat();
-      });
-    });
-  });
-}
-
 function getPolygonGeometry(shape, arcs) {
   var coords = getPolygonMultiPolygonCoords(shape, arcs);
   return coords.length > 0 ? {
@@ -2518,14 +2703,11 @@ function getBufferDataset(coords) {
 // dissolve. Used by the topological pipeline to feed an ordinary polygon into
 // the shared mosaic (whose boundary-flood membership cannot resolve the
 // self-overlapping construction ring directly).
-function dissolveOffsetRingsToCoords(coords, opts, outlineDissolve) {
+function dissolveOffsetRingsToCoords(coords, opts) {
   if (!coords || coords.length === 0) return [];
   var dataset = getBufferDataset(coords);
   if (!dataset.arcs) return [];
-  var dissolveOpts = outlineDissolve ?
-    getOutlineBufferDissolveOpts(opts) :
-    Object.assign({}, opts, {winding_fill: true});
-  dissolveBufferDataset2(dataset, dissolveOpts);
+  dissolveBufferDataset2(dataset, getOutlineBufferDissolveOpts(opts));
   var lyr = dataset.layers[0];
   var shape = lyr.shapes && lyr.shapes[0];
   return shape ? getPolygonMultiPolygonCoords(shape, dataset.arcs) : [];
