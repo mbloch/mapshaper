@@ -36,6 +36,22 @@ describe('mapshaper-union.js', function () {
     });
   });
 
+  it('fields=* retains all fields', function(done) {
+    var fileA = 'test/data/features/union/polygonA.json';
+    var fileB = 'test/data/features/union/polygonB.json';
+    var cmd = `-i ${fileA} ${fileB} combine-files -union fields=* name=merged -o`;
+    api.applyCommands(cmd, {}, function(err, out) {
+      var features = JSON.parse(out['merged.json']).features;
+      var records = _.pluck(features, 'properties');
+      assert.deepEqual(records, [
+        { name_2: null, value_2: null, name_1: 'A', value_1: 4 },
+        { name_2: 'B', value_2: 8, name_1: 'A', value_1: 4 },
+        { name_2: 'B', value_2: 8, name_1: null, value_1: null }
+      ]);
+      done();
+    });
+  });
+
   it('union of three polygons with identical fields', function(done) {
     var fileA = 'test/data/features/union/polygonA.json';
     var fileB = 'test/data/features/union/polygonB.json';
