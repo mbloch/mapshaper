@@ -22,6 +22,10 @@ describe('dbf-writer.js', function () {
       assert.strictEqual(Dbf.convertValueToString(undefined), '');
       assert.strictEqual(Dbf.convertValueToString(null), '');
     })
+    it('dates are formatted like dates in other text formats', function () {
+      assert.strictEqual(Dbf.convertValueToString(new Date(Date.UTC(2024, 1, 29))), '2024-02-29');
+      assert.strictEqual(Dbf.convertValueToString(new Date(NaN)), '');
+    })
   })
 
   describe('convertFieldNames()', function() {
@@ -258,6 +262,21 @@ describe('dbf-writer.js', function () {
       assert.strictEqual(Dbf.discoverFieldType([], 'foo'), null);
 
     })
+    it('fields with mixed types are string type', function() {
+      function type(arr) {
+        return Dbf.discoverFieldType(arr.map(function(val) {return {foo: val};}), 'foo');
+      }
+      assert.equal(type([null, 1, 'n/a']), 'C');
+      assert.equal(type(['n/a', 1]), 'C');
+      assert.equal(type([true, 'n/a']), 'C');
+      assert.equal(type([1, false]), 'C');
+      assert.equal(type([new Date(), 'n/a']), 'C');
+    })
+    it('empty strings do not change the type of a numeric, boolean or date field', function() {
+      assert.equal(Dbf.discoverFieldType([{foo: 1}, {foo: ''}, {foo: 2}], 'foo'), 'N');
+      assert.equal(Dbf.discoverFieldType([{foo: true}, {foo: ''}], 'foo'), 'L');
+      assert.equal(Dbf.discoverFieldType([{foo: new Date()}, {foo: ''}], 'foo'), 'D');
+    })
   })
 
 
@@ -389,6 +408,12 @@ describe('dbf-writer.js', function () {
       assert.equal(size([-123456789012345680]), 19);
       assert.equal(size([0.123456789012345, 999999.5]), 18);
       assert.equal(size([1e21]), 24);
+    })
+
+    it('all the values of a field with numbers and strings are exported', function() {
+      var records = [{a: 5}, {a: 'n/a'}, {a: null}, {a: 7.5}];
+      var records2 = importRecords(Dbf.exportRecords(records));
+      assert.deepEqual(records2, [{a: '5'}, {a: 'n/a'}, {a: ''}, {a: '7.5'}]);
     })
 
     it('dates', function() {
