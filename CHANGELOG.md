@@ -7,6 +7,7 @@ v0.8.33
 * Fixed line buffers with flat caps missing part of their area if a line bends near one of its ends (within about one buffer radius).
 * Fixed flat-cap buffers of closed lines missing an area at the first vertex, and fixed holes being filled near the ends of lines.
 * Added -buffer options `left` and `right`, for buffering one side of a line, and `offset-left` and `offset-right`, for creating lines that are offset to one side of the original lines.
+* Fixed the -union command dropping all data fields if `fields=*` is used (PR #733).
 
 v0.8.32
 * The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).
