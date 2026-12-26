@@ -653,9 +653,13 @@ circle. The default is 72.
 and caps. The default is 8.
 
 `cap-style=flat|round` [lines] End cap style for line buffers. The default is
-`round`. A flat-cap buffer is the area covered by moving a straight edge, twice as
+`round`, or `flat` if the `left` or `right` option is used. A flat-cap buffer is the area covered by moving a straight edge, twice as
 wide as the buffer radius, along the line at a right angle to it. If a line bends near
 one of its ends, the buffer can extend past the end of the line.
+
+`left` `right` [lines] Only buffer one side of each line. Left and right are relative to the direction of the line. One-sided buffers stop at the line instead of crossing it. If the buffered side of a line faces the other side of the same line, the buffer extends halfway across the gap. If a line curls around on itself, the buffer can extend out through the opening. With the default `tolerance=`, thin slivers of a buffer can sometimes cross the line. Use `tolerance=0` to prevent this (this can be very slow if the radius is large and the lines are detailed).
+
+`offset-left` `offset-right` [lines] Create lines that are offset to one side of the original lines by the buffer distance, instead of buffer polygons. Offset lines have the same direction as the original lines. An offset line can have several parts, and it can be missing where there is not enough room for it, such as inside a tight curve.
 
 `topological` [polygons] Buffer only unshared polygon boundaries, such as coastlines and empty holes. Buffer areas do not cover any
 original polygon areas, and overlapping buffer areas are partitioned between features by proximity, so each point in a contested area is assigned to the nearest source polygon.
@@ -683,6 +687,12 @@ Common options: `name=` `+` `target=`
 ```bash
 # Buffer a line layer by 2 km
 mapshaper roads.shp -buffer 2km -o roads_buffer.geojson
+
+# Buffer the left side of each line
+mapshaper roads.shp -buffer 2km left -o roads_left.geojson
+
+# Create lines that are 50 meters to the right of the original lines
+mapshaper roads.shp -buffer 50m offset-right -o roads_offset.geojson
 
 # Create a topological coastline-style buffer around polygons
 mapshaper counties.shp -buffer 100m topological -o counties_buffer.geojson

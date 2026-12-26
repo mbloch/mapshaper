@@ -15,6 +15,24 @@ Pink: source line. Black: buffer polygon.
 
 ![image](/docs/images/buffer-plain.png)
 
+## One-sided buffers and offset lines
+
+Use `left` or `right` to buffer only one side of each line. Left and right are relative to the direction of the line.
+
+```bash
+mapshaper rivers.shp -buffer 2km left -o left_bank.shp
+```
+
+A one-sided buffer stops at the line instead of crossing it. If the buffered side of a line faces the other side of the same line, the buffer extends halfway across the gap. If a line curls around on itself, the buffer can extend out through the opening.
+
+Use `offset-left` or `offset-right` to create lines that run parallel to the original lines, instead of polygons.
+
+```bash
+mapshaper roads.shp -buffer 50m offset-right -o roads_offset.shp
+```
+
+Offset lines have the same direction as the original lines. An offset line can have several parts, and it can be missing where there is not enough room for it, such as inside a tight curve.
+
 ## Filling gaps
 
 The `fill-gaps` option fills enclosed holes and narrow-mouthed inlets without growing the outer boundary. This is useful for filling rivers, bays, channels and other gaps inside a polygon layer while leaving the open coastline in place.

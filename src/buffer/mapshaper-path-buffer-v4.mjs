@@ -5,6 +5,7 @@ import { BufferBuilder } from './mapshaper-buffer-builder';
 import { bufferSegmentIntersection, getBufferSimplifyFunction, useGapPatch } from './mapshaper-buffer-common';
 import { buildVertsSegmentIndex, wedgeIsExposed } from './mapshaper-wedge-exposure';
 import { combineRingSequence } from './mapshaper-buffer-union';
+import { makeLeftSideRings, restoreCriticalVertices } from './mapshaper-one-sided-outline';
 import { chooseSeamEdge } from './mapshaper-buffer-seam-edge';
 import { removeBufferRingLoops, removeBufferRingLoopsIterative, BUFFER_LOOP_WINDOW, BUFFER_LOOP_FILL_AREA_FRAC } from './mapshaper-buffer-loop-removal';
 import DouglasPeucker from '../simplify/mapshaper-dp';
@@ -67,15 +68,25 @@ export function getPolylineBufferMaker(dataset, opts) {
 
   function makeBufferGeoJSON(shape, distance) {
     var rings = [];
+    var paths = null, fullEdges = null;
     if (useMercator && !opts.polar) {
       // With the polar option, the clamp pins offsets to the valid extent
       // instead of erroring near a pole (see getOffsetFunction / clampPolar).
       stopIfBufferReachesPole(shape, distance);
     }
-    (shape || []).forEach(function(path, i) {
-      var pathRings = makeSinglePathRings(path, distance);
-      rings = rings.concat(pathRings);
-    });
+    if (opts.one_sided_rays) {
+      fullEdges = [];
+      paths = getOneSidedPaths(shape || [], distance);
+      makeOneSidedRings(paths, distance).forEach(function(o) {
+        rings.push(o.ring);
+        fullEdges.push(o.full);
+      });
+    } else {
+      (shape || []).forEach(function(path, i) {
+        var pathRings = makeSinglePathRings(path, distance);
+        rings = rings.concat(pathRings);
+      });
+    }
     if (rings.length === 0) return null;
     var features = [{
       type: 'Feature',
@@ -85,16 +96,69 @@ export function getPolylineBufferMaker(dataset, opts) {
         coordinates: rings.map(function(ring) { return [ring]; })
       }
     }];
+    if (paths && opts.source_paths) {
+      features.push({
+        type: 'Feature',
+        properties: null,
+        geometry: {
+          type: 'MultiLineString',
+          coordinates: paths.map(function(path) {
+            return path.base.map(function(p) { return p.slice(0, 2); });
+          })
+        }
+      });
+    }
     if (useMercator) {
       unprojectFeatures(features, opts);
       if (opts.debug_offset) {
         splitAntimeridianCrosses(features);
       }
     }
+    if (fullEdges && opts.full_edges) {
+      features[0].full_edges = getFullEdges(rings, fullEdges);
+    }
     return features;
   }
 
   return makeBufferGeoJSON;
+
+  // Get the vertices of the lines in a shape, with the buffered side on the left
+  // (see makeLeftSideRings())
+  function getOneSidedPaths(shape, dist) {
+    var lines = shape.map(collectPathVertices).filter(function(verts) {
+      return verts.length > 1;
+    });
+    var simplified = simplifyIntervalFn ? restoreCriticalVertices(lines.map(function(verts) {
+      return presimplifyPathVerts(verts, simplifyIntervalFn(dist), dist);
+    }), lines) : lines;
+    return lines.map(function(base, i) {
+      var verts = simplified[i];
+      return opts.right ?
+        {verts: verts.slice().reverse(), base: base.slice().reverse()} :
+        {verts: verts, base: base};
+    });
+  }
+
+  function makeOneSidedRings(paths, dist) {
+    return makeLeftSideRings(paths, dist, {
+      maxError: simplifyIntervalFn ? simplifyIntervalFn(dist) / dist : 0,
+      getOffsetPoint: getOffsetPoint,
+      joinAngle: roundJoinSegAngle,
+      roundCaps: capStyle == 'round'
+    });
+  }
+
+  // Get the edges of one-sided buffer rings that are at the full buffer distance
+  // Returns array of [a, b] segments
+  function getFullEdges(rings, flags) {
+    var edges = [];
+    rings.forEach(function(ring, i) {
+      flags[i].forEach(function(isFull, j) {
+        if (isFull) edges.push([ring[j].concat(), ring[j + 1].concat()]);
+      });
+    });
+    return edges;
+  }
 
   function stopIfBufferReachesPole(shape, dist) {
     var maxAbsLat = 0;
@@ -406,19 +470,15 @@ export function getPolylineBufferMaker(dataset, opts) {
   // filled by adding any bands and wedges that extend into them. The added rings are
   // part of the buffer, so they can't make it too large.
   function addFlatCapPatches(out, verts, dist) {
-    var n = verts.length;
-    var bandIds = {}, leftWedgeIds = {}, rightWedgeIds = {};
+    var ids = findFlatCapPatches(verts, dist);
     var wedgeDist = dist * (1 - FLAT_CAP_PATCH_INSET);
     var patches = [];
-    if (n < 3) return;
-    findPatches(verts[0], verts[1]);
-    findPatches(verts[n - 1], verts[n - 2]);
     // (patches are added in path order, so combineRingSequence() can combine wedges with
     // the bands on either side)
-    for (var i = 0; i < n - 1; i++) {
-      if (leftWedgeIds[i]) addPatch(getWedgeRing(verts, i, true, wedgeDist));
-      if (rightWedgeIds[i]) addPatch(getWedgeRing(verts, i, false, wedgeDist));
-      if (bandIds[i]) addPatch(makeFlatCapBandPatch(verts, i, dist));
+    for (var i = 0; i < verts.length - 1; i++) {
+      if (ids.leftWedgeIds[i]) addPatch(getWedgeRing(verts, i, true, wedgeDist));
+      if (ids.rightWedgeIds[i]) addPatch(getWedgeRing(verts, i, false, wedgeDist));
+      if (ids.bandIds[i]) addPatch(makeFlatCapBandPatch(verts, i, dist));
     }
     if (patches.length > MAX_SEPARATE_PATCHES) {
       patches = combineRingSequence(patches);
@@ -432,6 +492,18 @@ export function getPolylineBufferMaker(dataset, opts) {
     function addPatch(ring) {
       if (ring) patches.push(ring);
     }
+  }
+
+  // Find the bands and wedges that extend past the flat caps of a path
+  // (see addFlatCapPatches())
+  function findFlatCapPatches(verts, dist) {
+    var n = verts.length;
+    var bandIds = {}, leftWedgeIds = {}, rightWedgeIds = {};
+    if (n > 2) {
+      findPatches(verts[0], verts[1]);
+      findPatches(verts[n - 1], verts[n - 2]);
+    }
+    return {bandIds: bandIds, leftWedgeIds: leftWedgeIds, rightWedgeIds: rightWedgeIds};
 
     // Find the bands and wedges that extend past the flat cap at one end of the path
     function findPatches(end, inner) {

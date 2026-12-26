@@ -24,13 +24,11 @@ A polyline buffer is built in two stages (`src/buffer/`):
      "Unify buffer construction" change; two-sided closed rings no longer use
      per-section rings. Self-overlap loops in the outline are collapsed before
      the dissolve -- see "Two-sided outline: self-overlap loop removal" below.
-   - **One-sided buffers** default to the **winding fill** with dip-to-vertex
-     concave joins and no lobe-removal/audit pass (see "One-sided buffers"
-     below); this supersedes the per-section + audit path for `left`/`right`.
+   - **One-sided buffers** have their own construction (see "One-sided buffers" below).
    - **Per-section rings** (`makeLeftBufferRings`: reversed path side + offset
      side, split at concave bends whose offset segments do not intersect, with
-     a sector ring covering the wedge at the split) underlie the one-sided
-     builds and the `band-method` two-sided escape hatch. The
+     a sector ring covering the wedge at the split) are used by `band-method`
+     (one-sided and two-sided). The
      clean-outline-winding grow (polygon buffers) and the open two-sided line
      outline share ONE constant-radius tracer (`traceCleanOffsetSide`), so a
      construction fix lands in both.
@@ -50,8 +48,8 @@ Two post-passes guard correctness:
   against the path line. Rings below (0.01r)^2 area are slivers and are
   always dropped.
 - **Band-coverage audit** (`addUncoveredCutBandRings` in
-  `mapshaper-path-buffer-v4.mjs`, one-sided open paths only; disable with
-  `no-audit`): after construction, every original (unsimplified) segment's
+  `mapshaper-path-buffer-v4.mjs`, one-sided open paths with `band-method`
+  only; disable with `no-audit`): after construction, every original (unsimplified) segment's
   offset band is probed against the emitted rings (exact 1-D interval
   coverage along band perpendiculars). The dissolve's union semantics are
   "covered where SOME ring's winding is nonzero"; the stabber approximates
@@ -556,116 +554,60 @@ desirable: wedges caused by wiggles smaller than the tolerance are left out.
 is very large relative to the segments (innerlines at 20km: 1.4s -> 10s; 0.4s -> 0.7s with
 the default tolerance).
 
-## One-sided buffers: winding-fill construction, no lobe-removal pass (current default)
+## One-sided buffers (2026-12)
 
-One-sided line buffers (`left`/`right`, and the `offset-*` lines that build on
-them) are built by the **winding fill**, run per feature
-(`makePolylineBufferPerFeature` in `mapshaper-polyline-buffer.mjs`):
+**Definition.** Perpendicular rays leave the buffered side of the line, and fan out at each
+bend. Their length is r, unless a ray reaches a point that is closer to the *other* side of
+some part of the line than it is to the start of the ray. The ray stops there.
+"The other side" means directly beside a segment, or in the wedge on the outside of a bend.
+The ends of a line don't stop rays.
 
-- The offset ring is a single continuous loop -- offset curve + end caps + the
-  source path as the inner edge. Concave bends use the **dip-to-vertex** join
-  (`mapshaper-path-buffer-v4.mjs`, the `opts.winding_fill && joinAngle < 0`
-  branch): walk the incoming offset to its end, dip back to the original path
-  vertex, then walk out the outgoing offset. No section splits, join-sector
-  rings, or band-coverage audit.
-- The dissolve keeps the nonzero-winding tiles of that construction
-  (`getWindingTilesByShapeId`). The source path is spliced in as a coincident
-  polyline so it cuts the rings and pins the buffer's inner edge to the path;
-  the path layer is dropped after `addIntersectionCuts`.
+Consequences:
 
-**No wrong-side "lobe removal" pass runs.** Two removers were built and both
-measured strictly *worse* than doing nothing (innerlines 1km left / NC/SC 2km
-left):
+- A buffer never crosses the source line.
+- If the buffered side of one part of a line faces the other side of another part, the
+  buffer reaches halfway (the medial line). If two buffered sides face each other, the medial
+  line has no effect, and the buffer fills the space.
+- The left and right buffers with round caps add up to the two-sided buffer, because nothing
+  can block the ray from a line to a point that is nearest to that part of the line. (The
+  two can overlap each other in the area past the ends of a line.)
+- Rays can pass by an end of a line, so a curl can have a buffer that fans out through its
+  opening.
 
-| pipeline | innerlines dents | NC/SC buf×path crossings |
-| --- | --- | --- |
-| legacy section-split + band-coverage audit | 0 | ~1066 |
-| **winding construction only (shipped)** | **21** | **447** |
-| winding + topological flood remover | 4114 | 1103 |
-| winding + per-tile geometric (complement-principle) vote | 4200 | 1172 |
+Simpler rules were considered: cutting a two-sided buffer along the medial line loses most
+of the buffer inside a hook, and stopping only at the line itself makes left and right
+buffers overlap everywhere that a line folds back.
 
-The topological flood (`removeWrongSideLobes`, since deleted) walls itself at
-the path and floods the buffered side; it both *under-keeps* (legitimate band
-tiles at concave bends are topologically separated from the seeds -> ~4093
-coverage dents) and *over-keeps* (the band and a wrong-side lobe stay connected
-across a fold, so the flood leaks and the jagged kept/dropped boundary crosses
-the path *more* than the raw construction). The per-tile geometric vote
-(still used by the `offset-*` split pipeline, `getFrontTilesByShapeId`)
-misclassifies band tiles right at concave bends, where the nearest-foot cross
-product is ~0. Both failure modes are at the same hard cases (folds, concave
-bends), so neither remover is viable. The residual wrong-side lobes that
-survive on self-approaching paths (e.g. `s_NC_SC_border.json`) originate in the
-offset construction and cannot be cleaned at the tile level without
-reintroducing dents.
+**Construction** (`mapshaper-one-sided-outline.mjs`). `makeLeftSideRings()` makes one ring
+per path from the ends of the rays and the original line, plus separate rings for inner
+wedges that may not be covered by the adjacent bands. A right-side buffer is the left side
+of the reversed path. The limits have exact formulas (`getSegmentLimit()`,
+`getBendLimit()`), so the ends of the rays only need to be sampled between places where a
+different limit takes effect. These breakpoints are essential: without one at the end of
+a line, for example, the outline takes a shortcut across the line.
 
-**Clipper2 review (no transferable fix).** Clipper2's offsetter
-(`CPP/Clipper2Lib/src/clipper.offset.cpp`) removes spurious offset regions by
-constructing concave joins as deliberately **negative**-winding regions
-(`OffsetPoint`, the "is concave" branch inserts `[perp_k, vertex, perp_j]`)
-and finishing with a **Positive**-fill union (`ExecuteInternal`). mapshaper
-already replicates that exact 3-point dip, but:
+**Dissolve** (`dissolveOneSidedBuffer()`). Every band and fan is clockwise, so the buffer is the
+area with a positive winding number. The source line is added as a layer, so tiles are divided
+where rays slightly overshoot the line. The leftover tiles are then removed.
 
-- Clipper2 never offsets *one* side of an open path. `OffsetOpenPath` always
-  offsets both flanks and caps the ends -- a two-sided closed polygon. The
-  negative-region trick cleans concave spikes and over-shrink reversals in that
-  two-sided result; it does not address one-sided wrong-side area.
-- mapshaper's one-sided ring is already cleanly **positive** (verified: a
-  positive-fill rule gives an identical result to the shipped nonzero rule, and
-  a negative-fill rule empties the buffer). The wrong-side lobes are
-  positive-winding excursions from *self-approaching path geometry*, not
-  negative concave folds, so positive fill has nothing to discard.
+**Simplification** can have a big effect, because the side that a pocket belongs to depends
+on topology. `restoreCriticalVertices()` puts the original vertices back where simplifying would move
+one part of a line across another part, move a self-intersection, or remove a tiny loop
+(which can turn a sharp left bend into a sharp right bend). Rays also stop short of
+simplified segments, by the amount of the tolerance. With the default tolerance, thin slivers can still
+cross the line in a few places (they are thinner than the tolerance). With `tolerance=0`
+there are none.
 
-The constructive takeaway: Clipper2's clean *two-sided* construction is the
-solid building block. A robust one-sided buffer is best pursued as
-clean-two-sided + a robust **path split** (the `offset-*` pipeline's basis);
-the open problem there is tile classification at the medial axis where two path
-strands are equidistant, not the construction.
+**Validation.** A brute-force implementation of the definition was compared to the output at
+240,000 points around 500 random lines, plus closed lines and dense lines. With `tolerance=0`:
+no differences, no invalid polygons and no crossings. For `state_innerlines` at 1, 5 and
+20km, the left and right buffers add up to the two-sided buffer (within 0.001%).
 
-### Why a topological path-split is *not* more robust than the winding fill
+**Cost.** About twice the time of the previous construction (innerlines at 20km: 1.3s ->
+3.1s), which left lobes on the wrong side and gaps. `tolerance=0` is very slow if the radius is much larger than
+the segments (innerlines at 20km: 85s).
 
-The natural alternative to the per-tile complement vote is a **per-component
-flood**: treat the source path + end-cap "walls" as barriers, flood the
-two-sided footprint across the remaining (non-path) arcs, and label each
-connected component front or back. This is only correct if the path + caps form
-a *watertight* divider -- every footprint region must be reachable from exactly
-one side. A probe (since removed) measured this directly, and the idea fails for
-a concrete, intrinsic reason. Three findings, on `__state_innerlines.geojson`
-(1km) and `s_NC_SC_border.json` (2km):
-
-1. **The two-sided construction has no coverage gaps on the centerline.** A
-   centerline point is at distance 0 from the path, so a correct two-sided
-   buffer must contain it. Dense sampling of every source segment found **0
-   uncovered of 558,890** (innerlines) and **0 of 22,515** (NC/SC). The split's
-   basis is sound along the path body -- dents come from the *one-sided*
-   construction, not the two-sided one.
-
-2. **A winding footprint is identical to the boundary-flood footprint.** The
-   suspicion was that `PolygonTiler` (boundary flood, `getTileIdsByShapeIds`)
-   drops self-overlap tiles that a winding fill would keep. It does not: for
-   both NC/SC features the two footprints matched tile-for-tile (`wind-only 0`).
-   `PolygonTiler` already assigns self-overlap tiles, so there is no footprint
-   trick to recover.
-
-3. **The divider is watertight along the path body but leaks at the ends.** With
-   path + caps as barriers, the flood splits the body cleanly (NC/SC: 178/185
-   and 689/692 path arcs are interior dividers with footprint tiles on both
-   flanks) but every "detached" arc -- a divider gap -- sits at a path
-   **endpoint**: open caps, and points where one feature's endpoint meets
-   another's (a border junction). One flooded component then spans ~50% of the
-   footprint (front + back joined through the gap).
-
-The leak is **geometrically intrinsic** at those ends. Where a path is
-near-closed or self-approaching (NC/SC shape 0's two open ends are ~1.5 km
-apart at a 2 km radius, so the end caps overlap), the front and back bands
-physically merge into one region of the plane; no path-based divider can
-separate what is genuinely connected. This is the *same* geometry that produces
-wrong-side lobes, and robust cap-sealing (marching the wall out until it clears
-the band, `extendToExitBuffer`) does not change it. So the per-component flood
-is no more robust than the shipped winding construction on exactly the hard
-cases, and it is slower (whole two-sided buffer + split vs. one-sided
-construction). The `offset-*` pipeline therefore keeps the **local per-tile
-complement vote** (`getFrontTilesByShapeId`), which tolerates the merge by
-classifying each tile by its own nearest-foot side rather than by connectivity.
+The previous construction is still available with `band-method`.
 
 ## Approaches tried and rejected (do not re-tread without new ideas)
 
@@ -684,8 +626,7 @@ classifying each tile by its own nearest-foot side rather than by connectivity.
   front/back): leaks where the path is near-closed/self-approaching or
   meets a junction, because front and back bands genuinely merge there --
   no divider can separate connected regions. Same hard cases as wrong-side
-  lobes, and slower. See "Why a topological path-split is not more robust"
-  above.
+  lobes, and slower.
 - Blanket protective band-quads at concave joins: correct but ~5x
   dissolve cost (tens of thousands of quads).
 - Cheap local gates for which cuts matter (escape-angle thresholds,
@@ -804,56 +745,11 @@ off by several percent of the radius.
 
 ## Offset lines (`offset-left` / `offset-right`)
 
-`-buffer ... offset-left|offset-right` on a polyline layer outputs a **line**
-layer: the outside edge of the one-sided buffer polygon (the offset curve),
-with the round caps removed and the ends squared off perpendicular to the
-path endpoints. Implemented by `makeOffsetLines` in
-`mapshaper-polyline-buffer.mjs`; wired in `mapshaper-buffer.mjs`
-(`offset_left`/`offset_right` map to a one-sided `left`/`right` build).
+An offset line is the part of a one-sided buffer's boundary that is at the full buffer
+distance. The edges of the undissolved rings are flagged (`full_edges`), and
+`extractOffsetLines()` finds the parts of the dissolved boundary that match them. So parts of
+the boundary along the source line, along the flat ends and along medial lines are left out.
+One source line can have several offset lines, or none.
 
-Construction reuses the **split** one-sided pipeline (the better basis for
-offsets, see below):
-
-1. `buildSplitBufferDataset` builds, per feature, the two-sided buffer rings
-   plus a coincident path "wall" (the source path extended past each open end
-   so it cuts the round caps boundary-to-boundary), both tagged `__bufsrc`.
-2. One `addIntersectionCuts`; `getPathArcsByShape` recovers each shape's
-   directed path arcs by `__bufsrc`.
-3. Per shape, `getFrontTilesByShapeId` keeps the requested side and the rings
-   are dissolved (`pathfind('dissolve')`) to boundary rings.
-4. The boundary of a one-sided buffer polygon is `offset curve + caps +
-   path edge`. The path edge is dropped by a **topological arc-id filter**
-   (`extractNonPathRuns`: keep maximal runs of arcs not in the shape's path
-   set). The remaining caps are trimmed **geometrically** (`trimCapVertices`:
-   drop run-end vertices that fall outside a path endpoint's perpendicular
-   line, computed in local meters). A ring with no path arc is the offset
-   loop of a closed source ring and is kept whole.
-5. Runs are emitted as `LineString`s (basic cleanup only: zero-length runs,
-   including caps that trim away entirely, are dropped).
-
-**Why the split pipeline, not the winding fill.** Both one-sided methods
-splice the path in as coincident arcs, so either could support the path-edge
-filter. The split method is the better basis because the offset curve *is*
-its well-tested two-sided outline restricted to the front side, so it carries
-fewer wrong-side lobes, and it builds one whole-dataset topology rather than
-the per-feature winding pipeline. Crucially, **offsets are far cleaner than
-the one-sided buffer audits suggest**: most residual wrong-side artifacts fold
-back along the path edge, which the path-edge filter discards for free. On
-`__state_innerlines.geojson` at 1km the one-sided buffer audit flags ~73-134
-wrong-side lobes, but the extracted offset line crosses the source path only
-**once per side**.
-
-**Validation** (locked in `test/buffer-test.mjs`, "offset-left /
-offset-right options"): output is a line, not a polygon; on a planar L-path
-the left (concave) offset is exactly `[[0,10],[90,10],[90,100]]` (square ends,
-no caps) and the right (convex) offset rounds the corner on the radius-r arc;
-a straight path gives a clean parallel offset; offset-left+offset-right
-together and offsets on non-line layers are rejected. For manual inspection,
-overlay the offset against the source paths (`kind:"offset"` vs `kind:"path"`)
-as in `buffer-inspect/offset_{left,right}.geojson`.
-
-Known gaps: antimeridian splitting is not applied to offset output yet (local
-data is unaffected).
-
-A line that hooks back at its end can lose its entire offset, e.g. planar
-`[[0,0],[30,0],[30,5],[25,5]]` (x1000) with `-buffer 4000 offset-left` (2026-12).
+Offset lines have the same direction as the source line. Offsets are divided at the
+antimeridian.

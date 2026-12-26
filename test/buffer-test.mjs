@@ -907,13 +907,8 @@ describe('mapshaper-buffer.js', function () {
     })
   })
 
-  // One-sided buffers of paths with concave bends: the winding-number fill
-  // resolves the concave join (a dip back to the path vertex) directly as a
-  // union, so the bend's inner side is covered by the overlapping segment
-  // bands with no pinch, and no over-reaching join sector is added beyond the
-  // offset bands.
-  describe('concave bend coverage (winding fill)', function () {
-    it('inner side is covered without a pinch and without over-reach', async function () {
+  describe('one-sided buffer of a concave bend', function () {
+    it('inner side is covered, including the wedge between the two segments', async function () {
       // planar coords; the bend at [1000, 0] is a 90-degree left turn and
       // both segments are shorter than the buffer radius, so the offset
       // segments do not intersect
@@ -930,14 +925,15 @@ describe('mapshaper-buffer.js', function () {
       // inner side near the bend, covered by the two offset bands
       assert.equal(pointInPolygon([500, 1500], geojson.geometries[0]), true);
       assert.equal(pointInPolygon([-500, 500], geojson.geometries[0]), true);
-      // beyond the flat cap at the path start, outside the true buffer
-      assert.equal(pointInPolygon([-343, 1343], geojson.geometries[0]), false);
+      // in the wedge on the inside of the bend (not next to either segment)
+      assert.equal(pointInPolygon([-343, 1343], geojson.geometries[0]), true);
+      // past the start of the line, and more than 2000 units from the bend
+      assert.equal(pointInPolygon([-500, 1500], geojson.geometries[0]), false);
     })
   })
 
-  // offset-left / offset-right emit the outside edge of the one-sided buffer
-  // polygon as a line layer (offset curve only: source-path edge dropped by an
-  // arc-id filter, round caps trimmed at the path endpoints' perpendiculars).
+  // offset-left / offset-right output the parts of the edge of a one-sided buffer that are
+  // at the full buffer distance from the line
   describe('offset-left / offset-right options', function () {
     // planar L-shaped path: east then north (a 90-degree left turn)
     var lLine = {
@@ -977,8 +973,9 @@ describe('mapshaper-buffer.js', function () {
       var coords = getOutputGeometries(out)[0].coordinates;
       // right of the east leg is -y (-10); right of the north leg is +x (110);
       // the convex corner is a round join (an arc around the bend vertex)
-      nearCoord(coords[0], [110, 100]);
-      nearCoord(coords[coords.length - 1], [0, -10]);
+      // (the offset line has the same direction as the original line)
+      nearCoord(coords[0], [0, -10]);
+      nearCoord(coords[coords.length - 1], [110, 100]);
       assert.ok(coords.length > 3, 'convex corner should be rounded');
       // the round join's arc quadrant (between the two legs) lies in x>100,
       // y<0 and stays on the radius-10 circle around the bend [100, 0]

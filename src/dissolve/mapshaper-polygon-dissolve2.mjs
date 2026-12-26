@@ -158,7 +158,9 @@ function dissolveTileGroup2(tiles, pathfind) {
   return dissolved.length > 0 ? dissolved : null;
 }
 
-function fixTangentHoles(shapes, pathfind) {
+// Divide rings that touch themselves at a point into an outer ring and one or more
+// holes that touch it.
+export function fixTangentHoles(shapes, pathfind) {
   var onRing = function(memo, ring) {
     reversePath(ring);
     var fixed = pathfind([ring], 'flatten');

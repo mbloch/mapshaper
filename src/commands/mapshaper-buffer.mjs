@@ -60,30 +60,21 @@ function makeBufferLayer(lyr, dataset, opts) {
 function buildAndMergeBuffer(lyr, dataset, opts) {
   var dataset2;
   opts = resolveBufferRadius(lyr, dataset, opts);
+  if ((opts.left || opts.right) && lyr.geometry_type != 'polyline') {
+    stop('The left and right options require a polyline layer');
+  }
   if (opts.offset_left || opts.offset_right) {
-    // offset-left/offset-right: emit the outside edge of the one-sided buffer
-    // as a line layer, rather than the buffer polygon.
     if (opts.offset_left && opts.offset_right) {
       stop('Use either offset-left or offset-right, not both');
     }
     if (lyr.geometry_type != 'polyline') {
       stop('The offset-left and offset-right options require a polyline layer');
     }
-    // Offset lines already end square: the buffer is built with round caps and
-    // the cap vertices past the path endpoints are trimmed at their
-    // perpendiculars, so the offset curve stops at the endpoint offset (no round
-    // cap loop). Forcing a flat cap_style instead would leave the flat cap's
-    // corner vertices in the extracted curve, so the construction keeps round
-    // caps regardless of this default.
-    dataset2 = makeOffsetLines(lyr, dataset, Object.assign({}, opts,
-      {left: !!opts.offset_left, right: !!opts.offset_right,
-        offset_left: false, offset_right: false}));
-    return mergeOutputLayersIntoDataset(lyr, dataset, dataset2, opts);
+    opts = Object.assign({}, opts, {left: !!opts.offset_left, right: !!opts.offset_right});
   }
   if (opts.left && opts.right) {
     // buffering both sides = an ordinary two-sided buffer; normalizing here
-    // keeps downstream code paths consistent (a two-sided buffer has no
-    // buffered "side", so it skips one-sided wrong-side lobe removal)
+    // keeps downstream code paths consistent
     opts = Object.assign({}, opts, {left: false, right: false});
   }
   if (lyr.geometry_type == 'polyline' && (!!opts.left !== !!opts.right) &&
@@ -115,6 +106,10 @@ function buildAndMergeBuffer(lyr, dataset, opts) {
 function buildBufferDataset(lyr, dataset, opts) {
   if (lyr.geometry_type == 'point') {
     return makePointBuffer(lyr, dataset, opts);
+  }
+  if (opts.offset_left || opts.offset_right) {
+    // Output the outside edge of a one-sided buffer, instead of the buffer polygon
+    return makeOffsetLines(lyr, dataset, opts);
   }
   if (lyr.geometry_type == 'polyline') {
     return makePolylineBufferWithTopology(lyr, dataset, opts);

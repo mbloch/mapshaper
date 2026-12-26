@@ -80,31 +80,6 @@ export function dissolveBufferDataset2(dataset, optsArg) {
   }
 }
 
-// Build an array (indexed by polygon-layer shape id) of the directed path arcs
-// for each buffer shape, grouped by source ring/part, matched through the
-// __bufsrc tag shared by a buffer feature and its coincident source-path
-// polyline feature. Wrong-side lobe removal walls each ring by its own arcs,
-// so the per-ring grouping must be preserved (a multi-ring feature's rings may
-// have overlapping bands).
-export function getPathArcsByShape(dataset, polyLyr) {
-  var pathLyr = dataset.layers.filter(function(l) {
-    return l.geometry_type == 'polyline';
-  })[0];
-  if (!pathLyr || !pathLyr.data) return null;
-  var pathRecords = pathLyr.data.getRecords();
-  var partsBySrc = {};
-  pathLyr.shapes.forEach(function(shp, i) {
-    var src = pathRecords[i] && pathRecords[i].__bufsrc;
-    if (src == null) return;
-    partsBySrc[src] = (shp || []).map(function(part) { return part; });
-  });
-  var polyRecords = polyLyr.data && polyLyr.data.getRecords();
-  return polyLyr.shapes.map(function(shp, i) {
-    var src = polyRecords && polyRecords[i] && polyRecords[i].__bufsrc;
-    return src == null ? null : (partsBySrc[src] || null);
-  });
-}
-
 // TODO: try geodesic option
 export function getIntersectionFunction(crs) {
   return bufferSegmentIntersection;

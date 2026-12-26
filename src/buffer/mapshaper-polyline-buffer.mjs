@@ -1,7 +1,11 @@
+import Flatbush from 'flatbush';
+import { buildTopology } from '../topology/mapshaper-topology';
+import { dissolveArcs } from '../paths/mapshaper-arc-dissolve';
 import { getPolylineBufferMaker } from '../buffer/mapshaper-path-buffer-v4';
-import { getBufferDistanceFunction, getBufferSimplifyFunction, dissolveBufferDataset2, getPathArcsByShape, getOutlineBufferDissolveOpts } from '../buffer/mapshaper-buffer-common';
+import { getBufferDistanceFunction, getBufferSimplifyFunction, dissolveBufferDataset2, getOutlineBufferDissolveOpts } from '../buffer/mapshaper-buffer-common';
 import { addIntersectionCuts } from '../paths/mapshaper-intersection-cuts';
 import { getRingIntersector } from '../paths/mapshaper-pathfinder';
+import { fixTangentHoles } from '../dissolve/mapshaper-polygon-dissolve2';
 import { MosaicIndex } from '../polygons/mapshaper-mosaic-index';
 import { mergeDatasets } from '../dataset/mapshaper-merging';
 import { getDatasetCRS, isLatLngCRS } from '../crs/mapshaper-projections';
@@ -9,7 +13,7 @@ import { getLayerBounds } from '../dataset/mapshaper-layer-utils';
 import { DatasetEditor } from '../dataset/mapshaper-dataset-editor';
 import { importGeoJSON } from '../geojson/geojson-import';
 import { countCrosses, removePolygonCrosses } from '../geom/mapshaper-antimeridian-cuts';
-import { getPlanarPathArea, getPlanarPathArea2 } from '../geom/mapshaper-polygon-geom';
+import { getPlanarPathArea, getPlanarPathArea2, getPlanarPathPerimeter } from '../geom/mapshaper-polygon-geom';
 import { exportPathData } from '../paths/mapshaper-path-export';
 import { PathIndex } from '../paths/mapshaper-path-index';
 import { groupPolygonRings } from '../polygons/mapshaper-ring-nesting';
@@ -18,51 +22,33 @@ import { ShapeIter } from '../paths/mapshaper-shape-iter';
 import { DataTable } from '../datatable/mapshaper-data-table';
 import { time, timeEnd } from '../utils/mapshaper-logging';
 
+// Smallest widths of the separate parts and holes of one-sided buffers, as a fraction
+// of the buffer distance. (Holes next to the path are on the other side of the path, so
+// only the smallest ones are removed.)
+var MIN_FRAGMENT_WIDTH = 2e-3;
+var MIN_HOLE_WIDTH = 1e-4;
+
 export function makePolylineBuffer(lyr, dataset, opts) {
   time('buffer');
   var spherical = isLatLngCRS(getDatasetCRS(dataset));
   var oneSided = !!opts.left !== !!opts.right;
   var debug = opts.debug_offset || opts.debug_mosaic;
-  // One-sided buffers use a winding-number fill, run per-feature so each source
-  // path's mosaic stays small. The construction is one-sided by design (offset
-  // curve + end caps + the source path as the inner edge), so the winding fill
-  // alone yields near-complete coverage with the fewest wrong-side artifacts.
-  // No wrong-side "lobe removal" pass is applied: a topological flood remover
-  // was measured to make things strictly worse on every dataset -- it injected
-  // thousands of coverage dents AND increased wrong-side path crossings (by
-  // dropping band tiles at concave bends and leaking across folds). The
-  // residual wrong-side lobes that survive on self-approaching paths originate
-  // in the offset construction itself and cannot be cleaned at the tile level
-  // without reintroducing those dents. Two-sided buffers keep the original
-  // outline + boundary-flood dissolve + artifact-hole filter, which is faster
-  // and has no wrong side to clean.
-  //
-  // The undocumented 'band-method' option forces the older non-winding
-  // construction here too (the per-feature pipeline below handles one-sided
-  // buffers via its winding_fill:false coverage test), as a conservative
-  // fallback.
-  var useWinding = oneSided && !debug && opts.winding_fill !== false &&
-    !opts.band_method;
-  if (useWinding) {
-    // no_loop_removal: the one-sided construction's overshoot loops can be a
-    // concave bend's only band coverage, so collapsing them would cut holes in
-    // the buffer (see buildOneSidedRings); the winding dissolve fills the
-    // self-overlap instead.
-    var result = makePolylineBufferPerFeature(lyr, dataset,
-      Object.assign({}, opts, {winding_fill: true, remove_lobes: false,
-        no_loop_removal: true}), spherical);
-    timeEnd('buffer');
-    return result;
+  var dataset2, debugDissolveOpts;
+  // The undocumented 'band-method' option uses an older construction for
+  // one-sided buffers, which can cross to the wrong side of the path.
+  if (oneSided && !opts.band_method) {
+    opts = Object.assign({}, opts, {one_sided_rays: true});
   }
-  var dataset2;
   if (debug) {
     // Debug visualizations (raw offset rings, mosaic) want the whole layer's
     // geometry/topology in one dataset; keep the original global dissolve for
     // them (no artifact-hole filter runs in debug mode anyway).
-    var debugDissolveOpts = getOutlineBufferDissolveOpts(opts);
+    debugDissolveOpts = getOutlineBufferDissolveOpts(opts);
     dataset2 = importGeoJSON(makeShapeBufferGeoJSON(lyr, dataset, opts), {});
     dissolveBufferDataset2(dataset2, debugDissolveOpts);
     if (spherical) splitAntimeridianBufferDataset(dataset2);
+  } else if (opts.one_sided_rays) {
+    dataset2 = makeOneSidedBuffer(lyr, dataset, opts, spherical);
   } else {
     dataset2 = makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical);
   }
@@ -88,9 +74,8 @@ function makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical) {
   var makeShapeBuffer = getPolylineBufferMaker(dataset, makerOpts);
   var useFilter = useArtifactHoleFilter(opts);
   var outlineDissolveOpts = getOutlineBufferDissolveOpts(opts);
-  // The two-sided pipeline is also reached by a one-sided buffer when the
-  // winding fill is explicitly disabled (winding_fill: false); the hole filter
-  // must then use its one-sided coverage test (see filterOutlineArtifactHolesFromShape).
+  // One-sided buffers also use this pipeline if the 'band-method' option is used; the
+  // hole filter must then use its one-sided coverage test (see filterOutlineArtifactHolesFromShape).
   var oneSided = !!opts.left !== !!opts.right;
   var sideOpts = oneSided ? {
     side: opts.right ? -1 : 1,
@@ -133,301 +118,242 @@ function makePolylineBufferTwoSidedPerFeature(lyr, dataset, opts, spherical) {
   return merged;
 }
 
-// Per-feature one-sided buffer pipeline. Each source feature's buffer rings
-// are dissolved in isolation (winding-number fill), then the per-feature
-// results are concatenated into one dataset. Per-feature isolation keeps each
-// mosaic small and preserves output order. The feature's source path is added
-// as a coincident polyline: splicing it into the buffer topology pins the
-// buffer's inner edge to the path exactly and anchors any wrong-side excursions
-// to the path (measurably fewer wrong-side crossings than constructing without
-// it). The path layer is dropped after intersection cutting (it has served its
-// topological purpose; no wrong-side removal pass uses it -- see
-// makePolylineBuffer).
-function makePolylineBufferPerFeature(lyr, dataset, opts, spherical) {
-  var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
-  var makerOpts = Object.assign({geometry_type: lyr.geometry_type}, opts);
-  var makeShapeBuffer = getPolylineBufferMaker(dataset, makerOpts);
-  var pathIter = new ShapeIter(dataset.arcs);
-  var dissolveOpts = Object.assign({}, opts, {per_part_holes: true});
-  var datasets = [];
-  lyr.shapes.forEach(function(shape, i) {
-    var distance = distanceFn(i);
-    if (!distance || !shape) return;
-    var retn = makeShapeBuffer(shape, distance);
-    var feats = (Array.isArray(retn) ? retn : [retn]).filter(Boolean);
-    if (!feats.length) return;
-    feats.forEach(function(f) { tagSource(f, i); });
-    feats.push(makePathFeature(shape, i, pathIter));
-    var ds = importGeoJSON(getBufferGeoJSON(feats), {});
-    dissolveBufferDataset2(ds, dissolveOpts);
-    if (spherical) splitLineBufferAtAntimeridian(ds);
-    datasets.push(ds);
-  });
-  if (!datasets.length) {
-    return importGeoJSON({type: 'FeatureCollection', features: []}, {});
-  }
-  var merged = mergeDatasets(datasets);
-  // collapse the per-feature polygon layers into a single layer, one shape per
-  // buffered source feature (matching the order of the non-lobe pipeline)
-  var shapes = [];
-  merged.layers.forEach(function(l) {
-    if (l.geometry_type == 'polygon') shapes.push.apply(shapes, l.shapes);
-  });
-  merged.layers = [{name: lyr.name, geometry_type: 'polygon', shapes: shapes}];
-  return merged;
+// Make a buffer on the left or right side of each line.
+// Returns a dataset containing one shape per source feature (shapes can be null)
+function makeOneSidedBuffer(lyr, dataset, opts, spherical) {
+  return mergeFeatureDatasets(lyr, 'polygon', forEachOneSidedBuffer(lyr, dataset, opts,
+    function(ds) {
+      dissolveArcs(ds);
+      if (spherical) splitLineBufferAtAntimeridian(ds);
+      return ds;
+    }));
 }
 
-// Build the (undissolved) dataset used by the offset-line pipeline: a polygon
-// layer of every feature's two-sided buffer rings plus a coincident polyline
-// "wall" layer (the source path extended past each open end so it cuts the
-// round caps boundary-to-boundary), both tagged with __bufsrc. Returned via
-// importGeoJSON so the buffer rings and walls share one topology after
-// addIntersectionCuts.
-function buildSplitBufferDataset(lyr, dataset, opts) {
-  var spherical = isLatLngCRS(getDatasetCRS(dataset));
-  var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
-  // two-sided maker (drop left/right so both flanks are built)
-  var makerOpts = Object.assign({geometry_type: lyr.geometry_type}, opts,
-    {left: false, right: false});
-  var makeShapeBuffer = getPolylineBufferMaker(dataset, makerOpts);
-  var pathIter = new ShapeIter(dataset.arcs);
-  var feats = [];
-  lyr.shapes.forEach(function(shape, i) {
-    var distance = distanceFn(i);
-    if (!distance || !shape) return;
-    var retn = makeShapeBuffer(shape, distance);
-    var bufFeats = (Array.isArray(retn) ? retn : [retn]).filter(Boolean);
-    if (!bufFeats.length) return;
-    bufFeats.forEach(function(f) { tagSource(f, i); feats.push(f); });
-    feats.push(makePathWallFeature(shape, i, pathIter, distance, spherical));
-  });
-  if (!feats.length) {
-    return importGeoJSON({type: 'FeatureCollection', features: []}, {});
-  }
-  return importGeoJSON(getBufferGeoJSON(feats), {});
-}
-
-// Build a polyline layer of one-sided offset lines (the outside edge of the
-// one-sided buffer polygon, excluding the round caps). Uses the split pipeline
-// as its basis: the front-side buffer polygon's boundary is offset curve +
-// caps + source-path edge; the source path is spliced in as coincident arcs
-// (tagged via __bufsrc), so the path edge is dropped by a topological arc-id
-// filter, and the caps are trimmed geometrically (vertices that fall beyond a
-// path endpoint's perpendicular line). opts.left / opts.right select the side.
+// Make lines that are offset to the left or right of the source lines, by extracting the
+// edges of one-sided buffers that are at the full buffer distance from the source.
+// Offset lines have the same direction as the source lines.
+// Returns a dataset containing one shape per source feature (shapes can be null)
 export function makeOffsetLines(lyr, dataset, opts) {
   time('buffer');
   var spherical = isLatLngCRS(getDatasetCRS(dataset));
-  var ds = buildSplitBufferDataset(lyr, dataset, opts);
-  if (!ds.arcs) { timeEnd('buffer'); return ds; } // no features
+  var opts2 = Object.assign({}, opts, {one_sided_rays: true, full_edges: true,
+    cap_style: 'flat'});
+  var output = mergeFeatureDatasets(lyr, 'polyline', forEachOneSidedBuffer(lyr, dataset, opts2,
+    function(ds, feat) {
+      var lines = extractOffsetLines(ds.layers[0].shapes[0], ds.arcs, feat.full_edges);
+      if (opts.right) {
+        lines = lines.reverse().map(function(line) { return line.reverse(); });
+      }
+      if (spherical) lines = splitLinesAtAntimeridian(lines);
+      return lines.length === 0 ? null : importGeoJSON({
+        type: 'MultiLineString',
+        coordinates: lines
+      }, {});
+    }));
+  timeEnd('buffer');
+  return output;
+}
+
+// Make a one-sided buffer for each feature
+// cb: receives a dataset containing one polygon shape, and the GeoJSON Feature containing
+//   the undissolved buffer rings; returns a dataset or null
+// Returns an array containing a dataset or null for each feature
+function forEachOneSidedBuffer(lyr, dataset, opts, cb) {
+  var spherical = isLatLngCRS(getDatasetCRS(dataset));
+  var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
+  var makerOpts = Object.assign({geometry_type: lyr.geometry_type, source_paths: true}, opts);
+  var makeShapeBuffer = getPolylineBufferMaker(dataset, makerOpts);
+  return lyr.shapes.map(function(shape, i) {
+    var distance = distanceFn(i);
+    var feats = distance && shape ? makeShapeBuffer(shape, distance) : null;
+    var ds;
+    if (!feats) return null;
+    ds = importGeoJSON({type: 'FeatureCollection', features: feats}, {});
+    dissolveOneSidedBuffer(ds, spherical ? distance / (R * D2R) : distance);
+    return ds.layers[0].shapes[0] ? cb(ds, feats[0]) : null;
+  });
+}
+
+// ds: dataset containing a polygon layer with the undissolved rings of a one-sided buffer
+//   and a polyline layer with the source path (the buffer is on its left side). (The source path is included so that the
+//   buffer has the same vertices as the path, and for finding the wrong side of the path.)
+// dist: approximate buffer distance, in the units of the dataset's coordinates
+function dissolveOneSidedBuffer(ds, dist) {
+  // (most of the path's segments are also in the rings; this merges them)
+  buildTopology(ds);
   var nodes = addIntersectionCuts(ds, {rebuild_topology: true});
-  var polyLyr = ds.layers.filter(function(l) { return l.geometry_type == 'polygon'; })[0];
-  var pathArcsByShape = getPathArcsByShape(ds, polyLyr);
-  ds.layers = [polyLyr];
-  var mosaicIndex = new MosaicIndex(polyLyr, nodes,
+  var polygonLyr = ds.layers.find(function(lyr) { return lyr.geometry_type == 'polygon'; });
+  var pathLyr = ds.layers.find(function(lyr) { return lyr.geometry_type == 'polyline'; });
+  var mosaicIndex = new MosaicIndex(polygonLyr, nodes,
     {flat: false, no_holes: false, per_part_holes: true});
   var pathfind = getRingIntersector(mosaicIndex.nodes);
-  var frontLeft = !!opts.left;
-  var arcIter = new ShapeIter(nodes.arcs);
-  var srcIter = new ShapeIter(dataset.arcs);
-  var polyRecords = polyLyr.data && polyLyr.data.getRecords();
-  var lines = [];
-  polyLyr.shapes.forEach(function(shp, shapeId) {
-    var pathParts = pathArcsByShape ? pathArcsByShape[shapeId] : null;
-    var tiles = mosaicIndex.getFrontTilesByShapeId(shapeId, pathParts, frontLeft);
-    if (!tiles.length) return;
-    var rings = [], holes = [];
-    tiles.forEach(function(t) { rings.push(t[0]); if (t.length > 1) holes = holes.concat(t.slice(1)); });
-    var shape2 = pathfind(rings.concat(holes), 'dissolve');
-    if (!shape2) return;
-    var pathAbs = buildPathArcSet(pathParts);
-    var srcId = polyRecords && polyRecords[shapeId] ? polyRecords[shapeId].__bufsrc : null;
-    var terminals = srcId == null ? [] :
-      getOpenPathTerminals(lyr.shapes[srcId], srcIter, spherical);
-    shape2.forEach(function(ring) {
-      extractNonPathRuns(ring, pathAbs).forEach(function(arcRun) {
-        var coords = trimCapVertices(arcRunToCoords(arcRun, arcIter), terminals, spherical);
-        if (offsetLineLength(coords) > 0) lines.push(coords);
+  var isWrongSide = getWrongSideTest(pathLyr, nodes.arcs);
+  var rings = [], holes = [];
+  mosaicIndex.getPositiveTilesByShapeId(0).forEach(function(tile) {
+    // Rays can extend slightly past the source path (partly because they are limited by a
+    // simplified version of the path).
+    if (isWrongSide(tile)) return;
+    rings.push(tile[0]);
+    holes = holes.concat(tile.slice(1));
+  });
+  polygonLyr.shapes = fixTangentHoles([rings.length === 0 ? null :
+    pathfind(rings.concat(holes), 'dissolve')], pathfind);
+  polygonLyr.shapes = polygonLyr.shapes.map(function(shp) {
+    return removeThinRings(shp, nodes.arcs, dist);
+  });
+  polygonLyr.data = null;
+  ds.layers = [polygonLyr];
+}
+
+// Remove tiny fragments and holes
+function removeThinRings(shp, arcs, dist) {
+  shp = (shp || []).filter(function(ring) {
+    var area = getPlanarPathArea(ring, arcs);
+    var width = 2 * Math.abs(area) / getPlanarPathPerimeter(ring, arcs);
+    return width > dist * (area > 0 ? MIN_FRAGMENT_WIDTH : MIN_HOLE_WIDTH);
+  });
+  return shp.length > 0 ? shp : null;
+}
+
+// Returns a function for testing if a tile is on the wrong (right) side of the path
+function getWrongSideTest(pathLyr, arcs) {
+  var index = new Set();
+  (pathLyr && pathLyr.shapes[0] || []).forEach(function(path) {
+    path.forEach(function(arcId) { index.add(arcId); });
+  });
+  return function(tile) {
+    var wrong = 0, right = 0, total = 0;
+    tile.forEach(function(ring) {
+      ring.forEach(function(arcId) {
+        // (the inside of a ring is to the right of its arcs)
+        var onRight = index.has(arcId);
+        var onLeft = index.has(~arcId);
+        var len = getPlanarPathPerimeter([arcId], arcs);
+        total += len;
+        if (onRight == onLeft) return; // not on the path, or the path doubles back
+        if (onLeft) right += len;
+        else wrong += len;
       });
     });
-  });
-  var fc = {
-    type: 'FeatureCollection',
-    features: lines.map(function(coords) {
-      return {type: 'Feature', properties: null,
-        geometry: {type: 'LineString', coordinates: coords}};
-    })
+    // (a tile on the correct side could touch the wrong side of the path at a place
+    // where the path crosses itself)
+    return wrong > right && wrong > total * 0.1;
   };
-  var out = importGeoJSON(fc, {});
-  if (out.layers[0]) out.layers[0].name = lyr.name;
-  timeEnd('buffer');
-  return out;
 }
 
-// Absolute (forward) arc ids of the source-path arcs for a buffer shape.
-function buildPathArcSet(pathParts) {
-  var set = {};
-  (pathParts || []).forEach(function(part) {
-    part.forEach(function(a) { set[a < 0 ? ~a : a] = true; });
-  });
-  return set;
+// Combine datasets containing one feature each (or null)
+function mergeFeatureDatasets(lyr, geometryType, datasets) {
+  var merged = mergeDatasets(datasets.filter(Boolean));
+  var shapes = merged.layers.map(function(lyr) { return lyr.shapes[0]; });
+  merged.layers = [{
+    name: lyr.name,
+    geometry_type: geometryType,
+    shapes: datasets.map(function(ds) { return ds ? shapes.shift() : null; })
+  }];
+  return merged;
 }
 
-// Split one polygon-boundary ring (a cyclic arc-id sequence) into maximal runs
-// of arcs that are NOT source-path arcs. A ring with no path arc is the offset
-// loop of a closed source ring and is returned whole; a ring made entirely of
-// path arcs yields nothing.
-function extractNonPathRuns(ring, pathAbs) {
-  var n = ring.length;
-  var onPath = ring.map(function(a) { return !!pathAbs[a < 0 ? ~a : a]; });
-  if (onPath.every(function(v) { return !v; })) return [ring.concat()];
-  if (onPath.every(function(v) { return v; })) return [];
-  var start = 0;
-  for (var i = 0; i < n; i++) {
-    if (!onPath[i] && onPath[(i - 1 + n) % n]) { start = i; break; }
-  }
-  var runs = [], cur = [];
-  for (var k = 0; k < n; k++) {
-    var j = (start + k) % n;
-    if (onPath[j]) { if (cur.length) { runs.push(cur); cur = []; } }
-    else cur.push(ring[j]);
-  }
-  if (cur.length) runs.push(cur);
-  return runs;
-}
-
-// Concatenate the vertices of a head-to-tail run of arcs into a coordinate
-// list (ShapeIter walks the run as one path part, dropping shared endpoints).
-function arcRunToCoords(arcRun, iter) {
-  var coords = [];
-  iter.init(arcRun);
-  while (iter.hasNext()) coords.push([iter.x, iter.y]);
-  return coords;
-}
-
-// Perpendicular "stop lines" at each open end of a source path: a point and an
-// outward unit direction (in local meters). A cap vertex lies on the far
-// (outward) side of one of these lines; the offset curve's true endpoint lies
-// on the line (outward component ~0) and is kept.
-function getOpenPathTerminals(srcShape, iter, spherical) {
-  var terminals = [];
-  (srcShape || []).forEach(function(part) {
-    var pts = [];
-    iter.init(part);
-    while (iter.hasNext()) pts.push([iter.x, iter.y]);
-    if (pts.length < 2) return;
-    var closed = pts[0][0] === pts[pts.length - 1][0] &&
-      pts[0][1] === pts[pts.length - 1][1];
-    if (closed) return; // closed rings have no caps
-    terminals.push(makeTerminal(pts[0], pts[1], spherical));
-    terminals.push(makeTerminal(pts[pts.length - 1], pts[pts.length - 2], spherical));
-  });
-  return terminals;
-}
-
-function makeTerminal(end, inner, spherical) {
-  // outward = direction from the path interior toward the open end
-  var v = toLocalMeters(end[0] - inner[0], end[1] - inner[1], end[1], spherical);
-  var len = Math.hypot(v[0], v[1]) || 1;
-  return {x: end[0], y: end[1], ox: v[0] / len, oy: v[1] / len};
-}
-
-function toLocalMeters(dx, dy, lat, spherical) {
-  if (!spherical) return [dx, dy];
-  var DEG = 111320, cosLat = Math.cos(lat * Math.PI / 180) || 1e-6;
-  return [dx * DEG * cosLat, dy * DEG];
-}
-
-// Trim round-cap vertices from the ends of an offset run. Each end of the run
-// is a cap tip near one path terminal; vertices beyond that terminal's
-// perpendicular line are removed, leaving the offset curve ending square at
-// the perpendicular offset of the path endpoint.
-function trimCapVertices(coords, terminals, spherical) {
-  if (!terminals.length || coords.length < 2) return coords;
-  var EPS = 1e-6; // meters
-  function beyond(pt, term) {
-    var v = toLocalMeters(pt[0] - term.x, pt[1] - term.y, term.y, spherical);
-    return v[0] * term.ox + v[1] * term.oy > EPS;
-  }
-  function nearest(pt) {
-    var best = null, bestD = Infinity;
-    terminals.forEach(function(term) {
-      var v = toLocalMeters(pt[0] - term.x, pt[1] - term.y, term.y, spherical);
-      var d = v[0] * v[0] + v[1] * v[1];
-      if (d < bestD) { bestD = d; best = term; }
-    });
-    return best;
-  }
-  var lead = nearest(coords[0]);
-  while (coords.length >= 2 && beyond(coords[0], lead)) coords.shift();
-  var tail = nearest(coords[coords.length - 1]);
-  while (coords.length >= 2 && beyond(coords[coords.length - 1], tail)) coords.pop();
-  return coords;
-}
-
-function offsetLineLength(coords) {
-  var sum = 0;
-  for (var i = 1; i < coords.length; i++) {
-    sum += Math.abs(coords[i][0] - coords[i - 1][0]) +
-      Math.abs(coords[i][1] - coords[i - 1][1]);
-  }
-  return sum;
-}
-
-// Build the path "wall" line for the split pipeline. Open parts are extended
-// past both ends along the terminal tangent so the wall reaches the buffer
-// boundary through the round caps (closed rings need no extension). The
-// extension marches outward until it clears the local buffer band (see
-// extendToExitBuffer); the excess lies outside the buffer and is clipped by
-// the topology.
-function makePathWallFeature(shape, srcId, iter, distance, spherical) {
+// Get the parts of a shape's boundary that match a set of line segments
+// segments: array of [a, b] arrays
+// Returns an array of arrays of coordinates, in the same sequence as the segments
+export function extractOffsetLines(shape, arcs, segments) {
+  var iter = new ShapeIter(arcs);
   var lines = [];
-  (shape || []).forEach(function(part) {
-    var pts = [];
-    iter.init(part);
-    while (iter.hasNext()) pts.push([iter.x, iter.y]);
-    if (pts.length < 2) return;
-    var closed = pts[0][0] === pts[pts.length - 1][0] &&
-      pts[0][1] === pts[pts.length - 1][1];
-    if (!closed) {
-      // project once and extend each open end until it exits the buffer band
-      var proj = pts.map(function(p) { return projectBufferPoint(p[0], p[1], spherical); });
-      var segs = [];
-      for (var i = 1; i < proj.length; i++) segs.push([proj[i - 1], proj[i]]);
-      var startExt = extendToExitBuffer(proj[0], proj[1], segs, distance, spherical);
-      var endExt = extendToExitBuffer(proj[proj.length - 1], proj[proj.length - 2],
-        segs, distance, spherical);
-      pts = [startExt].concat(pts, [endExt]);
-    }
-    lines.push(pts);
+  var index, tolerance;
+  if (!shape || segments.length === 0) return [];
+  index = new Flatbush(segments.length);
+  segments.forEach(function(seg) {
+    index.add(Math.min(seg[0][0], seg[1][0]), Math.min(seg[0][1], seg[1][1]),
+      Math.max(seg[0][0], seg[1][0]), Math.max(seg[0][1], seg[1][1]));
   });
-  return {
-    type: 'Feature',
-    properties: {__bufsrc: srcId},
-    geometry: {type: 'MultiLineString', coordinates: lines}
-  };
+  index.finish();
+  tolerance = Math.max(index.maxX - index.minX, index.maxY - index.minY) * 1e-9;
+  shape.forEach(function(ring) {
+    var points = [];
+    iter.init(ring);
+    while (iter.hasNext()) points.push([iter.x, iter.y]);
+    extractRingParts(points);
+  });
+  lines.sort(function(a, b) { return a.id - b.id; });
+  return lines.map(function(line) { return line.points; });
+
+  function extractRingParts(points) {
+    var n = points.length - 1;
+    var ids = [];
+    var start = 0;
+    var line = null;
+    var i, j;
+    for (i = 0; i < n; i++) {
+      ids.push(findSegment(points[i], points[i + 1]));
+    }
+    // start at the beginning of a part, unless the entire ring matches
+    while (start < n && (ids[start] == -1 || ids[(start + n - 1) % n] > -1)) start++;
+    for (i = 0; i < n; i++) {
+      j = (start + i) % n;
+      if (ids[j] == -1) {
+        line = null;
+        continue;
+      }
+      if (!line) {
+        line = {id: ids[j], points: [points[j]]};
+        lines.push(line);
+      }
+      line.id = Math.min(line.id, ids[j]);
+      line.points.push(points[j + 1]);
+    }
+  }
+
+  // Returns the id of a segment that contains segment ab, or -1
+  function findSegment(a, b) {
+    var x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+    var ids = index.search(x - tolerance, y - tolerance, x + tolerance, y + tolerance);
+    var found = ids.filter(function(id) {
+      return isNear(a, segments[id]) && isNear(b, segments[id]);
+    });
+    return found.length > 0 ? Math.min.apply(null, found) : -1;
+  }
+
+  function isNear(p, seg) {
+    return getPointToSegmentDistanceSq(p, seg[0], seg[1]) < tolerance * tolerance;
+  }
 }
 
-// March outward from @endProj (away from @innerProj) until the tip is clearly
-// outside the buffer band of @segs (all in projected/Mercator space), then
-// return the tip as a lat/long [x, y]. Sealing the round end cap requires the
-// wall to span the whole end region and exit the buffer; a fixed multiple of
-// the radius leaves the cap unsealed where the path curves back near its end
-// (the band there is deeper than one cap radius), which lets the front and
-// back halves reconnect around the end. Overshoot is harmless -- a stray
-// non-path arc that the divider flood crosses freely.
-function extendToExitBuffer(endProj, innerProj, segs, distance, spherical) {
-  var dx = endProj[0] - innerProj[0], dy = endProj[1] - innerProj[1];
-  var len = Math.hypot(dx, dy) || 1;
-  var ux = dx / len, uy = dy / len;
-  var step = getLocalBufferDistance(endProj, distance, spherical);
-  var L = step * 1.6, tip = [endProj[0] + ux * L, endProj[1] + uy * L];
-  for (var i = 0; i < 256; i++) {
-    var bd = getLocalBufferDistance(tip, distance, spherical);
-    if (getPointToSegmentsDistance(tip, segs) > bd * 1.05) break;
-    L += step;
-    tip = [endProj[0] + ux * L, endProj[1] + uy * L];
+function splitLinesAtAntimeridian(lines) {
+  return lines.reduce(function(memo, line) {
+    var part = [];
+    line.forEach(function(p, i) {
+      var prev = line[i - 1];
+      var edges = prev ? getCrossings(prev[0], p[0]) : [];
+      edges.forEach(function(x) {
+        var y = prev[1] + (p[1] - prev[1]) * (x - prev[0]) / (p[0] - prev[0]);
+        part.push([x, y]);
+        memo.push(part);
+        part = [[x, y]];
+      });
+      part.push(p);
+    });
+    memo.push(part);
+    return memo;
+  }, []).filter(function(part) {
+    return part.length > 1;
+  }).map(function(part) {
+    // (use the middle of a segment, because parts can start or end at the antimeridian)
+    var dx = -360 * getWorldId((part[0][0] + part[1][0]) / 2);
+    return part.map(function(p) { return [p[0] + dx, p[1]]; });
+  });
+
+  function getWorldId(x) {
+    return Math.floor((x + 180) / 360);
   }
-  return unprojectBufferPoint(tip[0], tip[1], spherical);
+
+  // Returns x coordinates between x1 and x2 (exclusive) that are at the antimeridian
+  function getCrossings(x1, x2) {
+    var crossings = [];
+    for (var x = getWorldId(Math.min(x1, x2)) * 360 + 180; x < Math.max(x1, x2); x += 360) {
+      if (x > Math.min(x1, x2)) crossings.push(x);
+    }
+    return x1 < x2 ? crossings : crossings.reverse();
+  }
 }
 
 function useArtifactHoleFilter(opts) {
@@ -1152,26 +1078,6 @@ export function makeShapeBufferGeoJSON(lyr, dataset, opts) {
     }
   });
   return getBufferGeoJSON(arr);
-}
-
-function tagSource(feature, srcId) {
-  if (feature && feature.type == 'Feature') {
-    feature.properties = Object.assign({}, feature.properties, {__bufsrc: srcId});
-  }
-}
-
-function makePathFeature(shape, srcId, iter) {
-  var lines = (shape || []).map(function(part) {
-    var pts = [];
-    iter.init(part);
-    while (iter.hasNext()) pts.push([iter.x, iter.y]);
-    return pts;
-  });
-  return {
-    type: 'Feature',
-    properties: {__bufsrc: srcId},
-    geometry: {type: 'MultiLineString', coordinates: lines}
-  };
 }
 
 function getBufferGeoJSON(arr) {

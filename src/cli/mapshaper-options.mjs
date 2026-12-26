@@ -969,7 +969,25 @@ export function getOptionParser() {
       describe: 'acceptable error when buffering lines and polygons (default is 1%)'
     })
     .option('cap-style', {
-      describe: 'flat or round (default is round)'
+      describe: '[lines] flat or round (default is round, or flat with left/right)'
+    })
+    // (left and right are relative to the direction of the line)
+    // See docs/development/buffer-line-notes.md
+    .option('left', {
+      describe: '[lines] only buffer the left side of each line',
+      type: 'flag'
+    })
+    .option('right', {
+      describe: '[lines] only buffer the right side of each line',
+      type: 'flag'
+    })
+    .option('offset-left', {
+      describe: '[lines] output lines that are offset to the left',
+      type: 'flag'
+    })
+    .option('offset-right', {
+      describe: '[lines] output lines that are offset to the right',
+      type: 'flag'
     })
     .option('rhumb', {
       // undocumented: offset along rhumb lines instead of great circles
@@ -1032,29 +1050,6 @@ export function getOptionParser() {
       // output the medial-construction triangles (Delaunay triangles bridging
       // two features within buffer reach) used to build the medial axis in a
       // topological polygon buffer
-      type: 'flag'
-    })
-    .option('left', {
-      // undocumented: generate the left-side half of a line buffer
-      // (left is relative to the direction of the path). Undocumented because
-      // one-sided line buffers can leave spurious wrong-side lobes on
-      // self-approaching paths (see docs/development/buffer-line-notes.md).
-      type: 'flag'
-    })
-    .option('right', {
-      // undocumented: generate the right-side half of a line buffer
-      // (see 'left' above)
-      type: 'flag'
-    })
-    .option('offset-left', {
-      // undocumented: output the left-side offset line instead of a buffer
-      // (lines). Built on the same one-sided machinery as 'left'/'right', so it
-      // shares their wrong-side-lobe artifacts.
-      type: 'flag'
-    })
-    .option('offset-right', {
-      // undocumented: output the right-side offset line instead of a buffer
-      // (see 'offset-left' above)
       type: 'flag'
     })
     .option('no-loop-removal', {

@@ -41,6 +41,8 @@ export function unprojectFeatures(arr, opts) {
       unprojectPointCoords(coords, polar);
     } else if (type == 'MultiPolygon') {
       coords.forEach(function(c) { unprojectPolygonCoords(c, polar); });
+    } else if (type == 'MultiLineString') {
+      unprojectPolygonCoords(coords, polar);
     } else {
       error('Unexpected geometry type:', type);
     }
