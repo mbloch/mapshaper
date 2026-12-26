@@ -3128,6 +3128,7 @@
     getEndpointIds: getEndpointIds,
     getHighPrecisionSnapInterval: getHighPrecisionSnapInterval,
     getHighPrecisionSnapInterval_old: getHighPrecisionSnapInterval_old,
+    quicksortIds: quicksortIds,
     snapCoords: snapCoords,
     snapCoordsByInterval: snapCoordsByInterval,
     snapEndpointsByInterval: snapEndpointsByInterval,
@@ -27565,6 +27566,11 @@
     var tilesInShape; // accumulator for tile ids of tiles in current shape
     var ringIndex = new IdTestIndex(arcs.size());
     var holeIndex = new IdTestIndex(arcs.size());
+    // used by procOverlappingRings()
+    var ringCounts; // (number of rings using an arc) - (number using the reversed arc)
+    var windings; // number of rings around each tile (plus an offset)
+    var windingIds; // values are equal to windingId for tiles that have been visited
+    var windingId = 0;
 
     // return ids of tiles in shape
     this.getTilesInShape = function(shp, shapeId) {
@@ -27579,11 +27585,7 @@
         // ring's own sub-rings. With shape-wide holes (below), one ring's
         // reverse-wound pockets would block the traversal of every other
         // ring, cutting tiles out of areas those rings legitimately cover.
-        (shp || []).forEach(function(part) {
-          procShape([part]);
-          holeIndex.clear();
-          currHoles = [];
-        });
+        procSeparateParts(shp || []);
       } else if (opts.no_holes) {
         divide(shp, cw, ccw);
         // ccw.forEach(internal.reversePath);
@@ -27600,8 +27602,146 @@
       return retn;
     };
 
+    function procSeparateParts(shp) {
+      var simpleRings = [];
+      shp.forEach(function(path) {
+        var parts = untangle([path]);
+        if (parts.untangled.length === 0 && parts.simple.length === 1) {
+          // (a simple counter-clockwise ring doesn't contain any tiles)
+          if (geom.getPlanarPathArea(parts.simple[0], arcs) > 0) {
+            simpleRings.push(parts.simple[0]);
+          }
+          return;
+        }
+        procShapeParts(parts);
+        holeIndex.clear();
+        currHoles = [];
+      });
+      procSimpleRings(simpleRings);
+    }
+
+    function procSimpleRings(rings) {
+      if (!ringsOverlap(rings)) {
+        rings.forEach(procShapeRing);
+      } else if (!procOverlappingRings(rings)) {
+        // Divide the rings into two groups and try again, to limit the effect of a
+        // geometry problem in one place
+        var n = Math.ceil(rings.length / 2);
+        procSimpleRings(rings.slice(0, n));
+        procSimpleRings(rings.slice(n));
+      }
+    }
+
+    // Test if visiting the tiles in each ring separately would involve visiting many
+    // tiles repeatedly.
+    function ringsOverlap(rings) {
+      if (rings.length < 3) return false;
+      var bounds = new Bounds();
+      var sum = 0;
+      rings.forEach(function(path) {
+        var bbox = arcs.getSimpleShapeBbox(path);
+        sum += (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]);
+        bounds.mergeBounds(bbox);
+      });
+      return sum > bounds.area() * 2;
+    }
+
+    // Find the tiles that are inside one or more simple clockwise rings, visiting each
+    // tile once. (A buffer around an intricate coastline can contain thousands of
+    // overlapping rings; visiting the tiles in one ring at a time can take minutes.)
+    // Method: find the number of rings around each tile. Crossing an arc changes this
+    // number by the number of rings that use the arc.
+    // Returns false if the numbers are not consistent (indicating a geometry problem).
+    function procOverlappingRings(rings) {
+      var bounds = new Bounds();
+      var found = [];
+      var ok = true;
+      initRingCounts();
+      windingId++;
+      rings.forEach(function(path) {
+        bounds.mergeBounds(arcs.getSimpleShapeBbox(path));
+        updateRingCounts(path, 1);
+      });
+      var bbox = bounds.toArray();
+      for (var i = 0; i < rings.length && ok; i++) {
+        var tileId = arcTileIndex.getShapeIdByArcId(rings[i][0]);
+        ok = tileId != -1 && (windingIds[tileId] === windingId ||
+          procConnectedTiles(tileId, bbox, found));
+      }
+      rings.forEach(function(path) {
+        updateRingCounts(path, -1);
+      });
+      if (ok) found.forEach(addTileToShape);
+      return ok;
+    }
+
+    function initRingCounts() {
+      if (ringCounts) return;
+      ringCounts = new Int32Array(arcs.size());
+      windings = new Int32Array(mosaic.length);
+      windingIds = new Uint32Array(mosaic.length);
+    }
+
+    function updateRingCounts(path, n) {
+      path.forEach(function(arcId) {
+        ringCounts[absArcId(arcId)] += arcId < 0 ? -n : n;
+      });
+    }
+
+    function procConnectedTiles(firstId, bbox, found) {
+      var stack = [firstId], visited = [];
+      var outside = null; // winding number of tiles that are outside all the rings
+      windings[firstId] = 0;
+      windingIds[firstId] = windingId;
+      while (stack.length > 0) {
+        var tileId = stack.pop();
+        var tile = mosaic[tileId];
+        var n = windings[tileId];
+        if (!tileIsContained(tile, bbox)) {
+          if (outside !== null && outside !== n) return false;
+          outside = n;
+          continue;
+        }
+        visited.push(tileId);
+        for (var i = 0; i < tile.length; i++) {
+          for (var j = 0; j < tile[i].length; j++) {
+            var arcId = tile[i][j];
+            var n2 = arcId < 0 ? n + ringCounts[~arcId] : n - ringCounts[arcId];
+            var tileId2 = arcTileIndex.getShapeIdByArcId(~arcId);
+            if (tileId2 == -1) {
+              if (outside !== null && outside !== n2) return false;
+              outside = n2;
+            } else if (windingIds[tileId2] !== windingId) {
+              windings[tileId2] = n2;
+              windingIds[tileId2] = windingId;
+              stack.push(tileId2);
+            } else if (windings[tileId2] !== n2) {
+              return false;
+            }
+          }
+        }
+      }
+      if (outside === null) return false;
+      for (i = 0; i < visited.length; i++) {
+        n = windings[visited[i]] - outside;
+        if (n < 0) return false;
+        if (n > 0) found.push(visited[i]);
+      }
+      return true;
+    }
+
+    function tileIsContained(tile, bbox) {
+      // (holes are inside the first ring)
+      return tile[0].every(function(arcId) {
+        return arcs.arcIsContained(absArcId(arcId), bbox);
+      });
+    }
+
     function procShape(shp) {
-      var parts = untangle(shp);
+      procShapeParts(untangle(shp));
+    }
+
+    function procShapeParts(parts) {
       var cw = [];
       parts.simple.forEach(function(ids) {
         var area = geom.getPlanarPathArea(ids, arcs);
@@ -27682,11 +27822,15 @@
       visitedTileIndex.setId(tileId);
       // Emit each tile to the shape at most once (see shapeTileIndex). The tile is
       // still returned so traversal continues across it into not-yet-claimed tiles.
+      addTileToShape(tileId);
+      return tileId;
+    }
+
+    function addTileToShape(tileId) {
       if (!shapeTileIndex.hasId(tileId)) {
         shapeTileIndex.setId(tileId);
         tilesInShape.push(tileId);
       }
-      return tileId;
     }
   }
 
@@ -28500,7 +28644,7 @@
   function cleanPolylineLayerGeometry(lyr, dataset, opts) {
     var arcs = dataset.arcs;
     var nodes = getLayerNodes(lyr, arcs);
-    if (removeSpikes(lyr, nodes)) {
+    if (removeSpikes$1(lyr, nodes)) {
       nodes = getLayerNodes(lyr, arcs);
     }
     var arcIndex = new ClearableArcLookupIndex(arcs.size());
@@ -28525,7 +28669,7 @@
   // Remove places where a line goes out to a dead end and back again: [..., id, ~id, ...]
   // A line that only consists of a spike is retained (one side of it is removed later)
   // Returns true if any spikes were removed
-  function removeSpikes(lyr, nodes) {
+  function removeSpikes$1(lyr, nodes) {
     var removed = false;
     lyr.shapes = lyr.shapes.map(function(shp) {
       return shp && shp.map(function(ids) {
@@ -44670,20 +44814,27 @@ ${css.join('\n')}
 
   function initNumericField(info, arr, name) {
     var MAX_FIELD_SIZE = 18,
-        data, size;
+        EXPONENTIAL_FIELD_SIZE = 24, // e.g. -1.7976931348623157e+308
+        range = getFixedNotationRange(arr, name),
+        size;
 
-    data = getNumericFieldInfo(arr, name);
-    info.decimals = data.decimals;
-    size = Math.max(data.max.toFixed(info.decimals).length,
-        data.min.toFixed(info.decimals).length);
+    info.decimals = getNumericFieldInfo(arr, name).decimals;
+    size = getFixedSize(info.decimals);
     if (size > MAX_FIELD_SIZE) {
-      size = MAX_FIELD_SIZE;
-      info.decimals -= size - MAX_FIELD_SIZE;
-      if (info.decimals < 0) {
-        error ("Dbf#getFieldInfo() Out-of-range error.");
-      }
+      // Numbers that don't fit are cut off when they are written. This may only
+      // remove decimals, so the field needs to have room for all the integer digits.
+      size = Math.max(MAX_FIELD_SIZE, getFixedSize(0));
+    }
+    if (range.hasExponential) {
+      // GDAL reads narrower fields without decimals as integers
+      size = Math.max(size, EXPONENTIAL_FIELD_SIZE);
     }
     info.size = size;
+
+    function getFixedSize(decimals) {
+      return Math.max(range.max.toFixed(decimals).length,
+        range.min.toFixed(decimals).length);
+    }
 
     var formatter = getDecimalFormatter(size, info.decimals);
     info.write = function(i, bin) {
@@ -44694,6 +44845,31 @@ ${css.join('\n')}
       }
       bin.writeString(str, size);
     };
+  }
+
+  // Number#toFixed() uses exponential notation for numbers of this size
+  function isExponential(val) {
+    return Math.abs(val) >= 1e21;
+  }
+
+  // Returns the range of the numbers that toFixed() formats in fixed notation and
+  // a flag for the presence of numbers that it formats in exponential notation.
+  function getFixedNotationRange(arr, name) {
+    var min = 0, max = 0, hasExponential = false, val;
+    for (var i=0, n=arr.length; i<n; i++) {
+      val = arr[i][name];
+      if (!utils.isFiniteNumber(val)) {
+        continue;
+      }
+      if (isExponential(val)) {
+        hasExponential = true;
+      } else if (val < min) {
+        min = val;
+      } else if (val > max) {
+        max = val;
+      }
+    }
+    return {min: min, max: max, hasExponential: hasExponential};
   }
 
   function initBooleanField(info, arr, name) {
@@ -44926,6 +45102,9 @@ ${css.join('\n')}
       if (val < min || val > max) {
         if (val < min) min = val;
         if (val > max) max = val;
+        // e.g. nodata values; these have no decimals and shouldn't affect the
+        // precision of the other numbers
+        if (isExponential(val)) continue;
         while (Math.abs(val) >= power) {
           power *= 10;
           eps *= 10;
@@ -55424,7 +55603,9 @@ ${css.join('\n')}
     if (arg == '-' || arg == '/dev/stdout') {
       o.stdout = true;
     } else if (arg && !pathInfo.extension) {
-      if (!cli.isDirectory(arg)) {
+      // a trailing slash identifies a directory that may not exist yet
+      // (cli.writeFileSync() creates missing directories)
+      if (!cli.isDirectory(arg) && !/[\\/]$/.test(arg)) {
         error('Unknown output option:', arg);
       }
       o.directory = arg;
@@ -79408,7 +79589,7 @@ ${css.join('\n')}
       iter.init(ids);
       while (iter.hasNext()) {
         if (n > 0 && iter.x === bx && iter.y === by) continue;
-        if (n > 1 && isSpike(ax, ay, bx, by, iter.x, iter.y)) return true;
+        if (n > 1 && isSpike$1(ax, ay, bx, by, iter.x, iter.y)) return true;
         if (n == 1) {
           x1 = iter.x;
           y1 = iter.y;
@@ -79420,12 +79601,12 @@ ${css.join('\n')}
         n++;
       }
       // the first and last vertices are the same
-      return n > 2 && isSpike(ax, ay, bx, by, x1, y1);
+      return n > 2 && isSpike$1(ax, ay, bx, by, x1, y1);
     });
   }
 
   // Test if segments ab and bc are collinear and have opposite directions
-  function isSpike(ax, ay, bx, by, cx, cy) {
+  function isSpike$1(ax, ay, bx, by, cx, cy) {
     var abx = bx - ax, aby = by - ay, bcx = cx - bx, bcy = cy - by;
     var dot = abx * bcx + aby * bcy;
     return dot < 0 && Math.abs(abx * bcy - aby * bcx) < -dot * 1e-9;
@@ -79666,6 +79847,128 @@ ${css.join('\n')}
     var dx = px < chunk.xmin ? chunk.xmin - px : (px > chunk.xmax ? px - chunk.xmax : 0);
     var dy = py < chunk.ymin ? chunk.ymin - py : (py > chunk.ymax ? py - chunk.ymax : 0);
     return dx * dx + dy * dy;
+  }
+
+  var GROUP_SIZE = 8;
+
+  // Get the combined area of the buffers of several paths, by dissolving small groups of
+  // nearby buffers and then combining them. (If many buffers overlap each other, dissolving
+  // all of them together takes time proportional to the square of the number of buffers.)
+  // paths: array of paths (arrays of arc ids)
+  // getCoords: function for converting an array of paths to the MultiPolygon coordinates
+  //   of their (dissolved) buffer
+  // Returns MultiPolygon coordinates
+  function bufferPathsInGroups(paths, arcs, getCoords) {
+    var groups;
+    if (paths.length <= GROUP_SIZE) return getCoords(paths);
+    groups = groupByLocation(paths, function(ids) {
+      var p = arcs.getVertex(ids[0], 0);
+      return [p.x, p.y];
+    });
+    return combinePolygons(groups.map(getCoords));
+  }
+
+  // Dissolve a group of overlapping polygons, starting with small groups of nearby
+  // polygons, so that most of the overlaps are removed early.
+  // arr: array of MultiPolygon coordinates
+  // Returns MultiPolygon coordinates
+  function combinePolygons(arr) {
+    arr = arr.filter(function(coords) { return coords.length > 0; });
+    while (arr.length > 1) {
+      arr = groupByLocation(arr, getFirstPoint).map(dissolvePolygonCoords);
+    }
+    return arr[0] || [];
+  }
+
+  function getFirstPoint(coords) {
+    return coords[0][0][0];
+  }
+
+  function dissolvePolygonCoords(arr) {
+    if (arr.length == 1) return arr[0];
+    var dataset = importGeoJSON({
+      type: 'GeometryCollection',
+      geometries: arr.map(function(coords) {
+        return {type: 'MultiPolygon', coordinates: coords};
+      })
+    }, {type: 'polygon'});
+    if (!dataset.arcs) return [];
+    // (imported rings have no shared topology, so it always needs to be built)
+    addIntersectionCuts(dataset, {rebuild_topology: true});
+    var lyr = dissolvePolygonLayer2(dataset.layers[0], dataset, {quiet: true, silent: true});
+    return lyr.shapes[0] ? getPolygonMultiPolygonCoords(lyr.shapes[0], dataset.arcs) : [];
+  }
+
+  // Divide items into groups of nearby items, by dividing them into vertical strips and
+  // sorting the items in each strip by y coordinate
+  function groupByLocation(arr, getPoint) {
+    var items = arr.map(function(item) {
+      var p = getPoint(item);
+      return {item: item, x: p[0], y: p[1]};
+    });
+    var stripSize = GROUP_SIZE * Math.ceil(Math.sqrt(items.length / GROUP_SIZE));
+    var groups = [];
+    var strip;
+    items.sort(function(a, b) { return a.x - b.x; });
+    for (var i = 0; i < items.length; i += stripSize) {
+      strip = items.slice(i, i + stripSize).sort(function(a, b) { return a.y - b.y; });
+      for (var j = 0; j < strip.length; j += GROUP_SIZE) {
+        groups.push(strip.slice(j, j + GROUP_SIZE).map(function(o) { return o.item; }));
+      }
+    }
+    return groups;
+  }
+
+  // Reduce the size of a sequence of overlapping rings, by combining rings that are near
+  // each other in the sequence. (Intersecting n rings that all overlap each other takes
+  // time proportional to the square of n.)
+  // rings: array of closed rings without self-intersections
+  // Returns an array of rings that cover the same area. The winding direction of the
+  // rings is not preserved.
+  function combineRingSequence(rings) {
+    var output = [];
+    var groups = rings.map(function(ring) { return [ring]; });
+    var size = countVertices(rings);
+    var next, prevSize;
+    while (groups.length > 1) {
+      next = [];
+      for (var i = 0; i < groups.length; i += GROUP_SIZE) {
+        combineGroup(groups.slice(i, i + GROUP_SIZE));
+      }
+      groups = next;
+      prevSize = size;
+      size = groups.reduce(function(memo, group) { return memo + countVertices(group); }, 0);
+      if (size > prevSize * 0.8) break; // most of the overlaps are gone
+    }
+    return output.concat.apply(output, groups);
+
+    function combineGroup(arr) {
+      var rings = [].concat.apply([], arr);
+      var polygons = rings.length == 1 ? [rings] :
+        dissolvePolygonCoords(rings.map(function(ring) { return [[ring]]; }));
+      if (polygons.length > 0 && polygons.every(function(rings) { return rings.length == 1; })) {
+        next.push(polygons.map(function(rings) { return rings[0]; }));
+      } else {
+        // Rings with holes would need to be handled differently from the other rings
+        output = output.concat(rings);
+      }
+    }
+  }
+
+  function countVertices(rings) {
+    return rings.reduce(function(memo, ring) { return memo + ring.length; }, 0);
+  }
+
+  function getPolygonMultiPolygonCoords(shape, arcs) {
+    var data = exportPathData(shape, arcs, 'polygon');
+    if (data.pointCount === 0) return [];
+    return groupPolygonRings(data.pathData, arcs, false).map(function(paths) {
+      return paths.map(function(path) {
+        return path.points.map(function(p) {
+          return p.concat();
+        });
+      });
+    });
   }
 
   function getJoinAngle(direction1, direction2) {
@@ -79964,7 +80267,7 @@ ${css.join('\n')}
     // neither a turn gate nor a cumulative-turn prefix; the other two paths
     // (source-turn, geometric) have no coverage check and keep the turn gate.
     var ringTurn = (!gated && !coverage) ? ringAbsTurnPrefix(ring) : null;
-    // The y-band edge index and the parent orientation are built lazily, on the
+    // The edge index and the parent orientation are built lazily, on the
     // first candidate that survives to the coverage check: most rings (and most
     // passes) never get that far, and both are O(ring length) to compute.
     var covIndex = null;
@@ -80010,7 +80313,7 @@ ${css.join('\n')}
           // safe folds. The turn gate was both leaving valid interior loops
           // uncollapsed (tight hairpins whose source turn exceeds the cap) and
           // slowing the pipeline by deferring their removal to the dissolve.
-          if (!covIndex) covIndex = buildEdgeYIndex(ring, n);
+          if (!covIndex) covIndex = buildRingIndex(ring, n);
           if (!collapseKeepsAreaCovered(ring, n, hit, segmentEnd, nextRingIndex, s, covIndex, fillFloor, clipBudget)) {
             continue; // dropping this loop would uncover or fill real area -- leave it
           }
@@ -80203,23 +80506,10 @@ ${css.join('\n')}
     }
     lx0[lc] = ring[s][0]; ly0[lc] = ring[s][1]; lx1[lc] = X[0]; ly1[lc] = X[1]; lc++;
     if (smallNet && !loopEdgesCross(lx0, ly0, lx1, ly1, lc)) return -1; // simple: |net| == area
-    // Collect the ring edges whose y-range meets the loop's band (the only ones
-    // that can cross any scanline); reuse module scratch to avoid per-call garbage.
-    var band = scr.band, le = 0;
-    var gen = ++index.gen, stamp = index.stamp, start = index.start, edges = index.edges;
-    var kb, klo = index.binOf(miny), khi = index.binOf(maxy);
-    for (kb = klo; kb <= khi; kb++) {
-      for (var p = start[kb]; p < start[kb + 1]; p++) {
-        var ei = edges[p];
-        if (stamp[ei] === gen) continue;
-        stamp[ei] = gen;
-        var ay = ring[ei][1], by = ring[ei + 1][1];
-        if (ay < miny && by < miny || ay > maxy && by > maxy) continue;
-        if (ring[ei][0] > maxx && ring[ei + 1][0] > maxx) continue; // entirely right of loop
-        band[le++] = ei;
-      }
-    }
-    var u = loopUncoveredArea(ring, band, le, lx0, ly0, lx1, ly1, lc, minx, maxx, miny, maxy, scr, floor, index);
+    // Collect the parts of the ring that can cross any scanline to the left of the
+    // loop's right side
+    var le = collectRingEdges(ring, index, minx, maxx, miny, maxy, scr);
+    var u = loopUncoveredArea(ring, le, lx0, ly0, lx1, ly1, lc, minx, maxx, miny, maxy, scr, floor, index);
     _lastLoop.count = lc;
     _lastLoop.minx = minx;
     _lastLoop.maxx = maxx;
@@ -80242,35 +80532,96 @@ ${css.join('\n')}
     return false;
   }
 
-  // y-band index of ring edges: bins the ring's y-range so a scanline query at
-  // [miny, maxy] returns only edges reaching that band instead of scanning all n.
-  // start[k]..start[k+1] are indices into `edges` for bin k; `stamp`/`gen` dedup an
-  // edge that spans several bins during a single query.
-  function buildEdgeYIndex(ring, n) {
-    var yMin = Infinity, yMax = -Infinity, i;
-    for (i = 0; i < n; i++) { var y = ring[i][1]; if (y < yMin) yMin = y; if (y > yMax) yMax = y; }
-    var B = n < 32 ? 1 : Math.min(4096, Math.max(16, n >> 2));
-    var binH = (yMax - yMin) / B || 1;
-    var binOf = function (y) { var k = ((y - yMin) / binH) | 0; return k < 0 ? 0 : (k >= B ? B - 1 : k); };
-    var start = new Int32Array(B + 1);
-    for (i = 0; i < n; i++) {
-      var ya = ring[i][1], yb = ring[i + 1][1];
-      var lo = binOf(ya < yb ? ya : yb), hi = binOf(ya < yb ? yb : ya);
-      for (var k = lo; k <= hi; k++) start[k + 1]++;
+  // Index for finding the ring edges that are near a loop: a tree of bounding boxes,
+  // in which each leaf contains RING_LEAF_SIZE consecutive edges and each parent node
+  // contains RING_NODE_SIZE consecutive child nodes.
+  var RING_LEAF_SIZE = 8;
+  var RING_NODE_SIZE = 4;
+
+  function buildRingIndex(ring, n) {
+    var levels = [];
+    var size = RING_LEAF_SIZE;
+    var count = Math.ceil(n / size);
+    var boxes = new Float64Array(count * 4);
+    var i, j, k, x, y, o;
+    for (i = 0; i < count; i++) {
+      var minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
+      for (j = i * size, k = Math.min(n, j + size); j <= k; j++) {
+        x = ring[j][0]; y = ring[j][1];
+        if (x < minx) minx = x;
+        if (x > maxx) maxx = x;
+        if (y < miny) miny = y;
+        if (y > maxy) maxy = y;
+      }
+      o = i * 4;
+      boxes[o] = minx; boxes[o + 1] = miny; boxes[o + 2] = maxx; boxes[o + 3] = maxy;
     }
-    for (i = 0; i < B; i++) start[i + 1] += start[i];
-    var edges = new Int32Array(start[B]);
-    var cur = start.slice(0, B);
-    for (i = 0; i < n; i++) {
-      var a2 = ring[i][1], b2 = ring[i + 1][1];
-      var lo2 = binOf(a2 < b2 ? a2 : b2), hi2 = binOf(a2 < b2 ? b2 : a2);
-      for (var k2 = lo2; k2 <= hi2; k2++) edges[cur[k2]++] = i;
+    levels.push({boxes: boxes, size: size, count: count});
+    while (count > 1) {
+      var parentCount = Math.ceil(count / RING_NODE_SIZE);
+      var parents = new Float64Array(parentCount * 4);
+      for (i = 0; i < parentCount; i++) {
+        o = i * 4;
+        parents[o] = parents[o + 1] = Infinity;
+        parents[o + 2] = parents[o + 3] = -Infinity;
+      }
+      for (i = 0; i < count; i++) {
+        j = i * 4;
+        o = Math.floor(i / RING_NODE_SIZE) * 4;
+        if (boxes[j] < parents[o]) parents[o] = boxes[j];
+        if (boxes[j + 1] < parents[o + 1]) parents[o + 1] = boxes[j + 1];
+        if (boxes[j + 2] > parents[o + 2]) parents[o + 2] = boxes[j + 2];
+        if (boxes[j + 3] > parents[o + 3]) parents[o + 3] = boxes[j + 3];
+      }
+      size *= RING_NODE_SIZE;
+      count = parentCount;
+      boxes = parents;
+      levels.push({boxes: boxes, size: size, count: count});
     }
-    return { binOf: binOf, start: start, edges: edges, stamp: new Int32Array(n), gen: 0,
+    return { levels: levels, n: n,
       // sign of the winding number of the area covered by the ring
       coverSign: ringSignedArea(ring) > 0 ? -1 : 1,
       // loops that have already been removed from the ring in the current pass
       removed: [] };
+  }
+
+  // Find the ring edges that cross the y-range of a loop's bounding box, except for
+  // edges to the right of the box. Writes the ids of the first and last vertices to
+  // scr.band0 and scr.band1, and returns the number of edges.
+  // Edges to the left of the box only contribute to the winding number at the box's
+  // left edge. A run of consecutive edges changes this number by the same amount as a
+  // straight line from the start to the end of the run, so an entire node of the tree
+  // can be replaced by one edge.
+  function collectRingEdges(ring, index, minx, maxx, miny, maxy, scr) {
+    var levels = index.levels, n = index.n;
+    var band0 = scr.band0, band1 = scr.band1;
+    var count = 0;
+    visit(levels.length - 1, 0);
+    return count;
+
+    function visit(level, i) {
+      var o = i * 4;
+      var boxes = levels[level].boxes, size = levels[level].size;
+      if (boxes[o + 1] > maxy || boxes[o + 3] < miny || boxes[o] > maxx) return;
+      var first = i * size;
+      var last = Math.min(n, first + size);
+      var j;
+      if (boxes[o + 2] < minx) {
+        band0[count] = first;
+        band1[count++] = last;
+      } else if (level > 0) {
+        var end = Math.min(levels[level - 1].count, (i + 1) * RING_NODE_SIZE);
+        for (j = i * RING_NODE_SIZE; j < end; j++) visit(level - 1, j);
+      } else {
+        for (j = first; j < last; j++) {
+          var ay = ring[j][1], by = ring[j + 1][1];
+          if (ay < miny && by < miny || ay > maxy && by > maxy) continue;
+          if (ring[j][0] > maxx && ring[j + 1][0] > maxx) continue;
+          band0[count] = j;
+          band1[count++] = j + 1;
+        }
+      }
+    }
   }
 
   var _covScratch = null;
@@ -80281,7 +80632,7 @@ ${css.join('\n')}
         cap: cap,
         lx0: new Float64Array(cap), ly0: new Float64Array(cap),
         lx1: new Float64Array(cap), ly1: new Float64Array(cap),
-        band: new Int32Array(cap),
+        band0: new Int32Array(cap), band1: new Int32Array(cap),
         xs: new Float64Array(cap), df: new Int8Array(cap),
         dl: new Int8Array(cap), order: new Int32Array(cap)
       };
@@ -80303,10 +80654,11 @@ ${css.join('\n')}
   //     collapse would swallow -- undetectable by the uncovered measure alone,
   //     since filling adds coverage rather than removing it.
   // Returns the uncovered area and writes the filled area to _lastFillArea.
-  // `band` lists the indices of ring edges that can reach the loop's y-band.
+  // The first @be entries of scr.band0 and scr.band1 are the ring edges that can reach
+  // the loop's y-band (see collectRingEdges).
   var _lastFillArea = 0;
   var _lastClipX = 0, _lastClipY = 0;
-  function loopUncoveredArea(ring, band, be, lx0, ly0, lx1, ly1, le, minx, maxx, miny, maxy, scr, floor, index) {
+  function loopUncoveredArea(ring, be, lx0, ly0, lx1, ly1, le, minx, maxx, miny, maxy, scr, floor, index) {
     var coverSign = index.coverSign;
     var h = maxy - miny;
     _lastFillArea = 0;
@@ -80322,6 +80674,7 @@ ${css.join('\n')}
     var rows = Math.round(h / (target > 0 ? target : h));
     if (rows < 8) rows = 8; else if (rows > MAX_COVERAGE_ROWS) rows = MAX_COVERAGE_ROWS;
     var dy = h / rows;
+    var band0 = scr.band0, band1 = scr.band1;
     var xs = scr.xs, df = scr.df, dl = scr.dl, order = scr.order;
     var total = 0, fill = 0, momX = 0, momY = 0, r, i, before, after;
     // Find the edges that cross each scanline (visiting each edge once is much
@@ -80330,14 +80683,17 @@ ${css.join('\n')}
     rc.count = 0;
     for (r = 0; r < rows; r++) {
       rc.first[r] = -1;
-      rc.baseFull[r] = rc.baseLoop[r] = 0;
+      rc.baseFull[r] = 0;
+      rc.xmin[r] = Infinity;
+      rc.xmax[r] = -Infinity;
+    }
+    // The loop's edges have to be added first (see addRowCrossings)
+    for (i = 0; i < le; i++) {
+      addRowCrossings(rc, lx0[i], ly0[i], lx1[i], ly1[i], true, miny, dy, rows);
     }
     for (i = 0; i < be; i++) {
-      var e = band[i], p1 = ring[e], p2 = ring[e + 1];
-      addRowCrossings(rc, p1[0], p1[1], p2[0], p2[1], false, minx, maxx, miny, dy, rows);
-    }
-    for (i = 0; i < le; i++) {
-      addRowCrossings(rc, lx0[i], ly0[i], lx1[i], ly1[i], true, minx, maxx, miny, dy, rows);
+      var p1 = ring[band0[i]], p2 = ring[band1[i]];
+      addRowCrossings(rc, p1[0], p1[1], p2[0], p2[1], false, miny, dy, rows);
     }
     // Subtract loops that have already been removed. (Two loops can cover the same
     // area, e.g. where a path doubles back on itself. One of them has to be kept.)
@@ -80348,20 +80704,19 @@ ${css.join('\n')}
         var y0 = o2.y0[j], y1 = o2.y1[j];
         if (y0 < miny && y1 < miny || y0 > maxy && y1 > maxy ||
             o2.x0[j] >= maxx && o2.x1[j] >= maxx) continue;
-        addRowCrossings(rc, o2.x1[j], y1, o2.x0[j], y0, false, minx, maxx, miny, dy, rows);
+        addRowCrossings(rc, o2.x1[j], y1, o2.x0[j], y0, false, miny, dy, rows);
       }
     }
     for (r = 0; r < rows; r++) {
       var y = miny + (r + 0.5) * dy;
-      // Winding just left of the loop's x-range (base), plus the crossings that
-      // fall inside [minx, maxx] (only these need sorting). Crossings right of the
-      // loop are irrelevant to intervals within the range and are dropped.
-      var baseWf = rc.baseFull[r], baseWl = rc.baseLoop[r], m = 0;
+      // Winding number of the ring just left of the loop, plus the crossings between
+      // the loop's left and right edges (only these need sorting).
+      var m = 0;
       for (i = rc.first[r]; i != -1; i = rc.next[i]) {
         xs[m] = rc.xs[i]; df[m] = rc.df[i]; dl[m] = rc.dl[i]; order[m] = m; m++;
       }
       sortByX(order, xs, m);
-      var wf = baseWf, wl = baseWl, prevx = minx;
+      var wf = rc.baseFull[r], wl = 0, prevx = minx;
       for (i = 0; i < m; i++) {
         var o = order[i], xk = xs[o];
         if (wl !== 0 && xk > prevx) {
@@ -80374,15 +80729,6 @@ ${css.join('\n')}
           else if (after && !before) fill += xk - prevx;
         }
         wf += df[o]; wl += dl[o]; prevx = xk;
-      }
-      if (wl !== 0 && maxx > prevx) {
-        before = wf * coverSign > 0;
-        after = (wf - wl) * coverSign > 0;
-        if (before && !after) {
-          total += maxx - prevx;
-          momX += (maxx + prevx) / 2 * (maxx - prevx); momY += y * (maxx - prevx);
-        }
-        else if (after && !before) fill += maxx - prevx;
       }
     }
     _lastFillArea = fill * dy;
@@ -80397,42 +80743,61 @@ ${css.join('\n')}
     count: 0,
     first: new Int32Array(MAX_COVERAGE_ROWS),
     last: new Int32Array(MAX_COVERAGE_ROWS),
-    baseFull: new Int32Array(MAX_COVERAGE_ROWS), // winding number at the left edge
-    baseLoop: new Int32Array(MAX_COVERAGE_ROWS),
+    baseFull: new Int32Array(MAX_COVERAGE_ROWS), // winding number left of the loop
+    xmin: new Float64Array(MAX_COVERAGE_ROWS), // x-range of the loop
+    xmax: new Float64Array(MAX_COVERAGE_ROWS),
     xs: [], df: [], dl: [], next: []
   };
 
-  function addRowCrossings(rc, x1, y1, x2, y2, isLoop, minx, maxx, miny, dy, rows) {
+  // Add the places where an edge of the loop or an edge of the ring crosses a scanline.
+  // The loop's edges are added first; then, ring edges to the left of the loop only
+  // change the winding number on that side, and edges to the right are ignored.
+  function addRowCrossings(rc, x1, y1, x2, y2, isLoop, miny, dy, rows) {
     var up = y2 > y1;
-    // Pad the range of rows by one, to allow for rounding; the exact test is below
-    var r0 = Math.floor(((up ? y1 : y2) - miny) / dy - 0.5) - 1;
-    var r1 = Math.ceil(((up ? y2 : y1) - miny) / dy - 0.5) + 1;
-    if (r0 < 0) r0 = 0;
-    if (r1 > rows - 1) r1 = rows - 1;
-    for (var r = r0; r <= r1; r++) {
-      var y = miny + (r + 0.5) * dy;
-      if ((y1 <= y) === (y2 <= y)) continue;
-      var x = x1 + (y - y1) / (y2 - y1) * (x2 - x1);
-      var sign = up ? 1 : -1;
-      if (x <= minx) {
-        if (isLoop) rc.baseLoop[r] += sign;
-        else rc.baseFull[r] += sign;
-      } else if (x < maxx) {
-        var id = rc.count++;
-        rc.xs[id] = x;
-        rc.df[id] = isLoop ? 0 : sign;
-        rc.dl[id] = isLoop ? sign : 0;
-        rc.next[id] = -1;
-        if (rc.first[r] == -1) rc.first[r] = id;
-        else rc.next[rc.last[r]] = id;
-        rc.last[r] = id;
+    var sign = up ? 1 : -1;
+    var start = firstRowFrom(up ? y1 : y2, miny, dy, rows);
+    var end = firstRowFrom(up ? y2 : y1, miny, dy, rows);
+    for (var r = start; r < end; r++) {
+      var x = x1 + (miny + (r + 0.5) * dy - y1) / (y2 - y1) * (x2 - x1);
+      if (isLoop) {
+        if (x < rc.xmin[r]) rc.xmin[r] = x;
+        if (x > rc.xmax[r]) rc.xmax[r] = x;
+      } else if (x <= rc.xmin[r]) {
+        rc.baseFull[r] += sign;
+        continue;
+      } else if (x >= rc.xmax[r]) {
+        continue;
       }
+      var id = rc.count++;
+      rc.xs[id] = x;
+      rc.df[id] = isLoop ? 0 : sign;
+      rc.dl[id] = isLoop ? sign : 0;
+      rc.next[id] = -1;
+      if (rc.first[r] == -1) rc.first[r] = id;
+      else rc.next[rc.last[r]] = id;
+      rc.last[r] = id;
     }
   }
 
-  // Insertion sort of index array `order[0..m)` by xs[order[k]] ascending. m is
-  // small per scanline (edges straddling the row), so this beats a comparator sort.
+  // Index of the first scanline with a y coordinate of at least @y
+  function firstRowFrom(y, miny, dy, rows) {
+    var r = Math.ceil((y - miny) / dy - 0.5);
+    if (r < 0) r = 0;
+    if (r > rows) r = rows;
+    // (correct for rounding)
+    while (r > 0 && miny + (r - 0.5) * dy >= y) r--;
+    while (r < rows && miny + (r + 0.5) * dy < y) r++;
+    return r;
+  }
+
+  // Sort index array `order[0..m)` by xs[order[k]] ascending. Most scanlines only have
+  // a few crossings, so an insertion sort is fastest. If many parts of a buffer overlap
+  // (e.g. a large buffer around an intricate coastline), there can be thousands.
   function sortByX(order, xs, m) {
+    if (m > 24) {
+      quicksortIds(xs, order, 0, m - 1);
+      return;
+    }
     for (var i = 1; i < m; i++) {
       var oi = order[i], xi = xs[oi], j = i - 1;
       while (j >= 0 && xs[order[j]] > xi) { order[j + 1] = order[j]; j--; }
@@ -80815,6 +81180,9 @@ ${css.join('\n')}
 
   var POLAR_BUFFER_MARGIN_DEGREES$1 = 1e-4;
 
+  // Combine gap patches with each other if there are more than this many of them
+  var MAX_SEPARATE_PATCHES = 16;
+
   // Distance at which to place the vertices of a round join whose chords span
   // stepAngle degrees, so that the chord MIDPOINTS -- not the vertices -- lie on
   // the offset circle of radius dist. The join then brackets the true arc instead
@@ -81140,24 +81508,32 @@ ${css.join('\n')}
     // vertex index).
     function addFanApartGapPatches(out, sideVerts, bends, dist, parentCCW) {
       var patched = {};
+      var patches = [];
       for (var b = 0; b < bends.length; b++) {
         var k = bends[b];
         if (k - 1 >= 0 && !patched[k - 1]) {
           patched[k - 1] = true;
-          pushPatch(out, [sideVerts[k - 1], sideVerts[k]], dist, parentCCW);
+          addPatch(sideVerts[k - 1], sideVerts[k]);
         }
         if (k + 1 < sideVerts.length && !patched[k]) {
           patched[k] = true;
-          pushPatch(out, [sideVerts[k], sideVerts[k + 1]], dist, parentCCW);
+          addPatch(sideVerts[k], sideVerts[k + 1]);
         }
       }
-    }
+      // An intricate path can have thousands of patches, which overlap each other almost
+      // completely if the buffer is wide.
+      if (patches.length > MAX_SEPARATE_PATCHES) {
+        patches = combineRingSequence(patches);
+      }
+      patches.forEach(function(ring) {
+        if ((ringSignedArea(ring) >= 0) !== parentCCW) ring.reverse();
+        out.push(ring);
+      });
 
-    function pushPatch(out, seg, dist, parentCCW) {
-      if (seg[0][0] === seg[1][0] && seg[0][1] === seg[1][1]) return;
-      var ring = makeTwoSidedOutlineRing(seg, dist).ring;
-      if ((ringSignedArea(ring) >= 0) !== parentCCW) ring.reverse();
-      out.push(ring);
+      function addPatch(a, b) {
+        if (a[0] === b[0] && a[1] === b[1]) return;
+        patches.push(makeTwoSidedOutlineRing([a, b], dist).ring);
+      }
     }
 
     function ringSignedArea(ring) {
@@ -82174,14 +82550,22 @@ ${css.join('\n')}
     // offset edges in Mercator are rotated relative to their source segments
     // (increasingly so at high latitudes), so extending along the source bearings
     // (the fallback for zero-length edges) can place the elbow far from both tips.
+    //
+    // Returns null if the elbow is too far from the source vertex. Elbows are only
+    // used for shallow bends, so they should be close to the buffer distance. The
+    // direction of an edge is unreliable if its endpoints are almost the same (e.g.
+    // when an arc is offset towards its center by the length of its radius), and then
+    // the lines can meet thousands of buffer distances away, creating a spike.
     function elbowJoin(a, b, c, d, bearing1, bearing2, cx, cy, dist) {
       var k = 2 ** 13;
-      var len = getJoinExtensionDistance(cx, cy, b, c, dist) * k;
+      var extent = getJoinExtensionDistance(cx, cy, b, c, dist);
+      var len = extent * k;
       if (a[0] != b[0] || a[1] != b[1]) bearing1 = bearingDegrees2D(a[0], a[1], b[0], b[1]);
       if (c[0] != d[0] || c[1] != d[1]) bearing2 = bearingDegrees2D(c[0], c[1], d[0], d[1]);
       var b2 = getPlanarSegmentEndpoint(b[0], b[1], bearing1, len);
       var c2 = getPlanarSegmentEndpoint(c[0], c[1], bearing2 + 180, len);
-      return bufferSegmentIntersection(a, b2, c2, d);
+      var hit = bufferSegmentIntersection(a, b2, c2, d);
+      return hit && distance2D$1(hit[0], hit[1], cx, cy) < extent * 2 ? hit : null;
     }
 
     function getJoinExtensionDistance(cx, cy, a, b, dist) {
@@ -82733,8 +83117,7 @@ ${css.join('\n')}
     var shape2 = (bufShape || []).filter(function(path) {
       var isHole = getPlanarPathArea(path, bufArcs) < 0;
       var points = getProjectedRingPoints(path, bufArcs, spherical);
-      var scale = getLocalBufferDistance(points[0], 1, spherical);
-      var projDist = distance * scale; // nominal buffer distance in projected units
+      var projDist = getRingBufferDistance(points, distance, spherical);
       if (getRingArea$2(points) < (0.01 * projDist) * (0.01 * projDist)) {
         // degenerate sliver ring (either sign): always an artifact
         return false;
@@ -82759,6 +83142,17 @@ ${css.join('\n')}
     return shape2.length > 0 ? shape2 : null;
   }
 
+  // Get the nominal buffer distance in projected units, at the vertex closest to the
+  // equator. (The Mercator scale is extremely large at the poles, where polar buffers
+  // often have vertices.)
+  function getRingBufferDistance(points, distance, spherical) {
+    var p = points[0];
+    for (var i = 1; spherical && i < points.length; i++) {
+      if (Math.abs(points[i][1]) < Math.abs(p[1])) p = points[i];
+    }
+    return getLocalBufferDistance(p, distance, spherical);
+  }
+
   // Decide whether a dissolved hole is an artifact of the outline fast path.
   // All distances are compared as fractions of the local buffer distance.
   // - The interior of a real hole is, by definition, farther from the source
@@ -82775,7 +83169,7 @@ ${css.join('\n')}
   function holeIsBufferArtifact(points, sourceSegments, distance, intervalPct, sagPct, spherical) {
     var keepTol = 1 - intervalPct - 0.001; // interior at/above this = real hole
     var boundaryTol = 1 - intervalPct - sagPct - 0.001;
-    var projDist = getLocalBufferDistance(points[0], distance, spherical);
+    var projDist = getRingBufferDistance(points, distance, spherical);
     var probes = getHoleInteriorProbes(points);
     var i, p, dNorm;
     if (probes.concat(getHoleEdgeProbes(points, projDist)).some(function(p) {
@@ -84924,6 +85318,261 @@ ${css.join('\n')}
     return out;
   }
 
+  // Step size of a line, as a fraction of the buffer distance. Steps are smaller
+  // close to the polygons, where the line may need to turn more sharply.
+  var MIN_STEP = 0.005;
+  var MAX_STEP = 0.1;
+  var MAX_STEPS = 200;
+  var BISECTIONS = 10;
+
+  // Make a line that follows the points that are equally far from two polygons, until
+  // it is outside the overlap between their buffers.
+  //
+  // p: starting point (should be about equally far from both polygons)
+  // angle: initial direction of the line
+  // idA: id of the polygon on the right side of the line
+  // idB: id of the polygon on the left side of the line
+  // index: see buildSegmentIndex()
+  // Returns {points, complete}; complete is false if the line didn't get to the edge of
+  //   the overlap.
+  function traceBisector(p, angle, idA, idB, index) {
+    var radius = Math.min(index.radii[idA], index.radii[idB]);
+    var line = [p];
+    var length = 0, dist = 0, i, step, bufferDist;
+    for (i = 0; i < MAX_STEPS; i++) {
+      bufferDist = radius * (index.getScale ? index.getScale(p[1]) : 1);
+      dist = Math.min(getDistance(p, idA), getDistance(p, idB));
+      if (dist > bufferDist * 1.1) {
+        return {points: line, complete: true};
+      }
+      step = Math.max(dist * 0.5, length * 0.1, bufferDist * MIN_STEP);
+      step = Math.min(step, bufferDist * MAX_STEP);
+      angle = getNextAngle(p, angle, step);
+      p = movePoint(p, angle, step);
+      length += step;
+      line.push(p);
+    }
+    return {points: line, complete: false};
+
+    // Find the direction in which a step of a given size leads to a point that is
+    // equally far from both polygons.
+    function getNextAngle(p, angle, step) {
+      var maxTurn = Math.PI * 0.6;
+      var lo = angle - maxTurn, hi = angle + maxTurn;
+      var mid = angle;
+      // Any direction may be ok if a shared corner is the nearest part of both
+      // polygons. In this case, the line continues in the same direction.
+      var minDiff = step * 1e-6;
+      var diff = getDiff(p, angle, step);
+      if (Math.abs(diff) < minDiff || getDiff(p, lo, step) >= 0 ||
+          getDiff(p, hi, step) <= 0) return angle;
+      for (var i = 0; i < BISECTIONS && Math.abs(diff) >= minDiff; i++) {
+        if (diff < 0) lo = mid;
+        else hi = mid;
+        mid = (lo + hi) / 2;
+        diff = getDiff(p, mid, step);
+      }
+      return mid;
+    }
+
+    function getDiff(p, angle, step) {
+      var p2 = movePoint(p, angle, step);
+      return getDistance(p2, idA) - getDistance(p2, idB);
+    }
+
+    function getDistance(p, id) {
+      return index.tree.findNearestInFeature(p[0], p[1], Infinity, id).dist;
+    }
+  }
+
+  function movePoint(p, angle, dist) {
+    return [p[0] + Math.cos(angle) * dist, p[1] + Math.sin(angle) * dist];
+  }
+
+  var SEGMENTS_PER_CHUNK$1 = 8;
+
+  // Index for finding the segment that is nearest to a point, either among the
+  // segments of one feature or among the segments of all other features.
+  //
+  // This is a binary tree of bounding boxes. The segments of each feature are in a
+  // separate subtree, so all segments of the excluded feature can be skipped at once.
+  // (This matters because buffers are often much larger than the distance between
+  // vertices; most of the segments near a point belong to the same feature as the point.)
+  //
+  // seg: object containing arrays of segment data: x0, y0, x1, y1, feat (feature id).
+  //   Segments from the same path should be consecutive.
+  //
+  function SegmentTree(seg) {
+    var chunks = getSegmentChunks$1(seg);
+    var n = chunks.owner.length;
+    var capacity = Math.max(2 * n, 1);
+    // nodes of the tree
+    var xmin = new Float64Array(capacity);
+    var ymin = new Float64Array(capacity);
+    var xmax = new Float64Array(capacity);
+    var ymax = new Float64Array(capacity);
+    var left = new Int32Array(capacity); // -1 for leaf nodes
+    var right = new Int32Array(capacity); // id of a chunk of segments in leaf nodes
+    var owner = new Int32Array(capacity); // -1 for nodes with more than one feature
+    var nodeCount = 0;
+    var featureRoots = new Map(); // feature id -> node id
+    var root = build();
+    // temp storage for searching
+    var stack = [], stackDist = [];
+
+    // Find the nearest segment to a point, among the segments of all features except
+    // @feat (use -1 to include every feature)
+    // maxDist: maximum distance
+    // getReach: (optional) function for getting a different maximum distance for each
+    //   feature. maxDist should be at least as large as the largest value.
+    // Returns {id: <segment id>, dist: <distance>}; id is -1 if there is no segment
+    //   within the maximum distance.
+    this.findNearest = function(x, y, maxDist, feat, getReach) {
+      return search(root, x, y, maxDist, feat, getReach || null);
+    };
+
+    // Same as above, but only among the segments of one feature
+    this.findNearestInFeature = function(x, y, maxDist, feat) {
+      var node = featureRoots.has(feat) ? featureRoots.get(feat) : -1;
+      return search(node, x, y, maxDist, -1, null);
+    };
+
+    this.getFeatureId = function(id) {
+      return seg.feat[id];
+    };
+
+    function search(node, x, y, maxDist, excluded, getReach) {
+      var best = maxDist * maxDist;
+      var bestId = -1;
+      var size = 0;
+      var d2, limit, reach, a, b, da, db;
+      if (node > -1) {
+        stack[0] = node;
+        stackDist[0] = getBoxDistSq(node, x, y);
+        size = 1;
+      }
+      while (size > 0) {
+        node = stack[--size];
+        if (stackDist[size] > best || excluded > -1 && owner[node] === excluded) continue;
+        a = left[node];
+        b = right[node];
+        if (a > -1) {
+          // visit the nearest child node first
+          da = getBoxDistSq(a, x, y);
+          db = getBoxDistSq(b, x, y);
+          if (da < db) {
+            stack[size] = b; stackDist[size++] = db;
+            stack[size] = a; stackDist[size++] = da;
+          } else {
+            stack[size] = a; stackDist[size++] = da;
+            stack[size] = b; stackDist[size++] = db;
+          }
+          continue;
+        }
+        limit = best;
+        if (getReach) {
+          reach = getReach(owner[node]);
+          limit = Math.min(best, reach * reach);
+        }
+        for (var s = chunks.start[b], end = chunks.end[b]; s < end; s++) {
+          d2 = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
+          if (d2 < limit || d2 === limit && (bestId === -1 || d2 < best || s < bestId)) {
+            best = limit = d2;
+            bestId = s;
+          }
+        }
+      }
+      return {id: bestId, dist: bestId === -1 ? Infinity : Math.sqrt(best)};
+    }
+
+    function getBoxDistSq(i, x, y) {
+      var dx = x < xmin[i] ? xmin[i] - x : (x > xmax[i] ? x - xmax[i] : 0);
+      var dy = y < ymin[i] ? ymin[i] - y : (y > ymax[i] ? y - ymax[i] : 0);
+      return dx * dx + dy * dy;
+    }
+
+    function build() {
+      if (n === 0) return -1;
+      var groups = new Map(); // feature id -> ids of leaf nodes
+      for (var i = 0; i < n; i++) {
+        var node = nodeCount++;
+        xmin[node] = chunks.xmin[i];
+        ymin[node] = chunks.ymin[i];
+        xmax[node] = chunks.xmax[i];
+        ymax[node] = chunks.ymax[i];
+        owner[node] = chunks.owner[i];
+        left[node] = -1;
+        right[node] = i;
+        if (!groups.has(owner[node])) groups.set(owner[node], []);
+        groups.get(owner[node]).push(node);
+      }
+      var roots = [];
+      groups.forEach(function(nodes, feat) {
+        var id = combineNodes(nodes, 0, nodes.length - 1);
+        featureRoots.set(feat, id);
+        roots.push(id);
+      });
+      return combineNodes(roots, 0, roots.length - 1);
+    }
+
+    // Make a tree from an array of nodes; returns the id of the root node
+    function combineNodes(nodes, lo, hi) {
+      if (lo === hi) return nodes[lo];
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      var i, id;
+      for (i = lo; i <= hi; i++) {
+        id = nodes[i];
+        if (xmin[id] < x0) x0 = xmin[id];
+        if (ymin[id] < y0) y0 = ymin[id];
+        if (xmax[id] > x1) x1 = xmax[id];
+        if (ymax[id] > y1) y1 = ymax[id];
+      }
+      if (hi - lo > 1) {
+        // (sorting by minimum coordinate works well enough for small boxes)
+        quicksortIds(x1 - x0 > y1 - y0 ? xmin : ymin, nodes, lo, hi);
+      }
+      var mid = lo + hi >> 1;
+      var a = combineNodes(nodes, lo, mid);
+      var b = combineNodes(nodes, mid + 1, hi);
+      id = nodeCount++;
+      xmin[id] = x0;
+      ymin[id] = y0;
+      xmax[id] = x1;
+      ymax[id] = y1;
+      left[id] = a;
+      right[id] = b;
+      owner[id] = owner[a] === owner[b] ? owner[a] : -1;
+      return id;
+    }
+  }
+
+  // Divide segments into groups of consecutive segments from the same path
+  function getSegmentChunks$1(seg) {
+    var chunks = {start: [], end: [], owner: [], xmin: [], ymin: [], xmax: [], ymax: []};
+    var n = seg.feat.length;
+    var i = 0;
+    while (i < n) {
+      var start = i;
+      var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      do {
+        x0 = Math.min(x0, seg.x0[i], seg.x1[i]);
+        y0 = Math.min(y0, seg.y0[i], seg.y1[i]);
+        x1 = Math.max(x1, seg.x0[i], seg.x1[i]);
+        y1 = Math.max(y1, seg.y0[i], seg.y1[i]);
+        i++;
+      } while (i < n && i - start < SEGMENTS_PER_CHUNK$1 && seg.feat[i] === seg.feat[start] &&
+        seg.x0[i] === seg.x1[i - 1] && seg.y0[i] === seg.y1[i - 1]);
+      chunks.start.push(start);
+      chunks.end.push(i);
+      chunks.owner.push(seg.feat[start]);
+      chunks.xmin.push(x0);
+      chunks.ymin.push(y0);
+      chunks.xmax.push(x1);
+      chunks.ymax.push(y1);
+    }
+    return chunks;
+  }
+
   // Build approximate inter-feature Voronoi (medial-axis) cut lines for the
   // topological polygon buffer. Where two features' buffers overlap, the
   // contested space should be partitioned by proximity to the source polygons;
@@ -84960,43 +85609,6 @@ ${css.join('\n')}
   // floor/maxSpacing ratio at which small mosaics already sample cleanly.
   var FLOOR_DISTANCE_FRACTION = 0.1;
 
-  // Soft cap on the number of entries in the boundary-segment grid, used to floor
-  // the cell size (see buildSegmentGrid). The cell otherwise tracks the buffer
-  // distance alone, so a small distance on a large input gives cells far shorter
-  // than a single boundary segment and the index grows in inverse proportion to
-  // the distance: a nationwide mosaic buffered at 1m spans ~1e7 cells, which costs
-  // hundreds of megabytes and seconds of build time before any distance is
-  // measured. A wider cell is always correct -- the 3x3 query window only requires
-  // cell >= reach -- it just puts more segments in each bucket, so the budget
-  // trades index size against bucket scan length. This value keeps the average
-  // bucket near one segment on a nationwide mosaic, so the queries stay as cheap as
-  // they are at large buffer distances.
-  var GRID_INSERTION_BUDGET = 5e5;
-
-  // Rungs of the widening box search in treeGapAtPoint, and the factor between
-  // them: four rungs a factor of 16 apart, so the search starts at 1/4096 of the
-  // reach and climbs to it in three more steps. The step is coarse deliberately.
-  // The rungs cost a geometric series dominated by the last, so a query that has
-  // to climb the whole ladder pays only a few percent more than one that jumps
-  // straight to the top, while a short ladder keeps the fixed per-search cost
-  // down. Both numbers are fixed, and the last rung is always the full reach,
-  // which is what bounds the query: it makes at most LADDER_RUNGS searches
-  // whatever the input, and cannot widen past the reach.
-  var LADDER_RUNGS = 4;
-  var LADDER_STEP = 16;
-  var LADDER_BASE = Math.pow(LADDER_STEP, LADDER_RUNGS - 1);
-
-  // Window size (segments in the 3x3 cell neighborhood) above which gapAtPoint
-  // asks the tree instead of scanning. A scan rejects a segment belonging to the
-  // query point's own feature in a couple of nanoseconds, so a window of a few
-  // thousand still costs about what one tree query does -- that equivalence is
-  // what the threshold marks, and below it the scan wins on fixed costs alone.
-  // Purely a speed tradeoff: the two paths return the same distance, so this can
-  // be retuned freely. Measured on two county mosaics, scanning up to this size
-  // left the cheapest cases at their original speed while still handing over
-  // early enough to keep the widest buffers off the scan's quadratic path.
-  var WINDOW_SCAN_LIMIT = 3000;
-
   // Soft target total site count. coarsen scales the gap-proportional spacing up
   // until the predicted total falls under this, keeping the Delaunay bounded on
   // dense shared-border mosaics while leaving sparse inputs at coarsen=1 (fully
@@ -85014,7 +85626,7 @@ ${css.join('\n')}
       message('[medial] sample sites: ' + sites.coords.length);
     }
     profileStart('medial:computeSegments');
-    var medial = computeMedialSegments(sites, coordDistances, sites.grid);
+    var medial = computeMedialSegments(sites, coordDistances, sites.index);
     profileEnd('medial:computeSegments');
     if (medial.segments.length === 0) return null;
     // Stitch the individual Voronoi edges (2-point segments that meet at shared
@@ -85024,23 +85636,24 @@ ${css.join('\n')}
     var chains = assembleChains(medial.segments, medial.coords);
     profileEnd('medial:assembleChains');
     profileStart('medial:recenter');
-    chains = chains.map(function(chain) {
-      return recenterMedialChain(chain, sites.grid);
+    chains.forEach(function(chain) {
+      chain.points = recenterMedialChain(chain.points, sites.index);
     });
     profileEnd('medial:recenter');
     if (opts.smooth) {
       profileStart('medial:smooth');
-      chains = chains.map(function(chain) {
+      chains.forEach(function(chain) {
         // Smoothing uses one kernel width for the whole chain (see
         // smoothMedialChain), so on a channel whose width varies it can bow the
         // line out of the narrow stretches; re-center again to pull it back.
-        return recenterMedialChain(smoothMedialChain(chain, sites.grid), sites.grid);
+        chain.points = recenterMedialChain(smoothMedialChain(chain.points, sites.index),
+          sites.index);
       });
       profileEnd('medial:smooth');
     }
-    // Extend each chain's endpoints outward along their terminal tangent. A medial
-    // chain is a cut-line: it only subdivides a contested buffer tile if it spans
-    // from boundary to boundary, so the mosaic builder keeps it (an end that
+    // Extend each chain's unconnected endpoints outward along their terminal tangent.
+    // A medial chain is a cut-line: it only subdivides a contested buffer tile if it
+    // spans from boundary to boundary, so the mosaic builder keeps it (an end that
     // terminates in a tile's interior is acyclic and detachAcyclicArcs prunes the
     // whole path). The sampled-site Voronoi stops a fraction of the site spacing
     // short of where two source rings meet (the gap pinches shut), leaving that end
@@ -85048,6 +85661,8 @@ ${css.join('\n')}
     // node against it; the overshoot lands outside the contested region and is
     // self-pruned. Without this, a whole river-gap tile is left uncut and assigned
     // wholesale to one feature (e.g. the Columbia between Oregon and Washington).
+    // (Endpoints that are connected to other chains are not extended: these lines
+    // would divide the surrounding area into many unneeded tiles.)
     var extendDist = 0;
     for (var di = 0; di < coordDistances.length; di++) {
       if (coordDistances[di] > extendDist) extendDist = coordDistances[di];
@@ -85055,29 +85670,131 @@ ${css.join('\n')}
     // Local gap partitioning joins multi-owner junctions before extending only
     // the remaining outer endpoints; it opts out of this blanket extension.
     if (extendDist > 0 && !opts.no_extend) {
-      chains = chains.map(function(chain) {
-        return extendChainEndpoints(chain, extendDist, sites.grid);
+      chains.forEach(function(chain) {
+        extendChainEndpoints(chain, extendDist, sites.index);
       });
     }
     return {
       type: 'MultiLineString',
-      coordinates: chains
+      coordinates: chains.map(function(chain) { return chain.points; })
     };
   }
 
-  // Extend an open chain past both endpoints by @len along the direction of the
-  // terminal segment (so the cut-line pokes out of the contested tile at each end
-  // and nodes against the enclosing boundary). Zero-length terminal segments and
-  // chains shorter than 2 points are left unchanged.
+  // Extend a chain past its unconnected endpoints, so the cut-line pokes out of the
+  // contested tile at each end and nodes against the enclosing boundary.
   function extendChainEndpoints(chain, len, ctx) {
-    if (!chain || chain.length < 2) return chain;
-    var out = chain.concat();
-    var head = projectPast(out[0], out[1], len * scaleAt(ctx, out[0][1]));
-    if (head) out.unshift(head);
-    var n = out.length;
-    var tail = projectPast(out[n - 1], out[n - 2], len * scaleAt(ctx, out[n - 1][1]));
-    if (tail) out.push(tail);
-    return out;
+    if (chain.points.length < 2) return;
+    if (!chain.closedEnd) {
+      chain.points = extendChain(chain.points, chain, len, ctx);
+    }
+    if (!chain.closedStart) {
+      chain.points = extendChain(chain.points.reverse(), chain, len, ctx).reverse();
+    }
+  }
+
+  // Extend the end of a chain. If the end is in an area where the gap between two
+  // polygons gets wider, the line follows the middle of the gap to the edge of the
+  // overlap. The edges of the two buffers meet at this point; a line that misses it by a
+  // small distance would leave an opening between the area belonging to one polygon and
+  // the area belonging to the other.
+  // At other ends (e.g. where a gap closes), the line gets extended by @len in the same
+  // direction. Zero-length terminal segments are left unchanged.
+  function extendChain(points, chain, len, ctx) {
+    var n = points.length;
+    var i = n - 1;
+    var traced, end;
+    var inner = points;
+    var p;
+    // The last vertices of a chain are often outside the overlap
+    while (i > 0 && !pointIsInOverlap(points[i], chain, ctx)) {
+      p = pointIsInOverlap(points[i - 1], chain, ctx) ? null :
+        findOverlapOnSegment(points[i - 1], points[i], chain, ctx);
+      if (p) {
+        inner = points.slice(0, i).concat([p]);
+        break;
+      }
+      i--;
+    }
+    if (i > 0 || pointIsInOverlap(points[0], chain, ctx)) {
+      traced = traceChainEnd(inner, i, chain, ctx);
+      if (traced) return inner.slice(0, i).concat(traced);
+    }
+    end = projectPast(points[n - 1], points[n - 2], len * scaleAt(ctx, points[n - 1][1]));
+    return end ? points.concat([end]) : points;
+  }
+
+  // i: index of the vertex to start from
+  function traceChainEnd(points, i, chain, ctx) {
+    var p = points[i];
+    var a = ctx.tree.findNearestInFeature(p[0], p[1], Infinity, chain.f1);
+    var b = ctx.tree.findNearestInFeature(p[0], p[1], Infinity, chain.f2);
+    var minDist = Math.max(a.dist, b.dist) / 2;
+    var j = i - 1;
+    var dx, dy, from, to, res;
+    segmentFoot(ctx.seg, a.id, p[0], p[1], footA);
+    segmentFoot(ctx.seg, b.id, p[0], p[1], footB);
+    // The line should be perpendicular to a line between the nearest points on the two
+    // polygons. (The last segments of a chain can be jagged, so they are only used for
+    // choosing between the two opposite directions.)
+    dx = footB[1] - footA[1];
+    dy = footA[0] - footB[0];
+    if (dx === 0 && dy === 0) return null;
+    while (j > 0 && getPointDistance(points[j], p) < minDist) j--;
+    if (i === 0) {
+      // only the first vertex is inside the overlap
+      from = p;
+      to = points[1];
+    } else {
+      from = points[j];
+      to = p;
+    }
+    if (dx * (to[0] - from[0]) + dy * (to[1] - from[1]) > 0) {
+      res = traceBisector(p, Math.atan2(dy, dx), chain.f1, chain.f2, ctx);
+    } else {
+      res = traceBisector(p, Math.atan2(-dy, -dx), chain.f2, chain.f1, ctx);
+    }
+    return res.complete ? res.points : null;
+  }
+
+  function getPointDistance(a, b) {
+    var dx = a[0] - b[0], dy = a[1] - b[1];
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function pointIsInOverlap(p, chain, ctx) {
+    var scale = scaleAt(ctx, p[1]);
+    return getFeatureDistance(p, chain.f1, ctx) < ctx.radii[chain.f1] * scale &&
+      getFeatureDistance(p, chain.f2, ctx) < ctx.radii[chain.f2] * scale;
+  }
+
+  // Find a point inside the overlap on (or next to) a segment that ends outside the
+  // overlap. (A long segment can cross a narrow overlap, leaving no vertices inside it, and
+  // a smoothed line can miss a very narrow overlap by a small distance.)
+  // Returns null if no point is found.
+  function findOverlapOnSegment(a, b, chain, ctx) {
+    var dx = b[0] - a[0], dy = b[1] - a[1];
+    var len2 = dx * dx + dy * dy;
+    var t = 0.5;
+    var p, near1, near2;
+    if (!(len2 > 0)) return null;
+    for (var i = 0; i < 4; i++) {
+      p = [a[0] + t * dx, a[1] + t * dy];
+      if (pointIsInOverlap(p, chain, ctx)) return p;
+      // move to the point between the nearest parts of the two polygons
+      near1 = ctx.tree.findNearestInFeature(p[0], p[1], Infinity, chain.f1);
+      near2 = ctx.tree.findNearestInFeature(p[0], p[1], Infinity, chain.f2);
+      segmentFoot(ctx.seg, near1.id, p[0], p[1], footA);
+      segmentFoot(ctx.seg, near2.id, p[0], p[1], footB);
+      p = [(footA[0] + footB[0]) / 2, (footA[1] + footB[1]) / 2];
+      t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
+      if (!(t > 0 && t < 1)) return null;
+      if (pointIsInOverlap(p, chain, ctx)) return p;
+    }
+    return null;
+  }
+
+  function getFeatureDistance(p, id, ctx) {
+    return ctx.tree.findNearestInFeature(p[0], p[1], Infinity, id).dist;
   }
 
   // Point at distance @len beyond @from, going away from @toward (i.e. continuing
@@ -85111,9 +85828,9 @@ ${css.join('\n')}
     for (var i = 0; i < triangles.length; i += 3) {
       var ia = triangles[i], ib = triangles[i + 1], ic = triangles[i + 2];
       var reach = Math.max(
-        bridgingReach(ia, ib, coords, owner, coordDistances, sites.grid),
-        bridgingReach(ib, ic, coords, owner, coordDistances, sites.grid),
-        bridgingReach(ic, ia, coords, owner, coordDistances, sites.grid));
+        bridgingReach(ia, ib, coords, owner, coordDistances, sites.index),
+        bridgingReach(ib, ic, coords, owner, coordDistances, sites.index),
+        bridgingReach(ic, ia, coords, owner, coordDistances, sites.index));
       if (reach <= 0) continue; // no contested edge
       var a = coords[ia], b = coords[ib], c = coords[ic];
       var cc = circumcenter(a, b, c);
@@ -85151,6 +85868,14 @@ ${css.join('\n')}
   // Degree-2 vertices lie mid-path; degree-1 (hull-ray ends) and degree-3+ (where
   // 3+ features meet) vertices are junctions. Each returned chain runs between two
   // junctions (or around an isolated loop).
+  // A degree-2 vertex is also a junction if its edges divide different pairs of
+  // features (this happens if the third edge was left out, because it is not inside
+  // an overlap). The path can turn sharply at this kind of vertex; smoothing the
+  // corner would pull the line away from it and leave an opening between two areas.
+  //
+  // Returns an array of {points, f1, f2, closedStart, closedEnd} objects. f1 and f2 are
+  // the ids of the features on either side. closedStart and
+  // closedEnd are true if the chain is connected to another chain.
   function assembleChains(segments, coords) {
     var nodes = new Array(coords.length);
     function getNode(id) {
@@ -85161,13 +85886,18 @@ ${css.join('\n')}
     var edges = segments.map(function(seg) {
       var a = getNode(seg[0]);
       var b = getNode(seg[1]);
-      var edge = {a: a, b: b, used: false};
+      var edge = {a: a, b: b, used: false,
+        f1: Math.min(seg[2], seg[3]), f2: Math.max(seg[2], seg[3])};
       a.edges.push(edge);
       b.edges.push(edge);
       return edge;
     });
     function other(edge, node) {
       return edge.a === node ? edge.b : edge.a;
+    }
+    function isMidpoint(node) {
+      var e = node.edges;
+      return e.length === 2 && e[0].f1 === e[1].f1 && e[0].f2 === e[1].f2;
     }
     function walk(start, firstEdge) {
       var chain = [start.coord];
@@ -85177,18 +85907,24 @@ ${css.join('\n')}
         edge.used = true;
         node = other(edge, node);
         chain.push(node.coord);
-        if (node.edges.length !== 2) break; // junction or dangling end
+        if (!isMidpoint(node)) break; // junction or dangling end
         var next = node.edges[0] === edge ? node.edges[1] : node.edges[0];
         if (next.used) break; // closed loop back to start
         edge = next;
       }
-      return chain;
+      return {
+        points: chain,
+        f1: firstEdge.f1,
+        f2: firstEdge.f2,
+        closedStart: start.edges.length > 1,
+        closedEnd: node.edges.length > 1
+      };
     }
     var chains = [];
     // Chains anchored at junctions / dangling ends first...
     for (var id = 0; id < nodes.length; id++) {
       var node = nodes[id];
-      if (!node || node.edges.length === 2) continue;
+      if (!node || isMidpoint(node)) continue;
       node.edges.forEach(function(edge) {
         if (!edge.used) chains.push(walk(node, edge));
       });
@@ -85208,14 +85944,14 @@ ${css.join('\n')}
   // while still averaging out the discrete-sampling zigzag. 0.4 measured a worst-
   // case deviation of ~0.3 of the half-width across buffer distances from 8 to
   // 80 km on the Columbia gap.
-  var MEDIAL_SMOOTH_CLEARANCE_FACTOR = 0.4;
+  var MEDIAL_SMOOTH_CLEARANCE_FACTOR = 0.1;
 
   // Replace the discrete-sampling zigzag of a raw medial polyline with a smooth
   // centerline using the shared scale-aware Gaussian low-pass filter.
   //
   // The smoothing distance is keyed to the medial's own local clearance (its
   // distance to the nearest source = the channel half-width, read from the segment
-  // grid), NOT to the buffer distance. This decoupling is deliberate: in fill-gaps
+  // index), NOT to the buffer distance. This decoupling is deliberate: in fill-gaps
   // a user may pick a buffer distance far larger than the actual gaps (to be sure
   // the gaps close), and a distance-keyed kernel would then be wide enough to bow
   // the medial clean out of a narrow channel and mispartition it. Keyed to the
@@ -85227,7 +85963,7 @@ ${css.join('\n')}
   // curvature-correction term (gain>0) has a transition-band overshoot that would
   // re-amplify the very zigzag we are removing. Open-path endpoints are preserved
   // exactly, so extendChainEndpoints' terminal-tangent extension still works.
-  function smoothMedialChain(points, grid) {
+  function smoothMedialChain(points, index) {
     var n = points.length;
     if (n < 3) return points;
     var xx = new Float64Array(n);
@@ -85236,7 +85972,7 @@ ${css.join('\n')}
     for (var i = 0; i < n; i++) {
       xx[i] = points[i][0];
       yy[i] = points[i][1];
-      var c = clearanceAt(grid, points[i][0], points[i][1]);
+      var c = clearanceAt(index, points[i][0], points[i][1]);
       if (isFinite(c)) clearances.push(c);
     }
     var halfWidth = findMedian(clearances); // NaN when no clearance was measured
@@ -85256,26 +85992,10 @@ ${css.join('\n')}
   }
 
   // Distance from (x, y) to the nearest source segment of any feature -- the
-  // medial clearance, i.e. the local channel half-width -- probing the 3x3
-  // grid-cell neighborhood (cell == max reach). Infinity if no segment is near or
-  // the grid is absent.
-  function clearanceAt(grid, x, y) {
-    if (!grid) return Infinity;
-    grid = gridAt(grid, y);
-    var seg = grid.seg;
-    var cx = grid.colOf(x), cy = grid.rowOf(y), best = Infinity;
-    for (var gx = cx - 1; gx <= cx + 1; gx++) {
-      for (var gy = cy - 1; gy <= cy + 1; gy++) {
-        var bucket = grid.grid.get(grid.cellKey(gx, gy));
-        if (!bucket) continue;
-        for (var b = 0; b < bucket.length; b++) {
-          var s = bucket[b];
-          var d2 = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-          if (d2 < best) best = d2;
-        }
-      }
-    }
-    return Math.sqrt(best);
+  // medial clearance, i.e. the local channel half-width. Infinity if no segment is
+  // near or the index is absent.
+  function clearanceAt(index, x, y) {
+    return index ? nearestSegment(index, x, y, -1).dist : Infinity;
   }
 
   // A medial vertex counts as off-center when its distance to the nearer bank
@@ -85316,7 +86036,30 @@ ${css.join('\n')}
     }
     var last = points[points.length - 1];
     if (!samePoint$1(last, out[out.length - 1])) out.push(last);
+    return out.length >= 2 ? removeSpikes(out) : points;
+  }
+
+  // Remove interior vertices where a path doubles back on itself. A line between two
+  // polygons never does this, but moving vertices one at a time can change the order of
+  // the vertices along the line.
+  var MIN_SPIKE_COS = Math.cos(150 * Math.PI / 180);
+  function removeSpikes(points) {
+    var out = [points[0]];
+    for (var i = 1; i < points.length; i++) {
+      // (removing a vertex can expose another spike)
+      while (out.length > 1 && isSpike(out[out.length - 2], out[out.length - 1], points[i])) {
+        out.pop();
+      }
+      if (!samePoint$1(points[i], out[out.length - 1])) out.push(points[i]);
+    }
     return out.length >= 2 ? out : points;
+  }
+
+  function isSpike(a, b, c) {
+    var abx = b[0] - a[0], aby = b[1] - a[1];
+    var bcx = c[0] - b[0], bcy = c[1] - b[1];
+    var len2 = (abx * abx + aby * aby) * (bcx * bcx + bcy * bcy);
+    return abx * bcx + aby * bcy < MIN_SPIKE_COS * Math.sqrt(len2);
   }
 
   // Straighten the runs of vertices at each end of a chain that lie inside a
@@ -85343,7 +86086,6 @@ ${css.join('\n')}
   }
 
   function insideAnyPolygon(ctx, p) {
-    ctx = gridAt(ctx, p[1]);
     var near = nearestSegment(ctx, p[0], p[1], -1);
     return near.id !== -1 && insideOwnerPolygon(ctx.seg, near.id, p[0], p[1]);
   }
@@ -85352,7 +86094,6 @@ ${css.join('\n')}
   // a valid centerline point or only one feature is in range.
   var footA = [0, 0], footB = [0, 0]; // scratch, not retained
   function recenteredVertex(ctx, p) {
-    ctx = gridAt(ctx, p[1]);
     var near = nearestSegment(ctx, p[0], p[1], -1);
     if (near.id === -1) return p;
     var far = nearestSegment(ctx, p[0], p[1], ctx.seg.feat[near.id]);
@@ -85361,7 +86102,9 @@ ${css.join('\n')}
     // vertex could be the centerline of. Past the mouth of a gap the opposite bank
     // can be arbitrarily far away, and pulling the vertex to the midpoint of that
     // pair would move it hundreds of metres off any boundary.
-    if (far.dist > ctx.seg.reach[near.id] + ctx.seg.reach[far.id]) return p;
+    var reach = (ctx.radii[ctx.seg.feat[near.id]] + ctx.radii[ctx.seg.feat[far.id]]) *
+      scaleAt(ctx, p[1]);
+    if (far.dist > reach) return p;
     var offCenter = near.dist < far.dist * MEDIAL_BALANCE_TOLERANCE;
     if (!offCenter && !insideOwnerPolygon(ctx.seg, near.id, p[0], p[1])) return p;
     segmentFoot(ctx.seg, near.id, p[0], p[1], footA);
@@ -85385,26 +86128,11 @@ ${css.join('\n')}
     return cross * seg.side[s] < 0;
   }
 
-  // The nearest indexed source segment to (x, y), skipping segments owned by
-  // @excludeFeat (-1 excludes nothing). Probes the 3x3 grid-cell neighborhood
-  // (cell == max reach). id is -1 when the window holds no eligible segment.
+  // The nearest source segment to (x, y), skipping segments owned by @excludeFeat
+  // (-1 excludes nothing). id is -1 if there is no segment within the largest possible
+  // distance between two features with overlapping buffers.
   function nearestSegment(ctx, x, y, excludeFeat) {
-    var seg = ctx.seg;
-    var cx = ctx.colOf(x), cy = ctx.rowOf(y);
-    var bestId = -1, best = Infinity;
-    for (var gx = cx - 1; gx <= cx + 1; gx++) {
-      for (var gy = cy - 1; gy <= cy + 1; gy++) {
-        var bucket = ctx.grid.get(ctx.cellKey(gx, gy));
-        if (!bucket) continue;
-        for (var b = 0; b < bucket.length; b++) {
-          var s = bucket[b];
-          if (seg.feat[s] === excludeFeat) continue;
-          var d2 = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-          if (d2 < best) { best = d2; bestId = s; }
-        }
-      }
-    }
-    return {id: bestId, dist: Math.sqrt(best)};
+    return ctx.tree.findNearest(x, y, 2 * ctx.maxRadius * scaleAt(ctx, y), excludeFeat);
   }
 
   // Closest point to (x, y) on indexed segment @s, clamped to its endpoints,
@@ -85527,9 +86255,8 @@ ${css.join('\n')}
     // proportionally finer than wide ones; on sparse inputs it stays 1 (fully
     // adaptive). The per-vertex gap is computed directly from the boundary geometry
     // in a single pass, then we densify once.
-    var grid = getScale ? getBandedGrid(verts, coordDistances, getScale) :
-      buildSegmentGrid$1(verts, coordDistances);
-    var gaps = computeVertexGaps(grid, verts, coordDistances);
+    var index = buildSegmentIndex(verts, coordDistances, getScale);
+    var gaps = computeVertexGaps(index, verts, coordDistances);
     // No contested channel anywhere: every vertex is either out of reach of every
     // other feature (open coast) or within the touching threshold of one (where the
     // source boundary already partitions). densify + Delaunay would only allocate
@@ -85537,8 +86264,8 @@ ${css.join('\n')}
     // mosaics whose features are all farther than a buffer-diameter apart take this
     // path; a mosaic with even one real gap continues.
     if (!hasContestedGap(gaps, maxDistance)) return null;
-    var coarsen = fitCoarsen(verts, gaps, coordDistances, spacingFloor, grid);
-    var sites = densifyVertices(verts, gaps, coordDistances, spacingFloor, coarsen, grid);
+    var coarsen = fitCoarsen(verts, gaps, coordDistances, spacingFloor, index);
+    var sites = densifyVertices(verts, gaps, coordDistances, spacingFloor, coarsen, index);
     // Triangulate only the sites bordering a real gap. Its medial segments come
     // exclusively from cross-feature edges, and the well-shaped triangles that
     // bridge a gap have their apex within reach too (a far apex makes a thin
@@ -85546,317 +86273,54 @@ ${css.join('\n')}
     // extrapolated as an outward ray). Dropping the touching interior borders and
     // the no-feature coastline shrinks the one remaining Delaunay and avoids
     // building a redundant medial where the source boundary already partitions.
-    var kept = keptSites(sites, grid, coordDistances);
-    // Keep the segment grid with the sites so computeMedialSegments can re-measure
+    var kept = keptSites(sites, index, coordDistances);
+    // Keep the segment index with the sites so computeMedialSegments can re-measure
     // the true source gap when the sample-pair proximity test is too coarse.
-    kept.grid = grid;
+    kept.index = index;
     return kept;
-  }
-
-  // Ratio of the largest to the smallest scale within a band (see getBandedGrid)
-  var BAND_SCALE_RATIO = 1.5;
-
-  // Get a set of segment grids for a coordinate space with a variable scale. In
-  // Mercator coordinates, a buffer of a given size is much larger near the poles
-  // than at the equator. The cells of a grid are as large as the largest buffer, so
-  // with a single grid, one polygon at a high latitude would make all queries slow.
-  // Instead, there is a separate grid for each range of scales. Grids are created
-  // when they are first used.
-  function getBandedGrid(verts, coordDistances, getScale) {
-    var bands = new Map();
-    return {
-      getScale: getScale,
-      gridAt: function(y) {
-        var i = Math.floor(Math.log(getScale(y)) / Math.log(BAND_SCALE_RATIO));
-        var id = y < 0 ? -1 - i : i;
-        if (!bands.has(id)) bands.set(id, buildBandGrid(y < 0, i));
-        return bands.get(id);
-      }
-    };
-
-    function buildBandGrid(south, i) {
-      var scale = Math.pow(BAND_SCALE_RATIO, i + 1);
-      var distances = coordDistances.map(function(d) { return d * scale; });
-      // Queries use a window of 3x3 cells; segments that are farther than two buffer
-      // distances from the band are never needed.
-      var margin = 2 * distances.reduce(function(memo, d) { return Math.max(memo, d); }, 0);
-      var paths = [];
-      verts.paths.forEach(function(path) {
-        var pts = path.points;
-        var start = -1;
-        for (var j = 1; j <= pts.length; j++) {
-          var included = j < pts.length && segmentInBand(pts[j - 1][1], pts[j][1]);
-          if (included && start == -1) start = j - 1;
-          if (!included && start > -1) {
-            paths.push({owner: path.owner, forward: path.forward, points: pts.slice(start, j)});
-            start = -1;
-          }
-        }
-      });
-      return buildSegmentGrid$1({paths: paths}, distances);
-
-      function segmentInBand(y1, y2) {
-        var lo = Math.min(y1, y2) - margin;
-        var hi = Math.max(y1, y2) + margin;
-        if (south) {
-          var tmp = lo;
-          lo = -hi;
-          hi = -tmp;
-        }
-        // (the scale increases with distance from y=0)
-        return hi >= 0 && getScale(hi) >= Math.pow(BAND_SCALE_RATIO, i) &&
-          (lo <= 0 || getScale(lo) <= scale);
-      }
-    }
-  }
-
-  function gridAt(ctx, y) {
-    return ctx.gridAt ? ctx.gridAt(y) : ctx;
   }
 
   function scaleAt(ctx, y) {
     return ctx && ctx.getScale ? ctx.getScale(y) : 1;
   }
 
-  // Bucket every boundary segment into a uniform grid so the nearest cross-feature
-  // segment to an arbitrary point can be found by probing its 3x3 cell
-  // neighborhood. The cell is at least the maximum reach (sum of the two largest
-  // buffer distances), so any in-reach segment is guaranteed to fall in that 3x3
-  // window. Returns null when there is no positive reach. Reused for both the
-  // per-vertex gap (drives adaptive sampling) and the per-site keep test
-  // (gapAtPoint).
-  function buildSegmentGrid$1(verts, coordDistances) {
-    var paths = verts.paths;
-    var maxDist = 0;
-    for (var d = 0; d < coordDistances.length; d++) {
-      if (coordDistances[d] > maxDist) maxDist = coordDistances[d];
-    }
-    var reach = 2 * maxDist; // upper bound on any pair's reach
-    if (!(reach > 0)) return null;
-    var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
-    var totalLen = 0;
-    paths.forEach(function(path) {
+  // Index the boundary segments, for measuring distances to the source polygons.
+  // getScale: see buildInterFeatureMedialLines()
+  // Returns null if all of the buffer distances are zero.
+  function buildSegmentIndex(verts, coordDistances, getScale) {
+    var maxRadius = coordDistances.reduce(function(memo, d) { return Math.max(memo, d); }, 0);
+    if (!(maxRadius > 0)) return null;
+    var seg = {x0: [], y0: [], x1: [], y1: [], feat: [], side: []};
+    verts.paths.forEach(function(path) {
       var pts = path.points;
-      for (var i = 0; i < pts.length; i++) {
-        if (pts[i][0] < xmin) xmin = pts[i][0];
-        if (pts[i][0] > xmax) xmax = pts[i][0];
-        if (pts[i][1] < ymin) ymin = pts[i][1];
-        if (pts[i][1] > ymax) ymax = pts[i][1];
-        if (i > 0) {
-          var sdx = pts[i][0] - pts[i - 1][0];
-          var sdy = pts[i][1] - pts[i - 1][1];
-          totalLen += Math.sqrt(sdx * sdx + sdy * sdy);
-        }
-      }
-    });
-    // A segment occupies about len/cell cells, so the whole index is about
-    // totalLen/cell entries; widening the cell to fit the budget bounds it (see
-    // GRID_INSERTION_BUDGET). The reach is the floor, not the target: a cell
-    // narrower than the reach would break the 3x3 query window.
-    var cell = Math.max(reach, totalLen / GRID_INSERTION_BUDGET);
-    // +1 cell index shift keeps probed -1 neighbors non-negative; rowSpan packs
-    // (col, row) into a collision-free integer key.
-    var rowSpan = Math.floor((ymax - ymin) / cell) + 3;
-    function cellKey(cx, cy) { return (cx + 1) * rowSpan + (cy + 1); }
-    // Points outside the grid are moved to just outside the edge, because the center
-    // of an almost flat triangle can be so far away that adding 1 to the index of its
-    // cell has no effect (which caused an infinite loop).
-    var maxCol = Math.floor((xmax - xmin) / cell) + 2;
-    var maxRow = Math.floor((ymax - ymin) / cell) + 2;
-    function colOf(x) {
-      return Math.max(-2, Math.min(maxCol, Math.floor((x - xmin) / cell)));
-    }
-    function rowOf(y) {
-      return Math.max(-2, Math.min(maxRow, Math.floor((y - ymin) / cell)));
-    }
-    var seg = {x0: [], y0: [], x1: [], y1: [], feat: [], reach: [], side: []};
-    var grid = new Map();
-
-    // Index a segment into every cell it crosses, column by column: within one
-    // column the segment covers a single y-range (it is a straight line clipped to
-    // that column's x-range), so the exact row span is two floor()s. This costs
-    // O(len/cell) entries, where stamping the segment's bounding box instead costs
-    // O((len/cell)^2) for a diagonal segment -- on a nationwide input buffered by a
-    // few meters that quadratic term ran to ~1e9 entries and exceeded the runtime's
-    // maximum Map size.
-    function addSegment(ax, ay, bx, by, idx) {
-      if (ax > bx) {
-        var tx = ax; ax = bx; bx = tx;
-        var ty = ay; ay = by; by = ty;
-      }
-      var dx = bx - ax, dy = by - ay;
-      var cxa = colOf(ax), cxb = colOf(bx);
-      for (var gx = cxa; gx <= cxb; gx++) {
-        var yLo = ay, yHi = by;
-        if (dx > 0) {
-          // clip the segment to this column and take the y-range of the piece
-          var xLo = Math.max(ax, xmin + gx * cell);
-          var xHi = Math.min(bx, xmin + (gx + 1) * cell);
-          yLo = ay + dy * (xLo - ax) / dx;
-          yHi = ay + dy * (xHi - ax) / dx;
-        }
-        var gya = rowOf(Math.min(yLo, yHi));
-        var gyb = rowOf(Math.max(yLo, yHi));
-        for (var gy = gya; gy <= gyb; gy++) {
-          var key = cellKey(gx, gy);
-          var bucket = grid.get(key);
-          if (bucket) bucket.push(idx); else grid.set(key, [idx]);
-        }
-      }
-    }
-
-    paths.forEach(function(path) {
-      var pts = path.points;
-      var feat = path.owner;
-      var featReach = coordDistances[feat];
       var side = path.forward === false ? -1 : 1;
-      for (var k = 0; k + 1 < pts.length; k++) {
-        var ax = pts[k][0], ay = pts[k][1], bx = pts[k + 1][0], by = pts[k + 1][1];
-        var idx = seg.feat.length;
-        seg.x0.push(ax); seg.y0.push(ay); seg.x1.push(bx); seg.y1.push(by);
-        seg.feat.push(feat); seg.reach.push(featReach); seg.side.push(side);
-        addSegment(ax, ay, bx, by, idx);
+      for (var i = 0; i + 1 < pts.length; i++) {
+        seg.x0.push(pts[i][0]); seg.y0.push(pts[i][1]);
+        seg.x1.push(pts[i + 1][0]); seg.y1.push(pts[i + 1][1]);
+        seg.feat.push(path.owner);
+        seg.side.push(side);
       }
     });
-    return {seg: seg, grid: grid, cellKey: cellKey, colOf: colOf, rowOf: rowOf,
-      index: buildSegmentTree(seg), maxReach: maxDist};
-  }
-
-  // R-tree over the same segments, used only by gapAtPoint and only where the
-  // grid's query window has grown expensive (see there). The grid remains the
-  // index of record: it answers every other probe in this file.
-  function buildSegmentTree(seg) {
-    var n = seg.feat.length;
-    if (n === 0) return null;
-    var index = new Flatbush(n);
-    for (var i = 0; i < n; i++) {
-      var x0 = seg.x0[i], x1 = seg.x1[i], y0 = seg.y0[i], y1 = seg.y1[i];
-      index.add(Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1));
-    }
-    index.finish();
-    return index;
+    return {
+      seg: seg,
+      tree: new SegmentTree(seg),
+      radii: coordDistances,
+      maxRadius: maxRadius,
+      sameRadius: coordDistances.every(function(d) { return d === maxRadius; }),
+      getScale: getScale || null
+    };
   }
 
   // The channel width at (x, y): distance to the nearest different-feature segment
   // within their combined reach, or Infinity if none. Works for any point, not
   // just original vertices, so a long edge whose endpoints are out of reach but
   // whose middle crosses a gap is still measured correctly at the interior sites.
-  // Answered from whichever index is cheaper here. Both return the same number,
-  // so the choice is a speed decision only: the window scan costs one pass over
-  // the segments in the point's grid cells, which is nothing on a sparse
-  // neighborhood but grows as the square of the buffer distance (the cell is
-  // floored at the reach), while the tree search does not grow that way but pays
-  // fixed costs on every call.
   function gapAtPoint(ctx, x, y, feat, reachF) {
-    ctx = gridAt(ctx, y);
-    var n = collectWindow(ctx, x, y);
-    if (ctx.index && windowSize > WINDOW_SCAN_LIMIT) {
-      return treeGapAtPoint(ctx, x, y, feat, reachF);
-    }
-    return scanWindow(ctx.seg, n, x, y, feat, reachF, Infinity);
-  }
-
-  // Number of segments in the 3x3 cell window last collected by collectWindow.
-  var windowSize = 0;
-  // Scratch list of that window's buckets, reused across calls to keep the query
-  // allocation-free. Safe because a query never re-enters gapAtPoint: the buckets
-  // are consumed by scanWindow before anything else runs.
-  var windowBuckets = [];
-
-  // Gather the buckets of the 3x3 cell neighborhood around (x, y) into the
-  // scratch list, returning how many there are and setting windowSize to the
-  // total segment count. The cell is at least the maximum reach, so this window
-  // is guaranteed to hold every segment within reach of the point.
-  function collectWindow(ctx, x, y) {
-    var cx = ctx.colOf(x), cy = ctx.rowOf(y);
-    var n = 0;
-    windowSize = 0;
-    for (var gx = cx - 1; gx <= cx + 1; gx++) {
-      for (var gy = cy - 1; gy <= cy + 1; gy++) {
-        var bucket = ctx.grid.get(ctx.cellKey(gx, gy));
-        if (!bucket) continue;
-        windowBuckets[n++] = bucket;
-        windowSize += bucket.length;
-      }
-    }
-    return n;
-  }
-
-  // Exhaustive scan of the collected window: distance to the nearest
-  // different-feature segment within their combined reach, or @best if none is
-  // closer.
-  function scanWindow(seg, n, x, y, feat, reachF, best) {
-    for (var i = 0; i < n; i++) {
-      var bucket = windowBuckets[i];
-      for (var b = 0; b < bucket.length; b++) {
-        var s = bucket[b];
-        if (seg.feat[s] === feat) continue;
-        var reach = reachF + seg.reach[s];
-        var dsq = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-        if (dsq <= reach * reach) {
-          var dist = Math.sqrt(dsq);
-          if (dist < best) best = dist;
-        }
-      }
-    }
-    return best;
-  }
-
-  // Same query answered from the R-tree, by widening a box search along a fixed
-  // ladder of radii until the answer it holds is provably the global one.
-  //
-  // The invariant that makes an intermediate rung conclusive: a box of half-width
-  // r contains the whole disc of radius r, so every segment closer than r to the
-  // point is among the hits. If the nearest in-reach hit is itself within r, no
-  // unreturned segment can beat it and the search can stop. Otherwise the answer
-  // might lie in the annulus beyond r and the next rung has to look.
-  //
-  // The ladder is what keeps the cost sane in both directions. Starting small
-  // makes the common case -- a point on one bank of a narrow gap, its neighbor a
-  // few meters away -- cost one search of a tiny box, independent of the buffer
-  // distance. Ending at the full reach makes the rare case -- a point with no
-  // feature anywhere near it, so nothing can be proven short of exhausting the
-  // reach -- cost the geometric sum of the rungs, a small multiple of going there
-  // directly. The step is coarse so that there are only a handful of rungs.
-  //
-  // A previous attempt used neighbors() to take the k nearest instead. It was
-  // much worse here, because a query that cannot find k in-reach candidates makes
-  // neighbors() heap-walk every leaf in the whole reach disc -- and points with
-  // no feature within reach are exactly what a coastline is made of.
-  function treeGapAtPoint(ctx, x, y, feat, reachF) {
-    var seg = ctx.seg;
-    var index = ctx.index;
-    // Nothing beyond the largest possible pair reach can pass the test below, so
-    // the ladder tops out there rather than searching the whole extent.
-    var maxDist = reachF + ctx.maxReach;
-    var filter = function(s) { return seg.feat[s] !== feat; };
-    var r = maxDist / LADDER_BASE;
-    for (var k = 0; k < LADDER_RUNGS - 1; k++) {
-      var best = nearestInBox(seg, index, x, y, r, reachF, filter);
-      if (best <= r) return best;
-      r *= LADDER_STEP;
-    }
-    // The top rung covers every segment that could be in reach at all, so its
-    // answer is final even when nothing was found.
-    return nearestInBox(seg, index, x, y, maxDist, reachF, filter);
-  }
-
-  // Distance from (x, y) to the nearest segment that passes @filter and lies
-  // within its pair reach, considering only segments whose bounding box meets the
-  // box of half-width @r. Infinity if there is none.
-  function nearestInBox(seg, index, x, y, r, reachF, filter) {
-    var ids = index.search(x - r, y - r, x + r, y + r, filter);
-    var best = Infinity;
-    for (var i = 0; i < ids.length; i++) {
-      var s = ids[i];
-      var reach = reachF + seg.reach[s];
-      var dsq = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-      if (dsq <= reach * reach) {
-        var dist = Math.sqrt(dsq);
-        if (dist < best) best = dist;
-      }
-    }
-    return best;
+    var scale = scaleAt(ctx, y);
+    var getReach = ctx.sameRadius ? null : function(id) {
+      return reachF + ctx.radii[id] * scale;
+    };
+    return ctx.tree.findNearest(x, y, reachF + ctx.maxRadius * scale, feat, getReach).dist;
   }
 
   // Local gap at each original vertex (drives adaptive sampling, see
@@ -85887,7 +86351,7 @@ ${css.join('\n')}
   // True when medial vertex c lies in the buffer overlap of features fp and fq:
   // within fp's radius of an fp-owned source segment AND within fq's radius of an
   // fq-owned source segment. Measured against the actual source segments via the
-  // grid, so it is correct regardless of how coarsely the banks were sampled --
+  // index, so it is correct regardless of how coarsely the banks were sampled --
   // unlike the sample-pair distance, which overestimates the gap when the nearest
   // samples on opposite banks are staggered or far from the true closest approach.
   // Slack on each reach when rescuing a cross-feature edge whose sample endpoints
@@ -85902,31 +86366,8 @@ ${css.join('\n')}
 
   function medialVertexInOverlap(ctx, c, fp, fq, rp, rq) {
     var sp = rp * MEDIAL_OVERLAP_SLACK, sq = rq * MEDIAL_OVERLAP_SLACK;
-    return pointFeatureDistSq(ctx, c[0], c[1], fp) <= sp * sp &&
-      pointFeatureDistSq(ctx, c[0], c[1], fq) <= sq * sq;
-  }
-
-  // Squared distance from (x, y) to the nearest segment owned by feature @feat,
-  // probing the 3x3 grid-cell neighborhood (cell == max reach, so any segment
-  // within a single feature's radius is in the window). Infinity if none.
-  function pointFeatureDistSq(ctx, x, y, feat) {
-    ctx = gridAt(ctx, y);
-    var seg = ctx.seg, grid = ctx.grid;
-    var cx = ctx.colOf(x), cy = ctx.rowOf(y);
-    var best = Infinity;
-    for (var gx = cx - 1; gx <= cx + 1; gx++) {
-      for (var gy = cy - 1; gy <= cy + 1; gy++) {
-        var bucket = grid.get(ctx.cellKey(gx, gy));
-        if (!bucket) continue;
-        for (var b = 0; b < bucket.length; b++) {
-          var s = bucket[b];
-          if (seg.feat[s] !== feat) continue;
-          var d2 = pointSegDistSq2(x, y, seg.x0[s], seg.y0[s], seg.x1[s], seg.y1[s]);
-          if (d2 < best) best = d2;
-        }
-      }
-    }
-    return best;
+    return ctx.tree.findNearestInFeature(c[0], c[1], sp, fp).id !== -1 &&
+      ctx.tree.findNearestInFeature(c[0], c[1], sq, fq).id !== -1;
   }
 
   // Keep only the sites that border a real gap: a different feature within reach
@@ -86011,24 +86452,40 @@ ${css.join('\n')}
 
   // The spacing for a path segment: the tighter of its two endpoints' gap-derived
   // spacings (so a segment straddling a narrowing gap samples at the finer rate).
-  // Infinity means "do not densify" (see spacingFromGap). When both endpoints are
-  // open-coast but the segment is long enough that its middle could still pass
-  // within reach of another feature, the midpoint is probed via @ctx so a
-  // contested channel bounded by long unvertexed edges is not missed.
+  // Infinity means "do not densify" (see spacingFromGap). The middle of the segment is
+  // also measured in two cases where neither endpoint shows that there is a gap:
+  // - both endpoints are open coast, but the segment is long enough that its middle
+  //   could still pass within reach of another feature.
+  // - both endpoints touch another feature (e.g. a small country with one coastal edge
+  //   between two shared borders). The endpoints are not used as sites, so without
+  //   sites in the middle, there would be no lines dividing this feature from others.
   function segmentSpacing(path, k, gaps, maxSpacing, spacingFloor, coarsen, ctx) {
     var gA = gaps[path.vids[k]], gB = gaps[path.vids[k + 1]];
     var sA = spacingFromGap(gA, maxSpacing, spacingFloor, coarsen);
     var sB = spacingFromGap(gB, maxSpacing, spacingFloor, coarsen);
     var s = Math.min(sA, sB);
-    if (isFinite(s) || !ctx) return s;
-    // both endpoints open: only a long segment can hide a contested middle
-    // (shorter than the reach, either endpoint would have seen it)
+    var minGap = maxSpacing * TOUCHING_GAP_FRACTION;
+    var touching = gA < minGap && gB < minGap;
+    if (!ctx || isFinite(s) && !touching) return s;
     var a = path.points[k], b = path.points[k + 1];
     var dx = b[0] - a[0], dy = b[1] - a[1];
-    if (dx * dx + dy * dy <= 4 * maxSpacing * maxSpacing) return s;
-    var midGap = gapAtPoint(ctx, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
-      path.owner, maxSpacing);
-    return spacingFromGap(midGap, maxSpacing, spacingFloor, coarsen);
+    var len = Math.sqrt(dx * dx + dy * dy);
+    // (if a segment is shorter than this, its endpoints give the same result)
+    if (len <= 2 * (touching ? minGap : maxSpacing)) return s;
+    var midGap = getMidpointGap(path, k, maxSpacing, ctx);
+    if (!touching) return spacingFromGap(midGap, maxSpacing, spacingFloor, coarsen);
+    if (!isFinite(midGap) || midGap < minGap) return s;
+    return Math.min(spacingFromGap(midGap, maxSpacing, spacingFloor, coarsen), len / 2);
+  }
+
+  function getMidpointGap(path, k, reach, ctx) {
+    var a = path.points[k], b = path.points[k + 1];
+    if (!path.midGaps) path.midGaps = [];
+    if (path.midGaps[k] === undefined) {
+      path.midGaps[k] = gapAtPoint(ctx, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
+        path.owner, reach);
+    }
+    return path.midGaps[k];
   }
 
   // Re-sample every candidate path: emit each original vertex (tagged with its
@@ -86192,27 +86649,20 @@ ${css.join('\n')}
       // common, cheap case. When they are farther apart, the bisector might still
       // be contested -- the nearest sample pair overestimates the true source gap
       // where banks are sampled coarsely or staggered. Re-measure the actual gap
-      // at the medial vertex against the source segments (the grid) and rescue the
+      // at the medial vertex against the source segments (the index) and rescue the
       // edge if it really lies in the buffer overlap. Without the rescue the medial
       // axis fragments at such spots, leaving the equidistant cut wall open so the
       // overlap face is never subdivided and a whole contested corridor is assigned
       // to one feature (a feature wrapping a neighbor's enclosed island).
       var near = siteDist <= reach;
       if (opp === -1) {
-        if (!near && !(ctx && medialVertexInOverlap(ctx, c1, fp, fq, rp, rq))) continue;
         // Hull edge: the Voronoi edge here is an unbounded ray (the bisector of
         // two sites on the convex hull). Emit it as an outward ray from the
         // circumcenter so the medial line reaches and crosses the buffer
         // boundary -- otherwise an interior medial segment that ends at this
         // circumcenter would dangle inside a tile and be pruned, leaving no cut.
         // The excess outside the buffers is trimmed by detachAcyclicArcs.
-        var third = coords[triangles[nextHalfedge(nextHalfedge(e))]];
-        var end = outwardRayEnd(c1, coords[p], coords[q], third, reach);
-        if (end) {
-          var rayId = verts.length;
-          verts.push(end);
-          segments.push([t1, rayId]);
-        }
+        addVoronoiEdge(p, q, t1, -1, coords[triangles[nextHalfedge(nextHalfedge(e))]], rp, rq, near);
         continue;
       }
       // interior edge: emit once (at the lower halfedge index)
@@ -86220,37 +86670,66 @@ ${css.join('\n')}
       var t2 = triangleOfEdge(opp);
       var c2 = verts[t2];
       if (!c2) continue;
-      if (!near && !(ctx &&
-          (medialVertexInOverlap(ctx, c1, fp, fq, rp, rq) ||
-           medialVertexInOverlap(ctx, c2, fp, fq, rp, rq)))) continue;
-      var sx = c1[0] - c2[0], sy = c1[1] - c2[1];
-      var segLen = Math.sqrt(sx * sx + sy * sy);
-      // a real medial edge inside the overlap is short (on the order of the site
-      // spacing plus the gap); a very long segment comes from a near-degenerate
-      // triangle whose circumcenter is wild, so drop it
-      if (segLen > 3 * (reach + siteDist)) continue;
-      segments.push([t1, t2]);
+      addVoronoiEdge(p, q, t1, t2, null, rp, rq, near);
     }
     return {segments: segments, coords: verts};
-  }
 
-  // Endpoint of the outward Voronoi ray for a hull edge (p, q) whose triangle's
-  // third vertex is @third: starts at the circumcenter @c, runs along the edge's
-  // perpendicular bisector, away from @third (outward), a length proportional to
-  // the buffer reach so it clears the buffer boundary.
-  function outwardRayEnd(c, p, q, third, reach) {
-    var ex = q[0] - p[0], ey = q[1] - p[1];
-    var nx = -ey, ny = ex; // a normal to the edge
-    var mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-    // orient the normal away from the third vertex (outward from the hull)
-    if (nx * (mx - third[0]) + ny * (my - third[1]) < 0) {
-      nx = -nx;
-      ny = -ny;
+    // Add the Voronoi edge between sites p and q
+    // v1, v2: ids of the vertices at either end; v2 is -1 if the edge is a ray that goes
+    //   outwards from the hull of the sites, away from @third (a point)
+    // rp, rq: buffer distances
+    // near: the sites are close enough for the buffers to overlap (if false, the source
+    //   polygons are measured; see above)
+    // The ends of an edge can be extremely far away, if the sites are almost in a straight
+    // line (e.g. if two polygons are side by side along a straight coast). The part of the
+    // edge near the sites may still be needed for dividing an overlap, so the edge is
+    // clipped instead of being left out.
+    function addVoronoiEdge(p, q, v1, v2, third, rp, rq, near) {
+      var a = coords[p], b = coords[q];
+      var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      var nx = a[1] - b[1], ny = b[0] - a[0]; // direction of the edge
+      var len = Math.sqrt(nx * nx + ny * ny);
+      var maxDist = 3 * (rp + rq);
+      var d1, d2;
+      if (!(len > 0)) return;
+      nx /= len;
+      ny /= len;
+      if (third && nx * (mx - third[0]) + ny * (my - third[1]) < 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+      // distances along the edge from the point between the two sites
+      d1 = getOffset(verts[v1]);
+      d2 = third ? Infinity : getOffset(verts[v2]);
+      if (d1 > maxDist && d2 > maxDist || d1 < -maxDist && d2 < -maxDist) return;
+      d1 = Math.max(-maxDist, Math.min(d1, maxDist));
+      d2 = Math.max(-maxDist, Math.min(d2, maxDist));
+      // The point on the edge that is nearest to the sites is also tested, because an edge
+      // can cross a narrow overlap and end on either side of it.
+      if (!near && !(ctx && (inOverlap(d1) || inOverlap(d2) ||
+          d1 * d2 < 0 && inOverlap(0)))) return;
+      segments.push([
+        Math.abs(d1) === maxDist ? addVertex(d1) : v1,
+        Math.abs(d2) === maxDist ? addVertex(d2) : v2,
+        owner[p], owner[q]
+      ]);
+
+      function getOffset(v) {
+        return (v[0] - mx) * nx + (v[1] - my) * ny;
+      }
+
+      function getPoint(d) {
+        return [mx + nx * d, my + ny * d];
+      }
+
+      function addVertex(d) {
+        return verts.push(getPoint(d)) - 1;
+      }
+
+      function inOverlap(d) {
+        return medialVertexInOverlap(ctx, getPoint(d), owner[p], owner[q], rp, rq);
+      }
     }
-    var len = Math.sqrt(nx * nx + ny * ny);
-    if (len === 0 || !isFinite(len)) return null;
-    var L = 3 * reach;
-    return [c[0] + nx / len * L, c[1] + ny / len * L];
   }
 
   function circumcenter(a, b, c) {
@@ -86266,6 +86745,105 @@ ${css.join('\n')}
     return [ux, uy];
   }
 
+  var SEGMENTS_PER_CHUNK = 16;
+
+  // Get a function for finding which polygon is nearest to a point that is outside
+  // all of the polygons.
+  //
+  // paths: array of {owner: <shape id>, ids: <array of arc ids>} objects, containing the
+  //   parts of polygon boundaries that are not shared with another polygon
+  // areas: areas of polygons, for breaking ties
+  //
+  // Returned function:
+  //   maxDist: expected upper limit of the distance to the nearest polygon
+  //   filter: (optional) function for excluding polygons
+  //   returns a shape id or -1 if no polygon is found
+  //
+  function getNearestPolygonFunction(paths, arcs, areas) {
+    var chunks = getSegmentChunks(paths, arcs);
+    var index;
+    if (chunks.length === 0) return function() { return -1; };
+    index = new Flatbush(chunks.length);
+    chunks.forEach(function(o) {
+      index.add(o.xmin, o.ymin, o.xmax, o.ymax);
+    });
+    index.finish();
+
+    return function(x, y, maxDist, filter) {
+      var r = maxDist / 64;
+      var chunkFilter = filter ? function(i) { return filter(chunks[i].owner); } : undefined;
+      var owner;
+      // Every segment within r of the point is found by searching a box with a
+      // half-width of r, so the search is finished if the nearest one is within r.
+      for (var i = 0; i < 6; i++) {
+        owner = findNearest(x, y, r, chunkFilter);
+        if (owner > -1) return owner;
+        r *= 4; // (final radius is 16 * maxDist)
+      }
+      return findNearest(x, y, Infinity, chunkFilter);
+    };
+
+    // Returns -1 if nothing is found within a distance of r
+    function findNearest(x, y, r, chunkFilter) {
+      var ids = index.search(x - r, y - r, x + r, y + r, chunkFilter);
+      var bestDist = Infinity, bestId = -1;
+      ids.forEach(function(i) {
+        var chunk = chunks[i];
+        var dist = Math.sqrt(getDistanceSq(x, y, chunk.coords));
+        var tol = bestId == -1 ? 0 : 1e-6 * Math.max(dist, bestDist);
+        if (chunk.owner == bestId) {
+          bestDist = Math.min(dist, bestDist);
+        } else if (dist < bestDist - tol ||
+            dist <= bestDist + tol && hasPriority(chunk.owner, bestId)) {
+          bestId = chunk.owner;
+          bestDist = dist;
+        }
+      });
+      return bestDist <= r ? bestId : -1;
+    }
+
+    function hasPriority(a, b) {
+      return areas[a] > areas[b] || areas[a] == areas[b] && a < b;
+    }
+  }
+
+  function getDistanceSq(x, y, coords) {
+    var min = Infinity, d2;
+    for (var i = 0; i < coords.length - 2; i += 2) {
+      d2 = pointSegDistSq2(x, y, coords[i], coords[i + 1], coords[i + 2], coords[i + 3]);
+      if (d2 < min) min = d2;
+    }
+    return min;
+  }
+
+  function getSegmentChunks(paths, arcs) {
+    var chunks = [];
+    paths.forEach(function(path) {
+      var iter = arcs.getShapeIter(path.ids);
+      var chunk = null;
+      var x, y;
+      while (iter.hasNext()) {
+        x = iter.x;
+        y = iter.y;
+        if (chunk) addPoint(chunk, x, y);
+        if (!chunk || chunk.coords.length > SEGMENTS_PER_CHUNK * 2) {
+          chunk = {owner: path.owner, coords: [], xmin: x, ymin: y, xmax: x, ymax: y};
+          chunks.push(chunk);
+          addPoint(chunk, x, y);
+        }
+      }
+    });
+    return chunks.filter(function(o) { return o.coords.length > 2; });
+  }
+
+  function addPoint(chunk, x, y) {
+    chunk.coords.push(x, y);
+    if (x < chunk.xmin) chunk.xmin = x;
+    if (x > chunk.xmax) chunk.xmax = x;
+    if (y < chunk.ymin) chunk.ymin = y;
+    if (y > chunk.ymax) chunk.ymax = y;
+  }
+
   // Where the shared border of two polygons reaches the outside, the two buffers
   // overlap in the area around the end of the border. The functions in this file
   // make lines for dividing these areas. Each line starts at the shared corner and
@@ -86275,14 +86853,6 @@ ${css.join('\n')}
   // (The medial lines in mapshaper-buffer-voronoi.mjs divide gaps between polygons.
   // They don't reach shared corners, where the width of the gap is 0.)
 
-  // Step size of a line, as a fraction of the buffer distance. Steps are smaller
-  // close to the polygons, where the line may need to turn more sharply.
-  var MIN_STEP = 0.005;
-  var MAX_STEP = 0.1;
-  var MAX_STEPS = 200;
-  var BISECTIONS = 10;
-  var SEGMENTS_PER_CHUNK = 32;
-
   // coordDistances: buffer distance of each shape, in the units of the arcs
   // getScale: function for getting the scale at a y coordinate (see
   //   buildInterFeatureMedialLines())
@@ -86290,14 +86860,14 @@ ${css.join('\n')}
   function getSharedCornerCuts(shapes, coordDistances, arcs, getScale) {
     var paths = collectCandidateArcPaths(shapes, coordDistances, arcs);
     var corners = findSharedCorners(paths);
-    var index, lines;
+    var index;
     if (corners.length === 0) return [];
-    index = getSegmentIndex(paths);
-    lines = corners.map(function(corner) {
-      var dist = Math.min(coordDistances[corner.ownerA], coordDistances[corner.ownerB]);
-      return traceCornerCut(corner, dist, index, getScale);
+    index = buildSegmentIndex({paths: paths}, coordDistances, getScale);
+    return corners.map(function(o) {
+      return traceBisector(o.point, o.angle, o.ownerA, o.ownerB, index).points;
+    }).filter(function(line) {
+      return line.length > 1;
     });
-    return lines.filter(function(line) { return line.length > 1; });
   }
 
   // Find the points where one unshared edge of a polygon ends and an unshared edge
@@ -86346,130 +86916,6 @@ ${css.join('\n')}
         index.set(key, [end]);
       }
     }
-  }
-
-  function traceCornerCut(corner, coordDist, index, getScale) {
-    var p = corner.point;
-    var angle = corner.angle;
-    var line = [p];
-    var length = 0, dist = 0, bufferDist, searchDist, i, step, segsA, segsB;
-    for (i = 0; i < MAX_STEPS; i++) {
-      bufferDist = coordDist * (getScale ? getScale(p[1]) : 1);
-      if (dist > bufferDist * 1.1) break;
-      if (!segsA || Math.abs(p[0] - segsA.x) + Math.abs(p[1] - segsA.y) > bufferDist) {
-        searchDist = bufferDist * 2.5;
-        segsA = index.search(p, searchDist, corner.ownerA);
-        segsB = index.search(p, searchDist, corner.ownerB);
-      }
-      step = Math.max(dist * 0.5, length * 0.1, bufferDist * MIN_STEP);
-      step = Math.min(step, bufferDist * MAX_STEP);
-      angle = getNextAngle(p, angle, step, getNearbySegments(p, step, segsA),
-        getNearbySegments(p, step, segsB));
-      p = movePoint(p, angle, step);
-      length += step;
-      line.push(p);
-      dist = Math.min(getDistance(p, segsA.coords), getDistance(p, segsB.coords));
-    }
-    return line;
-  }
-
-  // Find the direction in which a step of a given size leads to a point that is
-  // equally far from polygon A (on the right) and polygon B (on the left).
-  function getNextAngle(p, angle, step, segsA, segsB) {
-    var maxTurn = Math.PI * 0.6;
-    var lo = angle - maxTurn, hi = angle + maxTurn;
-    var mid = angle;
-    // Any direction may be ok if the shared corner is the nearest part of both
-    // polygons. In this case, the line continues in the same direction.
-    var minDiff = step * 1e-6;
-    var diff = getDiff(angle);
-    if (Math.abs(diff) < minDiff || getDiff(lo) >= 0 || getDiff(hi) <= 0) return angle;
-    for (var i = 0; i < BISECTIONS && Math.abs(diff) >= minDiff; i++) {
-      if (diff < 0) lo = mid;
-      else hi = mid;
-      mid = (lo + hi) / 2;
-      diff = getDiff(mid);
-    }
-    return mid;
-
-    function getDiff(angle) {
-      var p2 = movePoint(p, angle, step);
-      return getDistance(p2, segsA) - getDistance(p2, segsB);
-    }
-  }
-
-  function movePoint(p, angle, dist) {
-    return [p[0] + Math.cos(angle) * dist, p[1] + Math.sin(angle) * dist];
-  }
-
-  function getDistance(p, coords) {
-    var min = Infinity, d2;
-    for (var i = 0; i < coords.length; i += 4) {
-      d2 = pointSegDistSq2(p[0], p[1], coords[i], coords[i + 1], coords[i + 2], coords[i + 3]);
-      if (d2 < min) min = d2;
-    }
-    return Math.sqrt(min);
-  }
-
-  // Get the segments that could be the nearest one after moving one step from p
-  function getNearbySegments(p, step, segs) {
-    var coords = segs.coords;
-    var maxDist = getDistance(p, coords) + step * 2.01;
-    var maxDist2 = maxDist * maxDist;
-    var nearby = [];
-    for (var i = 0; i < coords.length; i += 4) {
-      if (pointSegDistSq2(p[0], p[1], coords[i], coords[i + 1], coords[i + 2],
-          coords[i + 3]) <= maxDist2) {
-        nearby.push(coords[i], coords[i + 1], coords[i + 2], coords[i + 3]);
-      }
-    }
-    return nearby;
-  }
-
-  // Index for finding the segments of a polygon that are near a point
-  function getSegmentIndex(paths) {
-    var chunks = [];
-    var index;
-    paths.forEach(function(path) {
-      for (var i = 0; i < path.points.length - 1; i += SEGMENTS_PER_CHUNK) {
-        chunks.push({
-          owner: path.owner,
-          points: path.points.slice(i, i + SEGMENTS_PER_CHUNK + 1)
-        });
-      }
-    });
-    index = new Flatbush(chunks.length);
-    chunks.forEach(function(chunk) {
-      var xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
-      chunk.points.forEach(function(p) {
-        if (p[0] < xmin) xmin = p[0];
-        if (p[0] > xmax) xmax = p[0];
-        if (p[1] < ymin) ymin = p[1];
-        if (p[1] > ymax) ymax = p[1];
-      });
-      index.add(xmin, ymin, xmax, ymax);
-    });
-    index.finish();
-
-    return {
-      search: function(p, dist, owner) {
-        var x = p[0], y = p[1];
-        var coords = [];
-        index.search(x - dist, y - dist, x + dist, y + dist, function(i) {
-          return chunks[i].owner == owner;
-        }).forEach(function(i) {
-          var pts = chunks[i].points, a, b;
-          for (var j = 1; j < pts.length; j++) {
-            a = pts[j - 1];
-            b = pts[j];
-            if (Math.max(a[0], b[0]) < x - dist || Math.min(a[0], b[0]) > x + dist ||
-                Math.max(a[1], b[1]) < y - dist || Math.min(a[1], b[1]) > y + dist) continue;
-            coords.push(a[0], a[1], b[0], b[1]);
-          }
-        });
-        return {x: x, y: y, coords: coords};
-      }
-    };
   }
 
   // Remove small-area polygon rings (very simple implementation of sliver removal)
@@ -87366,6 +87812,10 @@ ${css.join('\n')}
       lyr = repaired.layer;
       dataset = repaired.dataset;
     }
+    if (opts.topological) {
+      dataset = getDatasetWithSharedBorders(lyr, dataset);
+      lyr = dataset.layers[0];
+    }
     dataset = matchArcsToCRS(dataset, spherical);
     // debug-mosaic is implemented only for line buffers; for polygons it has no
     // handling and would leak into the per-shape dissolve and corrupt output, so
@@ -87440,6 +87890,7 @@ ${css.join('\n')}
       // extent and clip to the world rectangle instead of wrapping at the
       // antimeridian (see makePolarPolygonBuffer).
       var polar = makePolarPolygonBuffer(lyr, dataset, opts);
+      removeArtifactHoles(polar, lyr, dataset, opts, spherical);
       cullSubTolerancePolygonArtifacts(polar, lyr, dataset, opts);
       return polar;
     }
@@ -87455,35 +87906,95 @@ ${css.join('\n')}
     // unknown coordinates'.
     setDatasetCrsInfo(dataset2, getDatasetCrsInfo(dataset));
     if (spherical) {
+      // Each feature has already been dissolved; only the features that get divided
+      // at the antimeridian need to be dissolved again.
+      var splitIds = getAntimeridianFeatureIds(dataset2);
       splitAntimeridianBufferDataset(dataset2);
-      if (output.dissolveAfterSplit) {
-        dissolveBufferDataset2(dataset2, opts);
+      if (output.dissolveAfterSplit && splitIds.length > 0) {
+        dissolveBufferFeatures(dataset2, opts, splitIds);
       }
     }
-    if (useOutlineGrowArtifactFilter(opts)) {
-      applyOutlineArtifactHoleFilter(dataset2.layers[0], dataset2.arcs,
-        lyr, dataset, opts, spherical, {
-          skipShape: function(shape, arcs) {
-            return shapeHasFillInsideHole(shape, arcs);
-          },
-          // Under the topological path a hole is often a tile withheld from this
-          // feature because it is a neighbour's territory (see
-          // getTopologicalBufferTileIds). The distance test cannot tell those from
-          // dissolve artifacts -- both lie inside this feature's own buffer -- so
-          // it deleted them, giving this feature ground another feature also
-          // claims. It got worse as the radius grew, since a bigger buffer leaves
-          // a shallower ring behind: across 3108 US counties it double-covered
-          // 7.6km2 at R=500m and 507km2 at R=5km, mostly Virginia's independent
-          // cities inside the counties enclosing them, and on 01_thin_gap_detail2
-          // at 5km it consumed one of the two features outright. Holes that no
-          // other feature covers are still the filter's to judge.
-          coverageIndex: opts.topological ?
-            new PathIndex(dataset2.layers[0].shapes.filter(Boolean), dataset2.arcs) :
-            null
-        });
-    }
+    removeArtifactHoles(dataset2, lyr, dataset, opts, spherical);
     cullSubTolerancePolygonArtifacts(dataset2, lyr, dataset, opts);
     return dataset2;
+  }
+
+  // Add missing vertices where one polygon's corner touches the side of another polygon.
+  // (Without these, the two polygons' common border would not be identified as shared.)
+  // Returns a dataset containing a copy of the layer
+  function getDatasetWithSharedBorders(lyr, dataset) {
+    var copy = copyDataset({info: dataset.info, arcs: dataset.arcs, layers: [lyr]});
+    if (copy.arcs) addIntersectionCuts(copy, {rebuild_topology: true});
+    return copy;
+  }
+
+  // Remove spurious holes that are left after dissolving the outline of a buffer
+  function removeArtifactHoles(dataset2, lyr, dataset, opts, spherical) {
+    if (!useOutlineGrowArtifactFilter(opts) || !dataset2.arcs) return;
+    applyOutlineArtifactHoleFilter(dataset2.layers[0], dataset2.arcs,
+      lyr, dataset, opts, spherical, {
+        skipShape: function(shape, arcs) {
+          return shapeHasFillInsideHole(shape, arcs);
+        },
+        // Under the topological path a hole is often a tile withheld from this
+        // feature because it is a neighbour's territory (see
+        // getTopologicalBufferTileIds). The distance test cannot tell those from
+        // dissolve artifacts -- both lie inside this feature's own buffer -- so
+        // it deleted them, giving this feature ground another feature also
+        // claims. It got worse as the radius grew, since a bigger buffer leaves
+        // a shallower ring behind: across 3108 US counties it double-covered
+        // 7.6km2 at R=500m and 507km2 at R=5km, mostly Virginia's independent
+        // cities inside the counties enclosing them, and on 01_thin_gap_detail2
+        // at 5km it consumed one of the two features outright. Holes that no
+        // other feature covers are still the filter's to judge.
+        coverageIndex: opts.topological ?
+          new PathIndex(dataset2.layers[0].shapes.filter(Boolean), dataset2.arcs) :
+          null
+      });
+  }
+
+  // Get the ids of features that splitAntimeridianBufferDataset() will divide
+  function getAntimeridianFeatureIds(dataset) {
+    var lyr = dataset.layers[0];
+    if (!dataset.arcs) return [];
+    return utils.range(lyr.shapes.length).filter(function(i) {
+      if (!lyr.shapes[i]) return false;
+      var bounds = dataset.arcs.getMultiShapeBounds(lyr.shapes[i]);
+      return bounds.xmin < -180 || bounds.xmax > 180;
+    });
+  }
+
+  // Remove overlaps between the parts of each feature in a buffer layer
+  // ids: (optional) ids of the features to dissolve (default is all features)
+  //
+  // Features are dissolved one at a time, because dissolving a layer of overlapping
+  // buffers creates a mosaic containing every intersection between the buffers. The
+  // number of tiles grows with the square of the number of overlapping features
+  // (see issue #727). The features of a topological buffer don't overlap, and they
+  // are dissolved together, so that they share arcs along their common boundaries.
+  function dissolveBufferFeatures(dataset, opts, ids) {
+    if (opts.topological) {
+      dissolveBufferDataset2(dataset, opts);
+      return;
+    }
+    var lyr = dataset.layers[0];
+    if (!dataset.arcs) return;
+    var datasets = [];
+    (ids || utils.range(lyr.shapes.length)).forEach(function(i) {
+      var geom = lyr.shapes[i] ? getPolygonGeometry(lyr.shapes[i], dataset.arcs) : null;
+      if (!geom) return;
+      var tmp = getBufferDataset(geom.coordinates);
+      if (!tmp.arcs) return;
+      setDatasetCrsInfo(tmp, getDatasetCrsInfo(dataset));
+      dissolveBufferDataset2(tmp, opts);
+      tmp.layers[0].featureId = i;
+      datasets.push(tmp);
+    });
+    if (datasets.length === 0) return;
+    mergeDatasetsIntoDataset(dataset, datasets).forEach(function(lyr2) {
+      lyr.shapes[lyr2.featureId] = lyr2.shapes[0];
+    });
+    dissolveArcs(dataset); // remove unused arcs
   }
 
   // arcs.isPlanar() guesses the type of coordinates from their range. This is wrong
@@ -88360,20 +88871,19 @@ ${css.join('\n')}
   function getBoundaryBandFunction(dataset, opts) {
     var spherical = isLatLngCRS(getDatasetCRS(dataset));
     var maker = getBoundaryBufferMaker(dataset, opts);
-    var dissolveOpts = getOutlineBufferDissolveOpts(opts);
     var simplifyFn = getBufferSimplifyFunction(dataset, opts);
     var quadSegs = opts.quad_segs >= 2 ? opts.quad_segs : 8;
     var sagPct = 1 - Math.cos(Math.PI / 4 / quadSegs);
 
     // Returns {shape, arcs} or null
     return function(shape, distance) {
-      var retn = maker(shape, distance);
-      var feats = (Array.isArray(retn) ? retn : [retn]).filter(Boolean);
-      if (feats.length === 0) return null;
-      var band = importGeoJSON({type: 'FeatureCollection', features: feats},
-        {type: 'polygon'});
+      var coords = bufferPathsInGroups(shape, dataset.arcs, function(paths) {
+        return dissolveOffsetRingsToCoords(getBufferMultiPolygonCoords(paths, distance, maker), opts);
+      });
+      var band;
+      if (coords.length === 0) return null;
+      band = getBufferDataset(coords);
       if (!band.arcs) return null;
-      dissolveBufferDataset2(band, dissolveOpts);
       var intervalPct = simplifyFn ? simplifyFn(distance) / distance : 0;
       var bandShape = filterOutlineArtifactHolesFromShape(band.layers[0].shapes[0],
         band.arcs, shape, dataset.arcs, distance, intervalPct, sagPct, false, null,
@@ -88468,11 +88978,11 @@ ${css.join('\n')}
   function makeOutlineBufferGeometry(shape, arcs, distance, opts, outerMaker,
       holeEroder) {
     var rings = splitShapeRingsByArea(shape, arcs);
-    var outerLoops = rings.outer.length > 0 ?
-      getBufferMultiPolygonCoords(rings.outer, distance, outerMaker) : [];
-    if (outerLoops.length === 0) return null;
-    // Resolve the outer offset loops' self-overlaps into clean grown polygons.
-    var coords = dissolveOffsetRingsToCoords(outerLoops, opts);
+    var coords = bufferPathsInGroups(rings.outer, arcs, function(paths) {
+      var outerLoops = getBufferMultiPolygonCoords(paths, distance, outerMaker);
+      // Resolve the outer offset loops' self-overlaps into clean grown polygons.
+      return dissolveOffsetRingsToCoords(outerLoops, opts);
+    });
     if (coords.length === 0) return null;
     if (rings.holes.length > 0) {
       // Shrink the holes (an inward offset): treat each hole
@@ -88514,8 +89024,11 @@ ${css.join('\n')}
     return getPolygonMultiPolygonCoords(merged, dataset.arcs);
   }
 
-  // World rectangle (lng/lat) the polar buffer is clipped to.
-  var POLAR_WORLD_BBOX = [-180, -90, 180, 90];
+  // Rectangle (lng/lat) for removing the parts of a polar buffer that extend past the
+  // antimeridian. The top and bottom are beyond the poles, because buffers can have edges
+  // along a pole, and clipping sometimes removes an entire polygon that has edges running
+  // along the clipping rectangle.
+  var POLAR_WORLD_BBOX = [-180, -91, 180, 91];
   var POLAR_BUFFER_MARGIN_DEGREES = 1e-4;
 
   function polygonBufferNeedsPolarMode(lyr, dataset, opts) {
@@ -88801,7 +89314,7 @@ ${css.join('\n')}
     var dataset2 = importGeoJSON(output.geojson, {type: 'polygon'});
     if (dataset2.arcs) {
       if (output.dissolveAfterSplit) {
-        dissolveBufferDataset2(dataset2, opts);
+        dissolveBufferFeatures(dataset2, opts);
       }
       if (!sourceReachesAntimeridian(dataset)) {
         splitAntimeridianBufferDataset(dataset2);
@@ -88948,19 +89461,21 @@ ${css.join('\n')}
       distance, opts, leftBufferMaker);
   }
 
+  // Topological buffers are made by combining the source polygons, the area of the
+  // buffers and lines that divide the area between neighboring polygons into a
+  // mosaic, then assigning each tile to a polygon.
   function makeTopologicalPolygonBufferGeoJSON(lyr, dataset, opts, distanceFn,
       uniqueArcTest, getBand, bandMaker) {
     var shapes = lyr.shapes || [];
     var distances = [];
-    var sourceIds = [];
-    var bufferIds = [];
+    var sourceIds = []; // ids of source polygons in the mosaic layer
+    var edges = [];     // unshared parts of each polygon's boundary
     var tmpGeometries = [];
     var hasPositiveDistance = false;
-    var geometries, tmpDataset;
+    var geometries, zones, tmpDataset;
 
     shapes.forEach(function(shape, i) {
       sourceIds[i] = -1;
-      bufferIds[i] = -1;
       distances[i] = distanceFn(i);
       if (distances[i] < 0) {
         stop$1('The topological buffer option does not support negative distances');
@@ -88968,43 +89483,28 @@ ${css.join('\n')}
       if (!shape) return;
       sourceIds[i] = tmpGeometries.length;
       tmpGeometries.push(getPolygonGeometry(shape, dataset.arcs));
-    });
-
-    profileStart('topo:offsets');
-    shapes.forEach(function(shape, i) {
-      var distance = distances[i];
-      var bufferCoords, band;
-      if (!distance || !shape) return;
+      if (!distances[i]) return;
       hasPositiveDistance = true;
-      var paths = getPolygonBufferPathData(shape, uniqueArcTest).paths;
-      if (opts.band_method) {
-        bufferCoords = getBufferMultiPolygonCoords(paths, distance, bandMaker);
-      } else {
-        // The buffer only needs to cover the area near the unshared parts of the
-        // polygon's boundary, because the source polygon is added later.
-        band = paths.length > 0 ? getBand(paths, distance) : null;
-        bufferCoords = band ? getPolygonMultiPolygonCoords(band.shape, band.arcs) : [];
-      }
-      if (bufferCoords.length > 0) {
-        bufferIds[i] = tmpGeometries.length;
-        tmpGeometries.push({
-          type: 'MultiPolygon',
-          coordinates: bufferCoords
-        });
-      }
+      edges[i] = getPolygonBufferPathData(shape, uniqueArcTest).paths;
     });
-    profileEnd('topo:offsets');
 
-    if (!hasPositiveDistance || tmpGeometries.length === 0) {
-      geometries = shapes.map(function() { return null; });
-    } else {
+    if (hasPositiveDistance) {
+      profileStart('topo:offsets');
+      zones = getTopologicalBufferZones(lyr, dataset, opts, distances, edges, getBand, bandMaker);
+      profileEnd('topo:offsets');
+      zones.forEach(function(zone) {
+        zone.id = tmpGeometries.length;
+        tmpGeometries.push({type: 'MultiPolygon', coordinates: zone.coordinates});
+      });
       tmpDataset = importGeoJSON({
         type: 'GeometryCollection',
         geometries: tmpGeometries
       }, {type: 'polygon'});
       geometries = makeTopologicalPolygonBufferGeometries(shapes, distances,
-        sourceIds, bufferIds, tmpDataset, dataset.arcs,
-        medialSmoothingEnabled(opts, distances));
+        sourceIds, edges, zones, tmpDataset, dataset.arcs,
+        medialSmoothingEnabled(opts, distances), getBand);
+    } else {
+      geometries = shapes.map(function() { return null; });
     }
     return {
       geojson: {
@@ -89015,8 +89515,109 @@ ${css.join('\n')}
     };
   }
 
+  // Limit on the complexity of a dissolved outline (see getOutlineComplexity()).
+  // Above this limit, buffering the entire outline is slower than buffering the source
+  // polygons separately, and very large outlines (e.g. a detailed coastline of the
+  // United States) can exceed the maximum size of a JavaScript Map.
+  var MAX_COMBINED_OUTLINE_COMPLEXITY = 1e7;
+
+  // Get the areas covered by the buffers of one or more polygons
+  // Returns an array of {coordinates: <MultiPolygon coordinates>, shapeIds: []} objects
+  function getTopologicalBufferZones(lyr, dataset, opts, distances, edges, getBand,
+      bandMaker) {
+    var shapeIds = utils.range(lyr.shapes.length).filter(function(i) {
+      return edges[i] && edges[i].length > 0;
+    });
+    var coords;
+    if (!opts.band_method && buffersHaveSameSize(lyr.shapes, distances)) {
+      if (getOutlineComplexity(edges, distances, dataset.arcs) > MAX_COMBINED_OUTLINE_COMPLEXITY) {
+        coords = combinePolygons(shapeIds.map(getBandCoords));
+      } else {
+        coords = getCombinedBufferCoords(lyr, dataset, opts, distances[shapeIds[0]]);
+      }
+      return coords.length > 0 ? [{coordinates: coords, shapeIds: shapeIds}] : [];
+    }
+    return shapeIds.map(function(i) {
+      return {
+        coordinates: opts.band_method ?
+          getBufferMultiPolygonCoords(edges[i], distances[i], bandMaker) :
+          getBandCoords(i),
+        shapeIds: [i]
+      };
+    }).filter(function(zone) {
+      return zone.coordinates.length > 0;
+    });
+
+    // The buffer only needs to cover the area near the unshared parts of the
+    // polygon's boundary, because the source polygon is added later.
+    function getBandCoords(i) {
+      var band = getBand(edges[i], distances[i]);
+      return band ? getPolygonMultiPolygonCoords(band.shape, band.arcs) : [];
+    }
+  }
+
+  // Estimate how much the buffer of an outline overlaps itself:
+  // (number of segments) * (average number of segments in a length equal to the radius)
+  function getOutlineComplexity(edges, distances, arcs) {
+    var calcLen = arcs.isPlanar() ? distance2D$1 : greatCircleDistance;
+    var n = 0, len = 0, maxDist = 0;
+    edges.forEach(function(paths, i) {
+      (paths || []).forEach(function(ids) {
+        maxDist = Math.max(maxDist, distances[i]);
+        ids.forEach(function(id) {
+          arcs.forEachArcSegment(id, function(i, j, xx, yy) {
+            n++;
+            len += calcLen(xx[i], yy[i], xx[j], yy[j]);
+          });
+        });
+      });
+    });
+    return len > 0 ? n * n * maxDist / len : 0;
+  }
+
+  function buffersHaveSameSize(shapes, distances) {
+    var distances2 = distances.filter(function(d, i) { return !!shapes[i]; });
+    return utils.uniq(distances2).length == 1;
+  }
+
+  // If all the buffers are the same size, then a point is inside a polygon's buffer if
+  // it is inside the buffer of the dissolved layer and the polygon is the nearest one.
+  // This means that individual buffers are not needed. (With many overlapping
+  // buffers, combining them in a mosaic is slow, because the number of tiles grows with
+  // the square of the number of buffers).
+  function getCombinedBufferCoords(lyr, dataset, opts, distance) {
+    var spherical = isLatLngCRS(getDatasetCRS(dataset));
+    var opts2 = Object.assign({}, opts, {
+      topological: false,
+      radius: function() { return distance; }
+    });
+    var tmp = copyDataset({info: dataset.info, arcs: dataset.arcs, layers: [lyr]});
+    var tmpLyr = tmp.layers[0];
+    var output, parts;
+    addIntersectionCuts(tmp, {});
+    tmpLyr = dissolvePolygonLayer2(tmpLyr, tmp, {quiet: true, silent: true});
+    tmpLyr = {
+      geometry_type: 'polygon',
+      shapes: getPolygonRingGroupShapes(tmpLyr.shapes[0], tmp.arcs)
+    };
+    tmp = matchArcsToCRS(Object.assign({}, tmp, {layers: [tmpLyr]}), spherical);
+    output = makeOutlinePolygonBufferGeoJSON(tmpLyr, tmp, opts2);
+    parts = importGeoJSON(output.geojson, {type: 'polygon'});
+    if (!parts.arcs) return [];
+    applyOutlineArtifactHoleFilter(parts.layers[0], parts.arcs, tmpLyr, tmp, opts2,
+      spherical, {});
+    return combinePolygons(parts.layers[0].shapes.filter(Boolean).map(function(shp) {
+      return getPolygonMultiPolygonCoords(shp, parts.arcs);
+    }));
+  }
+
+  // A tile extends past the edge of a polygon's buffer if part of it is farther from the
+  // polygon than the buffer distance (or the distance to the nearest polygon) times this
+  var LEAK_TOLERANCE = 1.1;
+  var MAX_LEAK_REPAIRS = 3;
+
   function makeTopologicalPolygonBufferGeometries(shapes, distances, sourceIds,
-      bufferIds, tmpDataset, sourceArcs, medialSmooth) {
+      edges, zones, tmpDataset, sourceArcs, medialSmooth, getBand) {
     // Inject inter-feature Voronoi (medial-axis) cut lines so the buffer mosaic's
     // contested tiles are subdivided along the equidistant boundary before the
     // tiles are assigned (see assignment by nearest source below).
@@ -89025,30 +89626,35 @@ ${css.join('\n')}
     var dataset = injectMedialCutLines(tmpDataset, shapes, distances, space,
       medialSmooth);
     profileEnd('topo:medial');
-    var tmpLyr = dataset.layers.filter(function(l) {
-      return l.geometry_type == 'polygon';
-    })[0];
-    profileStart('topo:intersectionCuts');
-    var nodes = addIntersectionCuts(dataset, {rebuild_topology: true});
-    profileEnd('topo:intersectionCuts');
-    profileStart('topo:mosaicIndex');
-    var mosaicIndex = new MosaicIndex(tmpLyr, nodes, {flat: false, no_holes: false});
-    profileEnd('topo:mosaicIndex');
+    var areas = getSourceShapeAreas(shapes, sourceArcs);
+    var splitIds = []; // polygons with a buffer outline that has been added to the mosaic
+    var mosaicIndex, tilesByShape, leakyIds;
+    // Buffers that barely overlap can lack a dividing line, letting a tile extend into
+    // another polygon's buffer. This is fixed by adding the outlines of the polygons'
+    // own buffers to the mosaic. (Usually no outlines are needed.)
+    for (var i = 0; i <= MAX_LEAK_REPAIRS; i++) {
+      mosaicIndex = makeTopologicalMosaic(dataset);
+      profileStart('topo:assignTiles');
+      tilesByShape = assignBufferTiles(shapes, distances, edges, zones, sourceIds,
+        space, areas, mosaicIndex);
+      leakyIds = i == MAX_LEAK_REPAIRS || zones.length != 1 ? [] :
+        findLeakyPolygons(tilesByShape, distances, edges, space, mosaicIndex);
+      leakyIds = utils.difference(leakyIds, splitIds);
+      profileEnd('topo:assignTiles');
+      if (leakyIds.length === 0) break;
+      splitIds = splitIds.concat(leakyIds);
+      dataset = addBufferOutlines(dataset, leakyIds.map(function(id) {
+        return getBand(edges[id], distances[id]);
+      }));
+    }
     var pathfind = getRingIntersector(mosaicIndex.nodes);
-    var sourceIdIndex = getIdLookup(sourceIds);
-    var bufferIdIndex = getIdToFeatureIdLookup(bufferIds);
-    var sourceAreas = getSourceShapeAreas(shapes, sourceArcs);
-    var ownerCtx = createTileOwnerContext(shapes, space, sourceAreas,
-      mosaicIndex.nodes.arcs);
     profileStart('topo:assignTiles');
     var result = shapes.map(function(shape, i) {
-      var distance = distances[i];
-      var tileIds;
-      if (!distance || !shape) return null;
-      tileIds = getTopologicalBufferTileIds(sourceIds[i], bufferIds[i],
-        i, mosaicIndex, sourceIdIndex, bufferIdIndex, ownerCtx);
+      if (!distances[i] || !shape) return null;
+      var tileIds = utils.uniq(mosaicIndex.getTileIdsByShapeId(sourceIds[i])
+        .concat(tilesByShape[i] || []));
       // No artifact-hole filtering here. Every hole in this geometry is a tile
-      // withheld from this feature on purpose (see getTopologicalBufferTileIds),
+      // withheld from this feature on purpose (see assignBufferTiles),
       // so there is nothing for a single-shape heuristic to clean up and it can
       // only do harm: the interior-point territory test it used to run missed the
       // holes it could not sample, and filling those handed a neighbour's ground
@@ -89057,6 +89663,90 @@ ${css.join('\n')}
     });
     profileEnd('topo:assignTiles');
     return result;
+  }
+
+  function makeTopologicalMosaic(dataset) {
+    var lyr = dataset.layers.filter(function(l) {
+      return l.geometry_type == 'polygon';
+    })[0];
+    var nodes, mosaicIndex;
+    profileStart('topo:intersectionCuts');
+    nodes = addIntersectionCuts(dataset, {rebuild_topology: true});
+    profileEnd('topo:intersectionCuts');
+    profileStart('topo:mosaicIndex');
+    mosaicIndex = new MosaicIndex(lyr, nodes, {flat: false, no_holes: false});
+    profileEnd('topo:mosaicIndex');
+    return mosaicIndex;
+  }
+
+  // Find polygons that have been assigned a tile that extends past the edge of the
+  // polygon's own buffer, and the polygons that are closest to those parts of the tile.
+  // Returns an array of shape ids
+  function findLeakyPolygons(tilesByShape, distances, edges, space, mosaicIndex) {
+    var coordDistances = space.getCoordDistances(distances);
+    var tree = getEdgeTree(edges, space.arcs);
+    var ids = [];
+    tilesByShape.forEach(function(tileIds, shapeId) {
+      tileIds.forEach(function(tileId) {
+        mosaicIndex.mosaic[tileId].forEach(function(ring) {
+          var iter = mosaicIndex.nodes.arcs.getShapeIter(ring);
+          while (iter.hasNext()) {
+            checkPoint(space.project([iter.x, iter.y]), shapeId);
+          }
+        });
+      });
+    });
+    return utils.uniq(ids);
+
+    function checkPoint(p, shapeId) {
+      var maxDist = coordDistances[shapeId] * (space.getScale ? space.getScale(p[1]) : 1);
+      var near;
+      if (tree.findNearestInFeature(p[0], p[1], maxDist * LEAK_TOLERANCE, shapeId).id > -1) {
+        return;
+      }
+      // (comparing distances is needed because distances in projected coordinates are
+      // inaccurate if the radius is very large)
+      near = tree.findNearest(p[0], p[1], Infinity, -1);
+      if (tree.findNearestInFeature(p[0], p[1], near.dist * LEAK_TOLERANCE, shapeId).id == -1) {
+        ids.push(shapeId, tree.getFeatureId(near.id));
+      }
+    }
+  }
+
+  function getEdgeTree(edges, arcs) {
+    var seg = {x0: [], y0: [], x1: [], y1: [], feat: []};
+    edges.forEach(function(paths, shapeId) {
+      paths.forEach(function(ids) {
+        var iter = arcs.getShapeIter(ids);
+        var x, y;
+        if (!iter.hasNext()) return;
+        x = iter.x;
+        y = iter.y;
+        while (iter.hasNext()) {
+          seg.x0.push(x);
+          seg.y0.push(y);
+          seg.x1.push(x = iter.x);
+          seg.y1.push(y = iter.y);
+          seg.feat.push(shapeId);
+        }
+      });
+    });
+    return new SegmentTree(seg);
+  }
+
+  // bands: array of {shape, arcs} objects (or null)
+  function addBufferOutlines(dataset, bands) {
+    var lines = [];
+    bands.filter(Boolean).forEach(function(band) {
+      getPolygonMultiPolygonCoords(band.shape, band.arcs).forEach(function(rings) {
+        lines = lines.concat(rings);
+      });
+    });
+    if (lines.length === 0) return dataset;
+    return mergeDatasets([dataset, importGeoJSON({
+      type: 'MultiLineString',
+      coordinates: lines
+    }, {})]);
   }
 
   // Build the working dataset for the topological mosaic: the source/buffer
@@ -89201,90 +89891,59 @@ ${css.join('\n')}
       {type: 'polygon'});
   }
 
-  function getTopologicalBufferTileIds(sourceId, bufferId, featureId, mosaicIndex,
-      sourceIdIndex, bufferIdIndex, ownerCtx) {
-    var ids = [];
-    var index = [];
-    addTileIds(ids, index, mosaicIndex.getTileIdsByShapeId(sourceId));
-    if (bufferId >= 0) {
-      addTileIds(ids, index, mosaicIndex.getTileIdsByShapeId(bufferId).filter(function(tileId) {
-        return !tileHasSourcePolygon(tileId, mosaicIndex, sourceIdIndex) &&
-          getBufferTileOwnerId(tileId, mosaicIndex, bufferIdIndex, ownerCtx) == featureId;
-      }));
-    }
-    return ids;
-  }
-
-  // Per-mosaic context for nearest-source tile ownership. Source-shape segment
-  // indexes and tile representative points are built lazily and cached, since
-  // only a fraction of tiles are contested.
-  // space: coordinate space for measuring distances (see getPartitionSpace)
-  function createTileOwnerContext(shapes, space, sourceAreas, mosaicArcs) {
-    return {
-      shapes: shapes,
-      space: space,
-      sourceAreas: sourceAreas,
-      mosaicArcs: mosaicArcs,
-      sourceIndexCache: [],
-      anchorCache: []
-    };
-  }
-
-  function addTileIds(memo, index, ids) {
-    ids.forEach(function(id) {
-      if (index[id]) return;
-      index[id] = true;
-      memo.push(id);
+  // Assign each tile that is inside a buffer and outside all the source polygons to the
+  // nearest polygon.
+  //
+  // Only polygons with a buffer that covers the tile are considered, so tiles are never
+  // assigned to a polygon that is too far away. The dividing lines split tiles along the
+  // equidistant boundary, so each tile lies on one polygon's near side. Ties go to the
+  // largest polygon.
+  //
+  // Returns an array containing an array of tile ids for each shape
+  function assignBufferTiles(shapes, distances, edges, zones, sourceIds, space, areas,
+      mosaicIndex) {
+    var tilesByShape = [];
+    var sourceIdIndex = getIdLookup(sourceIds);
+    var zoneIndex = [];
+    var maxDist = Math.max.apply(null, space.getCoordDistances(utils.uniq(distances)));
+    var paths = [];
+    var findNearestPolygon;
+    edges.forEach(function(arr, shapeId) {
+      arr.forEach(function(ids) { paths.push({owner: shapeId, ids: ids}); });
     });
-  }
-
-  function tileHasSourcePolygon(tileId, mosaicIndex, sourceIdIndex) {
-    return mosaicIndex.getSourceIdsByTileId(tileId).some(function(shapeId) {
-      return sourceIdIndex[shapeId];
+    findNearestPolygon = getNearestPolygonFunction(paths, space.arcs, areas);
+    zones.forEach(function(zone) { zoneIndex[zone.id] = zone; });
+    zones.forEach(function(zone) {
+      mosaicIndex.getTileIdsByShapeId(zone.id).forEach(function(tileId) {
+        var ids = mosaicIndex.getSourceIdsByTileId(tileId);
+        var tileZones, owner;
+        if (ids.some(function(id) { return sourceIdIndex[id]; })) return;
+        tileZones = ids.map(function(id) { return zoneIndex[id]; }).filter(Boolean);
+        if (tileZones[0] != zone) return; // tile gets assigned once
+        owner = findTileOwner(tileId, tileZones);
+        if (owner in tilesByShape) {
+          tilesByShape[owner].push(tileId);
+        } else {
+          tilesByShape[owner] = [tileId];
+        }
+      });
     });
-  }
+    return tilesByShape;
 
-  // Tiny relative tolerance for treating two source distances as equal (a tile
-  // sitting on the equidistant boundary), falling back to the largest-area then
-  // lowest-id rule for a deterministic result.
-  var OWNER_DIST_EPS = 1e-6;
-
-  // Owner of a contested buffer tile: among the features whose buffer covers the
-  // tile, the one whose source polygon is nearest to the tile's representative
-  // point. Choosing only among covering features means reassignment never creates
-  // a coverage gap (the tile is inside every candidate's buffer); the Voronoi
-  // cut-lines split tiles along the equidistant boundary so each sub-tile lies on
-  // one source's near side. Ties (a tile straddling the boundary, or one the
-  // medial axis did not reach) fall back to largest area then lowest id.
-  function getBufferTileOwnerId(tileId, mosaicIndex, bufferIdIndex, ownerCtx) {
-    var candidates = [];
-    mosaicIndex.getSourceIdsByTileId(tileId).forEach(function(shapeId) {
-      var featureId = bufferIdIndex[shapeId];
-      if (featureId >= 0) candidates.push(featureId);
-    });
-    if (candidates.length === 0) return -1;
-    if (candidates.length === 1) return candidates[0];
-    var p = getTileAnchorPoint(tileId, mosaicIndex, ownerCtx);
-    if (!p) return pickLargestAreaFeature(candidates, ownerCtx.sourceAreas);
-    p = ownerCtx.space.project([p.x, p.y]);
-    var ownerId = -1;
-    var bestDist = Infinity;
-    var bestArea = -Infinity;
-    for (var i = 0; i < candidates.length; i++) {
-      var featureId = candidates[i];
-      var dist = getPointToSourceDistance(p[0], p[1], featureId, ownerCtx);
-      var area = ownerCtx.sourceAreas[featureId];
-      var tol = bestDist === Infinity ? 0 :
-        OWNER_DIST_EPS * Math.max(1, Math.abs(bestDist), Math.abs(dist));
-      if (dist < bestDist - tol ||
-          (Math.abs(dist - bestDist) <= tol &&
-            (area > bestArea || area == bestArea && featureId < ownerId))) {
-        ownerId = featureId;
-        bestDist = dist;
-        bestArea = area;
+    function findTileOwner(tileId, tileZones) {
+      var candidates = tileZones.length == 1 ? tileZones[0].shapeIds :
+        tileZones.reduce(function(memo, zone) { return memo.concat(zone.shapeIds); }, []);
+      var p, owner;
+      if (candidates.length == 1) return candidates[0];
+      p = getTileAnchorPoint(tileId, mosaicIndex);
+      if (p) {
+        p = space.project([p.x, p.y]);
+        owner = findNearestPolygon(p[0], p[1],
+          maxDist * (space.getScale ? space.getScale(p[1]) : 1),
+          zones.length > 1 ? function(id) { return candidates.includes(id); } : null);
       }
+      return owner >= 0 ? owner : pickLargestAreaFeature(candidates, areas);
     }
-    return ownerId;
   }
 
   function pickLargestAreaFeature(candidates, sourceAreas) {
@@ -89300,31 +89959,18 @@ ${css.join('\n')}
     return ownerId;
   }
 
-  // Representative interior point of a mosaic tile, cached by tile id. Uses the
+  // Representative interior point of a mosaic tile. Uses the
   // pole of inaccessibility (findAnchorPoint), which is guaranteed to lie inside
   // the tile -- unlike the centroid, which for a thin or curved contested strip
   // (the sub-tiles the medial-axis cuts create along a narrow channel) can fall
   // outside the tile, on the wrong side of the equidistant boundary, and so
   // misclassify the strip's nearest source. The centroid is used only as a
   // fallback if the anchor probe fails.
-  function getTileAnchorPoint(tileId, mosaicIndex, ownerCtx) {
-    if (tileId in ownerCtx.anchorCache) return ownerCtx.anchorCache[tileId];
+  function getTileAnchorPoint(tileId, mosaicIndex) {
     var tile = mosaicIndex.mosaic[tileId];
-    var p = findAnchorPoint(tile, ownerCtx.mosaicArcs, TILE_ANCHOR_OPTS) ||
-      getPathCentroid(tile[0], ownerCtx.mosaicArcs) || null;
-    ownerCtx.anchorCache[tileId] = p;
-    return p;
-  }
-
-  // Distance from a point to a feature's source polygon, using a lazily-built and
-  // cached chunk-bounds segment index (see buildShapeSegmentIndex).
-  function getPointToSourceDistance(x, y, featureId, ownerCtx) {
-    var index = ownerCtx.sourceIndexCache[featureId];
-    if (!index) {
-      index = ownerCtx.sourceIndexCache[featureId] =
-        buildShapeSegmentIndex(ownerCtx.shapes[featureId], ownerCtx.space.arcs);
-    }
-    return getPointToIndexedShapeDistance(x, y, index);
+    var arcs = mosaicIndex.nodes.arcs;
+    return findAnchorPoint(tile, arcs, TILE_ANCHOR_OPTS) ||
+      getPathCentroid(tile[0], arcs) || null;
   }
 
   function getSourceShapeAreas(shapes, arcs) {
@@ -89337,14 +89983,6 @@ ${css.join('\n')}
     var index = [];
     ids.forEach(function(id) {
       if (id >= 0) index[id] = true;
-    });
-    return index;
-  }
-
-  function getIdToFeatureIdLookup(ids) {
-    var index = [];
-    ids.forEach(function(id, i) {
-      if (id >= 0) index[id] = i;
     });
     return index;
   }
@@ -89761,18 +90399,6 @@ ${css.join('\n')}
     return count > 0 && sum / count < threshold;
   }
 
-  function getPolygonMultiPolygonCoords(shape, arcs) {
-    var data = exportPathData(shape, arcs, 'polygon');
-    if (data.pointCount === 0) return [];
-    return groupPolygonRings(data.pathData, arcs, false).map(function(paths) {
-      return paths.map(function(path) {
-        return path.points.map(function(p) {
-          return p.concat();
-        });
-      });
-    });
-  }
-
   function getPolygonGeometry(shape, arcs) {
     var coords = getPolygonMultiPolygonCoords(shape, arcs);
     return coords.length > 0 ? {
@@ -89796,12 +90422,11 @@ ${css.join('\n')}
   // dissolve. Used by the topological pipeline to feed an ordinary polygon into
   // the shared mosaic (whose boundary-flood membership cannot resolve the
   // self-overlapping construction ring directly).
-  function dissolveOffsetRingsToCoords(coords, opts, outlineDissolve) {
+  function dissolveOffsetRingsToCoords(coords, opts) {
     if (!coords || coords.length === 0) return [];
     var dataset = getBufferDataset(coords);
     if (!dataset.arcs) return [];
-    var dissolveOpts = getOutlineBufferDissolveOpts(opts) ;
-    dissolveBufferDataset2(dataset, dissolveOpts);
+    dissolveBufferDataset2(dataset, getOutlineBufferDissolveOpts(opts));
     var lyr = dataset.layers[0];
     var shape = lyr.shapes && lyr.shapes[0];
     return shape ? getPolygonMultiPolygonCoords(shape, dataset.arcs) : [];
@@ -127876,25 +128501,29 @@ ${css.join('\n')}
       shapes: allShapes
     };
     var mosaicIndex = new MosaicIndex(mergedLyr, nodes, {flat: false});
-    var mosaicShapes = mosaicIndex.mosaic;
-    var mosaicRecords = mosaicShapes.map(function(shp, i) {
+    var unionShapes = [];
+    var unionRecords = [];
+    mosaicIndex.mosaic.forEach(function(shp, i) {
       var mergedIds = mosaicIndex.getSourceIdsByTileId(i);
       var values = [];
       var lyrInfo, srcId, rec;
+      // skip holes and enclosed gaps, which are not covered by any source polygon
+      if (mergedIds.length === 0) return;
       for (var lyrId=0, n=layerData.length; lyrId < n; lyrId++) {
         lyrInfo = layerData[lyrId];
         srcId = unionFindOriginId(mergedIds, lyrInfo.offset, lyrInfo.size);
         rec = srcId == -1 || lyrInfo.records === null ? null : lyrInfo.records[srcId];
         unionAddDataValues(values, lyrInfo.fields, rec);
       }
-      return unionMakeDataRecord(unionFields, values);
+      unionShapes.push(shp);
+      unionRecords.push(unionMakeDataRecord(unionFields, values));
     });
 
     var unionLyr = {
       name: 'union',
       geometry_type: 'polygon',
-      shapes: mosaicShapes,
-      data: new DataTable(mosaicRecords)
+      shapes: unionShapes,
+      data: new DataTable(unionRecords)
     };
     return [unionLyr];
   };
@@ -129189,7 +129818,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.31";
+  var version = "0.8.32";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
