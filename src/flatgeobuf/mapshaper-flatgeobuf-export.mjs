@@ -67,18 +67,21 @@ function getFlatGeobufColumns(lyr) {
 
 function getFlatGeobufColumnType(name, records) {
   var type = getColumnType(name, records);
+  if (type == 'object') return 12; // ColumnType.Json
+  // Values that don't match the type of a column would be lost
+  if (!fieldContainsOnlyType(type, name, records)) return 11; // ColumnType.String
   if (type == 'boolean') return 2; // ColumnType.Bool
   if (type == 'number') return getFlatGeobufNumberType(name, records);
-  if (type == 'date' && fieldContainsOnlyDates(name, records)) return 13; // ColumnType.DateTime
-  if (type == 'object') return 12; // ColumnType.Json
+  if (type == 'date') return 13; // ColumnType.DateTime
   return 11; // ColumnType.String
 }
 
-// Some software discards the values in a DateTime column that aren't dates
-function fieldContainsOnlyDates(name, records) {
+// Empty strings are treated as missing values
+function fieldContainsOnlyType(type, name, records) {
   return records.every(function(rec) {
-    var type = getValueType(rec ? rec[name] : null);
-    return type === null || type == 'date';
+    var val = rec ? rec[name] : null;
+    var valType = getValueType(val);
+    return valType === null || valType == type || val === '';
   });
 }
 
@@ -89,7 +92,7 @@ function getFlatGeobufNumberType(name, records) {
   var val;
   for (var i = 0; i < records.length; i++) {
     val = records[i] ? records[i][name] : null;
-    if (val === null || val === undefined) continue;
+    if (val === null || val === undefined || val === '') continue;
     if (!Number.isFinite(val) || Math.floor(val) !== val) {
       return 10; // ColumnType.Double
     }
