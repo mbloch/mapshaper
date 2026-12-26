@@ -2,6 +2,7 @@ v0.8.33
 * Fixed values being lost or changed in Shapefile, DBF and FlatGeobuf output if a field contained more than one type of data, e.g. numbers and strings like "n/a". These fields are now exported as text (PR #731).
 * Mapshaper now displays a message when a field with mixed types is exported as text to Shapefile, DBF, FlatGeobuf, GeoPackage or GeoParquet.
 * Empty strings in numeric, boolean and date fields are now exported as missing values to the same formats. Previously, an empty string could turn the entire field into text, or become 0 in FlatGeobuf output.
+* The -buffer command is much faster if many line buffers overlap each other and one of them crosses the antimeridian. The output is also much smaller (PR #730).
 
 v0.8.32
 * The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).
