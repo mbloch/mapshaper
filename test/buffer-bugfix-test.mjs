@@ -136,6 +136,30 @@ describe('mapshaper-buffer.js', function () {
           expected.geometry.coordinates[0].length);
       }
     });
+
+    ['', 'right'].forEach(function(side) {
+      it('keeps overlapping ' + (side || 'two-sided') + ' line buffers independent when one crosses the antimeridian', async function () {
+        var lines = [179.98, 10, 10.01, 10.02].map(function(x) {
+          return {type: 'LineString', coordinates: [[x, 50], [x + 0.002, 50.02]]};
+        });
+
+        async function buffer(geometries) {
+          var out = await api.applyCommands('-i a.json -buffer 50km ' + side + ' -o out.json', {
+            'a.json': {type: 'GeometryCollection', geometries: geometries}
+          });
+          return JSON.parse(out['out.json']).geometries;
+        }
+
+        // A layer-wide dissolve inserts vertices at every pairwise intersection.
+        var together = await buffer(lines);
+        assert.equal(together.length, lines.length);
+        assert.equal(together[0].type, 'MultiPolygon');
+        for (var i = 0; i < lines.length; i++) {
+          var single = await buffer([lines[i]]);
+          assert.deepStrictEqual(together[i], single[0]);
+        }
+      });
+    });
   })
 
   describe('negative buffer of a polygon with a very shallow corner', function () {
