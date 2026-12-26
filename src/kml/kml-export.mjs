@@ -8,6 +8,7 @@ export function exportKML(dataset, opts) {
   var toKML = require("@placemarkio/tokml").toKML;
   var geojsonOpts = Object.assign({combine_layers: true, geojson_type: 'FeatureCollection'}, opts);
   var geojson = exportDatasetAsGeoJSON(dataset, geojsonOpts);
+  geojson.features = geojson.features.map(removeNullProperties);
   var kml = toKML(geojson);
   var useKmz = !!(opts.file && isKmzFile(opts.file));
   var ofile = opts.file || getOutputFileBase(dataset) + (useKmz ? '.kmz' : '.kml');
@@ -18,4 +19,15 @@ export function exportKML(dataset, opts) {
     content: content,
     filename: ofile
   }];
+}
+
+// tokml writes null as the text "null", but it gives undefined properties an
+// empty value
+function removeNullProperties(feat) {
+  if (!feat.properties) return feat;
+  var properties = Object.assign({}, feat.properties);
+  Object.keys(properties).forEach(function(name) {
+    if (properties[name] === null) properties[name] = undefined;
+  });
+  return Object.assign({}, feat, {properties: properties});
 }
