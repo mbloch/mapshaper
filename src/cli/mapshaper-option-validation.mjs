@@ -41,6 +41,9 @@ export function validateSimplifyOpts(cmd) {
   if ('min_vertices' in o && !(o.min_vertices >= 3)) {
     error('Expected min-vertices= to be 3 or more');
   }
+  if (o.protect && o.no_repair) {
+    error('The protect= and no-repair options can not be combined');
+  }
 }
 
 export function validateSmoothOpts(cmd) {

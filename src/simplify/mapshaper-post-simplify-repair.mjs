@@ -1,13 +1,15 @@
 import { findSegmentIntersections, intersectSegments } from '../paths/mapshaper-segment-intersection';
 import { findNextRemovableVertex } from '../paths/mapshaper-path-utils';
 import { getHighPrecisionSnapInterval } from '../paths/mapshaper-snapping';
+import { getPointSideRepairFunction } from '../simplify/mapshaper-point-side-repair';
 import { findSpikes } from '../paths/mapshaper-spikes';
 import { getUsedArcTest } from '../dataset/mapshaper-layer-utils';
 import { message, error } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 
 // Remove line-segment intersections and polygon spikes introduced by
-// simplification by rolling back simplification along the affected segments.
+// simplification by rolling back simplification along the affected segments. Also
+// restore boundaries that have moved to the other side of a polygon ring or a point.
 //
 // This method can't remove intersections that are present in the original
 // dataset. If the unsimplified versions of two intersecting segments also
@@ -15,21 +17,44 @@ import utils from '../utils/mapshaper-utils';
 // original intersection onto an adjacent segment. This kind of intersection is
 // not recognized as original until some vertices have been restored.)
 //
-export function postSimplifyRepair(dataset) {
+// points: (optional) array of [x, y] points that should stay on the same side of
+//   nearby boundaries
+export function postSimplifyRepair(dataset, points) {
   var arcs = dataset.arcs,
       arcFilter = getUsedArcTest(dataset), // unused arcs are left out
       // Spikes are repaired first, because restoring a vertex could cause an
       // intersection. Repairing intersections can't cause a spike.
       spikeCount = repairSpikes(arcs, dataset.layers || []),
       intersections = findSegmentIntersections(arcs, {arcFilter: arcFilter}),
-      remaining = repairIntersections(arcs, intersections, arcFilter);
-  if (intersections.length > 0 || spikeCount > 0) {
-    message(getRepairMessage(intersections.length, remaining.length, spikeCount));
+      remaining = repairIntersections(arcs, intersections, arcFilter),
+      sides = repairSides(dataset, remaining, points),
+      msg = getRepairMessage(intersections.length, sides.intersections.length,
+        spikeCount, sides.ringCount, sides.pointCount);
+  if (msg) message(msg);
+}
+
+// Restore boundaries that have moved to the other side of a polygon ring or a point
+// intersections: remaining intersections, from repairIntersections()
+// points: see postSimplifyRepair()
+// (export for GUI)
+export function repairSides(dataset, intersections, points) {
+  var arcs = dataset.arcs,
+      arcFilter = getUsedArcTest(dataset),
+      repair = getPointSideRepairFunction(dataset, points);
+  while (repair() > 0) {
+    // restoring vertices can cause new intersections
+    intersections = repairIntersections(arcs,
+      findSegmentIntersections(arcs, {arcFilter: arcFilter}), arcFilter);
   }
+  return {
+    intersections: intersections,
+    ringCount: repair.getRingCount(),
+    pointCount: repair.getPointCount()
+  };
 }
 
 // (exported for testing)
-export function getRepairMessage(countPre, countPost, spikeCount) {
+export function getRepairMessage(countPre, countPost, spikeCount, ringCount, pointCount) {
   var countFixed = countPre - countPost,
       parts = [];
   if (countFixed > 0) {
@@ -39,6 +64,14 @@ export function getRepairMessage(countPre, countPost, spikeCount) {
   if (spikeCount > 0) {
     parts.push(utils.format("Repaired %'i spike%s", spikeCount,
         utils.pluralSuffix(spikeCount)));
+  }
+  if (ringCount > 0) {
+    parts.push(utils.format("Repaired %'i misplaced ring%s", ringCount,
+        utils.pluralSuffix(ringCount)));
+  }
+  if (pointCount > 0) {
+    parts.push(utils.format("Prevented %'i point%s from crossing a boundary", pointCount,
+        utils.pluralSuffix(pointCount)));
   }
   if (countPost > 0) {
     parts.push(utils.format("%'i pre-existing intersection%s remain%s", countPost,

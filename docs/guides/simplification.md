@@ -113,6 +113,16 @@ The [`-clean`](/docs/reference.html#-clean) command will also remove intersectio
 mapshaper provinces.shp -simplify 5% -clean -o provinces.geojson
 ```
 
+## Keeping features on the correct side of a boundary
+
+Simplification can also move a boundary past a small feature, so that a hole ends up outside its polygon, or an island ends up on land. `-simplify` detects this and restores enough detail to put the boundary back on the correct side. In the web UI, this happens when you run `-simplify` in the console, or when you click the button for repairing intersections. (The button doesn't appear if there are no intersections or spikes to repair.)
+
+Points in other layers, like cities near a border or on the coast, are not protected by default. To keep them inside the same polygons, import the point layer and use the `protect=` option:
+
+```bash
+mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
+```
+
 ## Simplifying multiple layers consistently
 
 When you import multiple layers using `-i combine-files`, Mapshaper builds a shared topology. Boundaries shared between the input layers — for example, aligned state and county polygon borders — are simplified identically across all layers, but only if their vertices are perfectly aligned to begin with. Since source layers are rarely aligned this precisely, a more reliable approach is to import the smallest available level of geography — counties, in the example below — and derive higher levels using the `-dissolve` command.

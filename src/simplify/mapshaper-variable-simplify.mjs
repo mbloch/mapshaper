@@ -3,7 +3,7 @@ import { compileFeatureExpression } from '../expressions/mapshaper-feature-expre
 import { getThresholdFunction } from '../simplify/mapshaper-simplify-pct';
 import { applyMinVertexCount } from '../simplify/mapshaper-min-vertices';
 import { finalizeSimplification, convertSimplifyInterval, convertSimplifyResolution,
-  simplifyPaths, getStandardSimplifyOpts } from '../commands/mapshaper-simplify';
+  simplifyPaths, getStandardSimplifyOpts, getProtectedPoints } from '../commands/mapshaper-simplify';
 import { layerHasPaths } from '../dataset/mapshaper-layer-utils';
 import { parsePercent } from '../cli/mapshaper-option-parsing-utils';
 import { stop } from '../utils/mapshaper-logging';
@@ -14,11 +14,12 @@ import {
   noteDatasetInfoWillChange
 } from '../undo/mapshaper-undo-tracking';
 
-cmd.variableSimplify = function(layers, dataset, opts) {
+cmd.variableSimplify = function(layers, dataset, opts, protectSource) {
   var lyr = layers[0];
   var arcs = dataset.arcs;
   var getShapeThreshold;
   var arcThresholds;
+  var protectedPoints = getProtectedPoints(protectSource, dataset);
   if (layers.length != 1) {
     stop('Variable simplification requires a single target layer');
   }
@@ -46,7 +47,7 @@ cmd.variableSimplify = function(layers, dataset, opts) {
   applyArcThresholds(arcs, arcThresholds);
   arcs.setRetainedInterval(1e20); // set to a huge value
   noteDatasetInfoWillChange(dataset, {operation: 'variable-simplify'});
-  finalizeSimplification(dataset, opts);
+  finalizeSimplification(dataset, opts, protectedPoints);
   markDatasetInfoChanged(dataset, {operation: 'variable-simplify'});
   arcs.flatten(); // bake in simplification (different from standard -simplify)
 };

@@ -1,5 +1,5 @@
 import { convertIntervalParam, convertDistanceParam } from '../geom/mapshaper-units';
-import { getDatasetCRS } from '../crs/mapshaper-projections';
+import { getDatasetCRS, requireOverlaySourceCRS } from '../crs/mapshaper-projections';
 import { printSimplifyInfo } from '../simplify/mapshaper-simplify-info';
 import { postSimplifyRepair } from '../simplify/mapshaper-post-simplify-repair';
 import { useSphericalSimplify, getSimplifyMethod } from '../simplify/mapshaper-simplify-options';
@@ -13,7 +13,8 @@ import DouglasPeucker from '../simplify/mapshaper-dp';
 import { keepEveryPolygon } from '../simplify/mapshaper-keep-shapes';
 import { applyMinVertexCount } from '../simplify/mapshaper-min-vertices';
 import { getWorldBounds } from '../geom/mapshaper-latlon';
-import { layerHasPaths, getImplicitlyTargetedLayerNames } from '../dataset/mapshaper-layer-utils';
+import { layerHasPaths, getImplicitlyTargetedLayerNames, requirePointLayer } from '../dataset/mapshaper-layer-utils';
+import { getPointsInLayer } from '../points/mapshaper-point-utils';
 import {
   markArcsSimplificationChanged,
   markDatasetInfoChanged,
@@ -25,8 +26,10 @@ import {
 // imports them from this module keeps working.
 export { useSphericalSimplify, getSimplifyMethod };
 
-cmd.simplify = function(dataset, opts, targetLayers) {
+// protectSource: (optional) {layer, dataset} object containing the protect= layer
+cmd.simplify = function(dataset, opts, targetLayers, protectSource) {
   var arcs = dataset.arcs;
+  var protectedPoints = getProtectedPoints(protectSource, dataset);
   var implicitlySimplifiedNames = getImplicitlyTargetedLayerNames(dataset, targetLayers, layerHasPaths);
   if (!arcs || arcs.size() === 0) return; // removed in v0.4.125: stop("Missing path data");
   opts = getStandardSimplifyOpts(dataset, opts); // standardize options
@@ -53,7 +56,7 @@ cmd.simplify = function(dataset, opts, targetLayers) {
     applyMinVertexCount(arcs, dataset.layers, opts.min_vertices);
   }
 
-  finalizeSimplification(dataset, opts);
+  finalizeSimplification(dataset, opts, protectedPoints);
   markArcsSimplificationChanged(arcs, {operation: 'simplify'});
   markDatasetInfoChanged(dataset, {operation: 'simplify'});
   if (implicitlySimplifiedNames.length > 0) {
@@ -64,14 +67,22 @@ cmd.simplify = function(dataset, opts, targetLayers) {
   }
 };
 
-export function finalizeSimplification(dataset, opts) {
+// Returns coordinates of the points in the protect= layer, or null if there isn't one
+export function getProtectedPoints(source, dataset) {
+  if (!source) return null;
+  requirePointLayer(source.layer, 'The protect= option requires a point layer');
+  requireOverlaySourceCRS(dataset, source.dataset);
+  return getPointsInLayer(source.layer);
+}
+
+export function finalizeSimplification(dataset, opts, protectedPoints) {
   var arcs = dataset.arcs;
   if (opts.keep_shapes) {
     keepEveryPolygon(arcs, dataset.layers, opts.min_vertices);
   }
 
   if (!opts.no_repair && arcs.getRetainedInterval() > 0) {
-    postSimplifyRepair(dataset);
+    postSimplifyRepair(dataset, protectedPoints);
   }
 
   if (opts.stats) {

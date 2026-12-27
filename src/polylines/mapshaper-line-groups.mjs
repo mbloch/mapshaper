@@ -8,14 +8,25 @@ import geom from '../geom/mapshaper-geom';
 // sharing a vertex (e.g. at a bridge) are not connected.
 // paths: array of paths belonging to the same layer (a path is an array of arc ids)
 export function groupConnectedPaths(paths, arcs) {
-  var sets = new DisjointSets(arcs.size());
   var used = new Uint8Array(arcs.size());
-  var nodes;
+  var sets;
   paths.forEach(function(path) {
     path.forEach(function(id) { used[absArcId(id)] = 1; });
   });
-  // arcs from other layers do not connect the paths in this layer
-  nodes = new NodeCollection(arcs, function(id) { return used[absArcId(id)] == 1; });
+  sets = getConnectedArcSets(arcs, used);
+  paths.forEach(function(path) {
+    path.forEach(function(id) { sets.merge(absArcId(path[0]), absArcId(id)); });
+  });
+  return groupBySet(paths, sets, function(path) { return absArcId(path[0]); });
+}
+
+// Returns a DisjointSets object containing sets of arcs that are connected, directly
+// or by way of other arcs
+// used: array containing a non-zero value for each arc to include. Other arcs (e.g.
+//   arcs from other layers) do not connect the included arcs.
+export function getConnectedArcSets(arcs, used) {
+  var sets = new DisjointSets(arcs.size());
+  var nodes = new NodeCollection(arcs, function(id) { return used[absArcId(id)] > 0; });
   used.forEach(function(isUsed, id) {
     if (!isUsed) return;
     [id, ~id].forEach(function(endId) {
@@ -24,10 +35,7 @@ export function groupConnectedPaths(paths, arcs) {
       });
     });
   });
-  paths.forEach(function(path) {
-    path.forEach(function(id) { sets.merge(absArcId(path[0]), absArcId(id)); });
-  });
-  return groupBySet(paths, sets, function(path) { return absArcId(path[0]); });
+  return sets;
 }
 
 // Sections that are used by more than one path are counted once

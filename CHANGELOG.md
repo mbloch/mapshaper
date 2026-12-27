@@ -1,3 +1,7 @@
+v0.8.34
+* The -simplify command now prevents holes, islands and enclaves from ending up on the wrong side of a simplified boundary (issue #395).
+* Added -simplify option `protect=`, for keeping points (e.g. cities) inside the same polygons after simplification.
+
 v0.8.33
 * Fixed values being lost or changed in Shapefile, DBF and FlatGeobuf output if a field contained more than one type of data, e.g. numbers and strings like "n/a". These fields are now exported as text (PR #731).
 * The -buffer command is much faster if many line buffers overlap each other and one of them crosses the antimeridian. The output is also much smaller (PR #730).

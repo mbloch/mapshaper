@@ -696,10 +696,11 @@ export async function runCommand(command, job) {
       outputLayers = applyCommandToEachLayer(cmd.shapes, targetLayers, targetDataset, opts);
 
     } else if (name == 'simplify') {
+      let protectSource = findProtectedLayer(opts.protect, job.catalog, targets);
       if (opts.variable) {
-        cmd.variableSimplify(targetLayers, targetDataset, opts);
+        cmd.variableSimplify(targetLayers, targetDataset, opts, protectSource);
       } else {
-        cmd.simplify(targetDataset, opts, targetLayers);
+        cmd.simplify(targetDataset, opts, targetLayers, protectSource);
       }
 
     } else if (name == 'smooth') {
@@ -901,6 +902,13 @@ async function runCommandOnEachTarget(command, job, targets) {
 // topology merge nor the per-target copies that clip and erase require.
 async function findRepelPolygons(opts, catalog, targets) {
   return await findLayerOption(opts.polygons, catalog, targets, opts);
+}
+
+// Returns the layer named by the -simplify protect= option
+function findProtectedLayer(name, catalog, targets) {
+  if (!name) return null;
+  return catalog.findSingleLayer(name, targets) ||
+    stop('Unable to find the protect= layer:', name);
 }
 
 // A layer named by an option other than source= (a layer or a file), only read

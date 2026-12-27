@@ -39,6 +39,9 @@ export function IntersectionControl(gui) {
     }
     _simplifiedXX = internal.repairIntersections(e.dataset.arcs, _simplifiedXX,
       internal.getUsedArcTest(e.dataset));
+    // Misplaced rings are only looked for here, not when intersections are updated,
+    // because they're rare and finding them would slow down the display.
+    _simplifiedXX = internal.repairSides(e.dataset, _simplifiedXX).intersections;
     markArcsSimplificationChanged(e.dataset.arcs, {operation: 'repairIntersections'});
     showIntersections(_simplifiedXX, e.layer, e.dataset.arcs);
     repairBtn.hide();

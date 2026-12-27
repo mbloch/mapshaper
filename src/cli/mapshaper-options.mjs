@@ -2398,8 +2398,11 @@ export function getOptionParser() {
       // describe: 'don't remove vertices along bbox edges'
       type: 'flag'
     })
+    .option('protect', {
+      describe: 'name of a layer of points that must stay in the same polygons'
+    })
     .option('no-repair', {
-      describe: 'don\'t remove intersections introduced by simplification',
+      describe: 'don\'t repair errors introduced by simplification',
       type: 'flag'
     })
     .option('stats', {

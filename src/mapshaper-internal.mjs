@@ -260,6 +260,7 @@ import * as PolygonNeighbors from './polygons/mapshaper-polygon-neighbors';
 import * as PolygonRepair from './polygons/mapshaper-polygon-repair';
 import * as PolygonTiler from './polygons/mapshaper-polygon-tiler';
 import * as PolylineClipping from './clipping/mapshaper-polyline-clipping';
+import * as PointSideRepair from './simplify/mapshaper-point-side-repair';
 import * as PostSimplifyRepair from './simplify/mapshaper-post-simplify-repair';
 import * as Proj from './commands/mapshaper-proj';
 import * as Projections from './crs/mapshaper-projections';
@@ -466,6 +467,7 @@ Object.assign(internal,
   PolygonRepair,
   PolygonTiler,
   PolylineClipping,
+  PointSideRepair,
   PostSimplifyRepair,
   Proj,
   Projections,

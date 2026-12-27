@@ -225,6 +225,8 @@ describe('mapshaper-post-simplify-repair.js', function () {
     assert.equal(msg(3, 1), 'Repaired 2 intersections; 1 pre-existing intersection remains');
     assert.equal(msg(2, 2), '2 pre-existing intersections remain');
     assert.equal(msg(0, 0, 1), 'Repaired 1 spike');
+    assert.equal(msg(0, 0, 0, 1, 2), 'Repaired 1 misplaced ring; Prevented 2 points from crossing a boundary');
+    assert.equal(msg(0, 0, 0, 0, 0), '');
     assert.equal(msg(3, 1, 2), 'Repaired 2 intersections; Repaired 2 spikes; 1 pre-existing intersection remains');
   });
 });
