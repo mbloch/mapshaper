@@ -1761,13 +1761,29 @@ mapshaper points.geojson \
   -o outlines.geojson
 </code></pre>
 </section>
-<section class="cmd-section" data-id="-cluster" data-name="-cluster" data-options="id-field pct max-width max-height max-area group-by target"><h3 id="-cluster">-cluster</h3>
-<p>Assign a cluster id to each polygon, grouping nearby polygons into compact clusters that can be merged with <code>-dissolve</code>. Results are approximate, e.g. for creating levels of detail on interactive maps.</p>
+<section class="cmd-section" data-id="-cluster" data-name="-cluster" data-options="id-field pct where max-width max-height max-area group-by target"><h3 id="-cluster">-cluster</h3>
+<p>Group adjacent polygons into compact clusters. Each polygon is assigned a cluster id, which can be used with <code>-dissolve</code> to merge the clusters.</p>
+<p>Clusters are formed by repeatedly merging the two adjacent polygons or clusters that are closest together, measured between their centroids. By default, this continues until there is nothing left to merge; use one or more of the options below to stop sooner. Polygons that don&#39;t share a boundary, like islands, are never merged.</p>
+<p>The results are not optimal. In particular, some clusters may be much smaller than the limits allow.</p>
 <p><code>id-field=</code>  Name of the field for cluster ids (default is &quot;cluster&quot;).</p>
-<p><code>pct=</code>  Percentage of shapes to retain, e.g. 50%.</p>
-<p><code>max-width=</code> <code>max-height=</code> <code>max-area=</code>  Maximum size of a cluster.</p>
+<p><code>pct=</code>  Amount of clustering, as a percentage. For example, <code>pct=80%</code> reduces the number of shapes by 80%.</p>
+<p><code>where=</code>  Limit the clusters using a JS expression. Two clusters are only merged if the expression is true for the combined cluster. The expression can use the same functions as <a href="#-calc"><code>-calc</code></a>, like <code>count()</code> and <code>sum()</code>, as well as <code>width()</code> and <code>height()</code>, which return the size of the cluster&#39;s bounding box in source units.</p>
+<p><code>max-width=</code> <code>max-height=</code> <code>max-area=</code>  Maximum size of a cluster. Values can include units, e.g. <code>max-width=100km</code> or <code>max-area=5000km2</code>. Width and height apply to the cluster&#39;s bounding box.</p>
 <p><code>group-by=</code>  Only group polygons with the same value in this field.</p>
 <p>Common options: <code>target=</code></p>
+<p><strong>Examples</strong></p>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Combine counties into groups of up to 10</span>
+mapshaper counties.shp \
+  -cluster <span class="hljs-built_in">where</span>=<span class="hljs-string">&quot;count() &lt;= 10&quot;</span> \
+  -dissolve cluster \
+  -o groups.shp
+
+<span class="hljs-comment"># Combine census tracts within each county, with limits on population and area</span>
+mapshaper tracts.shp \
+  -cluster group-by=COUNTY <span class="hljs-built_in">where</span>=<span class="hljs-string">&quot;sum(POP) &lt; 50000 &amp;&amp; sum(this.area) &lt; 1e9&quot;</span> \
+  -dissolve cluster copy-fields=COUNTY sum-fields=POP \
+  -o tract_groups.shp
+</code></pre>
 </section>
 <section class="cmd-section" data-id="-data-fill" data-name="-data-fill" data-options="field contiguous weight-field"><h3 id="-data-fill">-data-fill</h3>
 <p>Fill in missing values in a field of a polygon layer, using the values of neighboring polygons.</p>

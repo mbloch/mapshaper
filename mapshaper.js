@@ -25226,7 +25226,9 @@
     var opts = optsArg || {};
     var ctx = ctxArg || getBaseContext();
     var func = compileExpressionToFunction(exp, opts);
-    var vars = getAssignedVars(exp);
+    // opts.source_exp: the original expression, if exp was generated from it
+    var source = opts.source_exp || exp;
+    var vars = getAssignedVars(opts.no_assign ? source : exp);
     var mutable = !opts.no_assign && vars.length > 0;
 
     if (opts.no_assign) {
@@ -25249,7 +25251,7 @@
         val = func.call(thisVal, rec, ctx);
       } catch(e) {
         if (opts.quiet) throw e;
-        stop$1(e.name, "in expression [" + exp + "]:", e.message);
+        stop$1(e.name, "in expression [" + source + "]:", e.message);
       }
       return val;
     };
@@ -25274,7 +25276,7 @@
       // the answer, not a report: stop() prints in the CLI and opens an alert in
       // the GUI, both of which are wrong for a question whose answer is "no".
       if (opts.quiet) throw e;
-      stop$1(e.name, 'in expression [' + exp + ']');
+      stop$1(e.name, 'in expression [' + (opts.source_exp || exp) + ']');
     }
   }
 
@@ -25401,7 +25403,8 @@
     // -calc and calc= (see compileCalcExpression())
     'count', 'sum', 'sums', 'average', 'mean', 'median', 'quantile', 'iqr',
     'quartile1', 'quartile2', 'quartile3', 'min', 'max', 'mode', 'collect',
-    'collectIds', 'first', 'every', 'some', 'last', 'width', 'height'
+    'collectIds', 'first', 'every', 'some', 'last', 'width', 'height',
+    '$$capture', '$$result'
   ];
 
   var reservedNames;
@@ -25620,6 +25623,201 @@
     compileFeaturePairFilterExpression: compileFeaturePairFilterExpression
   });
 
+  // Compiles an expression containing aggregate functions, like "sum(a) / count()".
+  // The expression is evaluated in two phases:
+  // 1. The argument of each aggregate function is evaluated once per record.
+  // 2. The rest of the expression is evaluated once, using the aggregated values.
+  //
+  // The function calls are separated from the rest of the expression before it is
+  // compiled (see parseAggregateExpression()), so every argument is evaluated for
+  // every record, even if the function call is part of a condition, like the second
+  // call in "sum(a) > 1 && sum(b) > 1".
+  //
+  // opts.functions: names of the aggregate functions
+  // opts.capture: function(i, val) receives the argument of the ith function call
+  // opts.result: function(i, arg2) returns the result of the ith function call.
+  //    arg2 is the second argument, if any, e.g. quantile(a, 0.9)
+  // opts.context: (optional) additional properties for the expression context
+  // opts.result_context: (optional) properties to add in the second phase only
+  //
+  // Returns {calls, addRecord(recId), getResult(destRec)}
+  //
+  function compileAggregateExpression(exp, lyr, arcs, opts) {
+    var parsed = parseAggregateExpression(exp, opts.functions);
+    var ctx1 = copyProperties$2({$$capture: opts.capture}, opts.context);
+    var ctx2 = copyProperties$2({$$result: opts.result}, opts.result_context, opts.context);
+    var captureExp = parsed.calls.map(function(call, i) {
+      // (newline is in case the argument ends with a comment)
+      return '$$capture(' + i + ', ' + (call.arg || 'undefined') + '\n)';
+    }).join(';');
+    addFieldErrors(ctx2, lyr);
+    var addRecord = compileFeatureExpression(captureExp, lyr, arcs, {
+      context: ctx1, no_assign: true, no_warn: true, no_return: true, source_exp: exp});
+    var getResult = compileFeatureExpression(parsed.expression, lyr, arcs, {
+      context: ctx2, no_warn: true, source_exp: exp});
+    return {
+      calls: parsed.calls,
+      addRecord: addRecord,
+      getResult: function(destRec) {
+        return getResult(undefined, destRec);
+      }
+    };
+  }
+
+  // (copies accessor properties, like "target" in -join expressions)
+  function copyProperties$2(dest) {
+    for (var i=1; i<arguments.length; i++) {
+      if (arguments[i]) {
+        Object.defineProperties(dest, Object.getOwnPropertyDescriptors(arguments[i]));
+      }
+    }
+    return dest;
+  }
+
+  // Data fields don't have a value outside of an aggregate function: show an error
+  // if one is used, e.g. "a > 1 ? sum(a) : 0"
+  function addFieldErrors(ctx, lyr) {
+    var defs = getStashedVar('defs') || {};
+    (lyr.data ? lyr.data.getFields() : []).forEach(function(name) {
+      if (name in ctx || name in defs) return;
+      Object.defineProperty(ctx, name, {
+        enumerable: true,
+        get: function() { // eslint-disable-line getter-return
+          stop$1('Data field "' + name + '" needs to be inside a function, like sum(' + name +
+            ') or first(' + name + ')');
+        }
+      });
+    });
+  }
+
+  // Replaces calls to aggregate functions with references to their results, e.g.
+  // "n = count(), pct = sum(a) / n"  ->  "n = $$result(0), pct = $$result(1) / n"
+  //
+  // names: names of the aggregate functions
+  // Returns {expression, calls: [{name, arg}]}
+  //
+  function parseAggregateExpression(exp, names) {
+    var calls = [];
+    var prev = ''; // previous token, ignoring whitespace and comments
+    var i = 0;
+    var expression;
+    try {
+      expression = readCode('', null);
+    } catch(e) {
+      if (e != UNPARSED) throw e;
+      // unbalanced brackets or quotes: compiling the original will show an error
+      return {expression: exp, calls: []};
+    }
+    return {expression: expression, calls: calls};
+
+    // Reads up to a closing bracket or the end of the string
+    // call: the aggregate function call that contains this code, or null
+    // onComma: (optional) called when a comma is found that is not inside brackets
+    function readCode(closer, call, onComma) {
+      var out = '';
+      var token, name;
+      while (i < exp.length) {
+        if (closer && exp[i] == closer) return out;
+        name = matchAggregateFunction();
+        if (name) {
+          if (call) stop$1(name + '() can\'t be used inside ' + call.name + '() in expression [' + exp + ']');
+          out += readCall(name);
+          continue;
+        }
+        token = readToken();
+        if (token == ',' && onComma) onComma();
+        if (token in BRACKETS) {
+          prev = token;
+          out += token + readCode(BRACKETS[token], call) + readCloser(BRACKETS[token]);
+        } else if (token == '`') {
+          out += token + readTemplate(call);
+        } else {
+          if (!/^(\s|\/[/*])/.test(token)) prev = token;
+          out += token;
+        }
+      }
+      if (closer) throw UNPARSED;
+      return out;
+    }
+
+    // If an aggregate function is called at the current position, moves to the start
+    // of its arguments and returns its name.
+    // The function can be a property of "_", e.g. "sum = _.sum(a)"
+    function matchAggregateFunction() {
+      var match;
+      if (prev == '.' || prev == '?.') return null; // e.g. Math.max()
+      CALL_RXP.lastIndex = i;
+      match = CALL_RXP.exec(exp);
+      if (!match || !names.includes(match[1])) return null;
+      i = CALL_RXP.lastIndex;
+      prev = '(';
+      return match[1];
+    }
+
+    function readCall(name) {
+      var call = {name: name, arg: ''};
+      var start = i;
+      var comma = -1;
+      var id = calls.length;
+      calls.push(call);
+      readCode(')', call, function() {
+        if (comma == -1) comma = i - 1;
+      });
+      call.arg = exp.slice(start, comma == -1 ? i : comma).trim();
+      var arg2 = comma == -1 ? '' : exp.slice(comma, i);
+      readCloser(')');
+      return '$$result(' + id + arg2 + ')';
+    }
+
+    function readCloser(closer) {
+      prev = closer;
+      i++;
+      return closer;
+    }
+
+    // Reads the rest of a template literal, which can contain expressions
+    function readTemplate(call) {
+      var out = '';
+      while (i < exp.length) {
+        if (exp[i] == '`') return out + readCloser('`');
+        if (exp[i] == '$' && exp[i + 1] == '{') {
+          i += 2;
+          prev = '{';
+          out += '${' + readCode('}', call) + readCloser('}');
+        } else {
+          if (exp[i] == '\\') out += exp[i++];
+          out += exp[i++] || '';
+        }
+      }
+      throw UNPARSED;
+    }
+
+    function readToken() {
+      var rxp = TOKEN_RXP;
+      var match;
+      if (exp[i] == '/' && !/^\/[/*]/.test(exp.substr(i, 2)) && !prevIsValue()) {
+        rxp = REGEX_RXP;
+      }
+      rxp.lastIndex = i;
+      match = rxp.exec(exp);
+      if (!match || (match[0] == '"' || match[0] == "'")) throw UNPARSED;
+      i = rxp.lastIndex;
+      return match[0];
+    }
+
+    // Tests if a slash at the current position is a division sign (not a regex)
+    function prevIsValue() {
+      return /[\w$)\]}"'`\u0080-\uffff]$/.test(prev) && !/^(return|typeof|in|of|void|case)$/.test(prev);
+    }
+  }
+
+  var UNPARSED = {};
+  var BRACKETS = {'(': ')', '[': ']', '{': '}'};
+  var CALL_RXP = /(?:_\s*\.\s*)?([a-z_$][\w$]*)\s*\(/iy;
+  var REGEX_RXP = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/\w*/y;
+  // whitespace, comments, strings, names and numbers, "..." and "?.", other characters
+  var TOKEN_RXP = /\s+|\/\/[^\n]*|\/\*[^]*?\*\/|"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|[\w$\u0080-\uffff]+|\.\.\.|\?\.(?!\d)|[^]/y;
+
   function getMode(values) {
     var data = getModeData(values);
     return data.modes[0];
@@ -25771,11 +25969,63 @@
     return compileCalcExpression(lyr, arcs, exp)();
   }
 
+  // Functions for calculating results from the captured data
+  var resultFunctions = {
+    sum: utils.sum,
+    sums: sums,
+    median: utils.findMedian,
+    quantile: utils.findQuantile,
+    iqr: function(arr) {
+      return utils.findQuantile(arr, 0.75) - utils.findQuantile(arr, 0.25);
+    },
+    quartile1: function(arr) { return utils.findQuantile(arr, 0.25); },
+    quartile2: utils.findMedian,
+    quartile3: function(arr) { return utils.findQuantile(arr, 0.75); },
+    min: function(arr) { return utils.getArrayBounds(arr).min; },
+    max: function(arr) { return utils.getArrayBounds(arr).max; },
+    average: utils.mean,
+    mean: utils.mean,
+    mode: getMode,
+    collect: pass,
+    collectIds: pass,
+    first: pass,
+    every: pass,
+    some: pass,
+    last: pass
+  };
+
+  var nodataValues = { // results if no records are processed (default is null)
+    count: 0,
+    sum: 0,
+    every: false,
+    some: false
+  };
+
+  function pass(o) {return o;}
+
+  function sums(arr) {
+    var n = arr && arr.length ? arr[0].length : 0;
+    var output = utils.initializeArray(Array(n), 0);
+    arr.forEach(function(arr) {
+      if (!arr || !arr.length) return;
+      for (var i=0; i<n; i++) {
+        output[i] += +arr[i] || 0;
+      }
+    });
+    return output;
+  }
+
+  function requireNumber$1(val) {
+    if (isNaN(val) && val) { // accepting falsy values (be more strict?)
+      stop$1("Expected a number, received:", val);
+    }
+  }
+
   // extraCtx: (optional) object with additional properties for the expression context
   function compileCalcExpression(lyr, arcs, exp, extraCtx) {
-    var rowNo = 0, colNo = 0, recId = -1, cols = [];
-    var ctx1 = { // context for first phase (capturing values for each feature)
-          count: assign, // dummy function - first pass does nothing
+    var rowNo = 0, recId = -1, cols = [];
+    var captureFunctions = { // capture the values of each feature
+          count: noop,
           sum: captureNum,
           sums: capture,
           average: captureNum,
@@ -25791,60 +26041,36 @@
           mode: capture,
           collect: capture,
           collectIds: captureId,
-          first: assignOnce,
-          every: every,
-          some: some,
-          last: assign
-        },
-        ctx2 = { // context for second phase (calculating results)
-          count: wrap(function() {return rowNo;}, 0),
-          sum: wrap(utils.sum, 0),
-          sums: wrap(sums),
-          median: wrap(utils.findMedian),
-          quantile: wrap2(utils.findQuantile),
-          iqr: wrap(function(arr) {
-            return utils.findQuantile(arr, 0.75) - utils.findQuantile(arr, 0.25);
-          }),
-          quartile1: wrap(function(arr) { return utils.findQuantile(arr, 0.25); }),
-          quartile2: wrap(utils.findMedian),
-          quartile3: wrap(function(arr) { return utils.findQuantile(arr, 0.75); }),
-          min: wrap(min),
-          max: wrap(max),
-          average: wrap(utils.mean),
-          mean: wrap(utils.mean),
-          mode: wrap(getMode),
-          collect: wrap(pass),
-          collectIds: wrap(pass),
-          first: wrap(pass),
-          every: wrap(pass, false),
-          some: wrap(pass, false),
-          last: wrap(pass)
+          first: captureFirst,
+          every: captureEvery,
+          some: captureSome,
+          last: captureLast
         },
         len = getFeatureCount(lyr),
-        calc1, calc2;
+        resultContext = null,
+        compiled;
 
     if (lyr.geometry_type) {
       // add functions related to layer geometry (e.g. for subdivide())
-      ctx1.width = ctx1.height = noop;
-      ctx2.width = function() {return getLayerBounds(lyr, arcs).width();};
-      ctx2.height = function() {return getLayerBounds(lyr, arcs).height();};
+      resultContext = {
+        width: function() {return getLayerBounds(lyr, arcs).width();},
+        height: function() {return getLayerBounds(lyr, arcs).height();}
+      };
     }
 
-    if (extraCtx) {
-      // (copies accessor properties, like "target" in -join expressions)
-      Object.defineProperties(ctx1, Object.getOwnPropertyDescriptors(extraCtx));
-      Object.defineProperties(ctx2, Object.getOwnPropertyDescriptors(extraCtx));
-    }
-
-    // Replace && / || with commas so phase 1 evaluates every operand. Otherwise
-    // short-circuit skips later capture calls (e.g. sum(a)>1 && sum(b)>1).
-    calc1 = compileFeatureExpression(exp.replace(/&&|\|\|/g, ','), lyr, arcs, {
-        context: ctx1, no_assign: true, no_warn: true, no_return: true});
-    // changed data-only layer to full layer to expose layer geometry, etc
-    // (why not do this originally?)
-    // calc2 = compileFeatureExpression(exp, {data: lyr.data}, null,
-    //     {returns: true, context: ctx2, no_warn: true});
-    calc2 = compileFeatureExpression(exp, lyr, arcs, {context: ctx2, no_warn: true});
+    compiled = compileAggregateExpression(exp, lyr, arcs, {
+      functions: Object.keys(captureFunctions),
+      capture: function(i, val) {
+        captureFunctions[compiled.calls[i].name](val, i);
+      },
+      result: function(i, arg2) {
+        var name = compiled.calls[i].name;
+        if (rowNo === 0) return name in nodataValues ? nodataValues[name] : null;
+        return name == 'count' ? rowNo : resultFunctions[name](cols[i], arg2);
+      },
+      context: extraCtx,
+      result_context: resultContext
+    });
 
     // @destRec: optional destination record for assignments
     return function(ids, destRec) {
@@ -25853,48 +26079,10 @@
       if (ids) procRecords(ids);
       else procAll();
       // phase 2: calculate
-      result = calc2(undefined, destRec);
+      result = compiled.getResult(destRec);
       reset();
       return result;
     };
-
-    function pass(o) {return o;}
-
-    function max(arr) {
-      return utils.getArrayBounds(arr).max;
-    }
-
-    function sums(arr) {
-      var n = arr && arr.length ? arr[0].length : 0;
-      var output = utils.initializeArray(Array(n), 0);
-      arr.forEach(function(arr) {
-        if (!arr || !arr.length) return;
-        for (var i=0; i<n; i++) {
-          output[i] += +arr[i] || 0;
-        }
-      });
-      return output;
-    }
-
-    function min(arr) {
-      return utils.getArrayBounds(arr).min;
-    }
-
-    // process captured data, or return nodata value if no records have been captured
-    function wrap(proc, nullVal) {
-      var nodata = arguments.length > 1 ? nullVal : null;
-      return function() {
-        var c = colNo++;
-        return rowNo > 0 ? proc(cols[c]) : nodata;
-      };
-    }
-
-    function wrap2(proc) {
-      return function(arg1, arg2) {
-        var c = colNo++;
-        return rowNo > 0 ? proc(cols[c], arg2) : null;
-      };
-    }
 
     function procAll() {
       for (var i=0; i<len; i++) {
@@ -25909,9 +26097,8 @@
     function procRecord(i) {
       if (i < 0 || i >= len) error("Invalid record index");
       recId = i;
-      calc1(i);
+      compiled.addRecord(i);
       rowNo++;
-      colNo = 0;
     }
 
     function noop() {}
@@ -25919,72 +26106,127 @@
     function reset() {
       recId = -1;
       rowNo = 0;
-      colNo = 0;
       cols = [];
     }
 
-    function captureNum(val) {
-      if (isNaN(val) && val) { // accepting falsy values (be more strict?)
-        stop$1("Expected a number, received:", val);
+    // i: index of the function call
+    function capture(val, i) {
+      if (rowNo === 0) cols[i] = [];
+      cols[i].push(val);
+    }
+
+    function captureNum(val, i) {
+      requireNumber$1(val);
+      capture(val, i);
+    }
+
+    function captureId(val, i) {
+      capture(recId, i);
+    }
+
+    function captureFirst(val, i) {
+      if (rowNo === 0) cols[i] = val;
+    }
+
+    function captureLast(val, i) {
+      cols[i] = val;
+    }
+
+    function captureEvery(val, i) {
+      cols[i] = !!val && (rowNo === 0 || cols[i]);
+    }
+
+    function captureSome(val, i) {
+      cols[i] = !!val || (rowNo > 0 && cols[i]);
+    }
+  }
+
+  // Functions that can be calculated for a group of features by combining the results of
+  // two smaller groups. The other functions need the values of all the features.
+  var mergeableFunctions = {
+    count: {init: function() {return 1;}, merge: add},
+    sum: {init: function(val) {return +utils.sum([val]);}, merge: add},
+    min: {
+      init: function(val) {return resultFunctions.min([val]);},
+      merge: function(a, b) {return resultFunctions.min([a, b]);}
+    },
+    max: {
+      init: function(val) {return resultFunctions.max([val]);},
+      merge: function(a, b) {return resultFunctions.max([a, b]);}
+    },
+    mean: {
+      init: function(val) {return isNaN(val) ? [0, 0] : [+val, 1];},
+      merge: function(a, b) {return [a[0] + b[0], a[1] + b[1]];},
+      result: function(o) {return o[0] / o[1];}
+    },
+    every: {init: Boolean, merge: function(a, b) {return a && b;}},
+    some: {init: Boolean, merge: function(a, b) {return a || b;}},
+    first: {init: pass, merge: pass},
+    last: {init: pass, merge: function(a, b) {return b;}}
+  };
+  mergeableFunctions.average = mergeableFunctions.mean;
+
+  function add(a, b) {return a + b;}
+
+  // Compiles a calc expression for evaluating many overlapping groups of features. The
+  // data of two groups can be merged, without processing their features again.
+  //
+  // ctx: (optional) object with additional properties for the expression context
+  // Returns {
+  //   calls: array of calc functions in the expression
+  //   getFeatureData: function(featureId) returns the data of a group with one feature
+  //   mergeData: function(a, b) returns the data of two merged groups
+  //   getResult: function(data)
+  // }
+  function compileGroupCalcExpression(lyr, arcs, exp, ctx) {
+    var names = Object.keys(resultFunctions).concat('count');
+    var data = null; // data of the current group: one value or array per function
+    var recId = -1;
+    var compiled = compileAggregateExpression(exp, lyr, arcs, {
+      functions: names,
+      capture: function(i, val) {
+        var name = compiled.calls[i].name;
+        if (name == 'collectIds') val = recId;
+        if (!/^(count|sums|mode|collect|collectIds|first|last|every|some)$/.test(name)) {
+          requireNumber$1(val);
+        }
+        data[i] = name in mergeableFunctions ? mergeableFunctions[name].init(val) : [val];
+      },
+      result: function(i, arg2) {
+        var name = compiled.calls[i].name;
+        var o = mergeableFunctions[name];
+        if (!o) return resultFunctions[name](data[i], arg2);
+        return o.result ? o.result(data[i]) : data[i];
+      },
+      result_context: ctx
+    });
+
+    return {
+      calls: compiled.calls,
+      getFeatureData: function(id) {
+        data = [];
+        recId = id;
+        compiled.addRecord(id);
+        return data;
+      },
+      mergeData: function(a, b) {
+        return compiled.calls.map(function(call, i) {
+          var o = mergeableFunctions[call.name];
+          return o ? o.merge(a[i], b[i]) : a[i].concat(b[i]);
+        });
+      },
+      getResult: function(o) {
+        data = o;
+        return compiled.getResult();
       }
-      return capture(val);
-    }
-
-    function assignOnce(val) {
-      if (rowNo === 0) cols[colNo] = val;
-      colNo++;
-      return val;
-    }
-
-    function every(val) {
-      val = !!val;
-      cols[colNo] = rowNo === 0 ? val : cols[colNo] && val;
-      colNo++;
-    }
-
-    function some(val) {
-      val = !!val;
-      cols[colNo] = cols[colNo] || val;
-      colNo++;
-    }
-
-    function assign(val) {
-      cols[colNo++] = val;
-      return val;
-    }
-    /*
-    function captureArr(val) {
-      capture(val);
-      return [];
-    }
-    */
-
-    function captureId() {
-      capture(recId);
-    }
-
-    function capture(val) {
-      var col;
-      if (rowNo === 0) {
-        cols[colNo] = [];
-      }
-      col = cols[colNo];
-      if (col.length != rowNo) {
-        // make sure all functions are called each time
-        // (if expression contains a condition, it will throw off the calculation)
-        // TODO: allow conditions
-        stop$1("Evaluation failed");
-      }
-      col.push(val);
-      colNo++;
-      return val;
-    }
+    };
   }
 
   var Calc = /*#__PURE__*/Object.freeze({
     __proto__: null,
     applyCalcExpression: applyCalcExpression,
     compileCalcExpression: compileCalcExpression,
+    compileGroupCalcExpression: compileGroupCalcExpression,
     evalCalcExpression: evalCalcExpression
   });
 
@@ -59844,19 +60086,22 @@ ${css.join('\n')}
       .option('pct', {
         alias: 'p',
         type: 'percent',
-        describe: 'percentage of shapes to retain, e.g. 50%'
+        describe: 'amount of clustering: 80% leaves 20% as many shapes'
+      })
+      .option('where', {
+        describe: 'limit clusters with a JS expression, e.g. "count() <= 10"'
       })
       .option('max-width', {
-        describe: 'max width of cluster bounding box',
-        type: 'number'
+        describe: 'max width of cluster bounding box, e.g. 100km',
+        type: 'distance'
       })
       .option('max-height', {
-        describe: 'max height of cluster bounding box',
-        type: 'number'
+        describe: 'max height of cluster bounding box, e.g. 100km',
+        type: 'distance'
       })
       .option('max-area', {
-        describe: 'max area of a cluster',
-        type: 'number'
+        describe: 'max area of a cluster, e.g. 1000km2',
+        type: 'area'
       })
       .option('group-by', {
         describe: 'field name; only same-value shapes will be grouped'
@@ -73235,7 +73480,7 @@ ${css.join('\n')}
   // turns: the state of the target in progress is saved, and restored when
   // more of its pixels come along (null starts a new target).
   function compileRasterCalcExpression(exp, pixelLyr, pixelCenters, extraCtx) {
-    var weight = 0, rowNo = 0, colNo = 0, colCount = -1, cols = [];
+    var weight = 0, rowNo = 0, cols = [];
     var QuantileAccumulator = getQuantileAccumulator(!pixelCenters);
     var accumulators = {
       count: CountAccumulator,
@@ -73265,85 +73510,41 @@ ${css.join('\n')}
       quartile2: function(acc) { return acc.quantile(0.5); },
       quartile3: function(acc) { return acc.quantile(0.75); }
     };
-    var ctx1 = {}, ctx2 = {};
-    Object.keys(accumulators).forEach(function(name) {
-      ctx1[name] = getCaptureFunction(accumulators[name]);
-      ctx2[name] = getResultFunction(accumulators[name], results[name]);
+    var compiled = compileAggregateExpression(exp, pixelLyr, null, {
+      functions: Object.keys(accumulators),
+      capture: function(i, val) {
+        if (rowNo === 0) cols[i] = new accumulators[compiled.calls[i].name]();
+        cols[i].add(val, weight);
+      },
+      result: function(i, arg2) {
+        var name = compiled.calls[i].name;
+        if (rowNo === 0) return new accumulators[name]().empty;
+        return results[name] ? results[name](cols[i], arg2) : cols[i].result();
+      },
+      context: extraCtx
     });
-
-    if (extraCtx) {
-      Object.defineProperties(ctx1, Object.getOwnPropertyDescriptors(extraCtx));
-      Object.defineProperties(ctx2, Object.getOwnPropertyDescriptors(extraCtx));
-    }
-
-    // Replace && / || with commas so phase 1 evaluates every operand (see
-    // compileCalcExpression()).
-    var calc1 = compileFeatureExpression(exp.replace(/&&|\|\|/g, ','), pixelLyr, null, {
-        context: ctx1, no_assign: true, no_warn: true, no_return: true});
-    var calc2 = compileFeatureExpression(exp, pixelLyr, null, {context: ctx2, no_warn: true});
 
     return {
       addPixel: function(w) {
         weight = w;
-        calc1(0);
-        if (rowNo === 0) {
-          colCount = colNo;
-        } else if (colNo != colCount) {
-          evaluationError();
-        }
+        compiled.addRecord(0);
         rowNo++;
-        colNo = 0;
       },
       // @destRec: record that receives assignments
       finish: function(destRec) {
-        var result = calc2(undefined, destRec);
+        var result = compiled.getResult(destRec);
         rowNo = 0;
-        colNo = 0;
-        colCount = -1;
         cols = [];
         return result;
       },
       getState: function() {
-        return {cols: cols, rowNo: rowNo, colCount: colCount};
+        return {cols: cols, rowNo: rowNo};
       },
       setState: function(state) {
         cols = state ? state.cols : [];
         rowNo = state ? state.rowNo : 0;
-        colCount = state ? state.colCount : -1;
-        colNo = 0;
       }
     };
-
-    function getCaptureFunction(Accumulator) {
-      return function(val) {
-        var acc = cols[colNo];
-        if (!acc) {
-          if (rowNo > 0) evaluationError();
-          acc = cols[colNo] = new Accumulator();
-        } else if (!(acc instanceof Accumulator)) {
-          evaluationError();
-        }
-        acc.add(val, weight);
-        colNo++;
-        return val;
-      };
-    }
-
-    function getResultFunction(Accumulator, getResult) {
-      var empty = new Accumulator().empty;
-      return function(val, arg) {
-        var acc = cols[colNo++];
-        if (rowNo === 0 || !acc) return empty;
-        return getResult ? getResult(acc, arg) : acc.result();
-      };
-    }
-  }
-
-  // Each pixel must call the same aggregate functions in the same order, which a
-  // condition can break, e.g. band1 > 0 ? sum(band1) : 0 (see capture() in
-  // compileCalcExpression())
-  function evaluationError() {
-    stop$1('Evaluation failed: an expression with a condition must call the same functions for every pixel');
   }
 
   function requireNumber(val) {
@@ -95902,204 +96103,356 @@ ${css.join('\n')}
     });
   }
 
+  function MinHeap() {
+    return new Heap('min');
+  }
+
+  function MaxHeap() {
+    return new Heap('max');
+  }
+
+  // A heap data structure used for computing Visvalingam simplification data.
+  // type: 'max' or 'min' (min is default)
+  //
+  function Heap(type) {
+    var heapBuf = utils.expandoBuffer(Int32Array),
+        indexBuf = utils.expandoBuffer(Int32Array),
+        heavierThan = type == 'max' ? lessThan : greaterThan,
+        itemsInHeap = 0,
+        dataArr,
+        heapArr,
+        indexArr;
+
+    this.init = function(values) {
+      var i;
+      dataArr = values;
+      itemsInHeap = values.length;
+      heapArr = heapBuf(itemsInHeap);
+      indexArr = indexBuf(itemsInHeap);
+      for (i=0; i<itemsInHeap; i++) {
+        insertValue(i, i);
+      }
+      // place non-leaf items
+      for (i=(itemsInHeap-2) >> 1; i >= 0; i--) {
+        downHeap(i);
+      }
+    };
+
+    this.size = function() {
+      return itemsInHeap;
+    };
+
+    // Update a single value and re-heap
+    this.updateValue = function(valIdx, val) {
+      var heapIdx = indexArr[valIdx];
+      dataArr[valIdx] = val;
+      if (!(heapIdx >= 0 && heapIdx < itemsInHeap)) {
+        error("Out-of-range heap index.");
+      }
+      downHeap(upHeap(heapIdx));
+    };
+
+    this.popValue = function() {
+      return dataArr[this.pop()];
+    };
+
+    this.getValue = function(idx) {
+      return dataArr[idx];
+    };
+
+    this.peek = function() {
+      return heapArr[0];
+    };
+
+    this.peekValue = function() {
+      return dataArr[heapArr[0]];
+    };
+
+    // Return the idx of the lowest-value item in the heap
+    this.pop = function() {
+      var popIdx;
+      if (itemsInHeap <= 0) {
+        error("Tried to pop from an empty heap.");
+      }
+      popIdx = heapArr[0];
+      insertValue(0, heapArr[--itemsInHeap]); // move last item in heap into root position
+      downHeap(0);
+      return popIdx;
+    };
+
+    function upHeap(idx) {
+      var parentIdx;
+      // Move item up in the heap until it's at the top or is not lighter than its parent
+      while (idx > 0) {
+        parentIdx = (idx - 1) >> 1;
+        if (heavierThan(idx, parentIdx)) {
+          break;
+        }
+        swapItems(idx, parentIdx);
+        idx = parentIdx;
+      }
+      return idx;
+    }
+
+    // Swap item at @idx with any lighter children
+    function downHeap(idx) {
+      var minIdx = compareDown(idx);
+
+      while (minIdx > idx) {
+        swapItems(idx, minIdx);
+        idx = minIdx; // descend in the heap
+        minIdx = compareDown(idx);
+      }
+    }
+
+    function swapItems(a, b) {
+      var i = heapArr[a];
+      insertValue(a, heapArr[b]);
+      insertValue(b, i);
+    }
+
+    // Associate a heap idx with the index of a value in data arr
+    function insertValue(heapIdx, valId) {
+      indexArr[valId] = heapIdx;
+      heapArr[heapIdx] = valId;
+    }
+
+    // comparator for Visvalingam min heap
+    // @a, @b: Indexes in @heapArr
+    function greaterThan(a, b) {
+      var idx1 = heapArr[a],
+          idx2 = heapArr[b],
+          val1 = dataArr[idx1],
+          val2 = dataArr[idx2];
+      // If values are equal, compare array indexes.
+      // This is not a requirement of the Visvalingam algorithm,
+      // but it generates output that matches Mahes Visvalingam's
+      // reference implementation.
+      // See https://hydra.hull.ac.uk/assets/hull:10874/content
+      return (val1 > val2 || val1 === val2 && idx1 > idx2);
+    }
+
+    // comparator for max heap
+    function lessThan(a, b) {
+      var idx1 = heapArr[a],
+          idx2 = heapArr[b];
+      return dataArr[idx1] < dataArr[idx2];
+    }
+
+    function compareDown(idx) {
+      var a = 2 * idx + 1,
+          b = a + 1,
+          n = itemsInHeap;
+      if (a < n && heavierThan(idx, a)) {
+        idx = a;
+      }
+      if (b < n && heavierThan(idx, b)) {
+        idx = b;
+      }
+      return idx;
+    }
+  }
+
   // Assign a cluster id to each polygon in a dataset, which can be used with
   //   one of the dissolve commands to dissolve the clusters
-  // Works by iteratively grouping pairs of polygons with the smallest distance
-  //   between centroids.
+  // Works by iteratively merging the pair of adjacent polygons or clusters with the
+  //   smallest distance between centroids, unless the merged cluster would exceed a limit.
   // Results are not optimal -- may be useful for creating levels of detail on
   //   interactive maps, not useful for analysis.
   //
-  cmd.cluster = function(lyr, arcs, opts) {
+  cmd.cluster = function(lyr, dataset, opts) {
     requirePolygonLayer(lyr);
-    var groups = calcPolygonClusters(lyr, arcs, opts);
+    if (opts.group_by) requireDataField(lyr, opts.group_by);
+    var clusterIds = calcPolygonClusters(lyr, dataset, opts);
     var idField = opts.id_field || "cluster";
-    insertFieldValues(lyr, idField, groups);
+    insertFieldValues(lyr, idField, clusterIds);
+    message(utils.format('Grouped %,d feature%s into %,d cluster%s', clusterIds.length,
+      utils.pluralSuffix(clusterIds.length), utils.uniq(clusterIds).length,
+      utils.pluralSuffix(utils.uniq(clusterIds).length)));
     return lyr;
   };
 
-  function calcPolygonClusters(lyr, arcs, opts) {
-    var calcScore = getPolygonClusterCalculator(opts);
+  function calcPolygonClusters(lyr, dataset, opts) {
+    var arcs = dataset.arcs;
     var size = lyr.shapes.length;
+    if (!arcs || size === 0) return lyr.shapes.map(function(shp, i) { return i; }); // no geometry
     var pct = opts.pct ? parsePercent(opts.pct) : 1;
-    var count = Math.round(size * pct);
-    var groupField = opts.group_by || null;
+    var count = Math.round(size * pct); // max number of merges
+    var records = opts.group_by && lyr.data ? lyr.data.getRecords() : null;
+    var limits = [getSizeFilter(lyr, dataset, opts), getExpressionFilter(lyr, arcs, opts)].filter(Boolean);
+    var calcDistance = arcs.isPlanar() ? geom.distance2D : geom.greatCircleDistance;
 
-    // working set of polygon records
-    var shapeItems = lyr.shapes.map(function(shp, i) {
-      var groupId = groupField && lyr.data.getRecordAt(i)[groupField] || null;
-      return {
+    // working set of polygons and clusters; items are set to null after they are merged
+    var items = lyr.shapes.map(function(shp, i) {
+      var item = {
         ids: [i],
         area: geom.getShapeArea(shp, arcs),
         bounds: arcs.getMultiShapeBounds(shp),
         centroid: geom.getShapeCentroid(shp, arcs), // centroid of largest ring
-        group: groupId,
-        friends: []
+        group: records ? records[i]?.[opts.group_by] ?? null : null,
+        pairs: [] // indexes of adjacent pairs that include this item
       };
+      limits.forEach(function(o) { o.init(item, i); });
+      return item;
     });
 
-    var mergeItems = []; // list of pairs of shapes that can be merged
-    var mergeIndex = {}; // keep track of merges, to prevent duplicates
-    var next;
-
-    if (groupField && !lyr.data) stop$1("Missing attribute data table");
-
-    // Populate mergeItems array
-    findPairsOfNeighbors(lyr, arcs).forEach(function(ab, i) {
-      // ab: [a, b] indexes of two polygons
-      var a = shapeItems[ab[0]],
-          b = shapeItems[ab[1]],
-          item, id;
-      if (a.group !== b.group) return;
-      item = {ids: ab};
-      item.score = getScore(item);
-      if (item.score < 0) return;
-      id = mergeItems.length;
-      a.friends.push(id);
-      b.friends.push(id);
-      mergeItems.push(item);
+    // pairs of adjacent items; duplicate pairs are set to null
+    var pairs = findPairsOfNeighbors(lyr, arcs).filter(function(ab) {
+      return items[ab[0]].group === items[ab[1]].group;
+    });
+    pairs.forEach(function(ab, i) {
+      items[ab[0]].pairs.push(i);
+      items[ab[1]].pairs.push(i);
     });
 
-    // main loop
-    while (count-- > 0 && (next = nextItem())) {
-      merge(next);
+    var heap = new MinHeap();
+    var pairId, a, b;
+    heap.init(pairs.map(getScore));
+    while (count-- > 0 && pairs.length > 0 && heap.peekValue() < Infinity) {
+      pairId = heap.peek();
+      a = items[pairs[pairId][0]];
+      b = items[pairs[pairId][1]];
+      items[pairs[pairId][0]] = null;
+      items[pairs[pairId][1]] = null;
+      removePair(pairId);
+      items.push(mergeItems(a, b));
+      updatePairs(items.length - 1);
     }
 
     // Assign a sequential id to each of the remaining original shapes and the
     // new aggregated shapes
-    return shapeItems.filter(Boolean).reduce(function(memo, shape, clusterId) {
-      var ids = shape.ids;
-      for (var i=0; i<ids.length; i++) {
-        memo[ids[i]] = clusterId;
-      }
+    return items.filter(Boolean).reduce(function(memo, item, clusterId) {
+      item.ids.forEach(function(id) {
+        memo[id] = clusterId;
+      });
       return memo;
     }, []);
 
-    function merge(item) {
-      var merged = mergeShapes(item.ids);
-      var mergedId = shapeItems.length;
-      shapeItems[mergedId] = merged;
-      updateList(merged.friends, item.ids, mergedId);
+    // Returns Infinity if the items can't be merged. This can change if one of the items
+    // is merged with a different item, so the pair is not removed.
+    function getScore(pair) {
+      var a = items[pair[0]],
+          b = items[pair[1]];
+      var score = calcDistance(a.centroid.x, a.centroid.y, b.centroid.x, b.centroid.y);
+      var isValid = score >= 0 && limits.every(function(o) { return o.test(a, b); });
+      return isValid ? score : Infinity;
     }
 
-    // Find lowest-ranked merge candidate and remove it from the list
-    // Scans entire list - n^2 performance - tested ~20sec for 50,000 polygons
-    function nextItem() {
-      var minId = -1,
-          min = Infinity,
-          item, i, n;
-      for (i=0, n=mergeItems.length; i<n; i++) {
-        item = mergeItems[i];
-        if (item !== null && item.score < min) {
-          min = item.score;
-          minId = i;
-        }
-      }
-      if (minId == -1) return null;
-      item = mergeItems[minId];
-      mergeItems[minId] = null;
-      return item;
+    function removePair(id) {
+      pairs[id] = null;
+      heap.updateValue(id, Infinity);
     }
 
-    function getScore(item) {
-      return calcScore(shapeItems[item.ids[0]], shapeItems[item.ids[1]]);
-    }
-
-    function mergeCentroids(dest, src) {
-      var k = dest.area / (dest.area + src.area),
-          a = dest.centroid,
-          b = src.centroid;
-      // TODO: consider using geodetic distance when appropriate
-      a.x = a.x * k + b.x * (1 - k);
-      a.y = a.y * k + b.y * (1 - k);
-    }
-
-    function mergeShapes(ids) {
-      var dest = shapeItems[ids[0]];
-      var src = shapeItems[ids[1]];
-      dest.bounds.mergeBounds(src.bounds);
-      dest.area += src.area;
-      dest.ids = dest.ids.concat(src.ids);
-      mergeCentroids(dest, src);
-      shapeItems[ids[0]] = null;
-      shapeItems[ids[1]] = null;
-      dest.friends = filterFriends(dest.friends.concat(src.friends));
-      return dest;
-    }
-
-    // remove ids of duplicate and invalid merge candidates
-    function filterFriends(friends) {
-      var index = {};
-      var merged = [];
-      var id;
-      for (var i=0; i<friends.length; i++) {
-        id = friends[i];
-        if ((id in index === false) && mergeItems[id] !== null) {
-          merged.push(id);
-          index[id] = true;
-        }
-      }
+    function mergeItems(a, b) {
+      var area = a.area + b.area;
+      var k = area > 0 ? a.area / area : 0.5;
+      var merged = {
+        ids: a.ids.concat(b.ids),
+        area: area,
+        bounds: a.bounds.mergeBounds(b.bounds),
+        centroid: {
+          x: a.centroid.x * k + b.centroid.x * (1 - k),
+          y: a.centroid.y * k + b.centroid.y * (1 - k)
+        },
+        group: a.group,
+        pairs: a.pairs.concat(b.pairs)
+      };
+      limits.forEach(function(o) {
+        if (o.merge) o.merge(merged, a, b);
+      });
       return merged;
     }
 
-    // re-index merge candidates after merging two shapes into a new shape
-    function updateList(friends, oldIds, newId) {
-      var item, id;
-      for (var i=0, n=friends.length; i<n; i++) {
-        id = friends[i];
-        item = mergeItems[id];
-        if (contains(item.ids, oldIds)) {
-          mergeItems[id] = updateItem(item, oldIds, newId);
+    // Update the pairs of a newly merged item
+    function updatePairs(itemId) {
+      var item = items[itemId];
+      var index = new Set(); // ids of adjacent items
+      item.pairs = item.pairs.filter(function(pairId) {
+        var pair = pairs[pairId];
+        if (!pair) return false;
+        var i = items[pair[0]] === null ? 0 : 1; // position of the item that was merged
+        var adjacentId = pair[1 - i];
+        if (index.has(adjacentId)) { // both of the merged items were adjacent to this item
+          removePair(pairId);
+          return false;
         }
-      }
-    }
-
-    // re-index a merge candidate; return null if it duplicates a previously merged
-    //   pair of shapes
-    function updateItem(item, oldIds, newId) {
-      var a = item.ids[0];
-      var b = item.ids[1];
-      var key;
-      if (oldIds[0] == a || oldIds[1] == a) a = newId;
-      if (oldIds[0] == b || oldIds[1] == b) b = newId;
-      if (a == b) return null;
-      item.ids = [a, b];
-      key = clusterKey(item);
-      if (key in mergeIndex) return null;
-      mergeIndex[key] = true;
-      item.score = getScore(item);
-      if (item.score < 0) return null;
-      return item;
-    }
-
-    function contains(a, b) {
-      return a[0] === b[0] || a[0] === b[1] || a[1] === b[0] || a[1] === b[1];
-    }
-
-    function clusterKey(friend) {
-      var a = friend.ids[0],
-          b = friend.ids[1];
-      if (b < a) {
-        a = b;
-        b = friend.ids[0];
-      }
-      return a + ',' + b;
+        index.add(adjacentId);
+        pair[i] = itemId;
+        heap.updateValue(pairId, getScore(pair));
+        return true;
+      });
     }
   }
 
-  function getPolygonClusterCalculator(opts) {
-    var maxWidth = opts.max_width || Infinity;
-    var maxHeight = opts.max_height || Infinity;
-    var maxArea = opts.max_area || Infinity;
-    return function(a, b) {
-      var area = a.area + b.area,
-          // TODO: use geodetic distance when appropriate
-          score = geom.distance2D(a.centroid.x, a.centroid.y, b.centroid.x, b.centroid.y),
-          bounds = a.bounds.clone().mergeBounds(b.bounds);
-      if (area > maxArea || bounds.width() > maxWidth ||
-          bounds.height() > maxHeight) {
-        score = -1;
+  // Returns an object for applying the max-width=, max-height= and max-area= options, or null
+  function getSizeFilter(lyr, dataset, opts) {
+    var crs = getDatasetCRS(dataset);
+    var maxWidth = getLimit(opts.max_width, convertDistanceParam);
+    var maxHeight = getLimit(opts.max_height, convertDistanceParam);
+    var maxArea = getLimit(opts.max_area, convertAreaParam);
+    // width and height are measured in meters if the coordinates are lat-long and the
+    // limit has units
+    var useMeters = !!(crs && crs.is_latlong);
+    var widthInMeters = useMeters && hasUnits(opts.max_width);
+    var heightInMeters = useMeters && hasUnits(opts.max_height);
+    var metersPerDegree = WGS84.SEMIMAJOR_AXIS * Math.PI / 180;
+    if (maxWidth == Infinity && maxHeight == Infinity && maxArea == Infinity) return null;
+
+    return {
+      init: function() {},
+      test: function(a, b) {
+        var bounds = a.bounds.clone().mergeBounds(b.bounds);
+        var width = bounds.width();
+        var height = bounds.height();
+        if (widthInMeters) {
+          width *= metersPerDegree * Math.cos(bounds.centerY() * Math.PI / 180);
+        }
+        if (heightInMeters) {
+          height *= metersPerDegree;
+        }
+        return a.area + b.area <= maxArea && width <= maxWidth && height <= maxHeight;
       }
-      return score;
+    };
+
+    // a limit without units is in source units
+    function getLimit(opt, convert) {
+      if (!opt) return Infinity;
+      return hasUnits(opt) ? convert(opt, crs) : parseMeasure(opt).value;
+    }
+
+    function hasUnits(opt) {
+      return !!opt && !!parseMeasure(opt).units;
+    }
+  }
+
+  // Returns an object for applying the where= option, or null
+  // The expression is applied to all of the features in a cluster, so it uses calc functions
+  function getExpressionFilter(lyr, arcs, opts) {
+    var bounds = null;
+    var calc;
+    if (!opts.where) return null;
+    calc = compileGroupCalcExpression(lyr, arcs, opts.where, {
+      width: function() { return bounds.width(); },
+      height: function() { return bounds.height(); }
+    });
+    if (calc.calls.length === 0 && !/\b(width|height)\s*\(/.test(opts.where)) {
+      stop$1('Expected the where= expression to contain a function that applies to a cluster, ' +
+        'like count() or sum(). Received:', opts.where);
+    }
+    return {
+      init: function(item, i) {
+        item.data = calc.getFeatureData(i);
+      },
+      test: function(a, b) {
+        var result;
+        bounds = a.bounds.clone().mergeBounds(b.bounds);
+        result = calc.getResult(calc.mergeData(a.data, b.data));
+        requireBooleanResult(result, 'The where= expression must return true or false');
+        return result;
+      },
+      merge: function(dest, a, b) {
+        dest.data = calc.mergeData(a.data, b.data);
+      }
     };
   }
 
@@ -106086,152 +106439,6 @@ ${css.join('\n')}
         prevKey = key;
       }
       addDividedParts(parts2, keys2, matches2);
-    }
-  }
-
-  function MaxHeap() {
-    return new Heap('max');
-  }
-
-  // A heap data structure used for computing Visvalingam simplification data.
-  // type: 'max' or 'min' (min is default)
-  //
-  function Heap(type) {
-    var heapBuf = utils.expandoBuffer(Int32Array),
-        indexBuf = utils.expandoBuffer(Int32Array),
-        heavierThan = type == 'max' ? lessThan : greaterThan,
-        itemsInHeap = 0,
-        dataArr,
-        heapArr,
-        indexArr;
-
-    this.init = function(values) {
-      var i;
-      dataArr = values;
-      itemsInHeap = values.length;
-      heapArr = heapBuf(itemsInHeap);
-      indexArr = indexBuf(itemsInHeap);
-      for (i=0; i<itemsInHeap; i++) {
-        insertValue(i, i);
-      }
-      // place non-leaf items
-      for (i=(itemsInHeap-2) >> 1; i >= 0; i--) {
-        downHeap(i);
-      }
-    };
-
-    this.size = function() {
-      return itemsInHeap;
-    };
-
-    // Update a single value and re-heap
-    this.updateValue = function(valIdx, val) {
-      var heapIdx = indexArr[valIdx];
-      dataArr[valIdx] = val;
-      if (!(heapIdx >= 0 && heapIdx < itemsInHeap)) {
-        error("Out-of-range heap index.");
-      }
-      downHeap(upHeap(heapIdx));
-    };
-
-    this.popValue = function() {
-      return dataArr[this.pop()];
-    };
-
-    this.getValue = function(idx) {
-      return dataArr[idx];
-    };
-
-    this.peek = function() {
-      return heapArr[0];
-    };
-
-    this.peekValue = function() {
-      return dataArr[heapArr[0]];
-    };
-
-    // Return the idx of the lowest-value item in the heap
-    this.pop = function() {
-      var popIdx;
-      if (itemsInHeap <= 0) {
-        error("Tried to pop from an empty heap.");
-      }
-      popIdx = heapArr[0];
-      insertValue(0, heapArr[--itemsInHeap]); // move last item in heap into root position
-      downHeap(0);
-      return popIdx;
-    };
-
-    function upHeap(idx) {
-      var parentIdx;
-      // Move item up in the heap until it's at the top or is not lighter than its parent
-      while (idx > 0) {
-        parentIdx = (idx - 1) >> 1;
-        if (heavierThan(idx, parentIdx)) {
-          break;
-        }
-        swapItems(idx, parentIdx);
-        idx = parentIdx;
-      }
-      return idx;
-    }
-
-    // Swap item at @idx with any lighter children
-    function downHeap(idx) {
-      var minIdx = compareDown(idx);
-
-      while (minIdx > idx) {
-        swapItems(idx, minIdx);
-        idx = minIdx; // descend in the heap
-        minIdx = compareDown(idx);
-      }
-    }
-
-    function swapItems(a, b) {
-      var i = heapArr[a];
-      insertValue(a, heapArr[b]);
-      insertValue(b, i);
-    }
-
-    // Associate a heap idx with the index of a value in data arr
-    function insertValue(heapIdx, valId) {
-      indexArr[valId] = heapIdx;
-      heapArr[heapIdx] = valId;
-    }
-
-    // comparator for Visvalingam min heap
-    // @a, @b: Indexes in @heapArr
-    function greaterThan(a, b) {
-      var idx1 = heapArr[a],
-          idx2 = heapArr[b],
-          val1 = dataArr[idx1],
-          val2 = dataArr[idx2];
-      // If values are equal, compare array indexes.
-      // This is not a requirement of the Visvalingam algorithm,
-      // but it generates output that matches Mahes Visvalingam's
-      // reference implementation.
-      // See https://hydra.hull.ac.uk/assets/hull:10874/content
-      return (val1 > val2 || val1 === val2 && idx1 > idx2);
-    }
-
-    // comparator for max heap
-    function lessThan(a, b) {
-      var idx1 = heapArr[a],
-          idx2 = heapArr[b];
-      return dataArr[idx1] < dataArr[idx2];
-    }
-
-    function compareDown(idx) {
-      var a = 2 * idx + 1,
-          b = a + 1,
-          n = itemsInHeap;
-      if (a < n && heavierThan(idx, a)) {
-        idx = a;
-      }
-      if (b < n && heavierThan(idx, b)) {
-        idx = b;
-      }
-      return idx;
     }
   }
 
@@ -130386,7 +130593,7 @@ ${css.join('\n')}
         applyCommandToEachLayer(cmd.dataFill, targetLayers, arcs, opts);
 
       } else if (name == 'cluster') {
-        applyCommandToEachLayer(cmd.cluster, targetLayers, arcs, opts);
+        applyCommandToEachLayer(cmd.cluster, targetLayers, targetDataset, opts);
 
       } else if (name == 'calc') {
         outputDataset = cmd.calc(targetLayers, arcs, opts);
@@ -131113,7 +131320,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.34";
+  var version = "0.8.35";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.
