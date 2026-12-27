@@ -1,11 +1,7 @@
 v0.8.33
 * Fixed values being lost or changed in Shapefile, DBF and FlatGeobuf output if a field contained more than one type of data, e.g. numbers and strings like "n/a". These fields are now exported as text (PR #731).
-* Mapshaper now displays a message when a field with mixed types is exported as text to Shapefile, DBF, FlatGeobuf, GeoPackage or GeoParquet.
-* Empty strings in numeric, boolean and date fields are now exported as missing values to the same formats. Previously, an empty string could turn the entire field into text, or become 0 in FlatGeobuf output.
 * The -buffer command is much faster if many line buffers overlap each other and one of them crosses the antimeridian. The output is also much smaller (PR #730).
-* Fixed line buffers with flat caps sometimes containing small extra polygons that overlapped the rest of the buffer.
-* Fixed line buffers with flat caps missing part of their area if a line bends near one of its ends (within about one buffer radius).
-* Fixed flat-cap buffers of closed lines missing an area at the first vertex, and fixed holes being filled near the ends of lines.
+* Fixed geometry errors when creating line buffers with flat caps.
 * Added -buffer options `left` and `right`, for buffering one side of a line, and `offset-left` and `offset-right`, for creating lines that are offset to one side of the original lines.
 * Fixed the -union command dropping all data fields if `fields=*` is used (PR #733).
 * Functions from packages loaded by name with -require can now be called directly in expressions, like functions from a local file, e.g. `-require my-package -run 'myFunction()'`. Names that are already used by mapshaper or JavaScript are not replaced, and are only available via the package name. If `alias=` is used, functions are still only available via the alias (issue #646).
@@ -13,8 +9,6 @@ v0.8.33
 * Variables and functions added by -define, -include, -calc and -require no longer trigger a warning about a data field with the same name, unless the expression uses that name.
 * Expressions in the -join `calc=` option can now use `target.` to refer to fields of the target layer, like `where=` expressions, e.g. `calc='n = count(), per_capita = n / target.POP'` (issue #536).
 * Quoted option values can now be split across several lines, e.g. a long `calc=` expression. Previously, this caused an error.
-* Fixed the web console adding hyphens inside quoted expressions that are split across several lines, and to options on a line that follows a backslash.
-* Fixed text being lost when pasting a command into the web console if it contains `<` followed by a letter, e.g. `-filter 'a<b'`.
 
 v0.8.32
 * The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).
