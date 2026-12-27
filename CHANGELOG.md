@@ -1,3 +1,6 @@
+v0.8.36
+* Fixed a bug that could prevent the mouse wheel from zooming the map in Chrome and Edge, if a browser extension was also listening for mouse wheel events (issue #736).
+
 v0.8.35
 * Fixed incorrect results from some -calc, calc= and -subdivide expressions containing conditions, e.g. `some(a > 0 && b > 30)` or `sum(a) > 1 ? sum(b) : sum(c)`.
 * Expressions like `collect(name).join()` now work in -calc and calc= expressions.
