@@ -432,6 +432,12 @@ describe('dbf-writer.js', function () {
       assert.deepStrictEqual(importRecords(buf), [{a: date}, {a: null}, {a: null}]);
     });
 
+    it('writes invalid dates as missing dates without shifting other fields', function() {
+      var date = new Date(Date.UTC(2024, 1, 29));
+      var buf = Dbf.exportRecords([{a: new Date(NaN), b: 1}, {a: date, b: 2}]);
+      assert.deepStrictEqual(importRecords(buf), [{a: null, b: 1}, {a: date, b: 2}]);
+    });
+
     it('booleans', function() {
       var records = [
         {a: true},
