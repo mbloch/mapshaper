@@ -112,6 +112,11 @@
 <p>The <a href="/docs/reference.html#-clean"><code>-clean</code></a> command will also remove intersections and spikes:</p>
 <pre><code class="hljs language-bash">mapshaper provinces.shp -simplify 5% -clean -o provinces.geojson
 </code></pre>
+<h2 id="keeping-features-on-the-correct-side-of-a-boundary">Keeping features on the correct side of a boundary</h2>
+<p>Simplification can also move a boundary past a small feature, so that a hole ends up outside its polygon, or an island ends up on land. <code>-simplify</code> detects this and restores enough detail to put the boundary back on the correct side. In the web UI, this happens when you run <code>-simplify</code> in the console, or when you click the button for repairing intersections. (The button doesn&#39;t appear if there are no intersections or spikes to repair.)</p>
+<p>Points in other layers, like cities near a border or on the coast, are not protected by default. To keep them inside the same polygons, import the point layer and use the <code>protect=</code> option:</p>
+<pre><code class="hljs language-bash">mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
+</code></pre>
 <h2 id="simplifying-multiple-layers-consistently">Simplifying multiple layers consistently</h2>
 <p>When you import multiple layers using <code>-i combine-files</code>, Mapshaper builds a shared topology. Boundaries shared between the input layers — for example, aligned state and county polygon borders — are simplified identically across all layers, but only if their vertices are perfectly aligned to begin with. Since source layers are rarely aligned this precisely, a more reliable approach is to import the smallest available level of geography — counties, in the example below — and derive higher levels using the <code>-dissolve</code> command.</p>
 <pre><code class="hljs language-bash">mapshaper -i states.shp counties.shp combine-files \
@@ -133,7 +138,7 @@
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#choosing-a-method">Choosing a method</a></li><li class="lvl-2"><a href="#simplification-amount">Simplification amount</a></li><li class="lvl-2"><a href="#avoiding-shape-removal">Avoiding shape removal</a></li><li class="lvl-2"><a href="#small-islands">Small islands</a></li><li class="lvl-2"><a href="#spherical-vs-planar-geometry">Spherical vs planar geometry</a></li><li class="lvl-2"><a href="#avoiding-self-intersections">Avoiding self-intersections</a></li><li class="lvl-2"><a href="#simplifying-multiple-layers-consistently">Simplifying multiple layers consistently</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#choosing-a-method">Choosing a method</a></li><li class="lvl-2"><a href="#simplification-amount">Simplification amount</a></li><li class="lvl-2"><a href="#avoiding-shape-removal">Avoiding shape removal</a></li><li class="lvl-2"><a href="#small-islands">Small islands</a></li><li class="lvl-2"><a href="#spherical-vs-planar-geometry">Spherical vs planar geometry</a></li><li class="lvl-2"><a href="#avoiding-self-intersections">Avoiding self-intersections</a></li><li class="lvl-2"><a href="#keeping-features-on-the-correct-side-of-a-boundary">Keeping features on the correct side of a boundary</a></li><li class="lvl-2"><a href="#simplifying-multiple-layers-consistently">Simplifying multiple layers consistently</a></li></ul>
   </aside>
 
 </div>

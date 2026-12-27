@@ -543,6 +543,29 @@ div.alert-box {
 	max-width: 400px;
 }
 
+div.alert-box.command-file-prompt {
+	max-width: 560px;
+}
+
+.command-file-prompt .command-file-source {
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.command-file-prompt .command-file-content {
+	font-family: Iosevka, monospace;
+	font-size: 13px;
+	line-height: 1.35;
+	margin: 4px 0 10px 0;
+	padding: 6px 8px;
+	max-height: 260px;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	background-color: #f3f3f3;
+	border-radius: 4px;
+}
+
 
 
 /* --- Splash screen -------------- */

@@ -1371,7 +1371,7 @@ $ mapshaper data.json \
 <p><code>margin=</code> Offset in pixels from edge of map.</p>
 <p><code>remove</code> Remove the map frame&#39;s scale bar.</p>
 </section>
-<section class="cmd-section" data-id="-simplify" data-name="-simplify" data-options="visvalingam combine-files percentage dp rdp weighted weighting resolution interval planar variable keep-shapes min-vertices no-repair stats"><h3 id="-simplify">-simplify</h3>
+<section class="cmd-section" data-id="-simplify" data-name="-simplify" data-options="visvalingam combine-files percentage dp rdp weighted weighting resolution interval planar variable keep-shapes min-vertices protect no-repair stats"><h3 id="-simplify">-simplify</h3>
 <p>Mapshaper supports Douglas-Peucker simplification and two kinds of Visvalingam simplification.</p>
 <p>Douglas-Peucker (a.k.a. Ramer-Douglas-Peucker) produces simplified lines that remain within a specified distance of the original line. It is effective for thinning dense vertices but tends to form spikes at high simplification.</p>
 <p>Visvalingam simplification iteratively removes the least important point from a polyline. The importance of points is measured using a metric based on the geometry of the triangle formed by each non-endpoint vertex and the two neighboring vertices. The <code>visvalingam</code> option uses the &quot;effective area&quot; metric &mdash; points forming smaller-area triangles are removed first.</p>
@@ -1389,7 +1389,8 @@ $ mapshaper data.json \
 <p><code>planar</code>  By default, mapshaper simplifies decimal degree coordinates in 3D space (using geocentric x,y,z coordinates). The <code>planar</code> option treats lng,lat coordinates as x,y coordinates on a Cartesian plane.</p>
 <p><code>keep-shapes</code>   Prevent polygon features from disappearing at high simplification. For multipart features, mapshaper preserves the part with the largest original bounding box.</p>
 <p><code>min-vertices=</code>   Keep at least this many vertices in each polygon ring (if the original has that many), up to the point where the ring is small enough to be removed entirely. By default, small islands and holes are often reduced to triangles before they are removed. Values of <code>5</code> or <code>6</code> give them a more natural shape, while adding few vertices. This option doesn&#39;t prevent rings from being removed. With <code>keep-shapes</code>, the rings that are prevented from disappearing also keep this many vertices.</p>
-<p><code>no-repair</code>	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. This option disables both kinds of repair.</p>
+<p><code>protect=</code>  Name of a point layer. Prevents simplification from moving a boundary to the other side of any of the points. For example, use this option to make sure that cities stay inside the same polygons after simplification. Simplification is rolled back in the vicinity of any points that would otherwise end up on the wrong side of a boundary. Can&#39;t be combined with <code>no-repair</code>.</p>
+<p><code>no-repair</code>	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. Points are also restored wherever a boundary has moved past an island, a hole or an enclave, leaving it on the wrong side. This option disables all of these repairs.</p>
 <p><code>stats</code>  Display summary statistics relating to the geometry of simplified paths.</p>
 <p><strong>Examples</strong></p>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Simplify counties.shp using the default algorithm,</span>
@@ -1401,6 +1402,9 @@ mapshaper states.shp -simplify dp interval=100 -o simplified/
 
 <span class="hljs-comment"># Keep small islands from turning into triangles.</span>
 mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
+
+<span class="hljs-comment"># Keep cities inside the same countries.</span>
+mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
 </code></pre>
 </section>
 <section class="cmd-section" data-id="-smooth" data-name="-smooth" data-options="no-prefilter corner-bias no-corners distance gain max-bend-angle"><h3 id="-smooth">-smooth</h3>

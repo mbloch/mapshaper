@@ -19,108 +19,6 @@
     return window.modules ? window.modules[name] : undefined;
   }
 
-  function CatalogControl(gui, catalog, onSelect) {
-    var self = this,
-        container = gui.container.findChild('.file-catalog'),
-        cols = catalog.cols,
-        enabled = true,
-        items = catalog.items,
-        n = items.length,
-        row = 0,
-        html, rows;
-
-    this.reset = function() {
-      enabled = true;
-      container.removeClass('downloading');
-      this.progress(-1);
-    };
-
-    this.progress = function() {}; // set by click handler
-
-    if (n > 0 === false) {
-      console.error("Catalog is missing array of items");
-      return;
-    }
-
-    gui.container.addClass('catalog-mode');
-
-    if (!cols) {
-      cols = Math.ceil(Math.sqrt(n));
-    }
-    rows = Math.ceil(n / cols);
-
-    html = '<table>';
-    if (catalog.title) {
-      html += utils.format('<tr><th colspan="%d"><h4>%s</h4></th></tr>', cols, catalog.title);
-    }
-    while (row < rows) {
-      html += renderRow(items.slice(row * cols, row * cols + cols));
-      row++;
-    }
-    html += '</table>';
-    container.node().innerHTML = html;
-    gui.container.findChildren('.file-catalog td').forEach(function(el, i) {
-      el.on('click', function() {
-        selectItem(el, i);
-      });
-    });
-
-    // Generate onprogress callback to show a progress indicator
-    function getProgressFunction(el) {
-      var visible = false,
-          i = 0;
-      return function(pct) {
-        i++;
-        if (i == 2 && pct < 0.5) {
-          // only show progress bar if file will take a while to load
-          visible = true;
-        }
-        if (pct == -1) {
-          // kludge to reset progress bar
-          el.removeClass('downloading');
-          pct = 0;
-        }
-        if (visible) {
-          el.css('background-size', (Math.round(pct * 100) + '% 100%'));
-        }
-      };
-    }
-
-    function renderRow(items) {
-      var tds = items.map(function(o, col) {
-        var i = row * cols + col;
-        return renderCell(o, i);
-      });
-      return '<tr>' + tds.join('') + '</tr>';
-    }
-
-    function selectItem(el,i) {
-      var pageUrl = window.location.href.toString().replace(/[?#].*/, '').replace(/\/$/, '') + '/';
-      var item = items[i];
-      var urls = item.files.map(function(file) {
-        var url = (item.url || '') + file;
-        if (/^http/.test(url) === false) {
-          // assume relative url
-          url = pageUrl + '/' + url;
-        }
-        return url;
-      });
-      if (enabled) { // only respond to first click
-        self.progress = getProgressFunction(el);
-        el.addClass('downloading');
-        container.addClass('downloading');
-        enabled = false;
-        onSelect(urls);
-      }
-    }
-
-    function renderCell(item, i) {
-      var template = '<td data-id="%d"><h4 class="title">%s</h4><div class="subtitle">%s</div></td>';
-      return utils.format(template, i, item.title, item.subtitle || '');
-    }
-
-  }
-
   function Handler(type, target, callback, listener, priority) {
     this.type = type;
     this.callback = callback;
@@ -706,6 +604,257 @@
     return this;
   };
 
+  async function showPrompt(msg, title) {
+    var popup = showPopupAlert(msg, title);
+    return new Promise(function(resolve) {
+      popup.onCancel(function() {
+        resolve(false);
+      });
+      popup.button('Yes', function() {
+        resolve(true);
+      });
+      popup.button('No', function() {
+        resolve(false);
+      });
+    });
+  }
+
+  function showPopupAlert(msg, title, optsArg) {
+    var opts = optsArg || {};
+    var self = {}, html = '';
+    var _cancel, _close;
+    var warningRxp = /^Warning: /;
+    var el = El('div').appendTo('body').addClass('alert-wrapper')
+      .classed('non-blocking', opts.non_blocking);
+    var infoBox = El('div').appendTo(el).addClass('alert-box info-box selectable');
+    El('div').appendTo(infoBox).addClass('close2-btn').on('click', function() {
+      if (_cancel) _cancel();
+      self.close();
+    });
+    if (opts.max_width) {
+      infoBox.node().style.maxWidth = opts.max_width;
+    }
+    // For a popup that needs to style or unclip the box itself, not just its
+    // content -- the box scrolls its overflow, which would cut off a tooltip.
+    if (opts.classname) {
+      infoBox.addClass(opts.classname);
+    }
+    var container = El('div').appendTo(infoBox);
+    if (!title && warningRxp.test(msg)) {
+      title = 'Warning';
+      msg = msg.replace(warningRxp, '');
+    }
+    if (title) {
+      El('div').addClass('alert-title').text(title).appendTo(container);
+    }
+    var content = El('div').appendTo(infoBox);
+    if (msg) {
+      content.html(`<p class="alert-message">${msg}</p>`);
+    }
+
+    self.container = function() { return content; };
+
+    self.onCancel = function(cb) {
+      _cancel = cb;
+      return self;
+    };
+
+    self.onClose = function(cb) {
+      _close = cb;
+      return self;
+    };
+
+    self.button = function(label, cb) {
+      El('div')
+        .addClass("btn dialog-btn alert-btn")
+        .appendTo(infoBox)
+        .html(label)
+        .on('click', function() {
+          self.close();
+          cb();
+        });
+      return self;
+    };
+
+    self.close = function(action) {
+      var ms = 0;
+      var _el = el;
+      if (action == 'fade' && _el) {
+        ms = 1000;
+        _el.addClass('fade-out');
+      }
+      if (_close) _close();
+      el = _cancel = _close = null;
+      setTimeout(function() {
+        if (_el) _el.remove();
+      }, ms);
+    };
+    return self;
+  }
+
+  function AlertControl(gui) {
+    var openAlert; // error popup
+    var openPopup; // any popup
+    var quiet = false;
+
+    gui.addMode('alert', function() {}, closePopup);
+
+    gui.alert = function(str, title) {
+      closePopup();
+      openAlert = openPopup = showPopupAlert(str, title);
+      openAlert.onClose(gui.clearMode);
+      gui.enterMode('alert');
+    };
+
+    gui.quiet = function(flag) {
+      quiet = !!flag;
+    };
+
+    gui.message = function(str, title) {
+      if (quiet) return;
+      if (openPopup) return; // don't stomp on another popup
+      openPopup = showPopupAlert(str, title);
+      openPopup.onClose(function() {openPopup = null;});
+    };
+
+    function closePopup() {
+      if (openPopup) openPopup.close();
+      openPopup = openAlert = null;
+    }
+  }
+
+  // Ask before running command files that came from a link. Expressions in commands
+  // can run any JavaScript, so a link must not be able to run commands by itself.
+  //
+  // files: array of {name, source, commandFileContent}
+  // Returns a promise that resolves to true if the user chose to run the commands
+  function promptToRunCommandFiles(files) {
+    var popup = showPopupAlert('', files.length == 1 ? 'Run these commands?' :
+      'Run commands from these files?', {classname: 'command-file-prompt'});
+    var content = popup.container();
+    files.forEach(function(file) {
+      // (names and commands are untrusted: only add them as text)
+      El('div').addClass('command-file-source').text(file.source || file.name).appendTo(content);
+      El('pre').addClass('command-file-content').text(file.commandFileContent.trim()).appendTo(content);
+    });
+    El('p').text('This page was opened with a link that includes commands. Only run commands from sources you trust.')
+      .appendTo(content);
+    return new Promise(function(resolve) {
+      popup.onCancel(function() { resolve(false); });
+      popup.button('Run', function() { resolve(true); });
+      popup.button('Not now', function() { resolve(false); });
+    });
+  }
+
+  // Returns a console command for running one or more command files
+  function getRunCommand(files) {
+    return files.map(function(file) {
+      return '-run ' + internal.formatOptionValue(file.name);
+    }).join(' ');
+  }
+
+  function CatalogControl(gui, catalog, onSelect) {
+    var self = this,
+        container = gui.container.findChild('.file-catalog'),
+        cols = catalog.cols,
+        enabled = true,
+        items = catalog.items,
+        n = items.length,
+        row = 0,
+        html, rows;
+
+    this.reset = function() {
+      enabled = true;
+      container.removeClass('downloading');
+      this.progress(-1);
+    };
+
+    this.progress = function() {}; // set by click handler
+
+    if (n > 0 === false) {
+      console.error("Catalog is missing array of items");
+      return;
+    }
+
+    gui.container.addClass('catalog-mode');
+
+    if (!cols) {
+      cols = Math.ceil(Math.sqrt(n));
+    }
+    rows = Math.ceil(n / cols);
+
+    html = '<table>';
+    if (catalog.title) {
+      html += utils.format('<tr><th colspan="%d"><h4>%s</h4></th></tr>', cols, catalog.title);
+    }
+    while (row < rows) {
+      html += renderRow(items.slice(row * cols, row * cols + cols));
+      row++;
+    }
+    html += '</table>';
+    container.node().innerHTML = html;
+    gui.container.findChildren('.file-catalog td').forEach(function(el, i) {
+      el.on('click', function() {
+        selectItem(el, i);
+      });
+    });
+
+    // Generate onprogress callback to show a progress indicator
+    function getProgressFunction(el) {
+      var visible = false,
+          i = 0;
+      return function(pct) {
+        i++;
+        if (i == 2 && pct < 0.5) {
+          // only show progress bar if file will take a while to load
+          visible = true;
+        }
+        if (pct == -1) {
+          // kludge to reset progress bar
+          el.removeClass('downloading');
+          pct = 0;
+        }
+        if (visible) {
+          el.css('background-size', (Math.round(pct * 100) + '% 100%'));
+        }
+      };
+    }
+
+    function renderRow(items) {
+      var tds = items.map(function(o, col) {
+        var i = row * cols + col;
+        return renderCell(o, i);
+      });
+      return '<tr>' + tds.join('') + '</tr>';
+    }
+
+    function selectItem(el,i) {
+      var pageUrl = window.location.href.toString().replace(/[?#].*/, '').replace(/\/$/, '') + '/';
+      var item = items[i];
+      var urls = item.files.map(function(file) {
+        var url = (item.url || '') + file;
+        if (/^http/.test(url) === false) {
+          // assume relative url
+          url = pageUrl + '/' + url;
+        }
+        return url;
+      });
+      if (enabled) { // only respond to first click
+        self.progress = getProgressFunction(el);
+        el.addClass('downloading');
+        container.addClass('downloading');
+        enabled = false;
+        onSelect(urls);
+      }
+    }
+
+    function renderCell(item, i) {
+      var template = '<td data-id="%d"><h4 class="title">%s</h4><div class="subtitle">%s</div></td>';
+      return utils.format(template, i, item.title, item.subtitle || '');
+    }
+
+  }
+
   var GUI = {};
 
   GUI.isActiveInstance = function(gui) {
@@ -1060,125 +1209,6 @@
       return el.offsetParent !== null;
     }
     return _el;
-  }
-
-  async function showPrompt(msg, title) {
-    var popup = showPopupAlert(msg, title);
-    return new Promise(function(resolve) {
-      popup.onCancel(function() {
-        resolve(false);
-      });
-      popup.button('Yes', function() {
-        resolve(true);
-      });
-      popup.button('No', function() {
-        resolve(false);
-      });
-    });
-  }
-
-  function showPopupAlert(msg, title, optsArg) {
-    var opts = optsArg || {};
-    var self = {}, html = '';
-    var _cancel, _close;
-    var warningRxp = /^Warning: /;
-    var el = El('div').appendTo('body').addClass('alert-wrapper')
-      .classed('non-blocking', opts.non_blocking);
-    var infoBox = El('div').appendTo(el).addClass('alert-box info-box selectable');
-    El('div').appendTo(infoBox).addClass('close2-btn').on('click', function() {
-      if (_cancel) _cancel();
-      self.close();
-    });
-    if (opts.max_width) {
-      infoBox.node().style.maxWidth = opts.max_width;
-    }
-    // For a popup that needs to style or unclip the box itself, not just its
-    // content -- the box scrolls its overflow, which would cut off a tooltip.
-    if (opts.classname) {
-      infoBox.addClass(opts.classname);
-    }
-    var container = El('div').appendTo(infoBox);
-    if (!title && warningRxp.test(msg)) {
-      title = 'Warning';
-      msg = msg.replace(warningRxp, '');
-    }
-    if (title) {
-      El('div').addClass('alert-title').text(title).appendTo(container);
-    }
-    var content = El('div').appendTo(infoBox);
-    if (msg) {
-      content.html(`<p class="alert-message">${msg}</p>`);
-    }
-
-    self.container = function() { return content; };
-
-    self.onCancel = function(cb) {
-      _cancel = cb;
-      return self;
-    };
-
-    self.onClose = function(cb) {
-      _close = cb;
-      return self;
-    };
-
-    self.button = function(label, cb) {
-      El('div')
-        .addClass("btn dialog-btn alert-btn")
-        .appendTo(infoBox)
-        .html(label)
-        .on('click', function() {
-          self.close();
-          cb();
-        });
-      return self;
-    };
-
-    self.close = function(action) {
-      var ms = 0;
-      var _el = el;
-      if (action == 'fade' && _el) {
-        ms = 1000;
-        _el.addClass('fade-out');
-      }
-      if (_close) _close();
-      el = _cancel = _close = null;
-      setTimeout(function() {
-        if (_el) _el.remove();
-      }, ms);
-    };
-    return self;
-  }
-
-  function AlertControl(gui) {
-    var openAlert; // error popup
-    var openPopup; // any popup
-    var quiet = false;
-
-    gui.addMode('alert', function() {}, closePopup);
-
-    gui.alert = function(str, title) {
-      closePopup();
-      openAlert = openPopup = showPopupAlert(str, title);
-      openAlert.onClose(gui.clearMode);
-      gui.enterMode('alert');
-    };
-
-    gui.quiet = function(flag) {
-      quiet = !!flag;
-    };
-
-    gui.message = function(str, title) {
-      if (quiet) return;
-      if (openPopup) return; // don't stomp on another popup
-      openPopup = showPopupAlert(str, title);
-      openPopup.onClose(function() {openPopup = null;});
-    };
-
-    function closePopup() {
-      if (openPopup) openPopup.close();
-      openPopup = openAlert = null;
-    }
   }
 
   function saveZipFile(zipfileName, files, done) {
@@ -3642,6 +3672,8 @@
     var importTotal = 0;
     var useQuickView = false;
     var queuedFiles = [];
+    var pendingCommandFiles = []; // command files to run after importing
+    var latestImports = []; // files from the latest import (see gui-held-imports.mjs)
     var gpkgLayerEntries = [];
     var gpkgSelectAllBtn = null;
     var gpkgListRequestId = 0;
@@ -3711,7 +3743,8 @@
         }
       } catch(e) {
         console.log(e);
-        gui.alert(e.message, 'Import error');
+        pendingCommandFiles = []; // some of the data may be missing
+        gui.alert(utils.htmlEscape(e.message), 'Import error');
       }
       if (gui.getMode() == 'import') {
         gui.clearMode(); // leaving import mode finishes the import
@@ -3727,6 +3760,23 @@
           flags: {select: true, arc_count: true},
           entryPrefix: 'import'
         });
+      }
+      runPendingCommandFiles();
+    }
+
+    // Run command files that were loaded with the page (see getImportOpts() in gui.mjs)
+    async function runPendingCommandFiles() {
+      var files = pendingCommandFiles;
+      var imports = latestImports;
+      var prompted = files.filter(function(file) { return file.command_action != 'run'; });
+      pendingCommandFiles = [];
+      latestImports = [];
+      if (prompted.length > 0 && !await promptToRunCommandFiles(prompted)) {
+        prompted.forEach(notifyCommandFile);
+        files = files.filter(function(file) { return !prompted.includes(file); });
+      }
+      if (files.length > 0) {
+        gui.console.runLoadedCommandFiles(getRunCommand(files), imports, prompted.length === 0);
       }
     }
 
@@ -3768,7 +3818,7 @@
     function showQueuedFiles() {
       var list = gui.container.findChild('.dropped-file-list').empty();
       queuedFiles.forEach(function(f) {
-        var html = '<span>' + f.name + '</span><img class="close-btn" draggable="false" src="images/close.png">';
+        var html = '<span>' + utils.htmlEscape(f.name) + '</span><img class="close-btn" draggable="false" src="images/close.png">';
         var entry = El('<div>').html(html);
         entry.appendTo(list);
         // init delete button
@@ -3812,13 +3862,13 @@
         expanded = await expandFiles(files);
       } catch(e) {
         console.log(e);
-        gui.alert(e.message, 'Import error');
+        gui.alert(utils.htmlEscape(e.message), 'Import error');
         return;
       }
       addFilesToQueue(expanded);
       if (queuedFiles.length === 0) {
         var msg = `Unable to import data from: ${names.join(', ')}`;
-        gui.alert(msg, 'Import error');
+        gui.alert(utils.htmlEscape(msg), 'Import error');
         return;
       }
       gui.enterMode('import');
@@ -3868,6 +3918,11 @@
         } else {
           tmp = [data];
         }
+        tmp.forEach(function(o) {
+          o.command_action = f.command_action;
+          o.source = f.source;
+          o.archive = tmp[0] == data ? null : f.name;
+        });
         expanded = expanded.concat(tmp);
       }
       files.length = 0; // clear source array for gc (works?)
@@ -3881,6 +3936,12 @@
         return commandFiles.indexOf(file) == -1;
       });
       var groups = groupFilesForImport(fileData, importOpts);
+      var archives = fileData.reduce(function(memo, file) {
+        memo[file.name] = file.archive;
+        return memo;
+      }, {});
+      var datasets, historyId;
+      latestImports = [];
       var optStr = GUI.formatCommandOptions(importOpts);
       fileData = null;
       for (var group of groups) {
@@ -3900,9 +3961,15 @@
           if (!fullRestore) {
             gui.session.fileImported(group[internal.PACKAGE_EXT].filename, optStr);
           }
-        } else if (await importDataset(group, groupImportOpts)) {
+        } else if ((datasets = await importDataset(group, groupImportOpts))) {
           importCount++;
-          gui.session.fileImported(group.filename, optStr);
+          historyId = gui.session.fileImported(group.filename, optStr);
+          latestImports.push({
+            filename: group.filename,
+            archive: archives[group.filename],
+            datasets: datasets,
+            historyId: historyId
+          });
           notifyMissingShapefileParts(group);
         }
       }
@@ -3922,13 +3989,20 @@
     }
 
     function registerCommandFile(file) {
-      var replaced = gui.commandFiles.add(file.name, file.commandFileContent);
-      var command = '-run ' + internal.formatOptionValue(file.name);
+      file.replaced = gui.commandFiles.add(file.name, file.commandFileContent);
+      if (file.command_action) {
+        pendingCommandFiles.push(file);
+      } else {
+        notifyCommandFile(file);
+      }
+    }
+
+    function notifyCommandFile(file) {
       if (!gui.notify) return;
       gui.notify({
         severity: 'info',
-        title: replaced ? 'Command file replaced' : 'Command file loaded',
-        body: 'Run ' + command + ' in the console.',
+        title: file.replaced ? 'Command file replaced' : 'Command file loaded',
+        body: 'Run ' + getRunCommand([file]) + ' in the console.',
         dedupKey: 'command-file:' + file.name
       });
     }
@@ -3956,9 +4030,10 @@
       });
     }
 
+    // Returns an array of datasets, or null if nothing was imported
     async function importDataset(group, importOpts) {
       var datasets;
-      var imported = false;
+      var imported = [];
       if (group.gpkg) {
         await loadGeopackageLib();
       }
@@ -3982,12 +4057,12 @@
           await considerReprojecting(gui, d, importOpts);
         } catch(e) {
           gui.alert(e.message, 'Projection error');
-          return false;
+          return null;
         }
         model.addDataset(d);
-        imported = true;
+        imported.push(d);
       }
-      return imported;
+      return imported.length > 0 ? imported : null;
     }
 
 
@@ -4203,9 +4278,11 @@
       }
     }
 
-    function prepFilesForDownload(names) {
-      var items = names.map(function(name) {
-        var item = {name: name};
+    // files: array of URLs or paths, or {name: <URL or path>, command_action} objects
+    function prepFilesForDownload(files) {
+      var items = files.map(function(file) {
+        var name = utils.isString(file) ? file : file.name;
+        var item = {name: name, command_action: file.command_action || null};
         if (looksLikeUrl(name)) {
           item.url = name;
           item.basename = GUI.getUrlFilename(name);
@@ -4235,10 +4312,12 @@
           var blob = await resp.blob();
           if (blob) {
             blob.name = item.basename;
+            blob.command_action = item.command_action;
+            blob.source = item.name;
             files.push(blob);
           }
         } catch (e) {
-          gui.alert("Error&nbsp;loading&nbsp;" + item.name + ". Possible causes include: wrong URL, no network connection, server not configured for cross-domain sharing (CORS).");
+          gui.alert("Error&nbsp;loading&nbsp;" + utils.htmlEscape(item.name) + ". Possible causes include: wrong URL, no network connection, server not configured for cross-domain sharing (CORS).");
           return;
         }
       }
@@ -4632,20 +4711,36 @@
         lyr = utils.find(d.layers, function(lyr) {return lyr.name == src;});
         return lyr ? internal.isolateLayer(lyr, d) : null;
       }, null);
-      if (!retn) stop("Missing data layer [" + src + "]");
+      if (!retn) stop("Missing data layer [" + src + "]. Commands can only use files that have been loaded in the browser.");
       return retn;
     }
 
     internal.replaceImportFile(function(src, opts) {
-      var dataset = find(src);
+      // (see gui-held-imports.mjs)
+      var held = gui.heldImports ? gui.heldImports.find(src) : null;
+      if (held) {
+        held = held.map(function(dataset) {
+          var copy = copyDataset(dataset);
+          // The layer that was active is unpinned (see showNewLayers()): reset this, so
+          // that it isn't hidden if another layer is active after the commands are run
+          var i = dataset.layers.indexOf(gui.heldImports.activeLayer);
+          if (i > -1) delete copy.layers[i].pinned;
+          return copy;
+        });
+        return held.length == 1 ? held[0] : held;
+      }
       // Browser-side file references resolve to loaded data. Return a full copy
       // so a command that imports and edits the match cannot mutate the original
       // dataset through shared layers, tables, arcs or metadata.
+      return copyDataset(find(src));
+    });
+
+    function copyDataset(dataset) {
       var copy = internal.copyDataset(dataset);
       copy.info = internal.copyDatasetInfo(dataset.info || {});
       delete copy.info.frame; // imported data starts out unframed
       return copy;
-    });
+    }
   }
 
   if (isBrowserProjectionLoaderAvailable()) {
@@ -5255,6 +5350,133 @@
     }
   };
 
+  // Find the loaded files that match a filename from an -i command.
+  // name: filename, path or URL. This can be the name of a .zip, .kmz or .gz file, which
+  //   can match several files
+  // files: array of {filename, archive} (archive is null for uncompressed files)
+  function findLoadedFiles(name, files) {
+    var base = getBasename(name);
+    return find(o => o.filename == name, true) ||
+      find(o => o.archive == name) ||
+      find(o => getBasename(o.filename) == base, true) ||
+      find(o => o.archive && getBasename(o.archive) == base) || [];
+
+    function find(test, single) {
+      var matches = files.filter(test);
+      // don't guess if files in different directories have the same name
+      if (single && matches.length > 1) return null;
+      return matches.length > 0 ? matches : null;
+    }
+  }
+
+  function getBasename(path) {
+    return path.replace(/^(https?:\/\/[^?#]*).*/, '$1').split(/[/\\]/).pop();
+  }
+
+  // Get the names of -i options that have no effect on data that has already been loaded
+  // opts: parsed options
+  function getIgnoredImportOptions(opts) {
+    var used = ['files', 'name', 'combine_files', 'merge_files', 'batch_mode', 'input', 'output'];
+    if (opts.combine_files || opts.files.length > 1) {
+      // these are applied when files are combined
+      used.push('snap', 'snap_interval', 'precision', 'no_topology');
+    }
+    return Object.keys(opts).filter(function(key) {
+      return !used.includes(key) && opts[key] !== undefined && opts[key] !== null;
+    }).map(key => key.replace(/_/g, '-'));
+  }
+
+  // Lets a command file that is run right after data files have been loaded import the
+  // same files with -i, like it would on the command line, without creating a second
+  // copy of the data.
+  //
+  // Datasets that a command file imports are removed from the catalog before its commands
+  // are run, so that the session starts without them. -i then imports copies of
+  // them (see ImportFileProxy()), so a file can be imported more than once.
+  //
+  // imports: array of {filename, archive, datasets, historyId}
+  function HeldImports(model, imports) {
+    var held = [];
+    var used = [];
+    var targets = null; // original targets
+
+    this.activeLayer = model.getActiveLayer()?.layer || null; // before running commands
+
+    // Receives the parsed commands of a command file, before they are run
+    this.prepareCommands = function(commands) {
+      commands.forEach(function(cmd) {
+        if (cmd.name != 'i' || !cmd.options.files) return;
+        var matches = [];
+        cmd.options.files = cmd.options.files.reduce(function(memo, name) {
+          var files = findLoadedFiles(name, imports);
+          matches = matches.concat(files);
+          return memo.concat(files.length > 0 ? files.map(o => o.filename) : name);
+        }, []);
+        if (matches.length > 0) {
+          warnAboutOptions(cmd.options);
+          hold(matches);
+        }
+      });
+    };
+
+    // Returns an array of datasets, or null
+    this.find = function(filename) {
+      var file = held.find(o => o.filename == filename);
+      if (!file) return null;
+      if (!used.includes(file)) used.push(file);
+      return file.datasets;
+    };
+
+    // Call this after the commands have been run. Restores data that was not imported
+    // (e.g. because of an error).
+    // Returns ids of the -i commands that have been replaced
+    this.release = function() {
+      var unused = held.filter(o => !used.includes(o));
+      var wasEmpty = model.isEmpty();
+      getDatasets(unused).forEach(function(dataset) {
+        model.insertDatasetAfter(dataset, null);
+      });
+      if (wasEmpty && unused.length > 0) {
+        targets = targets.filter(o => model.getDatasets().includes(o.dataset));
+        if (targets.length > 0) model.setDefaultTargets(targets);
+      }
+      held = [];
+      return used.map(o => o.historyId);
+    };
+
+    function hold(files) {
+      var added = files.filter(function(o) {
+        // (data could have been deleted by commands that were run earlier)
+        return !held.includes(o) && o.datasets.every(d => model.getDatasets().includes(d));
+      });
+      var datasets = getDatasets(added);
+      var remaining, targetIsHeld;
+      if (added.length === 0) return;
+      targets = targets || model.getDefaultTargets();
+      targetIsHeld = model.getDefaultTargets().every(o => datasets.includes(o.dataset));
+      held = held.concat(added);
+      datasets.forEach(function(dataset) { model.removeDataset(dataset); });
+      remaining = model.getDatasets();
+      if (targetIsHeld && remaining.length > 0) {
+        // target the last file, like -i does
+        remaining = remaining[remaining.length - 1];
+        model.setDefaultTarget(remaining.layers, remaining);
+      }
+    }
+
+    function getDatasets(files) {
+      return files.reduce((memo, o) => memo.concat(o.datasets), []);
+    }
+  }
+
+  function warnAboutOptions(opts) {
+    var ignored = getIgnoredImportOptions(opts);
+    if (ignored.length > 0) {
+      internal.warn('These -i options were ignored, because the data was already loaded:',
+        ignored.join(', '));
+    }
+  }
+
   var R = 6378137;
   var D2R = Math.PI / 180;
   var R2D = 180 / Math.PI;
@@ -5612,6 +5834,19 @@
 
     this.runInitialCommands = this.runCommand;
 
+    // Run command files that were loaded together with data files
+    // imports: information about the data files (see gui-held-imports.mjs)
+    // rerunnable: reloading the page runs the same commands again, so the changes they
+    //   make don't count as unsaved
+    this.runLoadedCommandFiles = function(str, imports, rerunnable) {
+      if (!gui.consoleIsOpen()) {
+        gui.toggleSidebarPanel('console');
+      }
+      submit(str, {imports: imports, onSuccess: function() {
+        if (rerunnable) gui.session.markSaved();
+      }});
+    };
+
     consoleMessage(PROMPT);
     gui.keyboard.on('keydown', onKeyDown);
     window.addEventListener('beforeunload', saveHistory); // save history if console is open on refresh
@@ -5961,7 +6196,7 @@
       return str.split('').map(function(c) {return c.charCodeAt(0);}).join(',');
     }
 
-    function submit(str) {
+    function submit(str, runOpts) {
       // remove newlines
       // TODO: remove other whitespace at beginning + end of lines
       // var cmd = str.replace(/\\?\n/g, ' ').trim();
@@ -6001,10 +6236,12 @@
             }
             if (err) {
               onError(err);
+            } else if (runOpts?.onSuccess) {
+              runOpts.onSuccess();
             }
             line.show();
             input.node().focus();
-          }, {typed: true});
+          }, Object.assign({typed: true}, runOpts));
         }
         toHistory(str);
       }
@@ -6164,7 +6401,7 @@
       }
       if (commands.length === 0) return finish();
       try {
-        applyParsedCommands(commands, str, session, quiet, changesEditTarget, function(err, flags) {
+        applyParsedCommands(commands, str, session, quiet, changesEditTarget, runOpts?.imports, function(err, flags) {
           if (flags) {
             callSafely(function() { model.updated(flags); }); // info commands do not return flags
           }
@@ -6225,6 +6462,7 @@
       });
     }
 
+    // Receives the parsed commands of each command file, before they are run
     function validateBrowserRunCommands(commands) {
       commands.forEach(function(cmd) {
         if (['include', 'require', 'external'].includes(cmd.name)) {
@@ -6232,9 +6470,10 @@
             ' command cannot be run from a command file in the web console.');
         }
       });
+      if (gui.heldImports) gui.heldImports.prepareCommands(commands);
     }
 
-    function applyParsedCommands(commands, commandString, session, quiet, changesEditTarget, done) {
+    function applyParsedCommands(commands, commandString, session, quiet, changesEditTarget, imports, done) {
       var active = model.getActiveLayer(),
           prevArcs = active?.dataset.arcs,
           prevTable = active?.layer.data,
@@ -6256,20 +6495,32 @@
       if (commands.some(function(cmd) { return internal.commandCanBeInterrupted(cmd.name); })) {
         startInterruptible(job);
       }
+      if (imports) {
+        gui.heldImports = new HeldImports(model, imports);
+      }
       try {
         // -quiet is a setting, read and removed by runParsedCommands()
         internal.runParsedCommands(quiet ? [{name: 'quiet', options: {}}].concat(commands) : commands,
           job, onCommandsDone);
       } catch(e) {
         endInterruptible();
+        releaseHeldImports();
         if (undoTransaction) {
           clearActiveUndoTransaction(undoTransaction);
         }
         throw e;
       }
 
+      // (this can change the data, so it needs to run before the undo transaction ends)
+      function releaseHeldImports() {
+        var ids = gui.heldImports ? gui.heldImports.release() : null;
+        gui.heldImports = null;
+        return ids;
+      }
+
       function onCommandsDone(err) {
         endInterruptible();
+        var replacedIds = releaseHeldImports();
         var flags = getCommandFlags(commands),
             historyIds = [],
             active2 = model.getActiveLayer(),
@@ -6314,7 +6565,7 @@
             // an inactive tail is discarded by the next command added
             gui.session.setCommandsActive(session.historyIds, false);
           }
-          historyIds.push(gui.session.consoleCommands(commandString));
+          historyIds.push(gui.session.consoleCommands(commandString, replacedIds));
           // kludge to terminate unclosed -if blocks
           if (commandString.includes('-if') && !commandString.includes('-endif')) {
             historyIds.push(gui.session.consoleCommands('-endif'));
@@ -6837,6 +7088,9 @@
       }
       _simplifiedXX = internal.repairIntersections(e.dataset.arcs, _simplifiedXX,
         internal.getUsedArcTest(e.dataset));
+      // Misplaced rings are only looked for here, not when intersections are updated,
+      // because they're rare and finding them would slow down the display.
+      _simplifiedXX = internal.repairSides(e.dataset, _simplifiedXX).intersections;
       markArcsSimplificationChanged(e.dataset.arcs, {operation: 'repairIntersections'});
       showIntersections(_simplifiedXX, e.layer, e.dataset.arcs);
       repairBtn.hide();
@@ -12145,7 +12399,9 @@
     this.getHistorySnapshot = function() {
       return {
         commands: getActiveCommands(),
-        savedAtIndex: Math.min(savedAtIndex, getActiveCommands().length)
+        savedAtIndex: getActiveEntries().filter(function(entry) {
+          return commands.indexOf(entry) < savedAtIndex;
+        }).length
       };
     };
 
@@ -12168,7 +12424,7 @@
       if (optStr) {
         cmd += ' ' + optStr;
       }
-      addCommand(cmd);
+      return addCommand(cmd);
     };
 
     this.layerRenamed = function(lyr, name) {
@@ -12182,8 +12438,12 @@
       }
     };
 
-    this.consoleCommands = function(str) {
-      return addCommand(str); // todo: split commands?
+    // replacedIds: (optional) ids of earlier commands to leave out of the history while
+    //   this command is active, because this command does the same thing
+    this.consoleCommands = function(str, replacedIds) {
+      var id = addCommand(str); // todo: split commands?
+      commands[commands.length - 1].replaces = replacedIds || null;
+      return id;
     };
 
     this.setCommandsActive = function(ids, active) {
@@ -12306,7 +12566,17 @@
     }
 
     function getActiveCommands() {
-      return commands.filter(commandIsActive).map(getCommandString);
+      return getActiveEntries().map(getCommandString);
+    }
+
+    function getActiveEntries() {
+      var active = commands.filter(commandIsActive);
+      var replaced = active.reduce(function(memo, entry) {
+        return entry.replaces ? memo.concat(entry.replaces) : memo;
+      }, []);
+      return active.filter(function(entry) {
+        return !replaced.includes(entry.id);
+      });
     }
 
     function commandIsActive(entry) {
@@ -57711,13 +57981,17 @@
   function getImportOpts(manifest) {
     var vars = GUI.getUrlVars();
     var opts = {};
-    if (manifest.files) {
-      opts.files = manifest.files.concat();
-    } else {
-      opts.files = [];
-    }
+    // Command files are run after the data files have been imported. Files listed in
+    // the manifest (e.g. files passed to mapshaper-gui) are run without asking. The
+    // user is always asked about files from the query string, because anyone can
+    // make a link.
+    opts.files = (manifest.files || []).map(function(name) {
+      return {name: name, command_action: 'run'};
+    });
     if (vars.files) {
-      opts.files = opts.files.concat(vars.files.split(','));
+      opts.files = opts.files.concat(vars.files.split(',').map(function(name) {
+        return {name: name, command_action: 'prompt'};
+      }));
     }
     if (manifest.catalog) {
       opts.catalog = manifest.catalog;

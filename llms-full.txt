@@ -2372,7 +2372,9 @@ Mapshaper's default simplification method uses Visvalingam simplification but we
 
 `min-vertices=`   Keep at least this many vertices in each polygon ring (if the original has that many), up to the point where the ring is small enough to be removed entirely. By default, small islands and holes are often reduced to triangles before they are removed. Values of `5` or `6` give them a more natural shape, while adding few vertices. This option doesn't prevent rings from being removed. With `keep-shapes`, the rings that are prevented from disappearing also keep this many vertices.
 
-`no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. This option disables both kinds of repair.
+`protect=`  Name of a point layer. Prevents simplification from moving a boundary to the other side of any of the points. For example, use this option to make sure that cities stay inside the same polygons after simplification. Simplification is rolled back in the vicinity of any points that would otherwise end up on the wrong side of a boundary. Can't be combined with `no-repair`.
+
+`no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. Points are also restored wherever a boundary has moved past an island, a hole or an enclave, leaving it on the wrong side. This option disables all of these repairs.
 
 `stats`  Display summary statistics relating to the geometry of simplified paths.
 
@@ -2387,6 +2389,9 @@ mapshaper states.shp -simplify dp interval=100 -o simplified/
 
 # Keep small islands from turning into triangles.
 mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
+
+# Keep cities inside the same countries.
+mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
 ```
 
 ### -smooth
@@ -3626,7 +3631,7 @@ A few less-obvious behaviors:
 
 - **Drop a `.zip` containing a Shapefile bundle** &mdash; Mapshaper unzips it on the fly and pulls out the sidecars. (Same goes for `.gz` for single-file formats and `.kmz` for KML.)
 - **Paste a URL** anywhere on the page to import the file at that address.
-- **Query-string preload** &mdash; `https://mapshaper.org/?files=URL1,URL2` imports a comma-separated list of URLs. All files need to be served from a host that allows cross-origin requests. Append `&q` to skip the import dialog and open the files immediately.
+- **Query-string preload** &mdash; `https://mapshaper.org/?files=URL1,URL2` imports a comma-separated list of URLs. All files need to be served from a host that allows cross-origin requests. Append `&q` to skip the import dialog and open the files immediately. The list can also include a [command file](#command-files).
 - **With advanced options** is a freeform text field. Anything you'd pass after `-i` on the CLI works here, including `encoding=`, `string-fields=`, `csv-fields=`, `csv-filter=`, `combine-files`, `name=` and so on.
 - **Multiple files do not auto-combine.** Selecting several files at once imports them as independent layers. To get a shared topology (so common boundaries simplify identically), tick **with advanced options** and add `combine-files`.
 
@@ -3713,7 +3718,7 @@ Undo is **on by default**. Clearing **enable undo** turns it off, which is worth
 
 - **Ctrl+Z** (**⌘Z** on a Mac) undoes and **Shift+Ctrl+Z** (**⇧⌘Z**) redoes. The same buttons appear in a small toolbar at the bottom of the map whenever there's anything to undo. Keyboard shortcuts are ignored while you're typing in a text field.
 - The first import of a session isn't undoable, and neither is restoring a snapshot. Both are treated as starting points rather than edits.
-- Mapshaper keeps the last ten steps, dropping older ones as you work &mdash; though while you're inside an editing mode, every change you've made since entering it can be undone, however many there are. Editing very large datasets can push older steps out sooner, and a step too big to store isn't undoable at all: the command still runs, and a warning appears in the messages panel.
+- There's no fixed limit on the number of steps you can undo. Mapshaper stores up to 1 GB of undo data, and drops the oldest steps if it runs out of space, which is only likely to happen with very large datasets. A step too big to store isn't undoable at all: the command still runs, and a warning appears in the messages panel.
 - The data needed to reverse a step is stored in the browser. **Restore data stored on-disk** shows how much space that is currently taking, and **clear undo history** discards it.
 
 ### Command history
@@ -3734,6 +3739,22 @@ In-browser snapshots are meant to be temporary; Mapshaper tries to clean them up
 
 See the [Mapshaper snapshot format page](/docs/formats/snapshot.html.md) for more on what a `.msx` file contains and how to use it from the CLI.
 
+## Command files
+
+A [command file](/docs/essentials/command-line.html.md#command-files) is a `.txt` file containing a sequence of Mapshaper commands. If you add one to the web app, you can run it from the console, e.g. `-run commands.txt`.
+
+You can also make a link that loads data files along with a command file:
+
+```
+https://mapshaper.org/?files=https://example.com/states.geojson,https://example.com/commands.txt
+```
+
+After the data has been imported, Mapshaper shows the commands and asks whether to run them. This happens even if the link includes `&q`.
+
+- The files need to be on a server that allows cross-origin requests.
+- The command file can use `-i` to import data files that are in the link, so the same file can also be run on the command line. Data files that aren't imported by the command file are loaded before the commands are run.
+- `-i` options that affect how a file is read, like `encoding=` and `string-fields=`, are ignored, because the files have already been loaded. `name=` and `combine-files` work normally.
+
 ## Running the web UI locally
 
 `mapshaper-gui` (installed alongside `mapshaper` when you `npm install -g mapshaper`) starts a local Node web server and opens the web UI at `http://localhost:5555`. Use `--port` to pick a different port.
@@ -3743,6 +3764,14 @@ You can pre-load files by listing them on the command line, which skips the impo
 ```bash
 mapshaper-gui states.shp rivers.shp
 ```
+
+You can include a [command file](#command-files), which is run after the data files have been loaded, without asking first. As with links, the command file can use `-i` to import any of the listed files.
+
+```bash
+mapshaper-gui states.shp commands.txt
+```
+
+Add `--watch` to reload the data and run the commands again each time you save one of the files.
 
 ## Browser support
 
@@ -4603,6 +4632,16 @@ The [`-clean`](/docs/reference.html.md#-clean) command will also remove intersec
 
 ```bash
 mapshaper provinces.shp -simplify 5% -clean -o provinces.geojson
+```
+
+## Keeping features on the correct side of a boundary
+
+Simplification can also move a boundary past a small feature, so that a hole ends up outside its polygon, or an island ends up on land. `-simplify` detects this and restores enough detail to put the boundary back on the correct side. In the web UI, this happens when you run `-simplify` in the console, or when you click the button for repairing intersections. (The button doesn't appear if there are no intersections or spikes to repair.)
+
+Points in other layers, like cities near a border or on the coast, are not protected by default. To keep them inside the same polygons, import the point layer and use the `protect=` option:
+
+```bash
+mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
 ```
 
 ## Simplifying multiple layers consistently

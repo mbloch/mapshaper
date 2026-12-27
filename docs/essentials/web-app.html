@@ -57,7 +57,7 @@
 <ul>
 <li><strong>Drop a <code>.zip</code> containing a Shapefile bundle</strong> &mdash; Mapshaper unzips it on the fly and pulls out the sidecars. (Same goes for <code>.gz</code> for single-file formats and <code>.kmz</code> for KML.)</li>
 <li><strong>Paste a URL</strong> anywhere on the page to import the file at that address.</li>
-<li><strong>Query-string preload</strong> &mdash; <code>https://mapshaper.org/?files=URL1,URL2</code> imports a comma-separated list of URLs. All files need to be served from a host that allows cross-origin requests. Append <code>&amp;q</code> to skip the import dialog and open the files immediately.</li>
+<li><strong>Query-string preload</strong> &mdash; <code>https://mapshaper.org/?files=URL1,URL2</code> imports a comma-separated list of URLs. All files need to be served from a host that allows cross-origin requests. Append <code>&amp;q</code> to skip the import dialog and open the files immediately. The list can also include a <a href="#command-files">command file</a>.</li>
 <li><strong>With advanced options</strong> is a freeform text field. Anything you&#39;d pass after <code>-i</code> on the CLI works here, including <code>encoding=</code>, <code>string-fields=</code>, <code>csv-fields=</code>, <code>csv-filter=</code>, <code>combine-files</code>, <code>name=</code> and so on.</li>
 <li><strong>Multiple files do not auto-combine.</strong> Selecting several files at once imports them as independent layers. To get a shared topology (so common boundaries simplify identically), tick <strong>with advanced options</strong> and add <code>combine-files</code>.</li>
 </ul>
@@ -124,7 +124,7 @@
 <ul>
 <li><strong>Ctrl+Z</strong> (<strong>⌘Z</strong> on a Mac) undoes and <strong>Shift+Ctrl+Z</strong> (<strong>⇧⌘Z</strong>) redoes. The same buttons appear in a small toolbar at the bottom of the map whenever there&#39;s anything to undo. Keyboard shortcuts are ignored while you&#39;re typing in a text field.</li>
 <li>The first import of a session isn&#39;t undoable, and neither is restoring a snapshot. Both are treated as starting points rather than edits.</li>
-<li>Mapshaper keeps the last ten steps, dropping older ones as you work &mdash; though while you&#39;re inside an editing mode, every change you&#39;ve made since entering it can be undone, however many there are. Editing very large datasets can push older steps out sooner, and a step too big to store isn&#39;t undoable at all: the command still runs, and a warning appears in the messages panel.</li>
+<li>There&#39;s no fixed limit on the number of steps you can undo. Mapshaper stores up to 1 GB of undo data, and drops the oldest steps if it runs out of space, which is only likely to happen with very large datasets. A step too big to store isn&#39;t undoable at all: the command still runs, and a warning appears in the messages panel.</li>
 <li>The data needed to reverse a step is stored in the browser. <strong>Restore data stored on-disk</strong> shows how much space that is currently taking, and <strong>clear undo history</strong> discards it.</li>
 </ul>
 <h3 id="command-history">Command history</h3>
@@ -139,11 +139,26 @@
 </ul>
 <p>In-browser snapshots are meant to be temporary; Mapshaper tries to clean them up when the tab closes or the page reloads. For anything you want to keep, use <strong>export</strong>, or choose <strong>Snapshot file</strong> as the format in the Export panel.</p>
 <p>See the <a href="/docs/formats/snapshot.html">Mapshaper snapshot format page</a> for more on what a <code>.msx</code> file contains and how to use it from the CLI.</p>
+<h2 id="command-files">Command files</h2>
+<p>A <a href="/docs/essentials/command-line.html#command-files">command file</a> is a <code>.txt</code> file containing a sequence of Mapshaper commands. If you add one to the web app, you can run it from the console, e.g. <code>-run commands.txt</code>.</p>
+<p>You can also make a link that loads data files along with a command file:</p>
+<pre><code>https://mapshaper.org/?files=https://example.com/states.geojson,https://example.com/commands.txt
+</code></pre>
+<p>After the data has been imported, Mapshaper shows the commands and asks whether to run them. This happens even if the link includes <code>&amp;q</code>.</p>
+<ul>
+<li>The files need to be on a server that allows cross-origin requests.</li>
+<li>The command file can use <code>-i</code> to import data files that are in the link, so the same file can also be run on the command line. Data files that aren&#39;t imported by the command file are loaded before the commands are run.</li>
+<li><code>-i</code> options that affect how a file is read, like <code>encoding=</code> and <code>string-fields=</code>, are ignored, because the files have already been loaded. <code>name=</code> and <code>combine-files</code> work normally.</li>
+</ul>
 <h2 id="running-the-web-ui-locally">Running the web UI locally</h2>
 <p><code>mapshaper-gui</code> (installed alongside <code>mapshaper</code> when you <code>npm install -g mapshaper</code>) starts a local Node web server and opens the web UI at <code>http://localhost:5555</code>. Use <code>--port</code> to pick a different port.</p>
 <p>You can pre-load files by listing them on the command line, which skips the import dialog:</p>
 <pre><code class="hljs language-bash">mapshaper-gui states.shp rivers.shp
 </code></pre>
+<p>You can include a <a href="#command-files">command file</a>, which is run after the data files have been loaded, without asking first. As with links, the command file can use <code>-i</code> to import any of the listed files.</p>
+<pre><code class="hljs language-bash">mapshaper-gui states.shp commands.txt
+</code></pre>
+<p>Add <code>--watch</code> to reload the data and run the commands again each time you save one of the files.</p>
 <h2 id="browser-support">Browser support</h2>
 <p>When importing very large files (hundreds of megabytes), the web app may run out of memory and crash. Firefox used to be better than Chrome at handling large files, but Chrome seems to have improved recently. If the web app crashes, try the <a href="/docs/essentials/command-line.html"><code>mapshaper-xl</code> command-line tool</a>, which can allocate a large amount of memory.</p>
 <h2 id="privacy">Privacy</h2>
@@ -156,7 +171,7 @@
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#loading-data">Loading data</a></li><li class="lvl-3"><a href="#tips-for-importing-shapefiles">Tips for importing Shapefiles</a></li><li class="lvl-2"><a href="#the-console">The console</a></li><li class="lvl-3"><a href="#keyboard">Keyboard</a></li><li class="lvl-3"><a href="#syntax">Syntax</a></li><li class="lvl-3"><a href="#magic-words-at-the-prompt">Magic words at the prompt</a></li><li class="lvl-3"><a href="#discovering-commands">Discovering commands</a></li><li class="lvl-2"><a href="#the-map">The map</a></li><li class="lvl-3"><a href="#right-click-menu">Right-click menu</a></li><li class="lvl-3"><a href="#layer-navigation">Layer navigation</a></li><li class="lvl-2"><a href="#display-options">Display options</a></li><li class="lvl-3"><a href="#basemaps">Basemaps</a></li><li class="lvl-2"><a href="#history-undo-and-snapshots">History, undo and snapshots</a></li><li class="lvl-3"><a href="#undo-and-redo">Undo and redo</a></li><li class="lvl-3"><a href="#command-history">Command history</a></li><li class="lvl-3"><a href="#snapshots">Snapshots</a></li><li class="lvl-2"><a href="#running-the-web-ui-locally">Running the web UI locally</a></li><li class="lvl-2"><a href="#browser-support">Browser support</a></li><li class="lvl-2"><a href="#privacy">Privacy</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#loading-data">Loading data</a></li><li class="lvl-3"><a href="#tips-for-importing-shapefiles">Tips for importing Shapefiles</a></li><li class="lvl-2"><a href="#the-console">The console</a></li><li class="lvl-3"><a href="#keyboard">Keyboard</a></li><li class="lvl-3"><a href="#syntax">Syntax</a></li><li class="lvl-3"><a href="#magic-words-at-the-prompt">Magic words at the prompt</a></li><li class="lvl-3"><a href="#discovering-commands">Discovering commands</a></li><li class="lvl-2"><a href="#the-map">The map</a></li><li class="lvl-3"><a href="#right-click-menu">Right-click menu</a></li><li class="lvl-3"><a href="#layer-navigation">Layer navigation</a></li><li class="lvl-2"><a href="#display-options">Display options</a></li><li class="lvl-3"><a href="#basemaps">Basemaps</a></li><li class="lvl-2"><a href="#history-undo-and-snapshots">History, undo and snapshots</a></li><li class="lvl-3"><a href="#undo-and-redo">Undo and redo</a></li><li class="lvl-3"><a href="#command-history">Command history</a></li><li class="lvl-3"><a href="#snapshots">Snapshots</a></li><li class="lvl-2"><a href="#command-files">Command files</a></li><li class="lvl-2"><a href="#running-the-web-ui-locally">Running the web UI locally</a></li><li class="lvl-2"><a href="#browser-support">Browser support</a></li><li class="lvl-2"><a href="#privacy">Privacy</a></li></ul>
   </aside>
 
 </div>

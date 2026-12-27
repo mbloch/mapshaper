@@ -1989,7 +1989,9 @@ Mapshaper's default simplification method uses Visvalingam simplification but we
 
 `min-vertices=`   Keep at least this many vertices in each polygon ring (if the original has that many), up to the point where the ring is small enough to be removed entirely. By default, small islands and holes are often reduced to triangles before they are removed. Values of `5` or `6` give them a more natural shape, while adding few vertices. This option doesn't prevent rings from being removed. With `keep-shapes`, the rings that are prevented from disappearing also keep this many vertices.
 
-`no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. This option disables both kinds of repair.
+`protect=`  Name of a point layer. Prevents simplification from moving a boundary to the other side of any of the points. For example, use this option to make sure that cities stay inside the same polygons after simplification. Simplification is rolled back in the vicinity of any points that would otherwise end up on the wrong side of a boundary. Can't be combined with `no-repair`.
+
+`no-repair`	By default, mapshaper rolls back simplification along pairs of intersecting line segments by re-introducing removed points until the intersection disappears. It also restores a point wherever simplification has caused a polygon ring to double back along the same line, forming a spike with no width. Intersections and spikes that were present before simplification are not affected. Points are also restored wherever a boundary has moved past an island, a hole or an enclave, leaving it on the wrong side. This option disables all of these repairs.
 
 `stats`  Display summary statistics relating to the geometry of simplified paths.
 
@@ -2004,6 +2006,9 @@ mapshaper states.shp -simplify dp interval=100 -o simplified/
 
 # Keep small islands from turning into triangles.
 mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
+
+# Keep cities inside the same countries.
+mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
 ```
 
 ### -smooth
