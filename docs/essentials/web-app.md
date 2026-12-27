@@ -17,7 +17,7 @@ A few less-obvious behaviors:
 
 - **Drop a `.zip` containing a Shapefile bundle** &mdash; Mapshaper unzips it on the fly and pulls out the sidecars. (Same goes for `.gz` for single-file formats and `.kmz` for KML.)
 - **Paste a URL** anywhere on the page to import the file at that address.
-- **Query-string preload** &mdash; `https://mapshaper.org/?files=URL1,URL2` imports a comma-separated list of URLs. All files need to be served from a host that allows cross-origin requests. Append `&q` to skip the import dialog and open the files immediately.
+- **Query-string preload** &mdash; `https://mapshaper.org/?files=URL1,URL2` imports a comma-separated list of URLs. All files need to be served from a host that allows cross-origin requests. Append `&q` to skip the import dialog and open the files immediately. The list can also include a [command file](#command-files).
 - **With advanced options** is a freeform text field. Anything you'd pass after `-i` on the CLI works here, including `encoding=`, `string-fields=`, `csv-fields=`, `csv-filter=`, `combine-files`, `name=` and so on.
 - **Multiple files do not auto-combine.** Selecting several files at once imports them as independent layers. To get a shared topology (so common boundaries simplify identically), tick **with advanced options** and add `combine-files`.
 
@@ -125,6 +125,22 @@ In-browser snapshots are meant to be temporary; Mapshaper tries to clean them up
 
 See the [Mapshaper snapshot format page](/docs/formats/snapshot.html) for more on what a `.msx` file contains and how to use it from the CLI.
 
+## Command files
+
+A [command file](/docs/essentials/command-line.html#command-files) is a `.txt` file containing a sequence of Mapshaper commands. If you add one to the web app, you can run it from the console, e.g. `-run commands.txt`.
+
+You can also make a link that loads data files along with a command file:
+
+```
+https://mapshaper.org/?files=https://example.com/states.geojson,https://example.com/commands.txt
+```
+
+After the data has been imported, Mapshaper shows the commands and asks whether to run them. This happens even if the link includes `&q`.
+
+- The files need to be on a server that allows cross-origin requests.
+- The command file can use `-i` to import data files that are in the link, so the same file can also be run on the command line. Data files that aren't imported by the command file are loaded before the commands are run.
+- `-i` options that affect how a file is read, like `encoding=` and `string-fields=`, are ignored, because the files have already been loaded. `name=` and `combine-files` work normally.
+
 ## Running the web UI locally
 
 `mapshaper-gui` (installed alongside `mapshaper` when you `npm install -g mapshaper`) starts a local Node web server and opens the web UI at `http://localhost:5555`. Use `--port` to pick a different port.
@@ -134,6 +150,14 @@ You can pre-load files by listing them on the command line, which skips the impo
 ```bash
 mapshaper-gui states.shp rivers.shp
 ```
+
+You can include a [command file](#command-files), which is run after the data files have been loaded, without asking first. As with links, the command file can use `-i` to import any of the listed files.
+
+```bash
+mapshaper-gui states.shp commands.txt
+```
+
+Add `--watch` to reload the data and run the commands again each time you save one of the files.
 
 ## Browser support
 

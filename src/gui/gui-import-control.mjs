@@ -1,3 +1,4 @@
+import { promptToRunCommandFiles, getRunCommand } from './gui-command-file-prompt';
 import { CatalogControl } from './gui-catalog-control';
 import { utils, internal, stop } from './gui-core';
 import { El } from './gui-el';
@@ -160,6 +161,8 @@ export function ImportControl(gui, opts) {
   var importTotal = 0;
   var useQuickView = false;
   var queuedFiles = [];
+  var pendingCommandFiles = []; // command files to run after importing
+  var latestImports = []; // files from the latest import (see gui-held-imports.mjs)
   var gpkgLayerEntries = [];
   var gpkgSelectAllBtn = null;
   var gpkgListRequestId = 0;
@@ -229,7 +232,8 @@ export function ImportControl(gui, opts) {
       }
     } catch(e) {
       console.log(e);
-      gui.alert(e.message, 'Import error');
+      pendingCommandFiles = []; // some of the data may be missing
+      gui.alert(utils.htmlEscape(e.message), 'Import error');
     }
     if (gui.getMode() == 'import') {
       gui.clearMode(); // leaving import mode finishes the import
@@ -245,6 +249,23 @@ export function ImportControl(gui, opts) {
         flags: {select: true, arc_count: true},
         entryPrefix: 'import'
       });
+    }
+    runPendingCommandFiles();
+  }
+
+  // Run command files that were loaded with the page (see getImportOpts() in gui.mjs)
+  async function runPendingCommandFiles() {
+    var files = pendingCommandFiles;
+    var imports = latestImports;
+    var prompted = files.filter(function(file) { return file.command_action != 'run'; });
+    pendingCommandFiles = [];
+    latestImports = [];
+    if (prompted.length > 0 && !await promptToRunCommandFiles(prompted)) {
+      prompted.forEach(notifyCommandFile);
+      files = files.filter(function(file) { return !prompted.includes(file); });
+    }
+    if (files.length > 0) {
+      gui.console.runLoadedCommandFiles(getRunCommand(files), imports, prompted.length === 0);
     }
   }
 
@@ -286,7 +307,7 @@ export function ImportControl(gui, opts) {
   function showQueuedFiles() {
     var list = gui.container.findChild('.dropped-file-list').empty();
     queuedFiles.forEach(function(f) {
-      var html = '<span>' + f.name + '</span><img class="close-btn" draggable="false" src="images/close.png">';
+      var html = '<span>' + utils.htmlEscape(f.name) + '</span><img class="close-btn" draggable="false" src="images/close.png">';
       var entry = El('<div>').html(html);
       entry.appendTo(list);
       // init delete button
@@ -330,13 +351,13 @@ export function ImportControl(gui, opts) {
       expanded = await expandFiles(files);
     } catch(e) {
       console.log(e);
-      gui.alert(e.message, 'Import error');
+      gui.alert(utils.htmlEscape(e.message), 'Import error');
       return;
     }
     addFilesToQueue(expanded);
     if (queuedFiles.length === 0) {
       var msg = `Unable to import data from: ${names.join(', ')}`;
-      gui.alert(msg, 'Import error');
+      gui.alert(utils.htmlEscape(msg), 'Import error');
       return;
     }
     gui.enterMode('import');
@@ -386,6 +407,11 @@ export function ImportControl(gui, opts) {
       } else {
         tmp = [data];
       }
+      tmp.forEach(function(o) {
+        o.command_action = f.command_action;
+        o.source = f.source;
+        o.archive = tmp[0] == data ? null : f.name;
+      });
       expanded = expanded.concat(tmp);
     }
     files.length = 0; // clear source array for gc (works?)
@@ -399,6 +425,12 @@ export function ImportControl(gui, opts) {
       return commandFiles.indexOf(file) == -1;
     });
     var groups = groupFilesForImport(fileData, importOpts);
+    var archives = fileData.reduce(function(memo, file) {
+      memo[file.name] = file.archive;
+      return memo;
+    }, {});
+    var datasets, historyId;
+    latestImports = [];
     var optStr = GUI.formatCommandOptions(importOpts);
     fileData = null;
     for (var group of groups) {
@@ -418,9 +450,15 @@ export function ImportControl(gui, opts) {
         if (!fullRestore) {
           gui.session.fileImported(group[internal.PACKAGE_EXT].filename, optStr);
         }
-      } else if (await importDataset(group, groupImportOpts)) {
+      } else if ((datasets = await importDataset(group, groupImportOpts))) {
         importCount++;
-        gui.session.fileImported(group.filename, optStr);
+        historyId = gui.session.fileImported(group.filename, optStr);
+        latestImports.push({
+          filename: group.filename,
+          archive: archives[group.filename],
+          datasets: datasets,
+          historyId: historyId
+        });
         notifyMissingShapefileParts(group);
       }
     }
@@ -440,13 +478,20 @@ export function ImportControl(gui, opts) {
   }
 
   function registerCommandFile(file) {
-    var replaced = gui.commandFiles.add(file.name, file.commandFileContent);
-    var command = '-run ' + internal.formatOptionValue(file.name);
+    file.replaced = gui.commandFiles.add(file.name, file.commandFileContent);
+    if (file.command_action) {
+      pendingCommandFiles.push(file);
+    } else {
+      notifyCommandFile(file);
+    }
+  }
+
+  function notifyCommandFile(file) {
     if (!gui.notify) return;
     gui.notify({
       severity: 'info',
-      title: replaced ? 'Command file replaced' : 'Command file loaded',
-      body: 'Run ' + command + ' in the console.',
+      title: file.replaced ? 'Command file replaced' : 'Command file loaded',
+      body: 'Run ' + getRunCommand([file]) + ' in the console.',
       dedupKey: 'command-file:' + file.name
     });
   }
@@ -474,9 +519,10 @@ export function ImportControl(gui, opts) {
     });
   }
 
+  // Returns an array of datasets, or null if nothing was imported
   async function importDataset(group, importOpts) {
     var datasets;
-    var imported = false;
+    var imported = [];
     if (group.gpkg) {
       await loadGeopackageLib();
     }
@@ -500,12 +546,12 @@ export function ImportControl(gui, opts) {
         await considerReprojecting(gui, d, importOpts);
       } catch(e) {
         gui.alert(e.message, 'Projection error');
-        return false;
+        return null;
       }
       model.addDataset(d);
-      imported = true;
+      imported.push(d);
     }
-    return imported;
+    return imported.length > 0 ? imported : null;
   }
 
 
@@ -721,9 +767,11 @@ export function ImportControl(gui, opts) {
     }
   }
 
-  function prepFilesForDownload(names) {
-    var items = names.map(function(name) {
-      var item = {name: name};
+  // files: array of URLs or paths, or {name: <URL or path>, command_action} objects
+  function prepFilesForDownload(files) {
+    var items = files.map(function(file) {
+      var name = utils.isString(file) ? file : file.name;
+      var item = {name: name, command_action: file.command_action || null};
       if (looksLikeUrl(name)) {
         item.url = name;
         item.basename = GUI.getUrlFilename(name);
@@ -753,10 +801,12 @@ export function ImportControl(gui, opts) {
         var blob = await resp.blob();
         if (blob) {
           blob.name = item.basename;
+          blob.command_action = item.command_action;
+          blob.source = item.name;
           files.push(blob);
         }
       } catch (e) {
-        gui.alert("Error&nbsp;loading&nbsp;" + item.name + ". Possible causes include: wrong URL, no network connection, server not configured for cross-domain sharing (CORS).");
+        gui.alert("Error&nbsp;loading&nbsp;" + utils.htmlEscape(item.name) + ". Possible causes include: wrong URL, no network connection, server not configured for cross-domain sharing (CORS).");
         return;
       }
     }

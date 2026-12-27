@@ -55,13 +55,17 @@ function getManifest() {
 function getImportOpts(manifest) {
   var vars = GUI.getUrlVars();
   var opts = {};
-  if (manifest.files) {
-    opts.files = manifest.files.concat();
-  } else {
-    opts.files = [];
-  }
+  // Command files are run after the data files have been imported. Files listed in
+  // the manifest (e.g. files passed to mapshaper-gui) are run without asking. The
+  // user is always asked about files from the query string, because anyone can
+  // make a link.
+  opts.files = (manifest.files || []).map(function(name) {
+    return {name: name, command_action: 'run'};
+  });
   if (vars.files) {
-    opts.files = opts.files.concat(vars.files.split(','));
+    opts.files = opts.files.concat(vars.files.split(',').map(function(name) {
+      return {name: name, command_action: 'prompt'};
+    }));
   }
   if (manifest.catalog) {
     opts.catalog = manifest.catalog;

@@ -36,7 +36,9 @@ export function SessionHistory(gui) {
   this.getHistorySnapshot = function() {
     return {
       commands: getActiveCommands(),
-      savedAtIndex: Math.min(savedAtIndex, getActiveCommands().length)
+      savedAtIndex: getActiveEntries().filter(function(entry) {
+        return commands.indexOf(entry) < savedAtIndex;
+      }).length
     };
   };
 
@@ -59,7 +61,7 @@ export function SessionHistory(gui) {
     if (optStr) {
       cmd += ' ' + optStr;
     }
-    addCommand(cmd);
+    return addCommand(cmd);
   };
 
   this.layerRenamed = function(lyr, name) {
@@ -73,8 +75,12 @@ export function SessionHistory(gui) {
     }
   };
 
-  this.consoleCommands = function(str) {
-    return addCommand(str); // todo: split commands?
+  // replacedIds: (optional) ids of earlier commands to leave out of the history while
+  //   this command is active, because this command does the same thing
+  this.consoleCommands = function(str, replacedIds) {
+    var id = addCommand(str); // todo: split commands?
+    commands[commands.length - 1].replaces = replacedIds || null;
+    return id;
   };
 
   this.setCommandsActive = function(ids, active) {
@@ -197,7 +203,17 @@ export function SessionHistory(gui) {
   }
 
   function getActiveCommands() {
-    return commands.filter(commandIsActive).map(getCommandString);
+    return getActiveEntries().map(getCommandString);
+  }
+
+  function getActiveEntries() {
+    var active = commands.filter(commandIsActive);
+    var replaced = active.reduce(function(memo, entry) {
+      return entry.replaces ? memo.concat(entry.replaces) : memo;
+    }, []);
+    return active.filter(function(entry) {
+      return !replaced.includes(entry.id);
+    });
   }
 
   function commandIsActive(entry) {

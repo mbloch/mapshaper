@@ -1,6 +1,9 @@
 v0.8.34
 * The -simplify command now prevents holes, islands and enclaves from ending up on the wrong side of a simplified boundary (issue #395).
 * Added -simplify option `protect=`, for keeping points (e.g. cities) inside the same polygons after simplification.
+* Links to the web UI can now include a command file, e.g. `mapshaper.org/?files=<data url>,<commands.txt url>`. The user is asked before the commands are run (issue #447). The command file can use `-i` to import the data files in the link.
+* mapshaper-gui now accepts command files along with data files, e.g. `mapshaper-gui states.shp commands.txt`.
+* Fixed a security bug that allowed links to the web UI to run JavaScript code.
 
 v0.8.33
 * Fixed values being lost or changed in Shapefile, DBF and FlatGeobuf output if a field contained more than one type of data, e.g. numbers and strings like "n/a". These fields are now exported as text (PR #731).

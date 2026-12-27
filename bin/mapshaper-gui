@@ -19,7 +19,7 @@ var defaultPort = 5555,
       .option('-w, --watch', 'watch input files and reload the browser on change')
       .addOption(new commander.Option('-b, --blurb <text>',
         'replace the default blurb on the import screen').hideHelp())
-      .argument('[file...]', 'data files to load')
+      .argument('[file...]', 'data files and command files to load')
       .helpOption('-h, --help', 'show this help message')
       .version(require('../package.json').version)
       .parse(process.argv),

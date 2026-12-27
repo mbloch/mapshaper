@@ -118,20 +118,36 @@ export function ImportFileProxy(gui) {
       lyr = utils.find(d.layers, function(lyr) {return lyr.name == src;});
       return lyr ? internal.isolateLayer(lyr, d) : null;
     }, null);
-    if (!retn) stop("Missing data layer [" + src + "]");
+    if (!retn) stop("Missing data layer [" + src + "]. Commands can only use files that have been loaded in the browser.");
     return retn;
   }
 
   internal.replaceImportFile(function(src, opts) {
-    var dataset = find(src);
+    // (see gui-held-imports.mjs)
+    var held = gui.heldImports ? gui.heldImports.find(src) : null;
+    if (held) {
+      held = held.map(function(dataset) {
+        var copy = copyDataset(dataset);
+        // The layer that was active is unpinned (see showNewLayers()): reset this, so
+        // that it isn't hidden if another layer is active after the commands are run
+        var i = dataset.layers.indexOf(gui.heldImports.activeLayer);
+        if (i > -1) delete copy.layers[i].pinned;
+        return copy;
+      });
+      return held.length == 1 ? held[0] : held;
+    }
     // Browser-side file references resolve to loaded data. Return a full copy
     // so a command that imports and edits the match cannot mutate the original
     // dataset through shared layers, tables, arcs or metadata.
+    return copyDataset(find(src));
+  });
+
+  function copyDataset(dataset) {
     var copy = internal.copyDataset(dataset);
     copy.info = internal.copyDatasetInfo(dataset.info || {});
     delete copy.info.frame; // imported data starts out unframed
     return copy;
-  });
+  }
 }
 
 if (isBrowserProjectionLoaderAvailable()) {

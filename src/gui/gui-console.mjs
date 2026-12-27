@@ -1,3 +1,4 @@
+import { HeldImports } from './gui-held-imports';
 import { setLoggingForGUI } from './gui-proxy';
 import { internal, utils, message, UserError } from './gui-core';
 import { El } from './gui-el';
@@ -61,6 +62,19 @@ export function Console(gui) {
   };
 
   this.runInitialCommands = this.runCommand;
+
+  // Run command files that were loaded together with data files
+  // imports: information about the data files (see gui-held-imports.mjs)
+  // rerunnable: reloading the page runs the same commands again, so the changes they
+  //   make don't count as unsaved
+  this.runLoadedCommandFiles = function(str, imports, rerunnable) {
+    if (!gui.consoleIsOpen()) {
+      gui.toggleSidebarPanel('console');
+    }
+    submit(str, {imports: imports, onSuccess: function() {
+      if (rerunnable) gui.session.markSaved();
+    }});
+  };
 
   consoleMessage(PROMPT);
   gui.keyboard.on('keydown', onKeyDown);
@@ -411,7 +425,7 @@ export function Console(gui) {
     return str.split('').map(function(c) {return c.charCodeAt(0);}).join(',');
   }
 
-  function submit(str) {
+  function submit(str, runOpts) {
     // remove newlines
     // TODO: remove other whitespace at beginning + end of lines
     // var cmd = str.replace(/\\?\n/g, ' ').trim();
@@ -451,10 +465,12 @@ export function Console(gui) {
           }
           if (err) {
             onError(err);
+          } else if (runOpts?.onSuccess) {
+            runOpts.onSuccess();
           }
           line.show();
           input.node().focus();
-        }, {typed: true});
+        }, Object.assign({typed: true}, runOpts));
       }
       toHistory(str);
     }
@@ -614,7 +630,7 @@ export function Console(gui) {
     }
     if (commands.length === 0) return finish();
     try {
-      applyParsedCommands(commands, str, session, quiet, changesEditTarget, function(err, flags) {
+      applyParsedCommands(commands, str, session, quiet, changesEditTarget, runOpts?.imports, function(err, flags) {
         if (flags) {
           callSafely(function() { model.updated(flags); }); // info commands do not return flags
         }
@@ -675,6 +691,7 @@ export function Console(gui) {
     });
   }
 
+  // Receives the parsed commands of each command file, before they are run
   function validateBrowserRunCommands(commands) {
     commands.forEach(function(cmd) {
       if (['include', 'require', 'external'].includes(cmd.name)) {
@@ -682,9 +699,10 @@ export function Console(gui) {
           ' command cannot be run from a command file in the web console.');
       }
     });
+    if (gui.heldImports) gui.heldImports.prepareCommands(commands);
   }
 
-  function applyParsedCommands(commands, commandString, session, quiet, changesEditTarget, done) {
+  function applyParsedCommands(commands, commandString, session, quiet, changesEditTarget, imports, done) {
     var active = model.getActiveLayer(),
         prevArcs = active?.dataset.arcs,
         prevTable = active?.layer.data,
@@ -706,20 +724,32 @@ export function Console(gui) {
     if (commands.some(function(cmd) { return internal.commandCanBeInterrupted(cmd.name); })) {
       startInterruptible(job);
     }
+    if (imports) {
+      gui.heldImports = new HeldImports(model, imports);
+    }
     try {
       // -quiet is a setting, read and removed by runParsedCommands()
       internal.runParsedCommands(quiet ? [{name: 'quiet', options: {}}].concat(commands) : commands,
         job, onCommandsDone);
     } catch(e) {
       endInterruptible();
+      releaseHeldImports();
       if (undoTransaction) {
         clearActiveUndoTransaction(undoTransaction);
       }
       throw e;
     }
 
+    // (this can change the data, so it needs to run before the undo transaction ends)
+    function releaseHeldImports() {
+      var ids = gui.heldImports ? gui.heldImports.release() : null;
+      gui.heldImports = null;
+      return ids;
+    }
+
     function onCommandsDone(err) {
       endInterruptible();
+      var replacedIds = releaseHeldImports();
       var flags = getCommandFlags(commands),
           historyIds = [],
           active2 = model.getActiveLayer(),
@@ -764,7 +794,7 @@ export function Console(gui) {
           // an inactive tail is discarded by the next command added
           gui.session.setCommandsActive(session.historyIds, false);
         }
-        historyIds.push(gui.session.consoleCommands(commandString));
+        historyIds.push(gui.session.consoleCommands(commandString, replacedIds));
         // kludge to terminate unclosed -if blocks
         if (commandString.includes('-if') && !commandString.includes('-endif')) {
           historyIds.push(gui.session.consoleCommands('-endif'));
