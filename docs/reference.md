@@ -1882,11 +1882,15 @@ mapshaper counties.geojson \
 
 ### -require
 
-Require a Node module or ES module for use in commands like `-each` and `-run`. Modules are added to the expression context. When the `alias=` option is given, modules are accessed via their aliases. Modules that are imported by name (e.g. `-require d3`) are accessed via their name, or by their alias if the `alias=` option is used. Module files without an alias name have their exported functions and data added directly to the expression context.
+Require a Node module or ES module for use in commands like `-each` and `-run`. The functions and data exported by a module can be used directly in expressions, unless the `alias=` option is given. Packages are also available under their own name (e.g. `-require underscore` adds both `isString()` and `underscore.isString()`).
+
+If a package exports a name that is already used by mapshaper or JavaScript (like `max` or `isNaN`), or by a variable you have defined, the existing meaning is kept and a message is displayed. Use the package name to access these exports, e.g. `underscore.max()`. If the package name is not a valid variable name, use `global["my-package"].max()` or an alias. Names from a module file are always added, so avoid giving your own functions the same names as mapshaper's functions.
+
+Packages can be installed in the same place as mapshaper or in the current project (the `node_modules` folder of the current directory or a parent directory).
 
 `<module>` or `module=`  Name of an installed module or path to a module file.
 
-`alias=` Import the module as a custom-named variable.
+`alias=` Import the module as a custom-named variable. The module's exports are only available via this name.
 
 ```bash
 # Example: use the underscore module (which has been installed locally)

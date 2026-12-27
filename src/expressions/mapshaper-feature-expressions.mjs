@@ -7,7 +7,7 @@ import { message, stop, warnOnce } from '../utils/mapshaper-logging';
 import { getStashedVar } from '../mapshaper-stash';
 import { getAssignedVars, getExpressionFunction, getBaseContext, nullifyUnsetProperties}
   from './mapshaper-expressions';
-import { getShadowedNames, formatShadowWarning } from './mapshaper-expression-globals';
+import { getShadowedNames, formatShadowWarning, expressionUsesName } from './mapshaper-expression-globals';
 
 export function compileFeatureExpression(exp, lyr, arcs, optsArg) {
   var opts = optsArg || {},
@@ -20,7 +20,7 @@ export function compileFeatureExpression(exp, lyr, arcs, optsArg) {
   var records = lyr.data ? lyr.data.getRecords() : [];
   var getFeatureById = initFeatureProxy(lyr, arcs, opts);
   var layerOnlyProxy = addLayerGetters({}, lyr, arcs);
-  var ctx = getFeatureExpressionContext(lyr, opts.context || {}, opts);
+  var ctx = getFeatureExpressionContext(lyr, opts.context || {}, opts, exp);
   var func = getExpressionFunction(exp, ctx, opts);
 
   // recId: index of a data record in the records array.
@@ -83,7 +83,7 @@ export function compileFeaturePairExpression(exp, lyr, arcs) {
 }
 
 
-function getFeatureExpressionContext(lyr, mixins, opts) {
+function getFeatureExpressionContext(lyr, mixins, opts, exp) {
   var defs = getStashedVar('defs');
   var env = getBaseContext();
   var before = Object.assign({}, env);
@@ -103,13 +103,18 @@ function getFeatureExpressionContext(lyr, mixins, opts) {
     // are applied to the data record, not the global object
     nullifyUnsetProperties(fields, env);
   }
+  helperNames = helperNames.concat(Object.keys(mixins || {}));
   // Add global 'defs' to the expression context
   mixins = utils.defaults(mixins || {}, defs);
   // also add defs as 'global' object
   env.global = defs;
   helperNames.push('global');
   Object.keys(mixins).forEach(function(key) {
-    helperNames.push(key);
+    // User-defined names only cause a shadow warning if they are used (packages
+    // loaded by -require can add many names that the user isn't aware of)
+    if (defs && key in defs && fields.includes(key) && expressionUsesName(exp, key)) {
+      helperNames.push(key);
+    }
     // Catch name collisions between data fields and user-defined functions
     var d = Object.getOwnPropertyDescriptor(mixins, key);
     if (d.get) {

@@ -365,7 +365,7 @@ Three commands extend the expression context with your own variables and helpers
 
 - [`-define`](/docs/reference.html#-define) takes an inline JS expression and stores any assignments on the global namespace. Good for one-liners.
 - [`-include`](/docs/reference.html#-include) loads a `.js` file containing a single object literal; each property of that object becomes a variable in subsequent expressions.
-- [`-require`](/docs/reference.html#-require) loads an installed npm module or a local module file. With `alias=foo` the module is bound to that name; without an alias, the module's exported names are added directly to the context.
+- [`-require`](/docs/reference.html#-require) loads an installed npm module or a local module file. The module's exported names are added directly to the context. With `alias=foo` the module is only bound to that name. See [Writing helper functions](#writing-helper-functions).
 
 ```bash
 mapshaper data.json \
@@ -380,6 +380,37 @@ mapshaper -define 'KM_PER_MILE = 1.609344' \
   -each 'KM = MILES * global.KM_PER_MILE' \
   -o
 ```
+
+### Writing helper functions
+
+To use your own functions in expressions, export them from a JavaScript file:
+
+```js
+// helpers.js
+module.exports = {
+  // receives a feature
+  getDensity: function(feature, field) {
+    return feature.properties[field] / (feature.area / 1e6);
+  },
+  // receives a target layer and returns a mapshaper command
+  addDensity: function(target, field) {
+    return `-each 'DENSITY = getDensity(this, "${field}")' target=${target.layer_name}`;
+  }
+};
+```
+
+```bash
+# Call a function from a feature-level expression
+mapshaper counties.shp -require helpers.js -each 'DENSITY = getDensity(this, "POP")' -o out.shp
+
+# Use a function to generate a command
+mapshaper counties.shp -require helpers.js -run 'addDensity(target, "POP")' -o out.shp
+```
+
+- Pass in the data that a function needs as arguments: `this` for the current feature in feature-level expressions like `-each`, or `target` for the target layer in `-run` and `-if`.
+- Use distinctive function names. A function from a file replaces any mapshaper function with the same name (e.g. `round` or `max`).
+
+The same file can also be published as an npm package and loaded by name, e.g. `-require my-map-helpers`. Functions from a package don't replace mapshaper's functions: if a name is already used, the package's function is only available via the package name.
 
 ## Sharing state across commands
 

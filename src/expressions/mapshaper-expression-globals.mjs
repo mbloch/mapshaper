@@ -1,3 +1,6 @@
+import { addFeatureExpressionUtils } from '../expressions/mapshaper-expression-utils';
+import utils from '../utils/mapshaper-utils';
+
 // Detection support for the "data field shadows a JS global" warning.
 //
 // Background: getBaseContext() in mapshaper-expressions.mjs masks every
@@ -56,6 +59,44 @@ export var RESERVED_GLOBALS = [
   'undefined',
   'globalThis'
 ];
+
+// Names that have a special meaning in at least one kind of expression, not
+// including the functions added by addFeatureExpressionUtils().
+var CONTEXT_NAMES = [
+  // feature expressions
+  'this', 'd', '_', '$', 'global', 'console', 'A', 'B',
+  // -if and -run
+  'target', 'targets', 'io', 'layer_exists', 'file_exists',
+  // -if (see getLayerProxy())
+  'name', 'data', 'type', 'size', 'empty', 'bbox',
+  'field_exists', 'field_type', 'field_includes',
+  // -join where=
+  'isMax', 'isMin', 'isMode',
+  // -calc and calc= (see compileCalcExpression())
+  'count', 'sum', 'sums', 'average', 'mean', 'median', 'quantile', 'iqr',
+  'quartile1', 'quartile2', 'quartile3', 'min', 'max', 'mode', 'collect',
+  'collectIds', 'first', 'every', 'some', 'last', 'width', 'height'
+];
+
+var reservedNames;
+
+// Tests if a name is used by mapshaper or JavaScript in any kind of expression.
+// The same names are reserved in every expression, so a name imported from a
+// package (see the -require command) doesn't change its meaning between commands.
+export function isReservedName(name) {
+  if (!reservedNames) {
+    var helpers = {};
+    addFeatureExpressionUtils(helpers);
+    reservedNames = new Set(CONTEXT_NAMES.concat(RESERVED_GLOBALS, Object.keys(helpers)));
+  }
+  return reservedNames.has(name) || name in Object.prototype;
+}
+
+// Tests if an expression seems to contain a name as a variable or function (not
+// as a property, like d.name)
+export function expressionUsesName(exp, name) {
+  return new RegExp('(^|[^.\\w$]|\\.\\.\\.)' + utils.regexEscape(name) + '(?![\\w$])').test(exp);
+}
 
 // Return the subset of `fieldNames` that, if used as record properties,
 // would shadow either:

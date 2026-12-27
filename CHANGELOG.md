@@ -8,6 +8,9 @@ v0.8.33
 * Fixed flat-cap buffers of closed lines missing an area at the first vertex, and fixed holes being filled near the ends of lines.
 * Added -buffer options `left` and `right`, for buffering one side of a line, and `offset-left` and `offset-right`, for creating lines that are offset to one side of the original lines.
 * Fixed the -union command dropping all data fields if `fields=*` is used (PR #733).
+* Functions from packages loaded by name with -require can now be called directly in expressions, like functions from a local file, e.g. `-require my-package -run 'myFunction()'`. Names that are already used by mapshaper or JavaScript are not replaced, and are only available via the package name. If `alias=` is used, functions are still only available via the alias (issue #646).
+* The -require command can now load packages that are installed in the current project if mapshaper is installed globally (issue #646).
+* Variables and functions added by -define, -include, -calc and -require no longer trigger a warning about a data field with the same name, unless the expression uses that name.
 
 v0.8.32
 * The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).
