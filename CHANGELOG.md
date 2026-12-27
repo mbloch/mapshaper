@@ -12,6 +12,9 @@ v0.8.33
 * The -require command can now load packages that are installed in the current project if mapshaper is installed globally (issue #646).
 * Variables and functions added by -define, -include, -calc and -require no longer trigger a warning about a data field with the same name, unless the expression uses that name.
 * Expressions in the -join `calc=` option can now use `target.` to refer to fields of the target layer, like `where=` expressions, e.g. `calc='n = count(), per_capita = n / target.POP'` (issue #536).
+* Quoted option values can now be split across several lines, e.g. a long `calc=` expression. Previously, this caused an error.
+* Fixed the web console adding hyphens inside quoted expressions that are split across several lines, and to options on a line that follows a backslash.
+* Fixed text being lost when pasting a command into the web console if it contains `<` followed by a letter, e.g. `-filter 'a<b'`.
 
 v0.8.32
 * The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).

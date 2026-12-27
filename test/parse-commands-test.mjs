@@ -47,6 +47,34 @@ describe('mapshaper-parse-commands.js', function () {
       assert.equal(commands[0].name, 'info');
     })
 
+    it('several commands on separate lines', function() {
+      var commands = parseConsoleCommands('mapshaper\nfilter true\n\n  -each "a = 1"\ninfo');
+      assert.deepEqual(commands.map(cmd => cmd.name), ['filter', 'each', 'info']);
+    })
+
+    it('lines ending with a backslash', function() {
+      // the next line can contain options...
+      var commands = parseConsoleCommands('join b \\\n  keys=a,b \\\n  force \\\n  target=c');
+      assert.equal(commands.length, 1);
+      assert.deepEqual(commands[0].options, {source: 'b', keys: ['a', 'b'], force: true, target: 'c'});
+      // ... or another command
+      commands = parseConsoleCommands('filter true \\\n  each "a = 1" \\\n  -info');
+      assert.deepEqual(commands.map(cmd => cmd.name), ['filter', 'each', 'info']);
+    })
+
+    it('line breaks inside quoted expressions', function() {
+      function getExpression(cmd) {
+        return parseConsoleCommands(cmd)[0].options.expression;
+      }
+      assert.equal(getExpression("each 'a = b +\n  c'"), 'a = b +\n  c');
+      assert.equal(getExpression('each "a = b + \\\n  c"'), 'a = b + \\\n  c');
+      assert.equal(getExpression('each "a = \\"b\\" +\n  c"'), 'a = "b" +\n  c');
+      var commands = parseConsoleCommands("join b calc='n = count(),\n  m = max(x)'\nfilter 'n > 0 &&\n m > 0'");
+      assert.deepEqual(commands.map(cmd => cmd.name), ['join', 'filter']);
+      assert.equal(commands[0].options.calc, 'n = count(),\n  m = max(x)');
+      assert.equal(commands[1].options.expression, 'n > 0 &&\n m > 0');
+    })
+
   })
 
   describe('parseCommandFileContent()', function() {

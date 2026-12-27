@@ -161,13 +161,13 @@ Use commas to evaluate multiple sub-expressions. The value of the whole expressi
 mapshaper data.csv -each 'A = parseInt(A), B = A * 2, C = A + B'
 ```
 
-Inside command files, you can also break a long expression across lines with `\`:
+A quoted expression can be split across several lines in command files, the web console and Unix shells like bash and zsh:
 
 ```
 -each '
-  STATE_FIPS = COUNTY_FIPS.substr(0, 2),  \
-  AREA_KM2   = this.area / 1e6,           \
-  CENTROID_X = this.centroidX,            \
+  STATE_FIPS = COUNTY_FIPS.substr(0, 2),
+  AREA_KM2   = this.area / 1e6,
+  CENTROID_X = this.centroidX,
   CENTROID_Y = this.centroidY
 '
 ```

@@ -8,6 +8,12 @@ function parse(str) {
 describe('mapshaper-command-parser.js', function () {
 
   describe('name=value options', function () {
+    it('a value can contain line breaks', function() {
+      var cmd = parse("-join b.csv calc='a = sum(b),\n  c = count()' where=\"d > 1 &&\n  d < 5\"")[0];
+      assert.equal(cmd.options.source, 'b.csv');
+      assert.equal(cmd.options.calc, 'a = sum(b),\n  c = count()');
+      assert.equal(cmd.options.where, 'd > 1 &&\n  d < 5');
+    })
 
     // A value written as part of the token is a value, even when it looks like
     // a command name. Without this, the value was pushed back onto the token

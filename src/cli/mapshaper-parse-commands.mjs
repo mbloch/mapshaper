@@ -24,9 +24,14 @@ export function standardizeConsoleCommands(raw) {
   var str = raw.replace(/^mapshaper\b/, '').trim();
   var parser = getOptionParser();
   // support multiline string of commands pasted into console
-  str = str.split(/\n+/g).map(function(str) {
+  str = splitConsoleLines(str).map(function(str, i, lines) {
     var match = /^[a-z][\w-]*/i.exec(str = str.trim());
-    //if (match && parser.isCommandName(match[0])) {
+    var isContinuation = i > 0 && /\\\s*$/.test(lines[i - 1]);
+    if (match && isContinuation) {
+      // a line after a backslash can start with an option (e.g. target=a or
+      // force) instead of a command
+      match = str.charAt(match[0].length) != '=' && parser.isCommandName(match[0]);
+    }
     if (match) {
       // add hyphen prefix to bare command
       // also add hyphen to non-command strings, for a better error message
@@ -36,6 +41,37 @@ export function standardizeConsoleCommands(raw) {
     return str;
   }).join(' ');
   return str;
+}
+
+// Split console input at line breaks, except for line breaks inside quoted
+// strings (e.g. a long expression that spans several lines).
+function splitConsoleLines(str) {
+  var lines = [];
+  var line = '';
+  var quote = null;
+  var c;
+  for (var i = 0; i < str.length; i++) {
+    c = str.charAt(i);
+    if (c == '\n' && !quote) {
+      lines.push(line);
+      line = '';
+      continue;
+    }
+    line += c;
+    if (c == '\\' && quote && str.charAt(i + 1) == quote) {
+      line += str.charAt(++i); // escaped quote
+    } else if (quote) {
+      if (c == quote) quote = null;
+    } else if (c == '"' || c == "'") {
+      quote = c;
+    }
+  }
+  if (quote) {
+    // unbalanced quotes: can't tell which line breaks are inside a string
+    return str.split(/\n+/g);
+  }
+  lines.push(line);
+  return lines.filter(function(s) { return s.trim() !== ''; });
 }
 
 // Parse a command line string for the browser console

@@ -1,6 +1,7 @@
 import utils from '../utils/mapshaper-utils';
 import { stop } from '../utils/mapshaper-logging';
-var assignmentRxp = /^([a-z0-9_+-]+)=(?!=)(.*)$/i; // exclude ==
+// excludes ==; [^] matches line breaks, so a quoted value can span several lines
+var assignmentRxp = /^([a-z0-9_+-]+)=(?!=)([^]*)$/i;
 
 export function splitShellTokens(str) {
   var BAREWORD = `([^'"\\s])+`;
