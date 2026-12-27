@@ -11,6 +11,7 @@ v0.8.33
 * Functions from packages loaded by name with -require can now be called directly in expressions, like functions from a local file, e.g. `-require my-package -run 'myFunction()'`. Names that are already used by mapshaper or JavaScript are not replaced, and are only available via the package name. If `alias=` is used, functions are still only available via the alias (issue #646).
 * The -require command can now load packages that are installed in the current project if mapshaper is installed globally (issue #646).
 * Variables and functions added by -define, -include, -calc and -require no longer trigger a warning about a data field with the same name, unless the expression uses that name.
+* Expressions in the -join `calc=` option can now use `target.` to refer to fields of the target layer, like `where=` expressions, e.g. `calc='n = count(), per_capita = n / target.POP'` (issue #536).
 
 v0.8.32
 * The -buffer command is much faster if many buffers overlap each other. In lat-long layers, the output is also much smaller, because buffers no longer receive extra vertices where they cross other buffers (issue #727).

@@ -1,4 +1,5 @@
 import { compileRasterCalcExpression } from '../join/mapshaper-raster-calc';
+import { getTargetContext } from '../join/mapshaper-join-target';
 import { compileFeatureExpression } from '../expressions/mapshaper-feature-expressions';
 import { requireBooleanResult } from '../expressions/mapshaper-expression-utils';
 import { getShapePixelMask } from '../rasters/mapshaper-raster-mask';
@@ -50,6 +51,7 @@ export async function joinRasterToPolygons(targetLyr, targetDataset, src, opts) 
   var unmatchedRecords = [];
   var unmatchedIds = [];
   var matchCount = 0;
+  var target = getTargetContext();
 
   validateRasterJoin(targetLyr, raster, grid, opts);
   bandNames = getRasterBandNames(grid);
@@ -67,7 +69,7 @@ export async function joinRasterToPolygons(targetLyr, targetDataset, src, opts) 
   destRecords = destTable.getRecords();
   pixelRec = initPixelRecord(bandNames);
   pixelLyr = {name: src.layer.name, data: new DataTable([pixelRec])};
-  calc = compileRasterCalcExpression(opts.calc, pixelLyr, pixelCenters);
+  calc = compileRasterCalcExpression(opts.calc, pixelLyr, pixelCenters, target.context);
   if (opts.where) {
     filter = compilePixelFilter(opts.where, pixelLyr);
   }
@@ -120,6 +122,7 @@ export async function joinRasterToPolygons(targetLyr, targetDataset, src, opts) 
     var samples = block.samples, coverage = block.coverage, used = block.used;
     var count = 0;
     var x, y, k, weight;
+    target.setTarget(destRec);
     calc.setState(states[i]);
     for (y = 0; y < rows.height; y++) {
       k = (rows.y + y - block.rowStart) * grid.width + rows.x;
@@ -140,8 +143,10 @@ export async function joinRasterToPolygons(targetLyr, targetDataset, src, opts) 
   }
 
   function finishTarget(i) {
+    var destRec = destRecords[i] || (destRecords[i] = {});
+    target.setTarget(destRec);
     calc.setState(states[i]);
-    calc.finish(destRecords[i] || (destRecords[i] = {}));
+    calc.finish(destRec);
     states[i] = null;
   }
 }
@@ -212,12 +217,13 @@ function validateBandReferences(bandNames, opts) {
 
 // The bands named in the calc= and where= expressions of a raster join, as
 // 0-based indexes, or band1 if they name none (e.g. calc='n = count()'), so
-// that there is a band for testing whether pixels have data.
+// that there is a band for testing whether pixels have data. (target.band1 is a
+// field of the target layer, not a band.)
 export function getRasterJoinBands(opts) {
   var bands = [];
   [opts.calc, opts.where].forEach(function(exp) {
-    String(exp || '').replace(/\bband([1-9][0-9]*)\b/g, function(match, num) {
-      if (!bands.includes(num - 1)) bands.push(num - 1);
+    String(exp || '').replace(/\b(target\.)?band([1-9][0-9]*)\b/g, function(match, prefix, num) {
+      if (!prefix && !bands.includes(num - 1)) bands.push(num - 1);
       return match;
     });
   });

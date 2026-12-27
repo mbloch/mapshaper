@@ -322,6 +322,25 @@ describe('-join with a raster source', function () {
       assert.deepEqual(shapes.layers[0].data.getRecords(), [{min: 7, total: 28}, {min: 10, total: 21}]);
     });
 
+    it('exposes the target record to calc= expressions', async function () {
+      for (var method of ['', 'point-method ']) {
+        var catalog = new internal.Catalog();
+        var shapes = importPolygons([[square(1, 1, 3, 3)], [square(1, 1, 3, 3)], [square(10, 10, 11, 11)]]);
+        // (band9 is a field of the target layer, not a band of the raster)
+        shapes.layers[0].data = new internal.DataTable([{k: 2, band9: 4}, {k: 10, band9: 1}, {k: 1, band9: 2}]);
+        catalog.addDataset(makeSequenceRaster());
+        catalog.addDataset(shapes);
+        await internal.runParsedCommands(
+          internal.parseCommands('-join raster target=shape ' + method +
+            'calc="n = count(), per = n / target.band9, total = sum(band1 * target.k)"'),
+          new internal.Job(catalog));
+        assert.deepEqual(shapes.layers[0].data.getRecords(), [
+          {k: 2, band9: 4, n: 4, per: 1, total: 68},
+          {k: 10, band9: 1, n: 4, per: 4, total: 340},
+          {k: 1, band9: 2, n: 0, per: 0, total: 0}]);
+      }
+    });
+
     it('names band variables after the source bands', async function () {
       var samples = new Float32Array(12);
       for (var i = 0; i < 4; i++) {

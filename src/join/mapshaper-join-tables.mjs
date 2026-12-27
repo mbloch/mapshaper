@@ -77,7 +77,7 @@ export function joinTableToLayer(destLyr, src, join, opts) {
   }
 
   if (opts.calc) {
-    calc = getJoinCalc(src, opts.calc);
+    calc = getJoinCalc(src, opts.calc, {expose_target: true});
   }
 
   if (useDuplication) {

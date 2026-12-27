@@ -198,6 +198,45 @@ describe('mapshaper-join.js', function () {
       });
     });
 
+    describe('target record in calc= expressions', function() {
+      var a = 'id,POP,score\n1,100,7\n2,50,9';
+      var b = 'id,score\n1,3\n1,5';
+
+      async function join(opts) {
+        var out = await api.applyCommands('a.csv -join b.csv keys=id,id ' + opts + ' -o format=json', {'a.csv': a, 'b.csv': b});
+        return JSON.parse(out['a.json']);
+      }
+
+      it('can be used with calculated values (issue #536)', async function() {
+        assert.deepEqual(await join('calc="n = count(), per = n / target.POP"'), [
+          {id: 1, POP: 100, score: 7, n: 2, per: 0.02}, {id: 2, POP: 50, score: 9, n: 0, per: 0}]);
+      })
+
+      it('distinguishes between same-named source and target fields', async function() {
+        assert.deepEqual(await join('calc="s = sum(score * target.score), t = target.score"'), [
+          {id: 1, POP: 100, score: 7, s: 56, t: 7}, {id: 2, POP: 50, score: 9, s: 0, t: 9}]);
+      })
+
+      it('can be combined with target in a where= expression', async function() {
+        var out = await join('where="score * 20 >= target.POP" calc="n = count(), per = n / target.POP"');
+        assert.deepEqual(out[0], {id: 1, POP: 100, score: 7, n: 1, per: 0.01});
+      })
+
+      it('a field named "target" can still be assigned', async function() {
+        assert.deepEqual(await join('calc="target = count()"'), [
+          {id: 1, POP: 100, score: 7, target: 2}, {id: 2, POP: 50, score: 9, target: 0}]);
+      })
+
+      it('works with a spatial join', async function() {
+        var poly = {type: 'Feature', properties: {POP: 4},
+          geometry: {type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]]}};
+        var points = {type: 'MultiPoint', coordinates: [[0.5, 0.5]]};
+        var out = await api.applyCommands('-i poly.json -join points.json calc="per = count() / target.POP" -o',
+          {'poly.json': poly, 'points.json': points});
+        assert.deepEqual(JSON.parse(out['poly.json']).features[0].properties, {POP: 4, per: 0.25});
+      })
+    })
+
     it('test1, with field-types= option', function (done) {
       var shp = "test/data/shapefile/two_states.shp";
       var csv = "test/data/text/states.csv";

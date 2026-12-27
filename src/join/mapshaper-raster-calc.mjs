@@ -18,11 +18,12 @@ import utils from '../utils/mapshaper-utils';
 //   the values of each pixel before calling addPixel()
 // @pixelCenters: true if every weight is 1. Quantiles are then calculated
 //   like those of compileCalcExpression().
+// @extraCtx: additional properties for the expression context
 // Returns {addPixel(weight), finish(destRec), getState(), setState(state)}
 // getState() and setState() let the pixels of several targets be added in
 // turns: the state of the target in progress is saved, and restored when
 // more of its pixels come along (null starts a new target).
-export function compileRasterCalcExpression(exp, pixelLyr, pixelCenters) {
+export function compileRasterCalcExpression(exp, pixelLyr, pixelCenters, extraCtx) {
   var weight = 0, rowNo = 0, colNo = 0, colCount = -1, cols = [];
   var QuantileAccumulator = getQuantileAccumulator(!pixelCenters);
   var accumulators = {
@@ -58,6 +59,11 @@ export function compileRasterCalcExpression(exp, pixelLyr, pixelCenters) {
     ctx1[name] = getCaptureFunction(accumulators[name]);
     ctx2[name] = getResultFunction(accumulators[name], results[name]);
   });
+
+  if (extraCtx) {
+    Object.defineProperties(ctx1, Object.getOwnPropertyDescriptors(extraCtx));
+    Object.defineProperties(ctx2, Object.getOwnPropertyDescriptors(extraCtx));
+  }
 
   // Replace && / || with commas so phase 1 evaluates every operand (see
   // compileCalcExpression()).

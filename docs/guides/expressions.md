@@ -303,6 +303,18 @@ mapshaper counties.shp \
          TOP_DENSITY = max(POP / this.area)'
 ```
 
+The `calc=` and `where=` options of [`-join`](/docs/reference.html#-join) apply to records from the source layer. Use `target` to refer to the data record of the target feature:
+
+```bash
+mapshaper counties.shp \
+  -join points.shp calc='N = count(), PER_CAPITA = N / target.POP' \
+  -o
+```
+
+- Use `target.` even if the source layer doesn't have a field with the same name.
+- `target` only contains data fields, so `target.area` is a field named "area", not the area of the target feature. (In `-if` and `-run` expressions, `target` refers to the target layer instead.)
+- Assignments take effect immediately. After `POP = sum(POP)`, `target.POP` is the new value.
+
 Calc expressions can also use assignments to expose values to subsequent commands via the `global` namespace (see [Sharing state across commands](#sharing-state-across-commands) below).
 
 ## Pair expressions (`A` and `B`)

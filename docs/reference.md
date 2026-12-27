@@ -1376,9 +1376,9 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `keys=`  Names of two fields to use as join keys, separated by a comma. The key field from the destination table is followed by the key field from the source table. If the `keys=` option is missing, mapshaper performs a spatial join.
 
-`calc=` Use JS assignments and built-in functions to convert values from the source table to (new) fields the target table. See the [`-calc` command reference](#-calc) for a list of supported functions. Useful for handling many-to-one joins. See example below.
+`calc=` Use JS assignments and built-in functions to convert values from the source table to (new) fields the target table. See the [`-calc` command reference](#-calc) for a list of supported functions. Useful for handling many-to-one joins. Use `target.` to refer to fields of the target layer, e.g. `calc='n = count(), per_capita = n / target.POP'`. See examples below.
 
-`where=`  Use a boolean JS expression to filter records from the source table. The expression has the same syntax as the expression used by the `-filter` command. The functions `isMax(<field>)` `isMin(<field>)` and `isMode(<field>)` can be used in many-to-one joins to select among source records.
+`where=`  Use a boolean JS expression to filter records from the source table. The expression has the same syntax as the expression used by the `-filter` command. The functions `isMax(<field>)` `isMin(<field>)` and `isMode(<field>)` can be used in many-to-one joins to select among source records. Use `target.` to refer to fields of the target layer, e.g. `where='YEAR == target.YEAR'`.
 
 `fields=`  A comma-separated list of fields to copy from the external table. If both `fields` and `calc` are absent, all source fields are copied (except the source key field when joining with `keys=`). If `calc` is present and `fields` is absent, no fields are copied by default unless assigned by `calc`. Use `fields=*` to copy all source fields, including any key field. Use `fields=` (empty list) to copy no fields.
 
@@ -1427,7 +1427,7 @@ When the source is a raster layer or file (such as a GeoTIFF) and the target is 
 
 By default, each pixel is treated as a rectangle and weighted by the fraction of its area inside the polygon. Aggregate functions use the weights: `sum()` is the weighted sum, which apportions count data like population between polygons; `mean()` is the weighted mean, suitable for measurements like elevation; `count()` is the total weight (the number of pixels covered, which can be fractional); `median()` and `quantile()` are weighted quantiles; and `mode()` returns the value covering the largest area. `min()`, `max()` and `collect()` ignore the weights. The weight is also available as `coverage`, e.g. `where='coverage > 0.5'`. With `point-method`, pixels are joined to the polygons that contain their centers, and every weight is 1.
 
-`where=` filters pixels, and can refer to the target record as `target`. Only the `calc=`, `where=`, `point-method`, `output=`, `unmatched` and `target=` options apply (except for `output=unjoined`). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.
+`where=` filters pixels. Both `calc=` and `where=` can use `target.` to refer to fields of the target layer. Only the `calc=`, `where=`, `point-method`, `output=`, `unmatched` and `target=` options apply (except for `output=unjoined`). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.
 
 **Examples**
 
@@ -1446,6 +1446,14 @@ mapshaper states.shp \
   -join points.shp calc='median_score = median(SCORE),
                          mean_score = average(SCORE),
                          join_count = count()' \
+  -o out.shp
+```
+
+Count the points in each polygon and calculate a per-capita rate, using a field from the polygon layer.
+
+```bash
+mapshaper counties.shp \
+  -join stores.shp calc='stores = count(), per_capita = stores / target.POP' \
   -o out.shp
 ```
 

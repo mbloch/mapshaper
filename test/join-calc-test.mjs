@@ -63,6 +63,19 @@ describe('mapshaper-join-calc.js', function() {
       assert.deepEqual(b, {a: null, b: null});
     })
 
+    it('expose_target option', function() {
+      var f = getJoinCalc(data, 'n = count(), pct = n / target.total, tot = sum(area * target.k)', {expose_target: true});
+      var a = {total: 10, k: 2}, b = {total: 4, k: 1}, c = {total: 5, k: 3};
+      f([0, 1], a);
+      f([4], b);
+      f(null, c);
+      assert.deepEqual(a, {total: 10, k: 2, n: 2, pct: 0.2, tot: 1600});
+      assert.deepEqual(b, {total: 4, k: 1, n: 1, pct: 0.25, tot: 150});
+      assert.deepEqual(c, {total: 5, k: 3, n: 0, pct: 0, tot: 0});
+      assert.deepEqual(records, copy);
+      assert.throws(() => getJoinCalc(data, 'a = target.total')([0], {total: 1}), /target is not defined/);
+    })
+
     it('supports multiple uses', function() {
       var f = getJoinCalc(data, 'a = first(fips), b=last(fips), min_area = min(area), fips_mode = mode(fips), med=median(area)');
       var a = {}, b = {}, c = {}, d = {};

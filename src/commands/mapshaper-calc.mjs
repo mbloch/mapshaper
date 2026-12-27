@@ -57,7 +57,8 @@ export function evalCalcExpression(lyr, arcs, exp) {
   return compileCalcExpression(lyr, arcs, exp)();
 }
 
-export function compileCalcExpression(lyr, arcs, exp) {
+// extraCtx: (optional) object with additional properties for the expression context
+export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
   var rowNo = 0, colNo = 0, recId = -1, cols = [];
   var ctx1 = { // context for first phase (capturing values for each feature)
         count: assign, // dummy function - first pass does nothing
@@ -113,6 +114,12 @@ export function compileCalcExpression(lyr, arcs, exp) {
     ctx1.width = ctx1.height = noop;
     ctx2.width = function() {return getLayerBounds(lyr, arcs).width();};
     ctx2.height = function() {return getLayerBounds(lyr, arcs).height();};
+  }
+
+  if (extraCtx) {
+    // (copies accessor properties, like "target" in -join expressions)
+    Object.defineProperties(ctx1, Object.getOwnPropertyDescriptors(extraCtx));
+    Object.defineProperties(ctx2, Object.getOwnPropertyDescriptors(extraCtx));
   }
 
   // Replace && / || with commas so phase 1 evaluates every operand. Otherwise
