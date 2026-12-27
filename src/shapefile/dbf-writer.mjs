@@ -203,11 +203,13 @@ function initDateField(info, arr, name) {
   info.size = 8;
   info.write = function(i, bin) {
     var d = arr[i][name],
+        year = d instanceof Date ? d.getUTCFullYear() : NaN,
         str;
-    if (d instanceof Date === false || isNaN(+d)) {
+    // invalid dates and years that don't fit in four digits are written as missing dates
+    if (!(year >= 0 && year <= 9999)) {
       str = '00000000';
     } else {
-      str = utils.lpad(d.getUTCFullYear(), 4, '0') +
+      str = utils.lpad(year, 4, '0') +
             utils.lpad(d.getUTCMonth() + 1, 2, '0') +
             utils.lpad(d.getUTCDate(), 2, '0');
     }

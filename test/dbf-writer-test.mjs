@@ -438,6 +438,18 @@ describe('dbf-writer.js', function () {
       assert.deepStrictEqual(importRecords(buf), [{a: null, b: 1}, {a: date, b: 2}]);
     });
 
+    it('writes dates as missing if the year does not fit in four digits', function() {
+      var last = new Date(Date.UTC(9999, 11, 31));
+      var buf = Dbf.exportRecords([
+        {a: new Date(Date.UTC(10000, 0, 1)), b: 1},
+        {a: new Date(Date.UTC(-1, 0, 1)), b: 2},
+        {a: new Date(Date.UTC(-10000, 0, 1)), b: 3},
+        {a: last, b: 4}
+      ]);
+      assert.deepStrictEqual(importRecords(buf),
+        [{a: null, b: 1}, {a: null, b: 2}, {a: null, b: 3}, {a: last, b: 4}]);
+    });
+
     it('booleans', function() {
       var records = [
         {a: true},

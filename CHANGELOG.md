@@ -1,3 +1,6 @@
+v0.8.37
+* Fixed an error when exporting invalid dates to Shapefile and DBF. These dates are now exported as missing values (#735).
+
 v0.8.36
 * Fixed a bug that could prevent the mouse wheel from zooming the map in Chrome and Edge, if a browser extension was also listening for mouse wheel events (issue #736).
 
