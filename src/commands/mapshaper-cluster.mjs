@@ -1,208 +1,216 @@
 import { findPairsOfNeighbors } from '../polygons/mapshaper-polygon-neighbors';
-import { insertFieldValues, requirePolygonLayer } from '../dataset/mapshaper-layer-utils';
+import { insertFieldValues, requirePolygonLayer, requireDataField } from '../dataset/mapshaper-layer-utils';
 import { parsePercent } from '../cli/mapshaper-option-parsing-utils';
+import { parseMeasure, convertAreaParam, convertDistanceParam } from '../geom/mapshaper-units';
+import { getDatasetCRS } from '../crs/mapshaper-projections';
+import { compileGroupCalcExpression } from '../commands/mapshaper-calc';
+import { requireBooleanResult } from '../expressions/mapshaper-expression-utils';
+import { MinHeap } from '../simplify/mapshaper-heap';
+import { WGS84 } from '../geom/mapshaper-geom-constants';
 import cmd from '../mapshaper-cmd';
 import geom from '../geom/mapshaper-geom';
 import utils from '../utils/mapshaper-utils';
-import { stop } from '../utils/mapshaper-logging';
+import { message, stop } from '../utils/mapshaper-logging';
 
 // Assign a cluster id to each polygon in a dataset, which can be used with
 //   one of the dissolve commands to dissolve the clusters
-// Works by iteratively grouping pairs of polygons with the smallest distance
-//   between centroids.
+// Works by iteratively merging the pair of adjacent polygons or clusters with the
+//   smallest distance between centroids, unless the merged cluster would exceed a limit.
 // Results are not optimal -- may be useful for creating levels of detail on
 //   interactive maps, not useful for analysis.
 //
-cmd.cluster = function(lyr, arcs, opts) {
+cmd.cluster = function(lyr, dataset, opts) {
   requirePolygonLayer(lyr);
-  var groups = calcPolygonClusters(lyr, arcs, opts);
+  if (opts.group_by) requireDataField(lyr, opts.group_by);
+  var clusterIds = calcPolygonClusters(lyr, dataset, opts);
   var idField = opts.id_field || "cluster";
-  insertFieldValues(lyr, idField, groups);
+  insertFieldValues(lyr, idField, clusterIds);
+  message(utils.format('Grouped %,d feature%s into %,d cluster%s', clusterIds.length,
+    utils.pluralSuffix(clusterIds.length), utils.uniq(clusterIds).length,
+    utils.pluralSuffix(utils.uniq(clusterIds).length)));
   return lyr;
 };
 
-function calcPolygonClusters(lyr, arcs, opts) {
-  var calcScore = getPolygonClusterCalculator(opts);
+function calcPolygonClusters(lyr, dataset, opts) {
+  var arcs = dataset.arcs;
   var size = lyr.shapes.length;
+  if (!arcs || size === 0) return lyr.shapes.map(function(shp, i) { return i; }); // no geometry
   var pct = opts.pct ? parsePercent(opts.pct) : 1;
-  var count = Math.round(size * pct);
-  var groupField = opts.group_by || null;
+  var count = Math.round(size * pct); // max number of merges
+  var records = opts.group_by && lyr.data ? lyr.data.getRecords() : null;
+  var limits = [getSizeFilter(lyr, dataset, opts), getExpressionFilter(lyr, arcs, opts)].filter(Boolean);
+  var calcDistance = arcs.isPlanar() ? geom.distance2D : geom.greatCircleDistance;
 
-  // working set of polygon records
-  var shapeItems = lyr.shapes.map(function(shp, i) {
-    var groupId = groupField && lyr.data.getRecordAt(i)[groupField] || null;
-    return {
+  // working set of polygons and clusters; items are set to null after they are merged
+  var items = lyr.shapes.map(function(shp, i) {
+    var item = {
       ids: [i],
       area: geom.getShapeArea(shp, arcs),
       bounds: arcs.getMultiShapeBounds(shp),
       centroid: geom.getShapeCentroid(shp, arcs), // centroid of largest ring
-      group: groupId,
-      friends: []
+      group: records ? records[i]?.[opts.group_by] ?? null : null,
+      pairs: [] // indexes of adjacent pairs that include this item
     };
+    limits.forEach(function(o) { o.init(item, i); });
+    return item;
   });
 
-  var mergeItems = []; // list of pairs of shapes that can be merged
-  var mergeIndex = {}; // keep track of merges, to prevent duplicates
-  var next;
-
-  if (groupField && !lyr.data) stop("Missing attribute data table");
-
-  // Populate mergeItems array
-  findPairsOfNeighbors(lyr, arcs).forEach(function(ab, i) {
-    // ab: [a, b] indexes of two polygons
-    var a = shapeItems[ab[0]],
-        b = shapeItems[ab[1]],
-        item, id;
-    if (a.group !== b.group) return;
-    item = {ids: ab};
-    item.score = getScore(item);
-    if (item.score < 0) return;
-    id = mergeItems.length;
-    a.friends.push(id);
-    b.friends.push(id);
-    mergeItems.push(item);
+  // pairs of adjacent items; duplicate pairs are set to null
+  var pairs = findPairsOfNeighbors(lyr, arcs).filter(function(ab) {
+    return items[ab[0]].group === items[ab[1]].group;
+  });
+  pairs.forEach(function(ab, i) {
+    items[ab[0]].pairs.push(i);
+    items[ab[1]].pairs.push(i);
   });
 
-  // main loop
-  while (count-- > 0 && (next = nextItem())) {
-    merge(next);
+  var heap = new MinHeap();
+  var pairId, a, b;
+  heap.init(pairs.map(getScore));
+  while (count-- > 0 && pairs.length > 0 && heap.peekValue() < Infinity) {
+    pairId = heap.peek();
+    a = items[pairs[pairId][0]];
+    b = items[pairs[pairId][1]];
+    items[pairs[pairId][0]] = null;
+    items[pairs[pairId][1]] = null;
+    removePair(pairId);
+    items.push(mergeItems(a, b));
+    updatePairs(items.length - 1);
   }
 
   // Assign a sequential id to each of the remaining original shapes and the
   // new aggregated shapes
-  return shapeItems.filter(Boolean).reduce(function(memo, shape, clusterId) {
-    var ids = shape.ids;
-    for (var i=0; i<ids.length; i++) {
-      memo[ids[i]] = clusterId;
-    }
+  return items.filter(Boolean).reduce(function(memo, item, clusterId) {
+    item.ids.forEach(function(id) {
+      memo[id] = clusterId;
+    });
     return memo;
   }, []);
 
-  function merge(item) {
-    var merged = mergeShapes(item.ids);
-    var mergedId = shapeItems.length;
-    shapeItems[mergedId] = merged;
-    updateList(merged.friends, item.ids, mergedId);
+  // Returns Infinity if the items can't be merged. This can change if one of the items
+  // is merged with a different item, so the pair is not removed.
+  function getScore(pair) {
+    var a = items[pair[0]],
+        b = items[pair[1]];
+    var score = calcDistance(a.centroid.x, a.centroid.y, b.centroid.x, b.centroid.y);
+    var isValid = score >= 0 && limits.every(function(o) { return o.test(a, b); });
+    return isValid ? score : Infinity;
   }
 
-  // Find lowest-ranked merge candidate and remove it from the list
-  // Scans entire list - n^2 performance - tested ~20sec for 50,000 polygons
-  function nextItem() {
-    var minId = -1,
-        min = Infinity,
-        item, i, n;
-    for (i=0, n=mergeItems.length; i<n; i++) {
-      item = mergeItems[i];
-      if (item !== null && item.score < min) {
-        min = item.score;
-        minId = i;
-      }
-    }
-    if (minId == -1) return null;
-    item = mergeItems[minId];
-    mergeItems[minId] = null;
-    return item;
+  function removePair(id) {
+    pairs[id] = null;
+    heap.updateValue(id, Infinity);
   }
 
-  function getScore(item) {
-    return calcScore(shapeItems[item.ids[0]], shapeItems[item.ids[1]]);
-  }
-
-  function mergeCentroids(dest, src) {
-    var k = dest.area / (dest.area + src.area),
-        a = dest.centroid,
-        b = src.centroid;
-    // TODO: consider using geodetic distance when appropriate
-    a.x = a.x * k + b.x * (1 - k);
-    a.y = a.y * k + b.y * (1 - k);
-  }
-
-  function mergeShapes(ids) {
-    var dest = shapeItems[ids[0]];
-    var src = shapeItems[ids[1]];
-    dest.bounds.mergeBounds(src.bounds);
-    dest.area += src.area;
-    dest.ids = dest.ids.concat(src.ids);
-    mergeCentroids(dest, src);
-    shapeItems[ids[0]] = null;
-    shapeItems[ids[1]] = null;
-    dest.friends = filterFriends(dest.friends.concat(src.friends));
-    return dest;
-  }
-
-  // remove ids of duplicate and invalid merge candidates
-  function filterFriends(friends) {
-    var index = {};
-    var merged = [];
-    var id;
-    for (var i=0; i<friends.length; i++) {
-      id = friends[i];
-      if ((id in index === false) && mergeItems[id] !== null) {
-        merged.push(id);
-        index[id] = true;
-      }
-    }
+  function mergeItems(a, b) {
+    var area = a.area + b.area;
+    var k = area > 0 ? a.area / area : 0.5;
+    var merged = {
+      ids: a.ids.concat(b.ids),
+      area: area,
+      bounds: a.bounds.mergeBounds(b.bounds),
+      centroid: {
+        x: a.centroid.x * k + b.centroid.x * (1 - k),
+        y: a.centroid.y * k + b.centroid.y * (1 - k)
+      },
+      group: a.group,
+      pairs: a.pairs.concat(b.pairs)
+    };
+    limits.forEach(function(o) {
+      if (o.merge) o.merge(merged, a, b);
+    });
     return merged;
   }
 
-  // re-index merge candidates after merging two shapes into a new shape
-  function updateList(friends, oldIds, newId) {
-    var item, id;
-    for (var i=0, n=friends.length; i<n; i++) {
-      id = friends[i];
-      item = mergeItems[id];
-      if (contains(item.ids, oldIds)) {
-        mergeItems[id] = updateItem(item, oldIds, newId);
+  // Update the pairs of a newly merged item
+  function updatePairs(itemId) {
+    var item = items[itemId];
+    var index = new Set(); // ids of adjacent items
+    item.pairs = item.pairs.filter(function(pairId) {
+      var pair = pairs[pairId];
+      if (!pair) return false;
+      var i = items[pair[0]] === null ? 0 : 1; // position of the item that was merged
+      var adjacentId = pair[1 - i];
+      if (index.has(adjacentId)) { // both of the merged items were adjacent to this item
+        removePair(pairId);
+        return false;
       }
-    }
-  }
-
-  // re-index a merge candidate; return null if it duplicates a previously merged
-  //   pair of shapes
-  function updateItem(item, oldIds, newId) {
-    var a = item.ids[0];
-    var b = item.ids[1];
-    var key;
-    if (oldIds[0] == a || oldIds[1] == a) a = newId;
-    if (oldIds[0] == b || oldIds[1] == b) b = newId;
-    if (a == b) return null;
-    item.ids = [a, b];
-    key = clusterKey(item);
-    if (key in mergeIndex) return null;
-    mergeIndex[key] = true;
-    item.score = getScore(item);
-    if (item.score < 0) return null;
-    return item;
-  }
-
-  function contains(a, b) {
-    return a[0] === b[0] || a[0] === b[1] || a[1] === b[0] || a[1] === b[1];
-  }
-
-  function clusterKey(friend) {
-    var a = friend.ids[0],
-        b = friend.ids[1];
-    if (b < a) {
-      a = b;
-      b = friend.ids[0];
-    }
-    return a + ',' + b;
+      index.add(adjacentId);
+      pair[i] = itemId;
+      heap.updateValue(pairId, getScore(pair));
+      return true;
+    });
   }
 }
 
-function getPolygonClusterCalculator(opts) {
-  var maxWidth = opts.max_width || Infinity;
-  var maxHeight = opts.max_height || Infinity;
-  var maxArea = opts.max_area || Infinity;
-  return function(a, b) {
-    var area = a.area + b.area,
-        // TODO: use geodetic distance when appropriate
-        score = geom.distance2D(a.centroid.x, a.centroid.y, b.centroid.x, b.centroid.y),
-        bounds = a.bounds.clone().mergeBounds(b.bounds);
-    if (area > maxArea || bounds.width() > maxWidth ||
-        bounds.height() > maxHeight) {
-      score = -1;
+// Returns an object for applying the max-width=, max-height= and max-area= options, or null
+function getSizeFilter(lyr, dataset, opts) {
+  var crs = getDatasetCRS(dataset);
+  var maxWidth = getLimit(opts.max_width, convertDistanceParam);
+  var maxHeight = getLimit(opts.max_height, convertDistanceParam);
+  var maxArea = getLimit(opts.max_area, convertAreaParam);
+  // width and height are measured in meters if the coordinates are lat-long and the
+  // limit has units
+  var useMeters = !!(crs && crs.is_latlong);
+  var widthInMeters = useMeters && hasUnits(opts.max_width);
+  var heightInMeters = useMeters && hasUnits(opts.max_height);
+  var metersPerDegree = WGS84.SEMIMAJOR_AXIS * Math.PI / 180;
+  if (maxWidth == Infinity && maxHeight == Infinity && maxArea == Infinity) return null;
+
+  return {
+    init: function() {},
+    test: function(a, b) {
+      var bounds = a.bounds.clone().mergeBounds(b.bounds);
+      var width = bounds.width();
+      var height = bounds.height();
+      if (widthInMeters) {
+        width *= metersPerDegree * Math.cos(bounds.centerY() * Math.PI / 180);
+      }
+      if (heightInMeters) {
+        height *= metersPerDegree;
+      }
+      return a.area + b.area <= maxArea && width <= maxWidth && height <= maxHeight;
     }
-    return score;
+  };
+
+  // a limit without units is in source units
+  function getLimit(opt, convert) {
+    if (!opt) return Infinity;
+    return hasUnits(opt) ? convert(opt, crs) : parseMeasure(opt).value;
+  }
+
+  function hasUnits(opt) {
+    return !!opt && !!parseMeasure(opt).units;
+  }
+}
+
+// Returns an object for applying the where= option, or null
+// The expression is applied to all of the features in a cluster, so it uses calc functions
+function getExpressionFilter(lyr, arcs, opts) {
+  var bounds = null;
+  var calc;
+  if (!opts.where) return null;
+  calc = compileGroupCalcExpression(lyr, arcs, opts.where, {
+    width: function() { return bounds.width(); },
+    height: function() { return bounds.height(); }
+  });
+  if (calc.calls.length === 0 && !/\b(width|height)\s*\(/.test(opts.where)) {
+    stop('Expected the where= expression to contain a function that applies to a cluster, ' +
+      'like count() or sum(). Received:', opts.where);
+  }
+  return {
+    init: function(item, i) {
+      item.data = calc.getFeatureData(i);
+    },
+    test: function(a, b) {
+      var result;
+      bounds = a.bounds.clone().mergeBounds(b.bounds);
+      result = calc.getResult(calc.mergeData(a.data, b.data));
+      requireBooleanResult(result, 'The where= expression must return true or false');
+      return result;
+    },
+    merge: function(dest, a, b) {
+      dest.data = calc.mergeData(a.data, b.data);
+    }
   };
 }

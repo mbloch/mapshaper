@@ -3293,19 +3293,22 @@ export function getOptionParser() {
     .option('pct', {
       alias: 'p',
       type: 'percent',
-      describe: 'percentage of shapes to retain, e.g. 50%'
+      describe: 'amount of clustering: 80% leaves 20% as many shapes'
+    })
+    .option('where', {
+      describe: 'limit clusters with a JS expression, e.g. "count() <= 10"'
     })
     .option('max-width', {
-      describe: 'max width of cluster bounding box',
-      type: 'number'
+      describe: 'max width of cluster bounding box, e.g. 100km',
+      type: 'distance'
     })
     .option('max-height', {
-      describe: 'max height of cluster bounding box',
-      type: 'number'
+      describe: 'max height of cluster bounding box, e.g. 100km',
+      type: 'distance'
     })
     .option('max-area', {
-      describe: 'max area of a cluster',
-      type: 'number'
+      describe: 'max area of a cluster, e.g. 1000km2',
+      type: 'area'
     })
     .option('group-by', {
       describe: 'field name; only same-value shapes will be grouped'

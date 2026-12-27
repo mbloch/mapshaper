@@ -2569,17 +2569,38 @@ mapshaper points.geojson \
 
 ### -cluster
 
-Assign a cluster id to each polygon, grouping nearby polygons into compact clusters that can be merged with `-dissolve`. Results are approximate, e.g. for creating levels of detail on interactive maps.
+Group adjacent polygons into compact clusters. Each polygon is assigned a cluster id, which can be used with `-dissolve` to merge the clusters.
+
+Clusters are formed by repeatedly merging the two adjacent polygons or clusters that are closest together, measured between their centroids. By default, this continues until there is nothing left to merge; use one or more of the options below to stop sooner. Polygons that don't share a boundary, like islands, are never merged.
+
+The results are not optimal. In particular, some clusters may be much smaller than the limits allow.
 
 `id-field=`  Name of the field for cluster ids (default is "cluster").
 
-`pct=`  Percentage of shapes to retain, e.g. 50%.
+`pct=`  Amount of clustering, as a percentage. For example, `pct=80%` reduces the number of shapes by 80%.
 
-`max-width=` `max-height=` `max-area=`  Maximum size of a cluster.
+`where=`  Limit the clusters using a JS expression. Two clusters are only merged if the expression is true for the combined cluster. The expression can use the same functions as [`-calc`](#-calc), like `count()` and `sum()`, as well as `width()` and `height()`, which return the size of the cluster's bounding box in source units.
+
+`max-width=` `max-height=` `max-area=`  Maximum size of a cluster. Values can include units, e.g. `max-width=100km` or `max-area=5000km2`. Width and height apply to the cluster's bounding box.
 
 `group-by=`  Only group polygons with the same value in this field.
 
 Common options: `target=`
+
+**Examples**
+```bash
+# Combine counties into groups of up to 10
+mapshaper counties.shp \
+  -cluster where="count() <= 10" \
+  -dissolve cluster \
+  -o groups.shp
+
+# Combine census tracts within each county, with limits on population and area
+mapshaper tracts.shp \
+  -cluster group-by=COUNTY where="sum(POP) < 50000 && sum(this.area) < 1e9" \
+  -dissolve cluster copy-fields=COUNTY sum-fields=POP \
+  -o tract_groups.shp
+```
 
 ### -data-fill
 

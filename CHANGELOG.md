@@ -2,6 +2,10 @@ v0.8.35
 * Fixed incorrect results from some -calc, calc= and -subdivide expressions containing conditions, e.g. `sum(a > 0 && b > 0)` or `sum(a) > 1 ? sum(b) : sum(c)`.
 * Expressions like `collect(name).join()` now work in -calc and calc= expressions.
 * -calc and calc= expressions now show an error if a data field is used outside of a function like `sum()`. Previously, the field's value was null.
+* Added -cluster option `where=`, for limiting clusters with an expression like `count() <= 10` or `sum(POP) < 1e6` (issue #705).
+* The -cluster command is much faster on large datasets.
+* The -cluster options `max-width=`, `max-height=` and `max-area=` now accept units, e.g. `100km`.
+* Fixed several -cluster bugs. The output may be different than before, because the centers of clusters were calculated incorrectly.
 
 v0.8.34
 * The -simplify command now prevents holes, islands and enclaves from ending up on the wrong side of a simplified boundary (issue #395).

@@ -365,7 +365,7 @@ export async function runCommand(command, job) {
       applyCommandToEachLayer(cmd.dataFill, targetLayers, arcs, opts);
 
     } else if (name == 'cluster') {
-      applyCommandToEachLayer(cmd.cluster, targetLayers, arcs, opts);
+      applyCommandToEachLayer(cmd.cluster, targetLayers, targetDataset, opts);
 
     } else if (name == 'calc') {
       outputDataset = cmd.calc(targetLayers, arcs, opts);
