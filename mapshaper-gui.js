@@ -37486,7 +37486,7 @@
     // returns 1, -1 or 0 to indicate direction of scroll
     // use avg of three values, as a buffer against single anomalous values
     return function(e, now) {
-      var delta = e.wheelDelta || -e.detail || 0;
+      var delta = e.wheelDelta || -e.deltaY || 0;
       var dir = delta > 0 && 1 || delta < 0 && -1 || 0;
       var avg;
       if (!getAvgDir || now - prevTime > 300) {
@@ -37524,11 +37524,9 @@
         getWheelDirection = MouseWheelDirection(),
         wheelDirection;
 
-    if (window.onmousewheel !== undefined) { // ie, webkit
-      window.addEventListener('mousewheel', handleWheel, {passive: false});
-    } else { // firefox
-      window.addEventListener('DOMMouseScroll', handleWheel);
-    }
+    // Don't use the legacy 'mousewheel' event: Chrome doesn't send it to window if
+    // window also has a 'wheel' listener, e.g. one added by a browser extension
+    window.addEventListener('wheel', handleWheel, {passive: false});
 
     function updateSustainInterval(eventRate) {
       var fadeInterval = 80;
