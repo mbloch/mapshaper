@@ -5713,7 +5713,8 @@
       e.preventDefault();
       e.stopPropagation(); // don't try to import pasted text as data (see gui-import-control.js)
       var str = (e.originalEvent || e).clipboardData.getData('text/plain');
-      document.execCommand("insertHTML", false, str);
+      // escape the text, so an expression like a<b is not parsed as an HTML tag
+      document.execCommand("insertHTML", false, utils.htmlEscape(str));
     }
 
     function receiveFocus() {

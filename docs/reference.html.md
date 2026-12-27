@@ -273,6 +273,8 @@ Save content of the target layer(s) to a file or files.
 
 The `json` format is an array of objects containing data properties for each feature.
 
+In formats with one data type per field (Shapefile, DBF, FlatGeobuf, GeoPackage and GeoParquet), a field that contains several types of data, such as numbers and strings, is exported as text. Empty strings in a numeric, boolean or date field are exported as missing values.
+
 The `html` format writes a map as an HTML fragment and an image, in the manner of the [ai2html](https://github.com/newsdev/ai2html) script for Adobe Illustrator.
 
 `target=` Specify layer(s) to export (comma-separated list). The default target is the output layer(s) of the previous command. Use `target=*` to select all layers.
@@ -651,7 +653,13 @@ circle. The default is 72.
 and caps. The default is 8.
 
 `cap-style=flat|round` [lines] End cap style for line buffers. The default is
-`round`.
+`round`, or `flat` if the `left` or `right` option is used. A flat-cap buffer is the area covered by moving a straight edge, twice as
+wide as the buffer radius, along the line at a right angle to it. If a line bends near
+one of its ends, the buffer can extend past the end of the line.
+
+`left` `right` [lines] Only buffer one side of each line. Left and right are relative to the direction of the line. One-sided buffers stop at the line instead of crossing it. If the buffered side of a line faces the other side of the same line, the buffer extends halfway across the gap. If a line curls around on itself, the buffer can extend out through the opening. With the default `tolerance=`, thin slivers of a buffer can sometimes cross the line. Use `tolerance=0` to prevent this (this can be very slow if the radius is large and the lines are detailed).
+
+`offset-left` `offset-right` [lines] Create lines that are offset to one side of the original lines by the buffer distance, instead of buffer polygons. Offset lines have the same direction as the original lines. An offset line can have several parts, and it can be missing where there is not enough room for it, such as inside a tight curve.
 
 `topological` [polygons] Buffer only unshared polygon boundaries, such as coastlines and empty holes. Buffer areas do not cover any
 original polygon areas, and overlapping buffer areas are partitioned between features by proximity, so each point in a contested area is assigned to the nearest source polygon.
@@ -679,6 +687,12 @@ Common options: `name=` `+` `target=`
 ```bash
 # Buffer a line layer by 2 km
 mapshaper roads.shp -buffer 2km -o roads_buffer.geojson
+
+# Buffer the left side of each line
+mapshaper roads.shp -buffer 2km left -o roads_left.geojson
+
+# Create lines that are 50 meters to the right of the original lines
+mapshaper roads.shp -buffer 50m offset-right -o roads_offset.geojson
 
 # Create a topological coastline-style buffer around polygons
 mapshaper counties.shp -buffer 100m topological -o counties_buffer.geojson
@@ -1362,9 +1376,9 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `keys=`  Names of two fields to use as join keys, separated by a comma. The key field from the destination table is followed by the key field from the source table. If the `keys=` option is missing, mapshaper performs a spatial join.
 
-`calc=` Use JS assignments and built-in functions to convert values from the source table to (new) fields the target table. See the [`-calc` command reference](#-calc) for a list of supported functions. Useful for handling many-to-one joins. See example below.
+`calc=` Use JS assignments and built-in functions to convert values from the source table to (new) fields the target table. See the [`-calc` command reference](#-calc) for a list of supported functions. Useful for handling many-to-one joins. Use `target.` to refer to fields of the target layer, e.g. `calc='n = count(), per_capita = n / target.POP'`. See examples below.
 
-`where=`  Use a boolean JS expression to filter records from the source table. The expression has the same syntax as the expression used by the `-filter` command. The functions `isMax(<field>)` `isMin(<field>)` and `isMode(<field>)` can be used in many-to-one joins to select among source records.
+`where=`  Use a boolean JS expression to filter records from the source table. The expression has the same syntax as the expression used by the `-filter` command. The functions `isMax(<field>)` `isMin(<field>)` and `isMode(<field>)` can be used in many-to-one joins to select among source records. Use `target.` to refer to fields of the target layer, e.g. `where='YEAR == target.YEAR'`.
 
 `fields=`  A comma-separated list of fields to copy from the external table. If both `fields` and `calc` are absent, all source fields are copied (except the source key field when joining with `keys=`). If `calc` is present and `fields` is absent, no fields are copied by default unless assigned by `calc`. Use `fields=*` to copy all source fields, including any key field. Use `fields=` (empty list) to copy no fields.
 
@@ -1413,7 +1427,7 @@ When the source is a raster layer or file (such as a GeoTIFF) and the target is 
 
 By default, each pixel is treated as a rectangle and weighted by the fraction of its area inside the polygon. Aggregate functions use the weights: `sum()` is the weighted sum, which apportions count data like population between polygons; `mean()` is the weighted mean, suitable for measurements like elevation; `count()` is the total weight (the number of pixels covered, which can be fractional); `median()` and `quantile()` are weighted quantiles; and `mode()` returns the value covering the largest area. `min()`, `max()` and `collect()` ignore the weights. The weight is also available as `coverage`, e.g. `where='coverage > 0.5'`. With `point-method`, pixels are joined to the polygons that contain their centers, and every weight is 1.
 
-`where=` filters pixels, and can refer to the target record as `target`. Only the `calc=`, `where=`, `point-method`, `output=`, `unmatched` and `target=` options apply (except for `output=unjoined`). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.
+`where=` filters pixels. Both `calc=` and `where=` can use `target.` to refer to fields of the target layer. Only the `calc=`, `where=`, `point-method`, `output=`, `unmatched` and `target=` options apply (except for `output=unjoined`). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.
 
 **Examples**
 
@@ -1432,6 +1446,14 @@ mapshaper states.shp \
   -join points.shp calc='median_score = median(SCORE),
                          mean_score = average(SCORE),
                          join_count = count()' \
+  -o out.shp
+```
+
+Count the points in each polygon and calculate a per-capita rate, using a field from the polygon layer.
+
+```bash
+mapshaper counties.shp \
+  -join stores.shp calc='stores = count(), per_capita = stores / target.POP' \
   -o out.shp
 ```
 
@@ -1868,11 +1890,15 @@ mapshaper counties.geojson \
 
 ### -require
 
-Require a Node module or ES module for use in commands like `-each` and `-run`. Modules are added to the expression context. When the `alias=` option is given, modules are accessed via their aliases. Modules that are imported by name (e.g. `-require d3`) are accessed via their name, or by their alias if the `alias=` option is used. Module files without an alias name have their exported functions and data added directly to the expression context.
+Require a Node module or ES module for use in commands like `-each` and `-run`. The functions and data exported by a module can be used directly in expressions, unless the `alias=` option is given. Packages are also available under their own name (e.g. `-require underscore` adds both `isString()` and `underscore.isString()`).
+
+If a package exports a name that is already used by mapshaper or JavaScript (like `max` or `isNaN`), or by a variable you have defined, the existing meaning is kept and a message is displayed. Use the package name to access these exports, e.g. `underscore.max()`. If the package name is not a valid variable name, use `global["my-package"].max()` or an alias. Names from a module file are always added, so avoid giving your own functions the same names as mapshaper's functions.
+
+Packages can be installed in the same place as mapshaper or in the current project (the `node_modules` folder of the current directory or a parent directory).
 
 `<module>` or `module=`  Name of an installed module or path to a module file.
 
-`alias=` Import the module as a custom-named variable.
+`alias=` Import the module as a custom-named variable. The module's exports are only available via this name.
 
 ```bash
 # Example: use the underscore module (which has been installed locally)

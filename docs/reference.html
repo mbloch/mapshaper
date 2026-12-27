@@ -243,6 +243,7 @@ mapshaper countries_wgs84.shp encoding=latin1 -info
 <p><code>&lt;file&gt;|&lt;directory&gt;|-</code>  Name of output file or directory. A missing directory is created if the name ends with a slash, e.g. <code>-o output/</code>. Use <code>-</code> to export text-based formats to <code>/dev/stdout</code>.</p>
 <p><code class="is-wrappable">format=shapefile|<wbr>geojson|<wbr>topojson|<wbr>flatgeobuf|<wbr>geopackage|<wbr>geoparquet|<wbr>geotiff|<wbr>json|<wbr>dbf|<wbr>csv|<wbr>tsv|<wbr>svg|<wbr>html</code> Specify output format. If the <code>format=</code> option is missing, Mapshaper tries to infer the format from the output filename. If no filename is given, Mapshaper exports to the same format as the input format. A frame, which has no input format, is exported as SVG.</p>
 <p>The <code>json</code> format is an array of objects containing data properties for each feature.</p>
+<p>In formats with one data type per field (Shapefile, DBF, FlatGeobuf, GeoPackage and GeoParquet), a field that contains several types of data, such as numbers and strings, is exported as text. Empty strings in a numeric, boolean or date field are exported as missing values.</p>
 <p>The <code>html</code> format writes a map as an HTML fragment and an image, in the manner of the <a href="https://github.com/newsdev/ai2html">ai2html</a> script for Adobe Illustrator.</p>
 <p><code>target=</code> Specify layer(s) to export (comma-separated list). The default target is the output layer(s) of the previous command. Use <code>target=*</code> to select all layers.</p>
 <p><code>force</code>  Allow output files to overwrite input files (without this option, overwriting input files is not allowed).</p>
@@ -518,7 +519,7 @@ mapshaper -add-shape coordinates=0,0 offsets=0,10,10,0,0,-10 closed \
 <p><code>where=</code>  Use a JS expression to select a subset of features.</p>
 <p>Common options: <code>target=</code></p>
 </section>
-<section class="cmd-section" data-id="-buffer" data-name="-buffer" data-options="radius tolerance vertices quad-segs round topological fill-gaps max-widening merge-islands geodesic name target"><h3 id="-buffer">-buffer</h3>
+<section class="cmd-section" data-id="-buffer" data-name="-buffer" data-options="radius tolerance vertices quad-segs round flat left right offset-left offset-right topological fill-gaps max-widening merge-islands geodesic name target"><h3 id="-buffer">-buffer</h3>
 <p>Create buffer polygons around point, polyline or polygon features.</p>
 <p>The buffer distance is given by the <code>&lt;radius&gt;</code> parameter. For layers in
 longitude/latitude coordinates, distances such as <code>2km</code> or <code>500m</code> are measured
@@ -539,7 +540,11 @@ circle. The default is 72.</p>
 <p><code>quad-segs=</code> [lines, polygons] Number of segments per quarter-circle in joins
 and caps. The default is 8.</p>
 <p><code>cap-style=flat|round</code> [lines] End cap style for line buffers. The default is
-<code>round</code>.</p>
+<code>round</code>, or <code>flat</code> if the <code>left</code> or <code>right</code> option is used. A flat-cap buffer is the area covered by moving a straight edge, twice as
+wide as the buffer radius, along the line at a right angle to it. If a line bends near
+one of its ends, the buffer can extend past the end of the line.</p>
+<p><code>left</code> <code>right</code> [lines] Only buffer one side of each line. Left and right are relative to the direction of the line. One-sided buffers stop at the line instead of crossing it. If the buffered side of a line faces the other side of the same line, the buffer extends halfway across the gap. If a line curls around on itself, the buffer can extend out through the opening. With the default <code>tolerance=</code>, thin slivers of a buffer can sometimes cross the line. Use <code>tolerance=0</code> to prevent this (this can be very slow if the radius is large and the lines are detailed).</p>
+<p><code>offset-left</code> <code>offset-right</code> [lines] Create lines that are offset to one side of the original lines by the buffer distance, instead of buffer polygons. Offset lines have the same direction as the original lines. An offset line can have several parts, and it can be missing where there is not enough room for it, such as inside a tight curve.</p>
 <p><code>topological</code> [polygons] Buffer only unshared polygon boundaries, such as coastlines and empty holes. Buffer areas do not cover any
 original polygon areas, and overlapping buffer areas are partitioned between features by proximity, so each point in a contested area is assigned to the nearest source polygon.</p>
 <p><code>fill-gaps</code> [polygons] Fill enclosed holes and narrow-mouthed inlets — gaps whose
@@ -559,6 +564,12 @@ such as a river between two states, are filled either way).</p>
 <p>Common options: <code>name=</code> <code>+</code> <code>target=</code></p>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Buffer a line layer by 2 km</span>
 mapshaper roads.shp -buffer 2km -o roads_buffer.geojson
+
+<span class="hljs-comment"># Buffer the left side of each line</span>
+mapshaper roads.shp -buffer 2km left -o roads_left.geojson
+
+<span class="hljs-comment"># Create lines that are 50 meters to the right of the original lines</span>
+mapshaper roads.shp -buffer 50m offset-right -o roads_offset.geojson
 
 <span class="hljs-comment"># Create a topological coastline-style buffer around polygons</span>
 mapshaper counties.shp -buffer 100m topological -o counties_buffer.geojson
@@ -991,8 +1002,8 @@ mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quo
 <p>Join attribute data from a source layer or file to a target layer. If the <code>keys=</code> option is used, Mapshaper will join records by matching the values of key fields. If the <code>keys=</code> option is missing, Mapshaper will perform a spatial join. Polygons can be joined to polygons, lines or points, and lines or points can be joined to polygons. Points can also be joined to points. A line is joined to a polygon if part of it is inside the polygon or follows its boundary (lines that only touch the boundary at a point are not joined). A raster source can be joined to a polygon layer (see <a href="#joining-a-raster">Joining a raster</a> below).</p>
 <p><code>&lt;file|layer&gt;</code> or <code>source=</code> File or layer containing data records to join, or a raster.</p>
 <p><code>keys=</code>  Names of two fields to use as join keys, separated by a comma. The key field from the destination table is followed by the key field from the source table. If the <code>keys=</code> option is missing, mapshaper performs a spatial join.</p>
-<p><code>calc=</code> Use JS assignments and built-in functions to convert values from the source table to (new) fields the target table. See the <a href="#-calc"><code>-calc</code> command reference</a> for a list of supported functions. Useful for handling many-to-one joins. See example below.</p>
-<p><code>where=</code>  Use a boolean JS expression to filter records from the source table. The expression has the same syntax as the expression used by the <code>-filter</code> command. The functions <code>isMax(&lt;field&gt;)</code> <code>isMin(&lt;field&gt;)</code> and <code>isMode(&lt;field&gt;)</code> can be used in many-to-one joins to select among source records.</p>
+<p><code>calc=</code> Use JS assignments and built-in functions to convert values from the source table to (new) fields the target table. See the <a href="#-calc"><code>-calc</code> command reference</a> for a list of supported functions. Useful for handling many-to-one joins. Use <code>target.</code> to refer to fields of the target layer, e.g. <code class="is-wrappable">calc=&#39;n = count(), per_capita = n / target.POP&#39;</code>. See examples below.</p>
+<p><code>where=</code>  Use a boolean JS expression to filter records from the source table. The expression has the same syntax as the expression used by the <code>-filter</code> command. The functions <code>isMax(&lt;field&gt;)</code> <code>isMin(&lt;field&gt;)</code> and <code>isMode(&lt;field&gt;)</code> can be used in many-to-one joins to select among source records. Use <code>target.</code> to refer to fields of the target layer, e.g. <code>where=&#39;YEAR == target.YEAR&#39;</code>.</p>
 <p><code>fields=</code>  A comma-separated list of fields to copy from the external table. If both <code>fields</code> and <code>calc</code> are absent, all source fields are copied (except the source key field when joining with <code>keys=</code>). If <code>calc</code> is present and <code>fields</code> is absent, no fields are copied by default unless assigned by <code>calc</code>. Use <code>fields=*</code> to copy all source fields, including any key field. Use <code>fields=</code> (empty list) to copy no fields.</p>
 <p><code>prefix=</code> Add a prefix to the names of fields joined from the external attribute table.</p>
 <p><code>interpolate=</code>  (polygon-to-polygon joins only) A list of fields to interpolate/reaggregate based on area of overlap. Interpolates fields containing count data, such as population counts or vote counts. Treats data as being uniformly distributed within polygon areas. Also interpolates string fields containing categorical data. The value associated with the largest area of overlap between source and target polygons gets copied to the target feature.</p>
@@ -1020,7 +1031,7 @@ mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quo
 <h4 id="joining-a-raster">Joining a raster</h4>
 <p>When the source is a raster layer or file (such as a GeoTIFF) and the target is a polygon layer, <code>calc=</code> is required, and it aggregates the values of the pixels that overlap each polygon. Band values are available as <code>band1</code>, <code>band2</code>, etc., numbered after the bands of the source file. Nodata is tested band by band: a band value equal to the nodata value (or NaN) is ignored by <code>sum()</code>, <code>mean()</code>, <code>median()</code>, <code>min()</code>, <code>max()</code> and the other numeric functions, and by <code>mode()</code>, while <code>count()</code> counts every pixel that has a valid value in some band. Pixels that are nodata in every band, or outside the area covered by a projected or clipped raster, are skipped.</p>
 <p>By default, each pixel is treated as a rectangle and weighted by the fraction of its area inside the polygon. Aggregate functions use the weights: <code>sum()</code> is the weighted sum, which apportions count data like population between polygons; <code>mean()</code> is the weighted mean, suitable for measurements like elevation; <code>count()</code> is the total weight (the number of pixels covered, which can be fractional); <code>median()</code> and <code>quantile()</code> are weighted quantiles; and <code>mode()</code> returns the value covering the largest area. <code>min()</code>, <code>max()</code> and <code>collect()</code> ignore the weights. The weight is also available as <code>coverage</code>, e.g. <code>where=&#39;coverage &gt; 0.5&#39;</code>. With <code>point-method</code>, pixels are joined to the polygons that contain their centers, and every weight is 1.</p>
-<p><code>where=</code> filters pixels, and can refer to the target record as <code>target</code>. Only the <code>calc=</code>, <code>where=</code>, <code>point-method</code>, <code>output=</code>, <code>unmatched</code> and <code>target=</code> options apply (except for <code>output=unjoined</code>). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.</p>
+<p><code>where=</code> filters pixels. Both <code>calc=</code> and <code>where=</code> can use <code>target.</code> to refer to fields of the target layer. Only the <code>calc=</code>, <code>where=</code>, <code>point-method</code>, <code>output=</code>, <code>unmatched</code> and <code>target=</code> options apply (except for <code>output=unjoined</code>). The raster and the polygons must use the same coordinate system, and rotated rasters are not supported.</p>
 <p><strong>Examples</strong></p>
 <p>Sum population counts from a population grid.</p>
 <pre><code class="hljs language-bash">mapshaper counties.shp \
@@ -1032,6 +1043,11 @@ mapshaper states.shp -filter <span class="hljs-string">&#x27;STATE==&quot;OR&quo
   -<span class="hljs-built_in">join</span> points.shp calc=<span class="hljs-string">&#x27;median_score = median(SCORE),
                          mean_score = average(SCORE),
                          join_count = count()&#x27;</span> \
+  -o out.shp
+</code></pre>
+<p>Count the points in each polygon and calculate a per-capita rate, using a field from the polygon layer.</p>
+<pre><code class="hljs language-bash">mapshaper counties.shp \
+  -<span class="hljs-built_in">join</span> stores.shp calc=<span class="hljs-string">&#x27;stores = count(), per_capita = stores / target.POP&#x27;</span> \
   -o out.shp
 </code></pre>
 <p>Copy data from a csv file to the attribute table of a Shapefile by matching values from the <em>STATE_FIPS</em> field of the Shapefile and the <em>FIPS</em> field of the csv file. (The string-fields=FIPS argument prevents FIPS codes in the CSV file from being converted to numbers.)</p>
@@ -1317,10 +1333,12 @@ mapshaper counties.geojson \
 -o width=800 target=states,dots map.svg
 </code></pre>
 </section>
-<section class="cmd-section" data-id="-require" data-name="-require" data-options="alias module"><h3 id="-require">-require</h3>
-<p>Require a Node module or ES module for use in commands like <code>-each</code> and <code>-run</code>. Modules are added to the expression context. When the <code>alias=</code> option is given, modules are accessed via their aliases. Modules that are imported by name (e.g. <code>-require d3</code>) are accessed via their name, or by their alias if the <code>alias=</code> option is used. Module files without an alias name have their exported functions and data added directly to the expression context.</p>
+<section class="cmd-section" data-id="-require" data-name="-require" data-options="alias max isnan node_modules module"><h3 id="-require">-require</h3>
+<p>Require a Node module or ES module for use in commands like <code>-each</code> and <code>-run</code>. The functions and data exported by a module can be used directly in expressions, unless the <code>alias=</code> option is given. Packages are also available under their own name (e.g. <code>-require underscore</code> adds both <code>isString()</code> and <code>underscore.isString()</code>).</p>
+<p>If a package exports a name that is already used by mapshaper or JavaScript (like <code>max</code> or <code>isNaN</code>), or by a variable you have defined, the existing meaning is kept and a message is displayed. Use the package name to access these exports, e.g. <code>underscore.max()</code>. If the package name is not a valid variable name, use <code>global[&quot;my-package&quot;].max()</code> or an alias. Names from a module file are always added, so avoid giving your own functions the same names as mapshaper&#39;s functions.</p>
+<p>Packages can be installed in the same place as mapshaper or in the current project (the <code>node_modules</code> folder of the current directory or a parent directory).</p>
 <p><code>&lt;module&gt;</code> or <code>module=</code>  Name of an installed module or path to a module file.</p>
-<p><code>alias=</code> Import the module as a custom-named variable.</p>
+<p><code>alias=</code> Import the module as a custom-named variable. The module&#39;s exports are only available via this name.</p>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Example: use the underscore module (which has been installed locally)</span>
 $ mapshaper data.json \
 	-require underscore <span class="hljs-built_in">alias</span>=_ \

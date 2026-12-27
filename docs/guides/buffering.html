@@ -54,6 +54,15 @@
 </code></pre>
 <p>Pink: source line. Black: buffer polygon.</p>
 <p><img src="/docs/images/buffer-plain.png" alt="image"></p>
+<h2 id="one-sided-buffers-and-offset-lines">One-sided buffers and offset lines</h2>
+<p>Use <code>left</code> or <code>right</code> to buffer only one side of each line. Left and right are relative to the direction of the line.</p>
+<pre><code class="hljs language-bash">mapshaper rivers.shp -buffer 2km left -o left_bank.shp
+</code></pre>
+<p>A one-sided buffer stops at the line instead of crossing it. If the buffered side of a line faces the other side of the same line, the buffer extends halfway across the gap. If a line curls around on itself, the buffer can extend out through the opening.</p>
+<p>Use <code>offset-left</code> or <code>offset-right</code> to create lines that run parallel to the original lines, instead of polygons.</p>
+<pre><code class="hljs language-bash">mapshaper roads.shp -buffer 50m offset-right -o roads_offset.shp
+</code></pre>
+<p>Offset lines have the same direction as the original lines. An offset line can have several parts, and it can be missing where there is not enough room for it, such as inside a tight curve.</p>
 <h2 id="filling-gaps">Filling gaps</h2>
 <p>The <code>fill-gaps</code> option fills enclosed holes and narrow-mouthed inlets without growing the outer boundary. This is useful for filling rivers, bays, channels and other gaps inside a polygon layer while leaving the open coastline in place.</p>
 <pre><code class="hljs language-bash">mapshaper states.shp -buffer 5km fill-gaps -o output.shp
@@ -83,7 +92,7 @@
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#filling-gaps">Filling gaps</a></li><li class="lvl-2"><a href="#topological-buffers">Topological buffers</a></li><li class="lvl-2"><a href="#notes-and-limitations">Notes and limitations</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#one-sided-buffers-and-offset-lines">One-sided buffers and offset lines</a></li><li class="lvl-2"><a href="#filling-gaps">Filling gaps</a></li><li class="lvl-2"><a href="#topological-buffers">Topological buffers</a></li><li class="lvl-2"><a href="#notes-and-limitations">Notes and limitations</a></li></ul>
   </aside>
 
 </div>

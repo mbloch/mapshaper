@@ -212,11 +212,11 @@
 <p>Use commas to evaluate multiple sub-expressions. The value of the whole expression is the value of the last sub-expression (relevant for <code>-filter</code>, <code>-sort</code>, <code>-split</code>):</p>
 <pre><code class="hljs language-bash">mapshaper data.csv -each <span class="hljs-string">&#x27;A = parseInt(A), B = A * 2, C = A + B&#x27;</span>
 </code></pre>
-<p>Inside command files, you can also break a long expression across lines with <code>\</code>:</p>
+<p>A quoted expression can be split across several lines in command files, the web console and Unix shells like bash and zsh:</p>
 <pre><code>-each &#39;
-  STATE_FIPS = COUNTY_FIPS.substr(0, 2),  \
-  AREA_KM2   = this.area / 1e6,           \
-  CENTROID_X = this.centroidX,            \
+  STATE_FIPS = COUNTY_FIPS.substr(0, 2),
+  AREA_KM2   = this.area / 1e6,
+  CENTROID_X = this.centroidX,
   CENTROID_Y = this.centroidY
 &#39;
 </code></pre>
@@ -514,6 +514,16 @@
          MEAN_AREA_KM2 = sum(this.area / 1e6) / count(),
          TOP_DENSITY = max(POP / this.area)&#x27;</span>
 </code></pre>
+<p>The <code>calc=</code> and <code>where=</code> options of <a href="/docs/reference.html#-join"><code>-join</code></a> apply to records from the source layer. Use <code>target</code> to refer to the data record of the target feature:</p>
+<pre><code class="hljs language-bash">mapshaper counties.shp \
+  -<span class="hljs-built_in">join</span> points.shp calc=<span class="hljs-string">&#x27;N = count(), PER_CAPITA = N / target.POP&#x27;</span> \
+  -o
+</code></pre>
+<ul>
+<li>Use <code>target.</code> even if the source layer doesn&#39;t have a field with the same name.</li>
+<li><code>target</code> only contains data fields, so <code>target.area</code> is a field named &quot;area&quot;, not the area of the target feature. (In <code>-if</code> and <code>-run</code> expressions, <code>target</code> refers to the target layer instead.)</li>
+<li>Assignments take effect immediately. After <code>POP = sum(POP)</code>, <code>target.POP</code> is the new value.</li>
+</ul>
 <p>Calc expressions can also use assignments to expose values to subsequent commands via the <code>global</code> namespace (see <a href="#sharing-state-across-commands">Sharing state across commands</a> below).</p>
 <h2 id="pair-expressions-a-and-b">Pair expressions (<code>A</code> and <code>B</code>)</h2>
 <p>The <code>-lines where=</code> and <code>each=</code> options operate on path segments shared between two adjacent features. Inside these expressions:</p>
@@ -561,7 +571,7 @@ mapshaper -i country.shp -require projection.js \
 <ul>
 <li><a href="/docs/reference.html#-define"><code>-define</code></a> takes an inline JS expression and stores any assignments on the global namespace. Good for one-liners.</li>
 <li><a href="/docs/reference.html#-include"><code>-include</code></a> loads a <code>.js</code> file containing a single object literal; each property of that object becomes a variable in subsequent expressions.</li>
-<li><a href="/docs/reference.html#-require"><code>-require</code></a> loads an installed npm module or a local module file. With <code>alias=foo</code> the module is bound to that name; without an alias, the module&#39;s exported names are added directly to the context.</li>
+<li><a href="/docs/reference.html#-require"><code>-require</code></a> loads an installed npm module or a local module file. The module&#39;s exported names are added directly to the context. With <code>alias=foo</code> the module is only bound to that name. See <a href="#writing-helper-functions">Writing helper functions</a>.</li>
 </ul>
 <pre><code class="hljs language-bash">mapshaper data.json \
   -require ./helpers.mjs \
@@ -573,6 +583,31 @@ mapshaper -i country.shp -require projection.js \
   -each <span class="hljs-string">&#x27;KM = MILES * global.KM_PER_MILE&#x27;</span> \
   -o
 </code></pre>
+<h3 id="writing-helper-functions">Writing helper functions</h3>
+<p>To use your own functions in expressions, export them from a JavaScript file:</p>
+<pre><code class="hljs language-js"><span class="hljs-comment">// helpers.js</span>
+<span class="hljs-variable language_">module</span>.<span class="hljs-property">exports</span> = {
+  <span class="hljs-comment">// receives a feature</span>
+  <span class="hljs-attr">getDensity</span>: <span class="hljs-keyword">function</span>(<span class="hljs-params">feature, field</span>) {
+    <span class="hljs-keyword">return</span> feature.<span class="hljs-property">properties</span>[field] / (feature.<span class="hljs-property">area</span> / <span class="hljs-number">1e6</span>);
+  },
+  <span class="hljs-comment">// receives a target layer and returns a mapshaper command</span>
+  <span class="hljs-attr">addDensity</span>: <span class="hljs-keyword">function</span>(<span class="hljs-params">target, field</span>) {
+    <span class="hljs-keyword">return</span> <span class="hljs-string">`-each &#x27;DENSITY = getDensity(this, &quot;<span class="hljs-subst">${field}</span>&quot;)&#x27; target=<span class="hljs-subst">${target.layer_name}</span>`</span>;
+  }
+};
+</code></pre>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Call a function from a feature-level expression</span>
+mapshaper counties.shp -require helpers.js -each <span class="hljs-string">&#x27;DENSITY = getDensity(this, &quot;POP&quot;)&#x27;</span> -o out.shp
+
+<span class="hljs-comment"># Use a function to generate a command</span>
+mapshaper counties.shp -require helpers.js -run <span class="hljs-string">&#x27;addDensity(target, &quot;POP&quot;)&#x27;</span> -o out.shp
+</code></pre>
+<ul>
+<li>Pass in the data that a function needs as arguments: <code>this</code> for the current feature in feature-level expressions like <code>-each</code>, or <code>target</code> for the target layer in <code>-run</code> and <code>-if</code>.</li>
+<li>Use distinctive function names. A function from a file replaces any mapshaper function with the same name (e.g. <code>round</code> or <code>max</code>).</li>
+</ul>
+<p>The same file can also be published as an npm package and loaded by name, e.g. <code>-require my-map-helpers</code>. Functions from a package don&#39;t replace mapshaper&#39;s functions: if a name is already used, the package&#39;s function is only available via the package name.</p>
 <h2 id="sharing-state-across-commands">Sharing state across commands</h2>
 <p>Mapshaper has two scopes for values that persist between commands. They share a name lookup for <code>{{X}}</code> substitution but are otherwise independent.</p>
 <ul>
@@ -664,7 +699,7 @@ mapshaper -i country.shp -require ./projection.js \
   </main>
 
   <aside class="docs-toc">
-    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#what-is-a-javascript-expression">What is a JavaScript expression?</a></li><li class="lvl-2"><a href="#quoting-expressions">Quoting expressions</a></li><li class="lvl-2"><a href="#where-expressions-appear">Where expressions appear</a></li><li class="lvl-2"><a href="#the-execution-context">The execution context</a></li><li class="lvl-3"><a href="#field-assignment">Field assignment</a></li><li class="lvl-3"><a href="#multiple-statements">Multiple statements</a></li><li class="lvl-2"><a href="#feature-properties-this">Feature properties (this)</a></li><li class="lvl-3"><a href="#all-layer-types">All layer types</a></li><li class="lvl-3"><a href="#polygon-polyline-and-point-layers-with-geometry">Polygon, polyline and point layers (with geometry)</a></li><li class="lvl-3"><a href="#polygon-only">Polygon-only</a></li><li class="lvl-3"><a href="#polyline-only">Polyline-only</a></li><li class="lvl-3"><a href="#point-only">Point-only</a></li><li class="lvl-3"><a href="#finding-neighboring-polygons">Finding neighboring polygons</a></li><li class="lvl-2"><a href="#layer-level-properties-thislayer">Layer-level properties (this.layer)</a></li><li class="lvl-2"><a href="#helper-functions">Helper functions</a></li><li class="lvl-2"><a href="#calc-expressions">Calc expressions</a></li><li class="lvl-2"><a href="#pair-expressions-a-and-b">Pair expressions (A and B)</a></li><li class="lvl-2"><a href="#layer-level-expressions--if--define">Layer-level expressions (-if, -define)</a></li><li class="lvl-2"><a href="#template-expressions--run">Template expressions (-run)</a></li><li class="lvl-2"><a href="#loading-helpers">Loading helpers</a></li><li class="lvl-2"><a href="#sharing-state-across-commands">Sharing state across commands</a></li><li class="lvl-2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="lvl-2"><a href="#examples">Examples</a></li><li class="lvl-2"><a href="#see-also">See also</a></li></ul>
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#what-is-a-javascript-expression">What is a JavaScript expression?</a></li><li class="lvl-2"><a href="#quoting-expressions">Quoting expressions</a></li><li class="lvl-2"><a href="#where-expressions-appear">Where expressions appear</a></li><li class="lvl-2"><a href="#the-execution-context">The execution context</a></li><li class="lvl-3"><a href="#field-assignment">Field assignment</a></li><li class="lvl-3"><a href="#multiple-statements">Multiple statements</a></li><li class="lvl-2"><a href="#feature-properties-this">Feature properties (this)</a></li><li class="lvl-3"><a href="#all-layer-types">All layer types</a></li><li class="lvl-3"><a href="#polygon-polyline-and-point-layers-with-geometry">Polygon, polyline and point layers (with geometry)</a></li><li class="lvl-3"><a href="#polygon-only">Polygon-only</a></li><li class="lvl-3"><a href="#polyline-only">Polyline-only</a></li><li class="lvl-3"><a href="#point-only">Point-only</a></li><li class="lvl-3"><a href="#finding-neighboring-polygons">Finding neighboring polygons</a></li><li class="lvl-2"><a href="#layer-level-properties-thislayer">Layer-level properties (this.layer)</a></li><li class="lvl-2"><a href="#helper-functions">Helper functions</a></li><li class="lvl-2"><a href="#calc-expressions">Calc expressions</a></li><li class="lvl-2"><a href="#pair-expressions-a-and-b">Pair expressions (A and B)</a></li><li class="lvl-2"><a href="#layer-level-expressions--if--define">Layer-level expressions (-if, -define)</a></li><li class="lvl-2"><a href="#template-expressions--run">Template expressions (-run)</a></li><li class="lvl-2"><a href="#loading-helpers">Loading helpers</a></li><li class="lvl-3"><a href="#writing-helper-functions">Writing helper functions</a></li><li class="lvl-2"><a href="#sharing-state-across-commands">Sharing state across commands</a></li><li class="lvl-2"><a href="#common-pitfalls">Common pitfalls</a></li><li class="lvl-2"><a href="#examples">Examples</a></li><li class="lvl-2"><a href="#see-also">See also</a></li></ul>
   </aside>
 
 </div>
