@@ -75,7 +75,8 @@ var CONTEXT_NAMES = [
   // -calc and calc= (see compileCalcExpression())
   'count', 'sum', 'sums', 'average', 'mean', 'median', 'quantile', 'iqr',
   'quartile1', 'quartile2', 'quartile3', 'min', 'max', 'mode', 'collect',
-  'collectIds', 'first', 'every', 'some', 'last', 'width', 'height'
+  'collectIds', 'first', 'every', 'some', 'last', 'width', 'height',
+  '$$capture', '$$result'
 ];
 
 var reservedNames;

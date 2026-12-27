@@ -312,10 +312,6 @@ describe('mapshaper-dissolve.js', function () {
       });
     });
 
-    /*
-    // THIS NO LONGER WORKS -- in order to support assingment to same-named variables,
-    // First-pass collect() function could no longer return an array
-
     it('calc= option: collect().join() works', function(done) {
       var input = [
         {POP: 200, NAME: "Apple"},
@@ -333,7 +329,6 @@ describe('mapshaper-dissolve.js', function () {
         done();
       });
     });
-    */
 
   })
 

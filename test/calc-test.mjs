@@ -212,6 +212,41 @@ describe('mapshaper-calc.js', function () {
       assert.strictEqual(evalCalcExpression(lyr, null, 'sum(pop)>50 && sum(la)>5 && sum(n)>10'), false);
     })
 
+    describe('conditions', function() {
+      var lyr = {
+        data: new DataTable([{a: 1, b: 10, c: 100}, {a: 2, b: 20, c: 200}, {a: 0, b: 30, c: 300}])
+      };
+
+      function test(exp, expected) {
+        it(exp, function() {
+          assert.deepEqual(evalCalcExpression(lyr, null, exp), expected);
+        });
+      }
+
+      // functions that follow a skipped function
+      test('(sum(a) > 100 && sum(b) > 1) || sum(c) == 600', true);
+      test('(sum(a) > 100 && sum(b) > 1) || sum(c) < 100', false);
+      test('sum(a) > 1 ? sum(b) : sum(c)', 60);
+      test('sum(a) > 100 ? sum(b) : sum(c)', 600);
+      // operators inside of a function
+      test('sum(a > 0 && b > 15)', 1);
+      test('every(a >= 0 && b > 15)', false);
+      test('some(a > 5 || b > 25)', true);
+      test('sum(a || 5)', 8);
+      test('sum(a > 0 ? b : c)', 330);
+      test('collect(a + "&&")', ['1&&', '2&&', '0&&']);
+
+      it('error if a field is used outside of a function', function() {
+        assert.throws(() => evalCalcExpression(lyr, null, 'a > 1 ? sum(a) : 0'),
+          /Data field "a" needs to be inside a function/);
+      });
+
+      it('error if functions are nested', function() {
+        assert.throws(() => evalCalcExpression(lyr, null, 'sum(max(a, b))'),
+          /max\(\) can't be used inside sum\(\)/);
+      });
+    });
+
     it ('where= expression excludes a record', function() {
       var data2 = [
           {foo: -1, bar: true},

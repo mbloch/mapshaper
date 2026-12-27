@@ -1,4 +1,4 @@
-import { compileFeatureExpression } from '../expressions/mapshaper-feature-expressions';
+import { compileAggregateExpression } from '../expressions/mapshaper-aggregate-expressions';
 import { getLayerBounds, getFeatureCount } from '../dataset/mapshaper-layer-utils';
 import { getMode } from '../utils/mapshaper-calc-utils';
 import { getLayerSelection } from '../dataset/mapshaper-command-utils';
@@ -59,9 +59,9 @@ export function evalCalcExpression(lyr, arcs, exp) {
 
 // extraCtx: (optional) object with additional properties for the expression context
 export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
-  var rowNo = 0, colNo = 0, recId = -1, cols = [];
-  var ctx1 = { // context for first phase (capturing values for each feature)
-        count: assign, // dummy function - first pass does nothing
+  var rowNo = 0, recId = -1, cols = [];
+  var captureFunctions = { // capture the values of each feature
+        count: noop,
         sum: captureNum,
         sums: capture,
         average: captureNum,
@@ -77,60 +77,66 @@ export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
         mode: capture,
         collect: capture,
         collectIds: captureId,
-        first: assignOnce,
-        every: every,
-        some: some,
-        last: assign
+        first: captureFirst,
+        every: captureEvery,
+        some: captureSome,
+        last: captureLast
       },
-      ctx2 = { // context for second phase (calculating results)
-        count: wrap(function() {return rowNo;}, 0),
-        sum: wrap(utils.sum, 0),
-        sums: wrap(sums),
-        median: wrap(utils.findMedian),
-        quantile: wrap2(utils.findQuantile),
-        iqr: wrap(function(arr) {
+      resultFunctions = { // calculate results from the captured data
+        count: function() {return rowNo;},
+        sum: utils.sum,
+        sums: sums,
+        median: utils.findMedian,
+        quantile: utils.findQuantile,
+        iqr: function(arr) {
           return utils.findQuantile(arr, 0.75) - utils.findQuantile(arr, 0.25);
-        }),
-        quartile1: wrap(function(arr) { return utils.findQuantile(arr, 0.25); }),
-        quartile2: wrap(utils.findMedian),
-        quartile3: wrap(function(arr) { return utils.findQuantile(arr, 0.75); }),
-        min: wrap(min),
-        max: wrap(max),
-        average: wrap(utils.mean),
-        mean: wrap(utils.mean),
-        mode: wrap(getMode),
-        collect: wrap(pass),
-        collectIds: wrap(pass),
-        first: wrap(pass),
-        every: wrap(pass, false),
-        some: wrap(pass, false),
-        last: wrap(pass)
+        },
+        quartile1: function(arr) { return utils.findQuantile(arr, 0.25); },
+        quartile2: utils.findMedian,
+        quartile3: function(arr) { return utils.findQuantile(arr, 0.75); },
+        min: min,
+        max: max,
+        average: utils.mean,
+        mean: utils.mean,
+        mode: getMode,
+        collect: pass,
+        collectIds: pass,
+        first: pass,
+        every: pass,
+        some: pass,
+        last: pass
+      },
+      nodataValues = { // results if no records are processed (default is null)
+        count: 0,
+        sum: 0,
+        every: false,
+        some: false
       },
       len = getFeatureCount(lyr),
-      calc1, calc2, result;
+      resultContext = null,
+      compiled;
 
   if (lyr.geometry_type) {
     // add functions related to layer geometry (e.g. for subdivide())
-    ctx1.width = ctx1.height = noop;
-    ctx2.width = function() {return getLayerBounds(lyr, arcs).width();};
-    ctx2.height = function() {return getLayerBounds(lyr, arcs).height();};
+    resultContext = {
+      width: function() {return getLayerBounds(lyr, arcs).width();},
+      height: function() {return getLayerBounds(lyr, arcs).height();}
+    };
   }
 
-  if (extraCtx) {
-    // (copies accessor properties, like "target" in -join expressions)
-    Object.defineProperties(ctx1, Object.getOwnPropertyDescriptors(extraCtx));
-    Object.defineProperties(ctx2, Object.getOwnPropertyDescriptors(extraCtx));
-  }
-
-  // Replace && / || with commas so phase 1 evaluates every operand. Otherwise
-  // short-circuit skips later capture calls (e.g. sum(a)>1 && sum(b)>1).
-  calc1 = compileFeatureExpression(exp.replace(/&&|\|\|/g, ','), lyr, arcs, {
-      context: ctx1, no_assign: true, no_warn: true, no_return: true});
-  // changed data-only layer to full layer to expose layer geometry, etc
-  // (why not do this originally?)
-  // calc2 = compileFeatureExpression(exp, {data: lyr.data}, null,
-  //     {returns: true, context: ctx2, no_warn: true});
-  calc2 = compileFeatureExpression(exp, lyr, arcs, {context: ctx2, no_warn: true});
+  compiled = compileAggregateExpression(exp, lyr, arcs, {
+    functions: Object.keys(captureFunctions),
+    capture: function(i, val) {
+      captureFunctions[compiled.calls[i].name](val, i);
+    },
+    result: function(i, arg2) {
+      var name = compiled.calls[i].name;
+      if (rowNo > 0) return resultFunctions[name](cols[i], arg2);
+      return name in nodataValues ? nodataValues[name] : null;
+    },
+    context: extraCtx,
+    result_context: resultContext
+  });
 
   // @destRec: optional destination record for assignments
   return function(ids, destRec) {
@@ -139,7 +145,7 @@ export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
     if (ids) procRecords(ids);
     else procAll();
     // phase 2: calculate
-    result = calc2(undefined, destRec);
+    result = compiled.getResult(destRec);
     reset();
     return result;
   };
@@ -166,22 +172,6 @@ export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
     return utils.getArrayBounds(arr).min;
   }
 
-  // process captured data, or return nodata value if no records have been captured
-  function wrap(proc, nullVal) {
-    var nodata = arguments.length > 1 ? nullVal : null;
-    return function() {
-      var c = colNo++;
-      return rowNo > 0 ? proc(cols[c]) : nodata;
-    };
-  }
-
-  function wrap2(proc) {
-    return function(arg1, arg2) {
-      var c = colNo++;
-      return rowNo > 0 ? proc(cols[c], arg2) : null;
-    };
-  }
-
   function procAll() {
     for (var i=0; i<len; i++) {
       procRecord(i);
@@ -195,9 +185,8 @@ export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
   function procRecord(i) {
     if (i < 0 || i >= len) error("Invalid record index");
     recId = i;
-    calc1(i);
+    compiled.addRecord(i);
     rowNo++;
-    colNo = 0;
   }
 
   function noop() {}
@@ -205,64 +194,39 @@ export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
   function reset() {
     recId = -1;
     rowNo = 0;
-    colNo = 0;
     cols = [];
   }
 
-  function captureNum(val) {
+  // i: index of the function call
+  function capture(val, i) {
+    if (rowNo === 0) cols[i] = [];
+    cols[i].push(val);
+  }
+
+  function captureNum(val, i) {
     if (isNaN(val) && val) { // accepting falsy values (be more strict?)
       stop("Expected a number, received:", val);
     }
-    return capture(val);
+    capture(val, i);
   }
 
-  function assignOnce(val) {
-    if (rowNo === 0) cols[colNo] = val;
-    colNo++;
-    return val;
+  function captureId(val, i) {
+    capture(recId, i);
   }
 
-  function every(val) {
-    val = !!val;
-    cols[colNo] = rowNo === 0 ? val : cols[colNo] && val;
-    colNo++;
+  function captureFirst(val, i) {
+    if (rowNo === 0) cols[i] = val;
   }
 
-  function some(val) {
-    val = !!val;
-    cols[colNo] = cols[colNo] || val;
-    colNo++;
+  function captureLast(val, i) {
+    cols[i] = val;
   }
 
-  function assign(val) {
-    cols[colNo++] = val;
-    return val;
-  }
-  /*
-  function captureArr(val) {
-    capture(val);
-    return [];
-  }
-  */
-
-  function captureId() {
-    capture(recId);
+  function captureEvery(val, i) {
+    cols[i] = !!val && (rowNo === 0 || cols[i]);
   }
 
-  function capture(val) {
-    var col;
-    if (rowNo === 0) {
-      cols[colNo] = [];
-    }
-    col = cols[colNo];
-    if (col.length != rowNo) {
-      // make sure all functions are called each time
-      // (if expression contains a condition, it will throw off the calculation)
-      // TODO: allow conditions
-      stop("Evaluation failed");
-    }
-    col.push(val);
-    colNo++;
-    return val;
+  function captureSome(val, i) {
+    cols[i] = !!val || (rowNo > 0 && cols[i]);
   }
 }

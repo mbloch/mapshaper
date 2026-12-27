@@ -532,6 +532,15 @@ describe('-join with a raster source', function () {
       await joinError('point-method calc="n = band1 > 7 ? sum(band1) : 0"');
     });
 
+    it('supports conditions', async function () {
+      var [rec] = await join(makeSequenceRaster(), [[square(1, 1, 3, 3)]],
+        'point-method calc="n = count(), m = sum(band1 > 0 && band1 < 0), tot = sum(band1), ' +
+        'a = (n > 100 && max(band1) > 0) || min(band1) == tot, b = n > 100 ? first(band1) : sum(band1)"');
+      assert.equal(rec.m, 0);
+      assert.equal(rec.a, false);
+      assert.equal(rec.b, rec.tot);
+    });
+
     it('rejects a raster in a different projection', async function () {
       var catalog = new internal.Catalog();
       var raster = makeSequenceRaster();

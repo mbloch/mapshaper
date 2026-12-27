@@ -1,4 +1,4 @@
-import { compileFeatureExpression } from '../expressions/mapshaper-feature-expressions';
+import { compileAggregateExpression } from '../expressions/mapshaper-aggregate-expressions';
 import { stop } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 
@@ -24,7 +24,7 @@ import utils from '../utils/mapshaper-utils';
 // turns: the state of the target in progress is saved, and restored when
 // more of its pixels come along (null starts a new target).
 export function compileRasterCalcExpression(exp, pixelLyr, pixelCenters, extraCtx) {
-  var weight = 0, rowNo = 0, colNo = 0, colCount = -1, cols = [];
+  var weight = 0, rowNo = 0, cols = [];
   var QuantileAccumulator = getQuantileAccumulator(!pixelCenters);
   var accumulators = {
     count: CountAccumulator,
@@ -54,85 +54,41 @@ export function compileRasterCalcExpression(exp, pixelLyr, pixelCenters, extraCt
     quartile2: function(acc) { return acc.quantile(0.5); },
     quartile3: function(acc) { return acc.quantile(0.75); }
   };
-  var ctx1 = {}, ctx2 = {};
-  Object.keys(accumulators).forEach(function(name) {
-    ctx1[name] = getCaptureFunction(accumulators[name]);
-    ctx2[name] = getResultFunction(accumulators[name], results[name]);
+  var compiled = compileAggregateExpression(exp, pixelLyr, null, {
+    functions: Object.keys(accumulators),
+    capture: function(i, val) {
+      if (rowNo === 0) cols[i] = new accumulators[compiled.calls[i].name]();
+      cols[i].add(val, weight);
+    },
+    result: function(i, arg2) {
+      var name = compiled.calls[i].name;
+      if (rowNo === 0) return new accumulators[name]().empty;
+      return results[name] ? results[name](cols[i], arg2) : cols[i].result();
+    },
+    context: extraCtx
   });
-
-  if (extraCtx) {
-    Object.defineProperties(ctx1, Object.getOwnPropertyDescriptors(extraCtx));
-    Object.defineProperties(ctx2, Object.getOwnPropertyDescriptors(extraCtx));
-  }
-
-  // Replace && / || with commas so phase 1 evaluates every operand (see
-  // compileCalcExpression()).
-  var calc1 = compileFeatureExpression(exp.replace(/&&|\|\|/g, ','), pixelLyr, null, {
-      context: ctx1, no_assign: true, no_warn: true, no_return: true});
-  var calc2 = compileFeatureExpression(exp, pixelLyr, null, {context: ctx2, no_warn: true});
 
   return {
     addPixel: function(w) {
       weight = w;
-      calc1(0);
-      if (rowNo === 0) {
-        colCount = colNo;
-      } else if (colNo != colCount) {
-        evaluationError();
-      }
+      compiled.addRecord(0);
       rowNo++;
-      colNo = 0;
     },
     // @destRec: record that receives assignments
     finish: function(destRec) {
-      var result = calc2(undefined, destRec);
+      var result = compiled.getResult(destRec);
       rowNo = 0;
-      colNo = 0;
-      colCount = -1;
       cols = [];
       return result;
     },
     getState: function() {
-      return {cols: cols, rowNo: rowNo, colCount: colCount};
+      return {cols: cols, rowNo: rowNo};
     },
     setState: function(state) {
       cols = state ? state.cols : [];
       rowNo = state ? state.rowNo : 0;
-      colCount = state ? state.colCount : -1;
-      colNo = 0;
     }
   };
-
-  function getCaptureFunction(Accumulator) {
-    return function(val) {
-      var acc = cols[colNo];
-      if (!acc) {
-        if (rowNo > 0) evaluationError();
-        acc = cols[colNo] = new Accumulator();
-      } else if (!(acc instanceof Accumulator)) {
-        evaluationError();
-      }
-      acc.add(val, weight);
-      colNo++;
-      return val;
-    };
-  }
-
-  function getResultFunction(Accumulator, getResult) {
-    var empty = new Accumulator().empty;
-    return function(val, arg) {
-      var acc = cols[colNo++];
-      if (rowNo === 0 || !acc) return empty;
-      return getResult ? getResult(acc, arg) : acc.result();
-    };
-  }
-}
-
-// Each pixel must call the same aggregate functions in the same order, which a
-// condition can break, e.g. band1 > 0 ? sum(band1) : 0 (see capture() in
-// compileCalcExpression())
-function evaluationError() {
-  stop('Evaluation failed: an expression with a condition must call the same functions for every pixel');
 }
 
 function requireNumber(val) {

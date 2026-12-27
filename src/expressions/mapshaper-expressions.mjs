@@ -20,7 +20,9 @@ export function getExpressionFunction(exp, ctxArg, optsArg) {
   var opts = optsArg || {};
   var ctx = ctxArg || getBaseContext();
   var func = compileExpressionToFunction(exp, opts);
-  var vars = getAssignedVars(exp);
+  // opts.source_exp: the original expression, if exp was generated from it
+  var source = opts.source_exp || exp;
+  var vars = getAssignedVars(opts.no_assign ? source : exp);
   var mutable = !opts.no_assign && vars.length > 0;
 
   if (opts.no_assign) {
@@ -43,7 +45,7 @@ export function getExpressionFunction(exp, ctxArg, optsArg) {
       val = func.call(thisVal, rec, ctx);
     } catch(e) {
       if (opts.quiet) throw e;
-      stop(e.name, "in expression [" + exp + "]:", e.message);
+      stop(e.name, "in expression [" + source + "]:", e.message);
     }
     return val;
   };
@@ -68,7 +70,7 @@ export function compileExpressionToFunction(exp, opts) {
     // the answer, not a report: stop() prints in the CLI and opens an alert in
     // the GUI, both of which are wrong for a question whose answer is "no".
     if (opts.quiet) throw e;
-    stop(e.name, 'in expression [' + exp + ']');
+    stop(e.name, 'in expression [' + (opts.source_exp || exp) + ']');
   }
 }
 
