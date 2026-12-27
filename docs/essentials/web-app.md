@@ -104,7 +104,7 @@ Undo is **on by default**. Clearing **enable undo** turns it off, which is worth
 
 - **Ctrl+Z** (**⌘Z** on a Mac) undoes and **Shift+Ctrl+Z** (**⇧⌘Z**) redoes. The same buttons appear in a small toolbar at the bottom of the map whenever there's anything to undo. Keyboard shortcuts are ignored while you're typing in a text field.
 - The first import of a session isn't undoable, and neither is restoring a snapshot. Both are treated as starting points rather than edits.
-- Mapshaper keeps the last ten steps, dropping older ones as you work &mdash; though while you're inside an editing mode, every change you've made since entering it can be undone, however many there are. Editing very large datasets can push older steps out sooner, and a step too big to store isn't undoable at all: the command still runs, and a warning appears in the messages panel.
+- There's no fixed limit on the number of steps you can undo. Mapshaper stores up to 1 GB of undo data, and drops the oldest steps if it runs out of space, which is only likely to happen with very large datasets. A step too big to store isn't undoable at all: the command still runs, and a warning appears in the messages panel.
 - The data needed to reverse a step is stored in the browser. **Restore data stored on-disk** shows how much space that is currently taking, and **clear undo history** discards it.
 
 ### Command history
