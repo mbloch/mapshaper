@@ -161,6 +161,57 @@ describe('mapshaper-calc.js', function () {
       assert.equal(result, 2);
     })
 
+    describe('missing values', function() {
+      function calc(values, exp) {
+        var lyr = {data: new DataTable(values.map(foo => ({foo})))};
+        return evalCalcExpression(lyr, null, exp);
+      }
+
+      it ('are ignored by numeric functions', function() {
+        [null, undefined, NaN, ''].forEach(function(missing) {
+          var values = [100, missing, 200, missing, 600];
+          assert.strictEqual(calc(values, 'sum(foo)'), 900);
+          assert.strictEqual(calc(values, 'mean(foo)'), 300);
+          assert.strictEqual(calc(values, 'average(foo)'), 300);
+          assert.strictEqual(calc(values, 'median(foo)'), 200);
+          assert.strictEqual(calc(values, 'quantile(foo, 0.5)'), 200);
+          assert.strictEqual(calc(values, 'quartile1(foo)'), 150);
+          assert.strictEqual(calc(values, 'quartile2(foo)'), 200);
+          assert.strictEqual(calc(values, 'quartile3(foo)'), 400);
+          assert.strictEqual(calc(values, 'iqr(foo)'), 250);
+          assert.strictEqual(calc(values, 'min(foo)'), 100);
+          assert.strictEqual(calc([-5, missing, -10], 'max(foo)'), -5);
+        });
+      })
+
+      it ('are included in count()', function() {
+        assert.strictEqual(calc([100, null, 200], 'count()'), 3);
+      })
+
+      it ('zeros and false are not missing', function() {
+        assert.strictEqual(calc([0, 10], 'mean(foo)'), 5);
+        assert.strictEqual(calc([0, 10], 'min(foo)'), 0);
+        assert.strictEqual(calc([1, 2, 3, 4], 'mean(foo > 3)'), 0.25);
+      })
+
+      it ('result is null if all values are missing', function() {
+        ['mean', 'median', 'quartile1', 'iqr', 'min', 'max'].forEach(function(name) {
+          assert.strictEqual(calc([null, null], name + '(foo)'), null);
+        });
+        assert.strictEqual(calc([null, null], 'sum(foo)'), 0);
+      })
+
+      it ('empty CSV cells are ignored by -dissolve calc=', async function() {
+        var csv = 'st,pop\nA,100\nA,\nA,200\nB,';
+        var cmd = '-i data.csv -dissolve st calc="n = count(), avg = mean(pop), low = min(pop)" -o out.json format=json';
+        var out = await api.applyCommands(cmd, {'data.csv': csv});
+        assert.deepEqual(JSON.parse(out['out.json']), [
+          {st: 'A', n: 3, avg: 150, low: 100},
+          {st: 'B', n: 1, avg: null, low: null}
+        ]);
+      })
+    })
+
     it ('width() and height() functions', function() {
       var lyr = {
         geometry_type: 'point',
