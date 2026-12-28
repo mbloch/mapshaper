@@ -1,5 +1,6 @@
 import { joinTableToLayer } from '../join/mapshaper-join-tables';
 import { stop } from '../utils/mapshaper-logging';
+import utils from '../utils/mapshaper-utils';
 import { PathIndex } from '../paths/mapshaper-path-index';
 import { DataTable } from '../datatable/mapshaper-data-table';
 import { cloneShape } from '../paths/mapshaper-shape-utils';
@@ -68,15 +69,15 @@ export function getPolygonToPointsFunction(polygonLyr, arcs, pointLyr, opts) {
 }
 
 
-// Returned function gets ids of all polygons that intersect a point (or the first
-//   point of multipoint features). TODO: handle multipoint features properly.
+// Returned function gets ids of all polygons that intersect a point (or any
+//   point of a multipoint feature).
 function getPointToPolygonsFunction(pointLyr, polygonLyr, arcs, opts) {
   var index = new PathIndex(polygonLyr.shapes, arcs),
       points = pointLyr.shapes;
 
   return function(pointId) {
-    var shp = points[pointId],
-        polygonIds = shp ? index.findEnclosingShapes(shp[0]) : [];
+    var shp = points[pointId] || [],
+        polygonIds = utils.uniq(shp.flatMap(p => index.findEnclosingShapes(p)));
     return polygonIds.length > 0 ? polygonIds : null;
   };
 }

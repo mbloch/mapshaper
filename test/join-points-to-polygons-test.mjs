@@ -72,6 +72,54 @@ describe('Points to polygons and polygons to points spatial join', function () {
     });
   })
 
+  describe('multipoint features', function () {
+    function square(name, x) {
+      return {
+        type: 'Feature',
+        properties: {name},
+        geometry: {type: 'Polygon', coordinates: [[[x, 0], [x, 1], [x + 1, 1], [x + 1, 0], [x, 0]]]}
+      };
+    }
+
+    function multipoint(id, coordinates) {
+      return {type: 'Feature', properties: {id}, geometry: {type: 'MultiPoint', coordinates}};
+    }
+
+    async function join(cmd) {
+      var out = await api.applyCommands(cmd + ' -o out.json format=json', {
+        'polygons.json': {
+          type: 'FeatureCollection',
+          features: [square('A', 0), square('B', 2), square('C', 4)]
+        },
+        'points.json': {
+          type: 'FeatureCollection',
+          features: [
+            multipoint(1, [[0.5, 0.5], [2.3, 0.5], [2.6, 0.5]]), // A, B, B
+            multipoint(2, [[9, 9], [2.5, 0.5]]), // outside, B
+            multipoint(3, [[9, 9], [8, 8]]) // outside
+          ]
+        }
+      });
+      return JSON.parse(out['out.json']);
+    }
+
+    it('are joined to every polygon that contains one of their points', async function() {
+      assert.deepEqual(await join('polygons.json -join points.json calc="n = count(), ids = collect(id)"'), [
+        {name: 'A', n: 1, ids: [1]},
+        {name: 'B', n: 2, ids: [1, 2]},
+        {name: 'C', n: 0, ids: null}
+      ]);
+    })
+
+    it('receive data from every polygon that contains one of their points', async function() {
+      assert.deepEqual(await join('points.json -join polygons.json calc="n = count(), names = collect(name)"'), [
+        {id: 1, n: 2, names: ['A', 'B']},
+        {id: 2, n: 1, names: ['B']},
+        {id: 3, n: 0, names: null}
+      ]);
+    })
+  })
+
   describe('joinPointsToPolygons()', function () {
     it('simple point to polygon join', function () {
       var arcs = [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]];
