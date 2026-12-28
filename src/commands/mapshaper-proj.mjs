@@ -475,6 +475,7 @@ export function projectDataset(dataset, src, dest, opts) {
     } else {
       badArcs = projectArcs2(dataset.arcs, proj);
     }
+    if (badArcs > 0) removeEmptyArcReferences(dataset);
   }
 
   var frameBounds = dest.__projection_topology &&
@@ -502,6 +503,16 @@ export function projectDataset(dataset, src, dest, opts) {
     message(`Removed ${badPoints} unprojectable ${badPoints == 1 ? 'point' : 'points'}.`);
   }
   dataset.info.crs = dest;
+}
+
+// Arcs that can't be projected become empty arcs. Many functions assume that the
+// arcs in a path contain vertices.
+function removeEmptyArcReferences(dataset) {
+  dataset.layers.filter(layerHasPaths).forEach(function(lyr) {
+    editShapes(lyr.shapes, function(path) {
+      return path.filter(function(id) { return dataset.arcs.getArcLength(id) > 0; });
+    });
+  });
 }
 
 // A lat-long graticule (see -graticule) has meridians at both -180 and 180,

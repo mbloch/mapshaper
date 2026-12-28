@@ -1459,4 +1459,33 @@ describe('mapshaper-smooth.js', function () {
       assert(Math.abs(frac - 1) < 0.02, 'strength=10 changed the small ring area to ' + (100 * frac).toFixed(1) + '%');
     });
   });
+
+  describe('empty arcs', function () {
+    // Puerto Rico is outside the area covered by albersusa
+    function getInput() {
+      return {type: 'FeatureCollection', features: [
+        [[-100, 40], [-99, 41], [-98, 40.5]], [[-66.5, 18], [-66, 18.2], [-65.8, 18]]
+      ].map(function(coords, i) {
+        return {type: 'Feature', properties: {id: i}, geometry: {type: 'LineString', coordinates: coords}};
+      })};
+    }
+
+    it('unprojectable paths do not cause errors', async function () {
+      for (var cmd of ['-smooth 5km', '-buffer 5km', '-points endpoints']) {
+        var out = await api.applyCommands('-i in.json -proj albersusa ' + cmd + ' -o out.json', {'in.json': getInput()});
+        var json = JSON.parse(out['out.json']);
+        // (-buffer outputs lines as a GeometryCollection)
+        var geoms = json.geometries || json.features.map(feat => feat.geometry);
+        assert(geoms[0], cmd);
+        assert.equal(geoms[1] || null, null, cmd);
+      }
+      await api.applyCommands('-i in.json -proj albersusa -check-geometry -o out.json', {'in.json': getInput()});
+    });
+
+    it('unprojectable arcs that are not used by a layer do not cause errors', async function () {
+      var out = await api.applyCommands('-i in.json -filter "id == 0" -proj albersusa -smooth 5km -o out.json',
+        {'in.json': getInput()});
+      assert.equal(JSON.parse(out['out.json']).features.length, 1);
+    });
+  });
 });

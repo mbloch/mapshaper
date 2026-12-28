@@ -483,6 +483,8 @@ export function ArcCollection() {
   // Tests if arc endpoints have same x, y coords
   // (arc may still have collapsed);
   this.arcIsClosed = function(arcId) {
+    // arcs can be empty, e.g. if they couldn't be projected
+    if (this.getArcLength(arcId) === 0) return false;
     var i = this.indexOfVertex(arcId, 0),
         j = this.indexOfVertex(arcId, -1);
     return i != j && _xx[i] == _xx[j] && _yy[i] == _yy[j];
