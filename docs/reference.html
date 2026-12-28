@@ -41,7 +41,7 @@
 
   <aside class="docs-sidebar" id="docs-sidebar">
     <div class="sidebar-inner">
-      <nav class="docs-nav"><ul class="top-links"><li><a href="/docs/">Home</a></li><li><a href="/docs/whats-new.html">What&#39;s new</a></li><li><a href="/docs/reference.html" class="is-active">Command reference</a></li><li><a href="/docs/gallery/">Gallery</a></li></ul><h2>Getting started</h2><ul><li><a href="/docs/essentials/command-line.html">The command-line tool</a></li><li><a href="/docs/essentials/web-app.html">The web app</a></li></ul><h2>Examples</h2><ul><li><a href="/docs/examples/basics.html">Basics</a></li><li><a href="/docs/examples/canyon.html">Canyon relief</a></li><li><a href="/docs/examples/globe.html">Globe locator map</a></li><li><a href="/docs/examples/us-states.html">U.S. state map</a></li><li><a href="/docs/examples/ny-state.html">New York map</a></li></ul><h2>Guides</h2><ul><li><a href="/docs/guides/shaded-relief.html">Shaded relief</a></li><li><a href="/docs/guides/simplification.html">Simplification</a></li><li><a href="/docs/guides/smoothing.html">Smoothing</a></li><li><a href="/docs/guides/buffering.html">Buffering</a></li><li><a href="/docs/guides/styles-and-symbols.html">Styles and symbols</a></li><li><a href="/docs/guides/expressions.html">JavaScript expressions</a></li><li><a href="/docs/guides/projections.html">Map projections</a></li><li><a href="/docs/guides/topology.html">Topology and cleaning</a></li><li><a href="/docs/guides/combining-layers.html">Combining two layers</a></li><li><a href="/docs/guides/geojson-for-web-maps.html">Preparing data for web maps</a></li><li><a href="/docs/guides/programmatic.html">Using Mapshaper from Node.js</a></li></ul><h2>Formats</h2><ul><li><a href="/docs/formats/overview.html">Overview</a></li><li><a href="/docs/formats/shapefile.html">Shapefile</a></li><li><a href="/docs/formats/geojson.html">GeoJSON</a></li><li><a href="/docs/formats/topojson.html">TopoJSON</a></li><li><a href="/docs/formats/geopackage.html">GeoPackage</a></li><li><a href="/docs/formats/geoparquet.html">GeoParquet</a></li><li><a href="/docs/formats/flatgeobuf.html">FlatGeobuf</a></li><li><a href="/docs/formats/kml.html">KML / KMZ</a></li><li><a href="/docs/formats/csv.html">CSV / TSV</a></li><li><a href="/docs/formats/json.html">JSON records</a></li><li><a href="/docs/formats/dbf.html">DBF</a></li><li><a href="/docs/formats/svg.html">SVG</a></li><li><a href="/docs/formats/snapshot.html">Mapshaper snapshot</a></li></ul></nav>
+      <nav class="docs-nav"><ul class="top-links"><li><a href="/docs/">Home</a></li><li><a href="/docs/whats-new.html">What&#39;s new</a></li><li><a href="/docs/reference.html" class="is-active">Command reference</a></li><li><a href="/docs/gallery/">Gallery</a></li></ul><h2>Getting started</h2><ul><li><a href="/docs/essentials/command-line.html">The command-line tool</a></li><li><a href="/docs/essentials/web-app.html">The web app</a></li></ul><h2>Examples</h2><ul><li><a href="/docs/examples/basics.html">Basics</a></li><li><a href="/docs/examples/canyon.html">Canyon relief</a></li><li><a href="/docs/examples/globe.html">Globe locator map</a></li><li><a href="/docs/examples/us-states.html">U.S. state map</a></li><li><a href="/docs/examples/ny-state.html">New York map</a></li></ul><h2>Guides</h2><ul><li><a href="/docs/guides/shaded-relief.html">Shaded relief</a></li><li><a href="/docs/guides/simplification.html">Simplification</a></li><li><a href="/docs/guides/smoothing.html">Smoothing</a></li><li><a href="/docs/guides/buffering.html">Buffering</a></li><li><a href="/docs/guides/styles-and-symbols.html">Styles and symbols</a></li><li><a href="/docs/guides/expressions.html">JavaScript expressions</a></li><li><a href="/docs/guides/projections.html">Map projections</a></li><li><a href="/docs/guides/topology.html">Topology and cleaning</a></li><li><a href="/docs/guides/combining-layers.html">Combining two layers</a></li><li><a href="/docs/guides/geojson-for-web-maps.html">Preparing data for web maps</a></li><li><a href="/docs/guides/programmatic.html">Using Mapshaper from Node.js</a></li><li><a href="/docs/guides/web-apps.html">Web apps and Observable</a></li></ul><h2>Formats</h2><ul><li><a href="/docs/formats/overview.html">Overview</a></li><li><a href="/docs/formats/shapefile.html">Shapefile</a></li><li><a href="/docs/formats/geojson.html">GeoJSON</a></li><li><a href="/docs/formats/topojson.html">TopoJSON</a></li><li><a href="/docs/formats/geopackage.html">GeoPackage</a></li><li><a href="/docs/formats/geoparquet.html">GeoParquet</a></li><li><a href="/docs/formats/flatgeobuf.html">FlatGeobuf</a></li><li><a href="/docs/formats/kml.html">KML / KMZ</a></li><li><a href="/docs/formats/csv.html">CSV / TSV</a></li><li><a href="/docs/formats/json.html">JSON records</a></li><li><a href="/docs/formats/dbf.html">DBF</a></li><li><a href="/docs/formats/svg.html">SVG</a></li><li><a href="/docs/formats/snapshot.html">Mapshaper snapshot</a></li></ul></nav>
     </div>
   </aside>
 
@@ -1162,6 +1162,14 @@ mapshaper countries.geojson \
 <p>Flatten a polygon layer by converting overlapping areas to separate polygons.</p>
 <p><code>calc=</code> Use a JavaScript expression to handle many-to-one aggregation (similar to the <code>calc=</code> option of the<code>-join</code> and <code>-dissolve</code> functions). See <a href="#-calc">-calc</a> for a list of supported functions.</p>
 <p>Common options: <code>name=</code> <code>+</code> <code>target=</code></p>
+<p><strong>Example</strong></p>
+<pre><code class="hljs language-bash"><span class="hljs-comment"># Extract gaps and overlaps from a polygon layer.</span>
+<span class="hljs-comment"># (n is 0 for gaps, including any intentional holes, and 2 or more for overlaps.)</span>
+mapshaper polygons.shp \
+-mosaic calc=<span class="hljs-string">&#x27;n = count()&#x27;</span> \
+-filter <span class="hljs-string">&#x27;n !== 1&#x27;</span> \
+-o problems.shp
+</code></pre>
 </section>
 <section class="cmd-section" data-id="-point-grid" data-name="-point-grid" data-options="interval bbox name"><h3 id="-point-grid">-point-grid</h3>
 <p>Create a rectangular grid of points.</p>
@@ -1405,6 +1413,14 @@ mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
 
 <span class="hljs-comment"># Keep cities inside the same countries.</span>
 mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
+
+<span class="hljs-comment"># Simplify the boundaries between countries, but not the outer boundary.</span>
+<span class="hljs-comment"># (The countries are also simplified, because they share boundaries with the</span>
+<span class="hljs-comment"># &quot;lines&quot; layer.)</span>
+mapshaper countries.shp \
+  -lines + name=lines \
+  -simplify variable percentage=<span class="hljs-string">&#x27;TYPE == &quot;outer&quot; ? 1 : 0.1&#x27;</span> target=lines \
+  -o simplified.shp target=countries
 </code></pre>
 </section>
 <section class="cmd-section" data-id="-smooth" data-name="-smooth" data-options="no-prefilter corner-bias no-corners distance gain max-bend-angle"><h3 id="-smooth">-smooth</h3>
@@ -2122,9 +2138,10 @@ mapshaper counties.shp -simplify 10% \
 <p>Print usage tips and a list of commands.</p>
 <p><code>&lt;command&gt;</code> Show options for a single command, e.g. <code>mapshaper -h join</code>.</p>
 </section>
-<section class="cmd-section" data-id="-info" data-name="-info" data-options="save-to name"><h3 id="-info">-info</h3>
+<section class="cmd-section" data-id="-info" data-name="-info" data-options="bbox_wgs84 save-to name"><h3 id="-info">-info</h3>
 <p>Print information about a dataset. Useful for seeing the fields in a layer&#39;s attribute data table. Also useful for summarizing the result of a series of commands, or for debugging unexpected output.</p>
 <p>For elevation rasters (single-band numeric rasters, and rasters imported with <code>raster-type=continuous</code>), <code>-info</code> also shows the nodata value and the number of nodata pixels, the range, mean and percentiles of the valid values, and the ground size of a pixel in meters.</p>
+<p>For projected layers, <code>-info</code> also shows the bounding box in WGS84 lat-long coordinates (<code>bbox_wgs84</code> in JSON output), if the coordinates can be converted.</p>
 <pre><code class="hljs language-bash"><span class="hljs-comment"># Example: Get information about an unknown GeoJSON or TopoJSON dataset</span>
 mapshaper mystery_file.json -info
 </code></pre>

@@ -7,6 +7,8 @@ description: Practical recipes for preparing GeoJSON, TopoJSON, and vector tile 
 
 GeoJSON is the common exchange format for web maps, but different tools make different assumptions about coordinates, polygon winding, and projection. This page covers the fixes for the most common problems when moving data from Mapshaper into D3, Leaflet, MapLibre, Mapbox GL, Observable notebooks, and similar JavaScript workflows.
 
+Mapshaper can also run inside a web app or an Observable notebook. See [Using Mapshaper in web apps and Observable](/docs/guides/web-apps.html.md).
+
 ## Quick recipes
 
 ### Export GeoJSON for Leaflet, MapLibre, Mapbox GL, and most web map APIs

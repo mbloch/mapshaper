@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-QYR8W1YHEF"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-QYR8W1YHEF');
+</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Using Mapshaper in web apps and Observable &middot; mapshaper docs</title>
+<meta name="description" content="Running Mapshaper commands in the browser with applyCommands(), in web pages, Vite and webpack projects, Observable notebooks and web workers.">
+<link rel="icon" type="image/png" href="/images/icon.png">
+<link rel="stylesheet" href="/docs/_assets/highlight.css">
+<link rel="stylesheet" href="/docs/_assets/docs.css">
+</head>
+<body class="">
+
+<header class="page-header">
+  <a href="/" class="mapshaper-logo">map<span class="logo-highlight">shaper</span></a>
+  <span class="header-section-label">Docs</span>
+  <nav class="header-nav">
+    <a href="/">Web app</a>
+    <a href="https://github.com/mbloch/mapshaper">GitHub</a>
+    <a href="/sponsor.html" class="sponsor-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg> Become a sponsor</a>
+  </nav>
+</header>
+
+<div class="docs-layout">
+
+  <button type="button" class="docs-nav-toggle" aria-expanded="false" aria-controls="docs-sidebar">
+    <span class="docs-nav-toggle-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" focusable="false">
+        <path d="M4 7h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/>
+      </svg>
+    </span>
+    <span class="docs-nav-toggle-label">Menu</span>
+  </button>
+
+  <aside class="docs-sidebar" id="docs-sidebar">
+    <div class="sidebar-inner">
+      <nav class="docs-nav"><ul class="top-links"><li><a href="/docs/">Home</a></li><li><a href="/docs/whats-new.html">What&#39;s new</a></li><li><a href="/docs/reference.html">Command reference</a></li><li><a href="/docs/gallery/">Gallery</a></li></ul><h2>Getting started</h2><ul><li><a href="/docs/essentials/command-line.html">The command-line tool</a></li><li><a href="/docs/essentials/web-app.html">The web app</a></li></ul><h2>Examples</h2><ul><li><a href="/docs/examples/basics.html">Basics</a></li><li><a href="/docs/examples/canyon.html">Canyon relief</a></li><li><a href="/docs/examples/globe.html">Globe locator map</a></li><li><a href="/docs/examples/us-states.html">U.S. state map</a></li><li><a href="/docs/examples/ny-state.html">New York map</a></li></ul><h2>Guides</h2><ul><li><a href="/docs/guides/shaded-relief.html">Shaded relief</a></li><li><a href="/docs/guides/simplification.html">Simplification</a></li><li><a href="/docs/guides/smoothing.html">Smoothing</a></li><li><a href="/docs/guides/buffering.html">Buffering</a></li><li><a href="/docs/guides/styles-and-symbols.html">Styles and symbols</a></li><li><a href="/docs/guides/expressions.html">JavaScript expressions</a></li><li><a href="/docs/guides/projections.html">Map projections</a></li><li><a href="/docs/guides/topology.html">Topology and cleaning</a></li><li><a href="/docs/guides/combining-layers.html">Combining two layers</a></li><li><a href="/docs/guides/geojson-for-web-maps.html">Preparing data for web maps</a></li><li><a href="/docs/guides/programmatic.html">Using Mapshaper from Node.js</a></li><li><a href="/docs/guides/web-apps.html" class="is-active">Web apps and Observable</a></li></ul><h2>Formats</h2><ul><li><a href="/docs/formats/overview.html">Overview</a></li><li><a href="/docs/formats/shapefile.html">Shapefile</a></li><li><a href="/docs/formats/geojson.html">GeoJSON</a></li><li><a href="/docs/formats/topojson.html">TopoJSON</a></li><li><a href="/docs/formats/geopackage.html">GeoPackage</a></li><li><a href="/docs/formats/geoparquet.html">GeoParquet</a></li><li><a href="/docs/formats/flatgeobuf.html">FlatGeobuf</a></li><li><a href="/docs/formats/kml.html">KML / KMZ</a></li><li><a href="/docs/formats/csv.html">CSV / TSV</a></li><li><a href="/docs/formats/json.html">JSON records</a></li><li><a href="/docs/formats/dbf.html">DBF</a></li><li><a href="/docs/formats/svg.html">SVG</a></li><li><a href="/docs/formats/snapshot.html">Mapshaper snapshot</a></li></ul></nav>
+    </div>
+  </aside>
+
+  <main class="docs-main">
+    <article class="docs-article">
+      <div class="docs-breadcrumbs"><a href="/docs/">Docs</a> &rsaquo; Guides &rsaquo; Web apps and Observable</div>
+      <h1 id="using-mapshaper-in-web-apps-and-observable">Using Mapshaper in web apps and Observable</h1>
+<p>Mapshaper&#39;s npm package includes a browser version, for running commands inside your own web app or notebook. It takes the same commands as the <a href="/docs/essentials/command-line.html">command-line tool</a>. Data is processed in the browser and isn&#39;t uploaded to a server.</p>
+<p>The browser version is new in v0.8.37 and is <strong>experimental</strong>: details may change based on feedback. If you run into a problem, please <a href="https://github.com/mbloch/mapshaper/issues">open an issue</a>.</p>
+<p>To use Mapshaper in a Node.js program, see <a href="/docs/guides/programmatic.html">Using Mapshaper from Node.js</a>.</p>
+<h2 id="quick-start">Quick start</h2>
+<p>This web page simplifies a GeoJSON file. It loads Mapshaper from a CDN, so there is nothing to install.</p>
+<pre><code class="hljs language-html"><span class="hljs-tag">&lt;<span class="hljs-name">script</span> <span class="hljs-attr">type</span>=<span class="hljs-string">&quot;module&quot;</span>&gt;</span><span class="language-javascript">
+  <span class="hljs-keyword">import</span> { applyCommands } <span class="hljs-keyword">from</span> <span class="hljs-string">&#x27;https://cdn.jsdelivr.net/npm/mapshaper@0.8.37/browser/mapshaper.mjs&#x27;</span>;
+
+  <span class="hljs-keyword">const</span> response = <span class="hljs-keyword">await</span> <span class="hljs-title function_">fetch</span>(<span class="hljs-string">&#x27;counties.geojson&#x27;</span>);
+  <span class="hljs-keyword">const</span> input = { <span class="hljs-string">&#x27;counties.geojson&#x27;</span>: <span class="hljs-keyword">await</span> response.<span class="hljs-title function_">text</span>() };
+  <span class="hljs-keyword">const</span> output = <span class="hljs-keyword">await</span> <span class="hljs-title function_">applyCommands</span>(<span class="hljs-string">&#x27;-i counties.geojson -simplify 10% -o simplified.geojson&#x27;</span>, input);
+  <span class="hljs-keyword">const</span> simplified = <span class="hljs-title class_">JSON</span>.<span class="hljs-title function_">parse</span>(output[<span class="hljs-string">&#x27;simplified.geojson&#x27;</span>]);
+  <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(simplified);
+</span><span class="hljs-tag">&lt;/<span class="hljs-name">script</span>&gt;</span>
+</code></pre>
+<h2 id="observable">Observable</h2>
+<h3 id="notebooks">Notebooks</h3>
+<p>In an Observable notebook, load Mapshaper in one cell:</p>
+<pre><code class="hljs language-javascript">mapshaper = <span class="hljs-keyword">import</span>(<span class="hljs-string">&quot;https://cdn.jsdelivr.net/npm/mapshaper@0.8.37/browser/mapshaper.mjs&quot;</span>)
+</code></pre>
+<p>Then run commands in another cell. This example converts an attached file, a zipped Shapefile of U.S. states, to projected GeoJSON:</p>
+<pre><code class="hljs language-javascript">states = {
+  <span class="hljs-keyword">const</span> input = { <span class="hljs-string">&quot;states.zip&quot;</span>: <span class="hljs-keyword">await</span> <span class="hljs-title class_">FileAttachment</span>(<span class="hljs-string">&quot;states.zip&quot;</span>).<span class="hljs-title function_">arrayBuffer</span>() };
+  <span class="hljs-keyword">const</span> output = <span class="hljs-keyword">await</span> mapshaper.<span class="hljs-title function_">applyCommands</span>(
+    <span class="hljs-string">&quot;-i states.zip -simplify 10% -proj albersusa -o states.json format=geojson&quot;</span>,
+    input
+  );
+  <span class="hljs-keyword">return</span> <span class="hljs-title class_">JSON</span>.<span class="hljs-title function_">parse</span>(output[<span class="hljs-string">&quot;states.json&quot;</span>]);
+}
+</code></pre>
+<p>To draw the projected data with Observable Plot, use a <code>reflect-y</code> projection, which fits the data to the plot without projecting it again:</p>
+<pre><code class="hljs language-javascript"><span class="hljs-title class_">Plot</span>.<span class="hljs-title function_">geo</span>(states).<span class="hljs-title function_">plot</span>({ <span class="hljs-attr">projection</span>: { <span class="hljs-attr">type</span>: <span class="hljs-string">&quot;reflect-y&quot;</span>, <span class="hljs-attr">domain</span>: states } })
+</code></pre>
+<h3 id="observable-framework-and-notebook-kit">Observable Framework and Notebook Kit</h3>
+<p>Use a standard import:</p>
+<pre><code class="hljs language-javascript"><span class="hljs-keyword">import</span> { applyCommands } <span class="hljs-keyword">from</span> <span class="hljs-string">&quot;https://cdn.jsdelivr.net/npm/mapshaper@0.8.37/browser/mapshaper.mjs&quot;</span>;
+</code></pre>
+<p>The rest of the example is the same, using standard JavaScript syntax:</p>
+<pre><code class="hljs language-javascript"><span class="hljs-keyword">const</span> input = { <span class="hljs-string">&quot;states.zip&quot;</span>: <span class="hljs-keyword">await</span> <span class="hljs-title class_">FileAttachment</span>(<span class="hljs-string">&quot;states.zip&quot;</span>).<span class="hljs-title function_">arrayBuffer</span>() };
+<span class="hljs-keyword">const</span> output = <span class="hljs-keyword">await</span> <span class="hljs-title function_">applyCommands</span>(
+  <span class="hljs-string">&quot;-i states.zip -simplify 10% -proj albersusa -o states.json format=geojson&quot;</span>,
+  input
+);
+<span class="hljs-keyword">const</span> states = <span class="hljs-title class_">JSON</span>.<span class="hljs-title function_">parse</span>(output[<span class="hljs-string">&quot;states.json&quot;</span>]);
+</code></pre>
+<h2 id="vite-webpack-and-other-bundlers">Vite, webpack and other bundlers</h2>
+<p>Install the <code>mapshaper</code> package and import it:</p>
+<pre><code class="hljs language-bash">npm install mapshaper
+</code></pre>
+<pre><code class="hljs language-javascript"><span class="hljs-keyword">import</span> { applyCommands } <span class="hljs-keyword">from</span> <span class="hljs-string">&#x27;mapshaper&#x27;</span>;
+</code></pre>
+<p>Bundlers find the browser version automatically. Vite and webpack need no configuration. With esbuild, use the <code>--splitting</code> and <code>--format=esm</code> options, and copy the <code>.wasm</code> files from <code>node_modules/mapshaper/browser/</code> to your output directory.</p>
+<p>Mapshaper is a large library (about 0.9 MB compressed). To keep it from slowing down your app&#39;s first load, you can import it when it is first needed:</p>
+<pre><code class="hljs language-javascript"><span class="hljs-keyword">const</span> { applyCommands } = <span class="hljs-keyword">await</span> <span class="hljs-keyword">import</span>(<span class="hljs-string">&#x27;mapshaper&#x27;</span>);
+</code></pre>
+<h2 id="input-and-output">Input and output</h2>
+<p><code>applyCommands(commands, input)</code> returns a Promise.</p>
+<ul>
+<li><code>commands</code> &mdash; the same text you would type after <code>mapshaper</code> on the command line. See the <a href="/docs/reference.html">command reference</a>.</li>
+<li><code>input</code> &mdash; an object containing the contents of each input file, indexed by filename. Use strings for text formats and ArrayBuffers for binary formats. GeoJSON and TopoJSON can also be objects, but Mapshaper <a href="/docs/guides/programmatic.html#input-objects-are-modified">may modify them</a>.</li>
+</ul>
+<p>The result is an object containing the contents of each output file, indexed by filename. Text formats may be strings or bytes, so use <code>JSON.parse()</code> for JSON files and <code>String()</code> for other text files. Binary formats are <code>Uint8Array</code>s.</p>
+<p>If a command fails, the Promise is rejected with an error that contains Mapshaper&#39;s message.</p>
+<p>This example converts a file selected by the user to a GeoPackage and downloads it:</p>
+<pre><code class="hljs language-javascript">fileInput.<span class="hljs-title function_">addEventListener</span>(<span class="hljs-string">&#x27;change&#x27;</span>, <span class="hljs-title function_">async</span> () =&gt; {
+  <span class="hljs-keyword">const</span> input = { <span class="hljs-string">&#x27;data.zip&#x27;</span>: <span class="hljs-keyword">await</span> fileInput.<span class="hljs-property">files</span>[<span class="hljs-number">0</span>].<span class="hljs-title function_">arrayBuffer</span>() };
+  <span class="hljs-keyword">const</span> output = <span class="hljs-keyword">await</span> <span class="hljs-title function_">applyCommands</span>(<span class="hljs-string">&#x27;-i data.zip -o data.gpkg&#x27;</span>, input);
+  <span class="hljs-keyword">const</span> link = <span class="hljs-variable language_">document</span>.<span class="hljs-title function_">createElement</span>(<span class="hljs-string">&#x27;a&#x27;</span>);
+  link.<span class="hljs-property">href</span> = <span class="hljs-variable constant_">URL</span>.<span class="hljs-title function_">createObjectURL</span>(<span class="hljs-keyword">new</span> <span class="hljs-title class_">Blob</span>([output[<span class="hljs-string">&#x27;data.gpkg&#x27;</span>]]));
+  link.<span class="hljs-property">download</span> = <span class="hljs-string">&#x27;data.gpkg&#x27;</span>;
+  link.<span class="hljs-title function_">click</span>();
+});
+</code></pre>
+<p>To see messages and warnings from Mapshaper in the browser&#39;s console, call <code>enableLogging()</code>, which is also exported by the library.</p>
+<h2 id="web-workers">Web workers</h2>
+<p>Large files can make a page unresponsive while commands are running. To prevent this, run Mapshaper in a module worker:</p>
+<pre><code class="hljs language-javascript"><span class="hljs-comment">// worker.js</span>
+<span class="hljs-keyword">import</span> { applyCommands } <span class="hljs-keyword">from</span> <span class="hljs-string">&#x27;mapshaper&#x27;</span>;
+
+onmessage = <span class="hljs-title function_">async</span> (e) =&gt; {
+  <span class="hljs-keyword">const</span> input = { <span class="hljs-string">&#x27;in.json&#x27;</span>: e.<span class="hljs-property">data</span> };
+  <span class="hljs-keyword">const</span> output = <span class="hljs-keyword">await</span> <span class="hljs-title function_">applyCommands</span>(<span class="hljs-string">&#x27;-i in.json -dissolve -o out.json&#x27;</span>, input);
+  <span class="hljs-title function_">postMessage</span>(<span class="hljs-title class_">JSON</span>.<span class="hljs-title function_">parse</span>(output[<span class="hljs-string">&#x27;out.json&#x27;</span>]));
+};
+</code></pre>
+<pre><code class="hljs language-javascript"><span class="hljs-comment">// main.js</span>
+<span class="hljs-keyword">const</span> worker = <span class="hljs-keyword">new</span> <span class="hljs-title class_">Worker</span>(<span class="hljs-keyword">new</span> <span class="hljs-title function_">URL</span>(<span class="hljs-string">&#x27;./worker.js&#x27;</span>, <span class="hljs-keyword">import</span>.<span class="hljs-property">meta</span>.<span class="hljs-property">url</span>), { <span class="hljs-attr">type</span>: <span class="hljs-string">&#x27;module&#x27;</span> });
+worker.<span class="hljs-property">onmessage</span> = <span class="hljs-function">(<span class="hljs-params">e</span>) =&gt;</span> <span class="hljs-variable language_">console</span>.<span class="hljs-title function_">log</span>(e.<span class="hljs-property">data</span>);
+worker.<span class="hljs-title function_">postMessage</span>(geojson);
+</code></pre>
+<p>Importing KML and SVG files, and importing or exporting PNG and JPEG images, doesn&#39;t work in a worker. For these tasks, the browser version of Mapshaper relies on browser features that aren&#39;t available to workers (<code>DOMParser</code> and the <code>&lt;canvas&gt;</code> element). Run these commands in your page&#39;s main script instead.</p>
+<h2 id="limitations">Limitations</h2>
+<ul>
+<li>Files can only be passed in and out as data. Commands can&#39;t read or write files by path or URL.</li>
+<li>The maximum size of a dataset depends on the browser&#39;s memory limits. For very large files, use the command-line program <a href="/docs/essentials/command-line.html#install"><code>mapshaper-xl</code></a>, which can use more memory.</li>
+<li>Commands that process images and elevation data, like <code>-hillshade</code>, are slower than in the Mapshaper web app, because they run in a single thread.</li>
+</ul>
+
+      <div class="edit-link">
+        <a href="https://github.com/mbloch/mapshaper/edit/master/docs/guides/web-apps.md">Edit this page on GitHub</a>
+      </div>
+    </article>
+  </main>
+
+  <aside class="docs-toc">
+    <div class="docs-toc-title">On this page</div><ul><li class="lvl-2"><a href="#quick-start">Quick start</a></li><li class="lvl-2"><a href="#observable">Observable</a></li><li class="lvl-3"><a href="#notebooks">Notebooks</a></li><li class="lvl-3"><a href="#observable-framework-and-notebook-kit">Observable Framework and Notebook Kit</a></li><li class="lvl-2"><a href="#vite-webpack-and-other-bundlers">Vite, webpack and other bundlers</a></li><li class="lvl-2"><a href="#input-and-output">Input and output</a></li><li class="lvl-2"><a href="#web-workers">Web workers</a></li><li class="lvl-2"><a href="#limitations">Limitations</a></li></ul>
+  </aside>
+
+</div>
+
+<script src="/docs/_assets/docs.js" defer></script>
+
+<footer class="docs-footer">
+  <div class="docs-footer-inner">
+    <span>mapshaper is free software, licensed under <a href="https://www.mozilla.org/MPL/2.0/">MPL 2.0</a>.</span>
+    <span><a href="/privacy.html">Privacy</a> &middot; <a href="/terms.html">Terms</a> &middot; <a href="/sponsor.html">Support mapshaper</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

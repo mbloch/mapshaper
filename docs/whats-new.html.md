@@ -7,6 +7,14 @@ description: A curated log of recently added user-visible features in Mapshaper,
 
 This is a curated list of recently added features. For the full list of changes, including bug fixes and internal work, see the [changelog](https://github.com/mbloch/mapshaper/blob/master/CHANGELOG.md) on GitHub.
 
+## December 2026
+
+<div class="whats-new-entry">
+
+**Mapshaper in web apps and Observable.** Run Mapshaper commands in your own web app or Observable notebook, using a new browser version of the library (experimental). → See [Using Mapshaper in web apps and Observable](/docs/guides/web-apps.html.md).
+
+</div>
+
 ## November 2026
 
 <div class="whats-new-entry">

@@ -41,9 +41,16 @@
     return typeof window !== 'undefined' && typeof window.document !== 'undefined';
   }
 
+  // False in the browser library, which has its own version of this module
+  // (src/browser/mapshaper-browser-env.mjs)
+  function runningInGUI() {
+    return runningInBrowser();
+  }
+
   var Env = /*#__PURE__*/Object.freeze({
     __proto__: null,
-    runningInBrowser: runningInBrowser
+    runningInBrowser: runningInBrowser,
+    runningInGUI: runningInGUI
   });
 
   // Several dependencies are loaded via require()
@@ -1212,7 +1219,7 @@
   // Print a progress glyph (e.g. one "." per downloaded tile). Glyphs accumulate
   // on their own line, which the next message, or endProgress(), terminates.
   function progress(glyph) {
-    if (runningInBrowser()) {
+    if (runningInGUI()) {
       _message({type: 'mapshaper-console-progress', glyph: glyph || '.'});
     } else if (LOGGING && !getStashedVar('QUIET') && typeof process != 'undefined' && process.stderr) {
       process.stderr.write(glyph || '.');
@@ -1221,7 +1228,7 @@
   }
 
   function endProgress() {
-    if (runningInBrowser()) {
+    if (runningInGUI()) {
       _message({type: 'mapshaper-console-progress', done: true});
     } else {
       closeProgressLine();
@@ -1790,6 +1797,13 @@
     return count;
   }
 
+  // Points keep any Z and M values that were imported (unlike paths)
+  function layerHasPointZM(lyr) {
+    return layerHasPoints(lyr) && lyr.shapes.some(function(shp) {
+      return !!shp && shp.some(function(p) { return !!(p[2] || p[3]); });
+    });
+  }
+
   // export function getPointBounds(shapes) {
   //   var bounds = new Bounds();
   //   forEachPoint(shapes, function(p) {
@@ -1853,7 +1867,8 @@
     forEachPoint: forEachPoint,
     getPointBounds: getPointBounds$1,
     getPointFeatureBounds: getPointFeatureBounds,
-    getPointsInLayer: getPointsInLayer
+    getPointsInLayer: getPointsInLayer,
+    layerHasPointZM: layerHasPointZM
   });
 
   function absArcId(arcId) {
@@ -15518,6 +15533,8 @@
     // Tests if arc endpoints have same x, y coords
     // (arc may still have collapsed);
     this.arcIsClosed = function(arcId) {
+      // arcs can be empty, e.g. if they couldn't be projected
+      if (this.getArcLength(arcId) === 0) return false;
       var i = this.indexOfVertex(arcId, 0),
           j = this.indexOfVertex(arcId, -1);
       return i != j && _xx[i] == _xx[j] && _yy[i] == _yy[j];
@@ -22510,7 +22527,7 @@
     if ((bits >= 1 && bits <= 32) === false) {
       error('Invalid bits argument:', bits);
     }
-    var isLE = require('os').endianness() == 'LE';
+    var isLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1; // little-endian
     var fp = new Float64Array(1);
     var leastBits = new Uint32Array(fp.buffer, isLE ? 0 : 4, 1);
     var mask = 2 ** 32 - 2 ** bits;  // e.g. bits = 4 -> 0b11110000
@@ -45053,11 +45070,13 @@ ${css.join('\n')}
     info.size = 8;
     info.write = function(i, bin) {
       var d = arr[i][name],
+          year = d instanceof Date ? d.getUTCFullYear() : NaN,
           str;
-      if (d instanceof Date === false) {
+      // invalid dates and years that don't fit in four digits are written as missing dates
+      if (!(year >= 0 && year <= 9999)) {
         str = '00000000';
       } else {
-        str = utils.lpad(d.getUTCFullYear(), 4, '0') +
+        str = utils.lpad(year, 4, '0') +
               utils.lpad(d.getUTCMonth() + 1, 2, '0') +
               utils.lpad(d.getUTCDate(), 2, '0');
       }
@@ -48309,6 +48328,9 @@ ${css.join('\n')}
   function exportShapefile(dataset, opts) {
     return dataset.layers.reduce(function(files, lyr) {
       var prj = exportPrjFile(lyr, dataset);
+      if (layerHasPointZM(lyr)) {
+        warn('Z/M values of points are not supported in Shapefile output and were lost.');
+      }
       var dbfOpts = utils.defaults({export_cpg: true}, opts);
       files = files.concat(exportShpAndShxFiles(lyr, dataset));
       files = files.concat(exportDbfFile(lyr, dataset, dbfOpts));
@@ -51308,10 +51330,52 @@ ${css.join('\n')}
     return output;
   }
 
+  // Large libraries that a browser loads when they are first needed, from
+  // separate scripts in www/ (e.g. geotiff.js). The browser library has its own
+  // version of this module: src/browser/mapshaper-browser-libs.mjs
+
+  // a module in each script, for testing if the script has been loaded
+  var LIBS = {
+    geopackage: '@ngageoint/geopackage',
+    geoparquet: 'hyparquet',
+    geotiff: 'geotiff',
+    'vector-styles': '@maplibre/maplibre-gl-style-spec'
+  };
+
+  var promises = {};
+
+  // (browser only)
+  // The GUI usually loads the libraries for reading and writing files in
+  // advance, see src/gui/gui-import-utils.mjs
+  async function loadOptionalLib(name) {
+    if (require$1(LIBS[name])) return;
+    if (!promises[name]) {
+      promises[name] = loadScript(name + '.js');
+    }
+    try {
+      await promises[name];
+    } finally {
+      delete promises[name];
+    }
+  }
+
+  function loadScript(src) {
+    return new Promise(function(resolve, reject) {
+      var script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = function() {
+        reject(new Error('Failed to load script: ' + src));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
   async function exportGeoPackage(dataset, opts) {
-    var geopackage = require$1('@ngageoint/geopackage');
-    var gpkg;
+    var geopackage, gpkg;
     var filename = getOutputFilename(opts);
+    if (runningInBrowser()) await loadOptionalLib('geopackage');
+    geopackage = require$1('@ngageoint/geopackage');
     if (!geopackage || !geopackage.GeoPackageAPI) {
       stop$1('GeoPackage library is not loaded');
     }
@@ -52364,6 +52428,7 @@ ${css.join('\n')}
 
   async function loadGeoParquetWriter() {
     if (runningInBrowser()) {
+      await loadOptionalLib('geoparquet');
       var mod = require$1('hyparquet-writer');
       if (mod && mod.default && !isGeoParquetWriter(mod)) {
         mod = mod.default;
@@ -52440,6 +52505,7 @@ ${css.join('\n')}
   async function loadZstdLib() {
     var mod;
     if (runningInBrowser()) {
+      await loadOptionalLib('geoparquet');
       mod = require$1('@bokuweb/zstd-wasm');
     } else {
       if (!zstdPromise) {
@@ -61226,6 +61292,21 @@ ${css.join('\n')}
         if (xy.length != j) error('Counting error');
       },
 
+      // Test if any vertex has a Z or M value other than 0 or "no data"
+      // (the Z and M ranges in the file header are not reliable)
+      hasNonzeroZM: function() {
+        var pos = this._xypos() + this.pointCount * 16,
+            sections = (hasZ ? 1 : 0) + (hasM ? 1 : 0),
+            sectionBytes = this.pointCount * 8 + mzRangeBytes;
+        // (M data is optional, so the last section may be missing)
+        while (sections-- > 0 && pos + sectionBytes <= this.byteLength) {
+          if (this._data().skipBytes(pos + mzRangeBytes).readFloat64Array(this.pointCount)
+            .some(function(val) { return val > -1e38 && val !== 0; })) return true;
+          pos += sectionBytes;
+        }
+        return false;
+      },
+
       // TODO: consider switching to this simpler functino
       stream2: function(sink) {
         var sizes = this.readPartSizes(),
@@ -61542,6 +61623,11 @@ ${css.join('\n')}
     return p[0] > -1e38 && p[1] > -1e38;
   }
 
+  // Paths are stored as x,y coordinates, so any other coordinates are dropped
+  function warnPathZM() {
+    warn('Z/M values in lines and polygons are not supported and will be lost.');
+  }
+
   // Accumulates points in buffers until #endPath() is called
   // @drain callback: function(xarr, yarr, size) {}
   //
@@ -61588,6 +61674,7 @@ ${css.join('\n')}
         shapeId = -1,
         pointId = 0,
         dupeCount = 0,
+        foundZM = false,
         openRingCount = 0;
 
     if (opts.precision) {
@@ -61640,6 +61727,8 @@ ${css.join('\n')}
       for (var i=0; i<n; i++) {
         p = points[reversed ? n - 1 - i : i];
         this.addPoint(p[0], p[1]);
+        // (ignoring 0s, which some software adds to 2D data)
+        if (p.length > 2 && !foundZM) foundZM = !!(p[2] || p[3]);
       }
       this.endPath();
     };
@@ -61653,6 +61742,9 @@ ${css.join('\n')}
       var layers;
       var lyr = {name: ''};
 
+      if (foundZM) {
+        warnPathZM();
+      }
       if (dupeCount > 0) {
         verbose(utils.format("Removed %,d duplicate point%s", dupeCount, utils.pluralSuffix(dupeCount)));
       }
@@ -61777,7 +61869,8 @@ ${css.join('\n')}
     __proto__: null,
     PathImporter: PathImporter,
     cleanPathsAfterImport: cleanPathsAfterImport,
-    pointHasValidCoords: pointHasValidCoords
+    pointHasValidCoords: pointHasValidCoords,
+    warnPathZM: warnPathZM
   });
 
   // Read Shapefile data from a file, ArrayBuffer or Buffer
@@ -61792,15 +61885,11 @@ ${css.join('\n')}
           reserved_points: Math.round(reader.header().byteLength / 16)
         }, opts),
         importer = new PathImporter(importOpts),
+        foundZM = false,
         recordIdx = 0;
 
     if (!isSupportedShapefileType(shpType)) {
       stop$1("Unsupported Shapefile type:", shpType);
-    }
-    if (ShpType.isZType(shpType)) {
-      verbose("Warning: Shapefile Z data will be lost.");
-    } else if (ShpType.isMType(shpType)) {
-      verbose("Warning: Shapefile M data will be lost.");
     }
 
     // TODO: test cases: null shape; non-null shape with no valid parts
@@ -61811,10 +61900,12 @@ ${css.join('\n')}
         importer.importPoints(shp.readPoints());
       } else {
         shp.stream(importer);
+        foundZM = foundZM || shp.hasNonzeroZM();
         // shp.stream2(importer);
       }
     });
 
+    if (foundZM) warnPathZM();
     return importer.done();
   }
 
@@ -63800,8 +63891,7 @@ ${css.join('\n')}
   // buffer and the on-disk copy for the duration of the parse.
   async function importGeoPackage(input, optsArg) {
     var opts = optsArg || {};
-    var geopackage = require$1('@ngageoint/geopackage');
-    var gpkg;
+    var geopackage, gpkg;
     var datasets;
     var tmpPath = null;
     // Cache only a *string* filename for recovery purposes. If input.content
@@ -63809,6 +63899,8 @@ ${css.join('\n')}
     // recovery path goes through that tmpPath instead.
     var sourceFilename = utils.isString(input.content) ? input.content : input.filename;
 
+    if (runningInBrowser()) await loadOptionalLib('geopackage');
+    geopackage = require$1('@ngageoint/geopackage');
     if (!geopackage || !geopackage.GeoPackageAPI) {
       stop$1('GeoPackage library is not loaded');
     }
@@ -64360,6 +64452,7 @@ ${css.join('\n')}
 
   async function loadHyparquetLib() {
     if (runningInBrowser()) {
+      await loadOptionalLib('geoparquet');
       var mod = require$1('hyparquet');
       if (mod && mod.default && !mod.parquetReadObjects) {
         mod = mod.default;
@@ -64378,6 +64471,7 @@ ${css.join('\n')}
 
   async function loadHyparquetCompressors() {
     if (runningInBrowser()) {
+      await loadOptionalLib('geoparquet');
       return getHyparquetCompressors(require$1('hyparquet-compressors'));
     }
     if (!compressorsPromise) {
@@ -70178,6 +70272,7 @@ ${css.join('\n')}
   async function loadGeoTIFFLib() {
     var mod;
     if (runningInBrowser()) {
+      await loadOptionalLib('geotiff');
       mod = require$1('geotiff');
       if (!mod || !mod.fromArrayBuffer) {
         stop$1('GeoTIFF library is not loaded');
@@ -70196,6 +70291,7 @@ ${css.join('\n')}
   async function loadGeoKeysToProj4Lib() {
     var mod;
     if (runningInBrowser()) {
+      await loadOptionalLib('geotiff');
       return require$1('geotiff-geokeys-to-proj4');
     }
     if (!geoKeysToProj4Promise) {
@@ -93275,6 +93371,9 @@ ${css.join('\n')}
       dataset.arcs.flatten(); // bake in any pending simplification
       target.arcs = modifyCopy ? dataset.arcs.getCopy() : dataset.arcs;
     }
+    if (dataset.layers.some(layerHasPointZM)) {
+      warn('Z/M values of points are not supported by -proj and were lost.');
+    }
     noteDatasetWillChange(dataset, {operation: 'proj'});
 
     target.layers = dataset.layers.map(function(lyr) {
@@ -93394,6 +93493,7 @@ ${css.join('\n')}
       } else {
         badArcs = projectArcs2(dataset.arcs, proj);
       }
+      if (badArcs > 0) removeEmptyArcReferences(dataset);
     }
 
     var frameBounds = dest.__projection_topology &&
@@ -93421,6 +93521,16 @@ ${css.join('\n')}
       message(`Removed ${badPoints} unprojectable ${badPoints == 1 ? 'point' : 'points'}.`);
     }
     dataset.info.crs = dest;
+  }
+
+  // Arcs that can't be projected become empty arcs. Many functions assume that the
+  // arcs in a path contain vertices.
+  function removeEmptyArcReferences(dataset) {
+    dataset.layers.filter(layerHasPaths).forEach(function(lyr) {
+      editShapes(lyr.shapes, function(path) {
+        return path.filter(function(id) { return dataset.arcs.getArcLength(id) > 0; });
+      });
+    });
   }
 
   // A lat-long graticule (see -graticule) has meridians at both -180 and 180,
@@ -104453,7 +104563,7 @@ ${css.join('\n')}
   cmd.info = function(targets, opts) {
     var layers = expandCommandTargets(targets);
     var arr = layers.map(function(o) {
-      return getLayerInfo(o.layer, o.dataset);
+      return getLayerInfo(o.layer, o.dataset, {bbox_wgs84: true});
     });
 
     if (opts.save_to) {
@@ -104472,7 +104582,7 @@ ${css.join('\n')}
         }]
       };
     }
-    if (runningInBrowser()) {
+    if (runningInGUI()) {
       message({
         type: 'mapshaper-console-info',
         layers: arr
@@ -104484,7 +104594,9 @@ ${css.join('\n')}
 
   cmd.printInfo = cmd.info; // old name
 
-  function getLayerInfo(lyr, dataset) {
+  // opts.bbox_wgs84: include the lat-long bounding box of projected layers (this
+  //   is slower, because every vertex is converted)
+  function getLayerInfo(lyr, dataset, opts) {
     var n = getFeatureCount(lyr);
     var o = {
       layer_name: lyr.name,
@@ -104517,11 +104629,55 @@ ${css.join('\n')}
       o.bbox = getLayerBounds(lyr, dataset.arcs).toArray();
       o.proj4 = getProjInfo(dataset);
     }
+    if (o.bbox && opts && opts.bbox_wgs84) {
+      var bbox2 = getProjectedLayerLatLongBounds(lyr, dataset);
+      if (bbox2) o.bbox_wgs84 = bbox2;
+    }
     o.source_file = getLayerSourceFile(lyr, dataset) || null;
     o.attribute_data = getAttributeTableInfo(lyr);
     return o;
   }
 
+  // Returns the WGS84 bounding box of a projected layer, or null if the layer is
+  // not projected or its coordinates can't be converted to lat-long.
+  // (Converting the corners of the projected bounding box would be inaccurate.)
+  function getProjectedLayerLatLongBounds(lyr, dataset) {
+    var crs = getDatasetCRS(dataset);
+    var bounds = new Bounds();
+    var toLatLong, bbox, isUsed;
+    // The inverse of a composite projection, like albersusa, is only valid for
+    // part of the map
+    if (!crs || isLatLngCRS(crs) || !isInvertibleCRS(crs) || crs.__mixed_crs ||
+        crs.__projection_views) return null;
+    toLatLong = getProjTransform2(crs, parseCrsString$1('wgs84'));
+    if (layerHasRaster(lyr)) {
+      bbox = getLayerBounds(lyr, null).toArray();
+      for (var i = 0; i <= RASTER_BOUNDS_SAMPLES; i++) {
+        for (var j = 0; j <= RASTER_BOUNDS_SAMPLES; j++) {
+          addPoint(bbox[0] + (bbox[2] - bbox[0]) * i / RASTER_BOUNDS_SAMPLES,
+            bbox[1] + (bbox[3] - bbox[1]) * j / RASTER_BOUNDS_SAMPLES);
+        }
+      }
+    } else if (layerHasPaths(lyr)) {
+      isUsed = getArcPresenceTest(lyr.shapes, dataset.arcs);
+      dataset.arcs.forEach(function(iter, arcId) {
+        if (!isUsed(arcId)) return;
+        while (iter.hasNext()) addPoint(iter.x, iter.y);
+      });
+    } else {
+      forEachPoint(lyr.shapes, function(p) {
+        addPoint(p[0], p[1]);
+      });
+    }
+    return bounds.hasBounds() ? bounds.toArray() : null;
+
+    function addPoint(x, y) {
+      var p = toLatLong(x, y);
+      if (p && isFinite(p[0]) && isFinite(p[1])) bounds.mergePoint(p[0], p[1]);
+    }
+  }
+
+  var RASTER_BOUNDS_SAMPLES = 100; // per side
   var ELEVATION_PERCENTILES = [1, 25, 50, 75, 99];
   var ELEVATION_SAMPLES = 1e6;
   var IMAGE_PERCENTILES = [1, 25, 50, 75, 99];
@@ -104923,6 +105079,9 @@ ${css.join('\n')}
     }
     if (info.raster_type || info.geometry_type && info.feature_count > info.null_shape_count) {
       rows.push(['Bounds', info.bbox.join(',')]);
+      if (info.bbox_wgs84) {
+        rows.push(['Lat-long', info.bbox_wgs84.map(function(c) { return +c.toFixed(6); }).join(',')]);
+      }
       rows.push(['CRS', info.proj4]);
     }
     rows.push(['Source', info.source_file || 'n/a']);
@@ -105113,6 +105272,7 @@ ${css.join('\n')}
     getImageInfo: getImageInfo,
     getLayerInfo: getLayerInfo,
     getLayerInfoRows: getLayerInfoRows,
+    getProjectedLayerLatLongBounds: getProjectedLayerLatLongBounds,
     getRasterBandList: getRasterBandList,
     getRasterCategoryInfo: getRasterCategoryInfo,
     getRasterPixelSize: getRasterPixelSize,
@@ -111924,7 +112084,6 @@ ${css.join('\n')}
   var dynamicImportModule = Function('id', 'return import(id)');
   var STYLE_SPEC = '@maplibre/maplibre-gl-style-spec';
   var BASEMAPS = '@protomaps/basemaps';
-  var BROWSER_SCRIPT = 'vector-styles.js';
   var libsPromise = null;
 
   // Returns {spec, basemaps}: the MapLibre style spec module (expression
@@ -111948,9 +112107,7 @@ ${css.join('\n')}
   }
 
   async function loadInBrowser() {
-    if (!require$1(STYLE_SPEC) || !require$1(BASEMAPS)) {
-      await loadScript(BROWSER_SCRIPT);
-    }
+    await loadOptionalLib('vector-styles');
     if (!require$1(STYLE_SPEC) || !require$1(BASEMAPS)) {
       stop$1('The vector tile style library is not loaded');
     }
@@ -111958,19 +112115,6 @@ ${css.join('\n')}
       spec: require$1(STYLE_SPEC),
       basemaps: require$1(BASEMAPS)
     };
-  }
-
-  // Loads a script of the web GUI (in a browser)
-  function loadScript(src) {
-    return new Promise(function(resolve, reject) {
-      var script = document.createElement('script');
-      script.src = src;
-      script.onload = resolve;
-      script.onerror = function() {
-        reject(new Error('Failed to load script: ' + src));
-      };
-      document.head.appendChild(script);
-    });
   }
 
   // a CommonJS module imported dynamically has its exports in "default"
@@ -112769,9 +112913,6 @@ ${css.join('\n')}
   }
 
   async function loadParquetLibs() {
-    if (runningInBrowser() && !require$1('hyparquet')) {
-      await loadScript('geoparquet.js');
-    }
     return {
       hyparquet: await loadHyparquetLib(),
       compressors: await loadHyparquetCompressors()
@@ -113247,7 +113388,7 @@ ${css.join('\n')}
   };
 
   function printFetchHelp(lines) {
-    if (runningInBrowser()) {
+    if (runningInGUI()) {
       message({type: 'mapshaper-console-help', lines: lines});
     } else {
       print(formatFetchSourceList(lines));
@@ -115020,7 +115161,7 @@ ${css.join('\n')}
 
   cmd.printHelp = function(opts) {
     var parser = getOptionParser();
-    if (runningInBrowser()) {
+    if (runningInGUI()) {
       message({
         type: 'mapshaper-console-help',
         lines: parser.getHelpLines(opts.command)
@@ -131320,7 +131461,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.36";
+  var version = "0.8.37";
 
   // Parse command line args into commands and run them
   // Function takes an optional Node-style callback. A Promise is returned if no callback is given.

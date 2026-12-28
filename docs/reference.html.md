@@ -1647,6 +1647,16 @@ Flatten a polygon layer by converting overlapping areas to separate polygons.
 
 Common options: `name=` `+` `target=`
 
+**Example**
+```bash
+# Extract gaps and overlaps from a polygon layer.
+# (n is 0 for gaps, including any intentional holes, and 2 or more for overlaps.)
+mapshaper polygons.shp \
+-mosaic calc='n = count()' \
+-filter 'n !== 1' \
+-o problems.shp
+```
+
 
 ### -point-grid
 
@@ -2009,6 +2019,14 @@ mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
 
 # Keep cities inside the same countries.
 mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
+
+# Simplify the boundaries between countries, but not the outer boundary.
+# (The countries are also simplified, because they share boundaries with the
+# "lines" layer.)
+mapshaper countries.shp \
+  -lines + name=lines \
+  -simplify variable percentage='TYPE == "outer" ? 1 : 0.1' target=lines \
+  -o simplified.shp target=countries
 ```
 
 ### -smooth
@@ -2960,6 +2978,8 @@ Print usage tips and a list of commands.
 Print information about a dataset. Useful for seeing the fields in a layer's attribute data table. Also useful for summarizing the result of a series of commands, or for debugging unexpected output.
 
 For elevation rasters (single-band numeric rasters, and rasters imported with `raster-type=continuous`), `-info` also shows the nodata value and the number of nodata pixels, the range, mean and percentiles of the valid values, and the ground size of a pixel in meters.
+
+For projected layers, `-info` also shows the bounding box in WGS84 lat-long coordinates (`bbox_wgs84` in JSON output), if the coordinates can be converted.
 
 ```bash
 # Example: Get information about an unknown GeoJSON or TopoJSON dataset

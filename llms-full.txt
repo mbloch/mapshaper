@@ -63,6 +63,14 @@ When in doubt about a command's behavior, the [command reference](https://mapsha
 
 This is a curated list of recently added features. For the full list of changes, including bug fixes and internal work, see the [changelog](https://github.com/mbloch/mapshaper/blob/master/CHANGELOG.md) on GitHub.
 
+## December 2026
+
+<div class="whats-new-entry">
+
+**Mapshaper in web apps and Observable.** Run Mapshaper commands in your own web app or Observable notebook, using a new browser version of the library (experimental). → See [Using Mapshaper in web apps and Observable](/docs/guides/web-apps.html.md).
+
+</div>
+
 ## November 2026
 
 <div class="whats-new-entry">
@@ -2030,6 +2038,16 @@ Flatten a polygon layer by converting overlapping areas to separate polygons.
 
 Common options: `name=` `+` `target=`
 
+**Example**
+```bash
+# Extract gaps and overlaps from a polygon layer.
+# (n is 0 for gaps, including any intentional holes, and 2 or more for overlaps.)
+mapshaper polygons.shp \
+-mosaic calc='n = count()' \
+-filter 'n !== 1' \
+-o problems.shp
+```
+
 
 ### -point-grid
 
@@ -2392,6 +2410,14 @@ mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
 
 # Keep cities inside the same countries.
 mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
+
+# Simplify the boundaries between countries, but not the outer boundary.
+# (The countries are also simplified, because they share boundaries with the
+# "lines" layer.)
+mapshaper countries.shp \
+  -lines + name=lines \
+  -simplify variable percentage='TYPE == "outer" ? 1 : 0.1' target=lines \
+  -o simplified.shp target=countries
 ```
 
 ### -smooth
@@ -3343,6 +3369,8 @@ Print usage tips and a list of commands.
 Print information about a dataset. Useful for seeing the fields in a layer's attribute data table. Also useful for summarizing the result of a series of commands, or for debugging unexpected output.
 
 For elevation rasters (single-band numeric rasters, and rasters imported with `raster-type=continuous`), `-info` also shows the nodata value and the number of nodata pixels, the range, mean and percentiles of the valid values, and the ground size of a pixel in meters.
+
+For projected layers, `-info` also shows the bounding box in WGS84 lat-long coordinates (`bbox_wgs84` in JSON output), if the coordinates can be converted.
 
 ```bash
 # Example: Get information about an unknown GeoJSON or TopoJSON dataset
@@ -5979,6 +6007,8 @@ For more on layers and how Mapshaper organizes multi-layer datasets, see [The co
 
 GeoJSON is the common exchange format for web maps, but different tools make different assumptions about coordinates, polygon winding, and projection. This page covers the fixes for the most common problems when moving data from Mapshaper into D3, Leaflet, MapLibre, Mapbox GL, Observable notebooks, and similar JavaScript workflows.
 
+Mapshaper can also run inside a web app or an Observable notebook. See [Using Mapshaper in web apps and Observable](/docs/guides/web-apps.html.md).
+
 ## Quick recipes
 
 ### Export GeoJSON for Leaflet, MapLibre, Mapbox GL, and most web map APIs
@@ -6232,7 +6262,7 @@ Before filing a bug or debugging renderer code, check:
 
 # Using Mapshaper from Node.js
 
-This page is for developers who want to use Mapshaper's geoprocessing functions inside their own programs &mdash; either by shelling out to the CLI from a build tool, or by calling Mapshaper's API from Node.js code directly.
+This page is for developers who want to use Mapshaper's geoprocessing functions inside their own programs &mdash; either by shelling out to the CLI from a build tool, or by calling Mapshaper's API from Node.js code directly. To run Mapshaper in a browser, see [Using Mapshaper in web apps and Observable](/docs/guides/web-apps.html.md).
 
 ## Calling the CLI from a build tool
 
@@ -6329,6 +6359,158 @@ The Node API is stable across minor Mapshaper releases, but new options and comm
 
 ---
 
+<!-- https://mapshaper.org/docs/guides/web-apps.html -->
+
+# Using Mapshaper in web apps and Observable
+
+Mapshaper's npm package includes a browser version, for running commands inside your own web app or notebook. It takes the same commands as the [command-line tool](/docs/essentials/command-line.html.md). Data is processed in the browser and isn't uploaded to a server.
+
+The browser version is new in v0.8.37 and is **experimental**: details may change based on feedback. If you run into a problem, please [open an issue](https://github.com/mbloch/mapshaper/issues).
+
+To use Mapshaper in a Node.js program, see [Using Mapshaper from Node.js](/docs/guides/programmatic.html.md).
+
+## Quick start
+
+This web page simplifies a GeoJSON file. It loads Mapshaper from a CDN, so there is nothing to install.
+
+```html
+<script type="module">
+  import { applyCommands } from 'https://cdn.jsdelivr.net/npm/mapshaper@0.8.37/browser/mapshaper.mjs';
+
+  const response = await fetch('counties.geojson');
+  const input = { 'counties.geojson': await response.text() };
+  const output = await applyCommands('-i counties.geojson -simplify 10% -o simplified.geojson', input);
+  const simplified = JSON.parse(output['simplified.geojson']);
+  console.log(simplified);
+</script>
+```
+
+## Observable
+
+### Notebooks
+
+In an Observable notebook, load Mapshaper in one cell:
+
+```javascript
+mapshaper = import("https://cdn.jsdelivr.net/npm/mapshaper@0.8.37/browser/mapshaper.mjs")
+```
+
+Then run commands in another cell. This example converts an attached file, a zipped Shapefile of U.S. states, to projected GeoJSON:
+
+```javascript
+states = {
+  const input = { "states.zip": await FileAttachment("states.zip").arrayBuffer() };
+  const output = await mapshaper.applyCommands(
+    "-i states.zip -simplify 10% -proj albersusa -o states.json format=geojson",
+    input
+  );
+  return JSON.parse(output["states.json"]);
+}
+```
+
+To draw the projected data with Observable Plot, use a `reflect-y` projection, which fits the data to the plot without projecting it again:
+
+```javascript
+Plot.geo(states).plot({ projection: { type: "reflect-y", domain: states } })
+```
+
+### Observable Framework and Notebook Kit
+
+Use a standard import:
+
+```javascript
+import { applyCommands } from "https://cdn.jsdelivr.net/npm/mapshaper@0.8.37/browser/mapshaper.mjs";
+```
+
+The rest of the example is the same, using standard JavaScript syntax:
+
+```javascript
+const input = { "states.zip": await FileAttachment("states.zip").arrayBuffer() };
+const output = await applyCommands(
+  "-i states.zip -simplify 10% -proj albersusa -o states.json format=geojson",
+  input
+);
+const states = JSON.parse(output["states.json"]);
+```
+
+## Vite, webpack and other bundlers
+
+Install the `mapshaper` package and import it:
+
+```bash
+npm install mapshaper
+```
+
+```javascript
+import { applyCommands } from 'mapshaper';
+```
+
+Bundlers find the browser version automatically. Vite and webpack need no configuration. With esbuild, use the `--splitting` and `--format=esm` options, and copy the `.wasm` files from `node_modules/mapshaper/browser/` to your output directory.
+
+Mapshaper is a large library (about 0.9 MB compressed). To keep it from slowing down your app's first load, you can import it when it is first needed:
+
+```javascript
+const { applyCommands } = await import('mapshaper');
+```
+
+## Input and output
+
+`applyCommands(commands, input)` returns a Promise.
+
+- `commands` &mdash; the same text you would type after `mapshaper` on the command line. See the [command reference](/docs/reference.html.md).
+- `input` &mdash; an object containing the contents of each input file, indexed by filename. Use strings for text formats and ArrayBuffers for binary formats. GeoJSON and TopoJSON can also be objects, but Mapshaper [may modify them](/docs/guides/programmatic.html.md#input-objects-are-modified).
+
+The result is an object containing the contents of each output file, indexed by filename. Text formats may be strings or bytes, so use `JSON.parse()` for JSON files and `String()` for other text files. Binary formats are `Uint8Array`s.
+
+If a command fails, the Promise is rejected with an error that contains Mapshaper's message.
+
+This example converts a file selected by the user to a GeoPackage and downloads it:
+
+```javascript
+fileInput.addEventListener('change', async () => {
+  const input = { 'data.zip': await fileInput.files[0].arrayBuffer() };
+  const output = await applyCommands('-i data.zip -o data.gpkg', input);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([output['data.gpkg']]));
+  link.download = 'data.gpkg';
+  link.click();
+});
+```
+
+To see messages and warnings from Mapshaper in the browser's console, call `enableLogging()`, which is also exported by the library.
+
+## Web workers
+
+Large files can make a page unresponsive while commands are running. To prevent this, run Mapshaper in a module worker:
+
+```javascript
+// worker.js
+import { applyCommands } from 'mapshaper';
+
+onmessage = async (e) => {
+  const input = { 'in.json': e.data };
+  const output = await applyCommands('-i in.json -dissolve -o out.json', input);
+  postMessage(JSON.parse(output['out.json']));
+};
+```
+
+```javascript
+// main.js
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+worker.onmessage = (e) => console.log(e.data);
+worker.postMessage(geojson);
+```
+
+Importing KML and SVG files, and importing or exporting PNG and JPEG images, doesn't work in a worker. For these tasks, the browser version of Mapshaper relies on browser features that aren't available to workers (`DOMParser` and the `<canvas>` element). Run these commands in your page's main script instead.
+
+## Limitations
+
+- Files can only be passed in and out as data. Commands can't read or write files by path or URL.
+- The maximum size of a dataset depends on the browser's memory limits. For very large files, use the command-line program [`mapshaper-xl`](/docs/essentials/command-line.html.md#install), which can use more memory.
+- Commands that process images and elevation data, like `-hillshade`, are slower than in the Mapshaper web app, because they run in a single thread.
+
+---
+
 <!-- https://mapshaper.org/docs/formats/overview.html -->
 
 # File formats
@@ -6400,7 +6582,7 @@ mapshaper input.geojson -o provinces.shp
 - A Shapefile dataset is a bundle of files sharing a base name. The Mapshaper CLI inputs the `.shp` and picks up any sibling `.dbf`, `.shx`, `.prj` and `.cpg` files automatically. In the [web app](/docs/essentials/web-app.html.md) you select or drag-drop them together &mdash; see [In the web app](#in-the-web-app) below.
 - Field names longer than 10 characters are silently truncated on write, which can produce duplicates. Mapshaper disambiguates by appending digits, or you can rename fields beforehand with [`-rename-fields`](/docs/reference.html.md#-rename-fields).
 - Field values longer than 254 characters are truncated on write.
-- Mapshaper does not fully support M (measured) and Z (3D) Shapefiles &mdash; M and Z values are dropped on import.
+- Mapshaper does not fully support M (measured) and Z (3D) Shapefiles &mdash; M and Z values are not included in Shapefile output, and lines and polygons lose them on import.
 - When exporting, the Mapshaper CLI produces separate companion files (`.shp`, `.shx`, `.dbf`, `.prj`). In the web app, the component files get bundled in a `.zip` file.
 - If the `.prj` file is missing, Mapshaper reads the geometry without coordinate-reference information. Coordinates in the lat-long range are assumed to be WGS-84. You can use the `-proj` command to assign a CRS (e.g. `-proj init=...`).
 - A standalone `.dbf` can be imported on its own as a tabular layer &mdash; see the [DBF page](/docs/formats/dbf.html.md).

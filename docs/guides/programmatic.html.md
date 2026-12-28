@@ -5,7 +5,7 @@ description: Integrating Mapshaper into JavaScript builds and applications via i
 
 # Using Mapshaper from Node.js
 
-This page is for developers who want to use Mapshaper's geoprocessing functions inside their own programs &mdash; either by shelling out to the CLI from a build tool, or by calling Mapshaper's API from Node.js code directly.
+This page is for developers who want to use Mapshaper's geoprocessing functions inside their own programs &mdash; either by shelling out to the CLI from a build tool, or by calling Mapshaper's API from Node.js code directly. To run Mapshaper in a browser, see [Using Mapshaper in web apps and Observable](/docs/guides/web-apps.html.md).
 
 ## Calling the CLI from a build tool
 

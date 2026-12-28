@@ -35,6 +35,7 @@ When in doubt about a command's behavior, the [command reference](https://mapsha
 - [Combining two layers](https://mapshaper.org/docs/guides/combining-layers.html.md): A step-by-step walkthrough of combining and pruning two boundary layers to produce a custom GeoJSON basemap.
 - [Preparing data for web maps](https://mapshaper.org/docs/guides/geojson-for-web-maps.html.md): Practical recipes for preparing GeoJSON, TopoJSON, and vector tile source data for D3, Leaflet, MapLibre, and other web mapping tools.
 - [Using Mapshaper from Node.js](https://mapshaper.org/docs/guides/programmatic.html.md): Integrating Mapshaper into JavaScript builds and applications via its Node.js API.
+- [Web apps and Observable](https://mapshaper.org/docs/guides/web-apps.html.md): Running Mapshaper commands in the browser with applyCommands(), in web pages, Vite and webpack projects, Observable notebooks and web workers.
 
 ## Formats
 
