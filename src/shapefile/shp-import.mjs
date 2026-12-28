@@ -1,9 +1,8 @@
 import { isSupportedShapefileType } from '../shapefile/shp-common';
 import { translateShapefileType } from '../shapefile/shp-common';
-import { stop, message, verbose } from '../utils/mapshaper-logging';
-import ShpType from '../shapefile/shp-type';
+import { stop } from '../utils/mapshaper-logging';
 import { ShpReader } from '../shapefile/shp-reader';
-import { PathImporter } from '../paths/mapshaper-path-import';
+import { PathImporter, warnPathZM } from '../paths/mapshaper-path-import';
 import utils from '../utils/mapshaper-utils';
 
 // Read Shapefile data from a file, ArrayBuffer or Buffer
@@ -18,15 +17,11 @@ export function importShp(shp, shx, opts, deletedRows) {
         reserved_points: Math.round(reader.header().byteLength / 16)
       }, opts),
       importer = new PathImporter(importOpts),
+      foundZM = false,
       recordIdx = 0;
 
   if (!isSupportedShapefileType(shpType)) {
     stop("Unsupported Shapefile type:", shpType);
-  }
-  if (ShpType.isZType(shpType)) {
-    verbose("Warning: Shapefile Z data will be lost.");
-  } else if (ShpType.isMType(shpType)) {
-    verbose("Warning: Shapefile M data will be lost.");
   }
 
   // TODO: test cases: null shape; non-null shape with no valid parts
@@ -39,9 +34,11 @@ export function importShp(shp, shx, opts, deletedRows) {
       importer.importPoints(shp.readPoints());
     } else {
       shp.stream(importer);
+      foundZM = foundZM || shp.hasNonzeroZM();
       // shp.stream2(importer);
     }
   });
 
+  if (foundZM) warnPathZM();
   return importer.done();
 }

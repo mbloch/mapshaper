@@ -162,6 +162,21 @@ export default function ShpRecordClass(type) {
       if (xy.length != j) error('Counting error');
     },
 
+    // Test if any vertex has a Z or M value other than 0 or "no data"
+    // (the Z and M ranges in the file header are not reliable)
+    hasNonzeroZM: function() {
+      var pos = this._xypos() + this.pointCount * 16,
+          sections = (hasZ ? 1 : 0) + (hasM ? 1 : 0),
+          sectionBytes = this.pointCount * 8 + mzRangeBytes;
+      // (M data is optional, so the last section may be missing)
+      while (sections-- > 0 && pos + sectionBytes <= this.byteLength) {
+        if (this._data().skipBytes(pos + mzRangeBytes).readFloat64Array(this.pointCount)
+          .some(function(val) { return val > -1e38 && val !== 0; })) return true;
+        pos += sectionBytes;
+      }
+      return false;
+    },
+
     // TODO: consider switching to this simpler functino
     stream2: function(sink) {
       var sizes = this.readPartSizes(),

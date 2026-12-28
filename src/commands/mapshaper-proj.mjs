@@ -29,6 +29,7 @@ import { projectRasterGridForward } from '../rasters/mapshaper-raster-reprojecti
 import { updateRasterViewForGrid } from '../rasters/mapshaper-raster-fill';
 import { runningInBrowser } from '../mapshaper-env';
 import { stop, message, warn, error } from '../utils/mapshaper-logging';
+import { layerHasPointZM } from '../points/mapshaper-point-utils';
 import { importFile } from '../io/mapshaper-file-import';
 import { buildTopology } from '../topology/mapshaper-topology';
 import {
@@ -355,6 +356,9 @@ function projCmd(dataset, destInfo, opts) {
   if (dataset.arcs) {
     dataset.arcs.flatten(); // bake in any pending simplification
     target.arcs = modifyCopy ? dataset.arcs.getCopy() : dataset.arcs;
+  }
+  if (dataset.layers.some(layerHasPointZM)) {
+    warn('Z/M values of points are not supported by -proj and were lost.');
   }
   noteDatasetWillChange(dataset, {operation: 'proj'});
 

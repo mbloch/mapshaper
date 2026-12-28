@@ -5,7 +5,7 @@ import { snapCoords } from '../paths/mapshaper-snapping';
 import { layerHasPaths, divideFeaturesByType } from '../dataset/mapshaper-layer-utils';
 import { cleanShapes } from '../paths/mapshaper-path-repair-utils';
 import { getRoundingFunction } from '../geom/mapshaper-rounding';
-import { verbose, stop, message } from '../utils/mapshaper-logging';
+import { verbose, stop, message, warn } from '../utils/mapshaper-logging';
 import { DataTable } from '../datatable/mapshaper-data-table';
 import { fixInconsistentFields } from '../datatable/mapshaper-data-utils';
 import { ArcCollection } from '../paths/mapshaper-arcs';
@@ -40,6 +40,11 @@ export function pointHasValidCoords(p) {
   // This test catches these and also NaNs, but does not detect other kinds of
   // invalid coords
   return p[0] > -1e38 && p[1] > -1e38;
+}
+
+// Paths are stored as x,y coordinates, so any other coordinates are dropped
+export function warnPathZM() {
+  warn('Z/M values in lines and polygons are not supported and will be lost.');
 }
 
 // Accumulates points in buffers until #endPath() is called
@@ -88,6 +93,7 @@ export function PathImporter(opts) {
       shapeId = -1,
       pointId = 0,
       dupeCount = 0,
+      foundZM = false,
       openRingCount = 0;
 
   if (opts.precision) {
@@ -140,6 +146,8 @@ export function PathImporter(opts) {
     for (var i=0; i<n; i++) {
       p = points[reversed ? n - 1 - i : i];
       this.addPoint(p[0], p[1]);
+      // (ignoring 0s, which some software adds to 2D data)
+      if (p.length > 2 && !foundZM) foundZM = !!(p[2] || p[3]);
     }
     this.endPath();
   };
@@ -154,6 +162,9 @@ export function PathImporter(opts) {
     var lyr = {name: ''};
     var snapDist;
 
+    if (foundZM) {
+      warnPathZM();
+    }
     if (dupeCount > 0) {
       verbose(utils.format("Removed %,d duplicate point%s", dupeCount, utils.pluralSuffix(dupeCount)));
     }

@@ -10,6 +10,13 @@ export function countPointsInLayer(lyr) {
   return count;
 }
 
+// Points keep any Z and M values that were imported (unlike paths)
+export function layerHasPointZM(lyr) {
+  return layerHasPoints(lyr) && lyr.shapes.some(function(shp) {
+    return !!shp && shp.some(function(p) { return !!(p[2] || p[3]); });
+  });
+}
+
 // export function getPointBounds(shapes) {
 //   var bounds = new Bounds();
 //   forEachPoint(shapes, function(p) {

@@ -1,9 +1,10 @@
 import { exportPathData } from '../paths/mapshaper-path-export';
 import { getFeatureCount } from '../dataset/mapshaper-layer-utils';
+import { layerHasPointZM } from '../points/mapshaper-point-utils';
 import { findMaxPartCount } from '../paths/mapshaper-shape-utils';
 import { getDatasetCRS, crsToPrj } from '../crs/mapshaper-projections';
 import { exportDbfFile } from '../shapefile/dbf-export';
-import { message, error } from '../utils/mapshaper-logging';
+import { message, error, warn } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import ShpType from '../shapefile/shp-type';
 import { Bounds } from '../geom/mapshaper-bounds';
@@ -13,6 +14,9 @@ import { BinArray } from '../utils/mapshaper-binarray';
 export function exportShapefile(dataset, opts) {
   return dataset.layers.reduce(function(files, lyr) {
     var prj = exportPrjFile(lyr, dataset);
+    if (layerHasPointZM(lyr)) {
+      warn('Z/M values of points are not supported in Shapefile output and were lost.');
+    }
     var dbfOpts = utils.defaults({export_cpg: true}, opts);
     files = files.concat(exportShpAndShxFiles(lyr, dataset, opts));
     files = files.concat(exportDbfFile(lyr, dataset, dbfOpts));
