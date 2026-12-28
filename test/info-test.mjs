@@ -216,7 +216,7 @@ describe('mapshaper-info.js', function () {
     it('fits in the label column', function() {
       var rows = getLayerInfoRows({geometry_type: 'point', feature_count: 1, null_shape_count: 0,
         bbox: [1, 2, 3, 4], bbox_wgs84: [-124.76306799999999, 24.5, -66.9, 49.4], proj4: ''});
-      var row = rows.find(row => row[0] == 'Lat-long');
+      var row = rows.find(row => row[0] == 'Lat/lon');
       assert.equal(row[1], '-124.763068,24.5,-66.9,49.4');
     });
   });
