@@ -7,6 +7,7 @@ import { formatDateValue, isMidnightUTC } from '../datatable/mapshaper-date-form
 import { reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
 import utils from '../utils/mapshaper-utils';
 import require from '../mapshaper-require';
+import { loadOptionalLib } from '../mapshaper-optional-libs';
 
 var writerPromise = null;
 var zstdPromise = null;
@@ -491,6 +492,7 @@ function isGeoParquetWriter(mod) {
 
 async function loadGeoParquetWriter() {
   if (runningInBrowser()) {
+    await loadOptionalLib('geoparquet');
     var mod = require('hyparquet-writer');
     if (mod && mod.default && !isGeoParquetWriter(mod)) {
       mod = mod.default;
@@ -567,6 +569,7 @@ function validateGeoParquetCompressionLevel(level, codec) {
 async function loadZstdLib() {
   var mod;
   if (runningInBrowser()) {
+    await loadOptionalLib('geoparquet');
     mod = require('@bokuweb/zstd-wasm');
   } else {
     if (!zstdPromise) {

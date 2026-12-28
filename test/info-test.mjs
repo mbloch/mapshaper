@@ -180,6 +180,47 @@ describe('mapshaper-info.js', function () {
     })
   });
 
+  describe('lat-long bounds of projected layers', function() {
+    var line = {type: 'LineString', coordinates: [[-120, 40], [-100, 45], [-80, 40]]};
+
+    async function getInfo(input, cmd) {
+      var out = await api.applyCommands(`-i in.json ${cmd} -info save-to=info`, {'in.json': input});
+      return JSON.parse(out['info.json'])[0];
+    }
+
+    function assertBounds(bbox, expected) {
+      bbox.forEach((c, i) => assert(Math.abs(c - expected[i]) < 1e-6, bbox.join(',')));
+    }
+
+    it('paths', async function() {
+      var proj = '-proj no-densify +proj=aea +lon_0=-96 +lat_0=37.5 +lat_1=29.5 +lat_2=45.5';
+      assertBounds((await getInfo(line, proj)).bbox_wgs84, [-120, 40, -80, 45]);
+    });
+
+    it('points', async function() {
+      var points = {type: 'MultiPoint', coordinates: line.coordinates};
+      assertBounds((await getInfo(points, '-proj webmercator')).bbox_wgs84, [-120, 40, -80, 45]);
+    });
+
+    it('only the arcs in the layer are used', async function() {
+      var input = {type: 'GeometryCollection', geometries: [line, {type: 'LineString', coordinates: [[0, 0], [1, 1]]}]};
+      var info = await getInfo(input, '-filter "this.id == 0" -proj no-densify webmercator');
+      assertBounds(info.bbox_wgs84, [-120, 40, -80, 45]);
+    });
+
+    it('not included if the layer is unprojected or can not be converted', async function() {
+      assert.equal('bbox_wgs84' in await getInfo(line, ''), false);
+      assert.equal('bbox_wgs84' in await getInfo(line, '-proj albersusa'), false);
+    });
+
+    it('fits in the label column', function() {
+      var rows = getLayerInfoRows({geometry_type: 'point', feature_count: 1, null_shape_count: 0,
+        bbox: [1, 2, 3, 4], bbox_wgs84: [-124.76306799999999, 24.5, -66.9, 49.4], proj4: ''});
+      var row = rows.find(row => row[0] == 'Lat-long');
+      assert.equal(row[1], '-124.763068,24.5,-66.9,49.4');
+    });
+  });
+
   describe('formatTableValue()', function () {
 
     it('string field', function() {

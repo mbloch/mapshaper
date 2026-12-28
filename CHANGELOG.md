@@ -2,6 +2,8 @@ v0.8.37
 * Fixed an error when exporting invalid dates to Shapefile and DBF. These dates are now exported as missing values (#735).
 * Fixed errors in -smooth and several other commands after using -proj on data containing areas that can't be projected, e.g. `-proj albersusa` with Puerto Rico in the data.
 * Mapshaper now shows a warning when Z and M values are lost (issue #217).
+* The -info command now shows the lat-long bounding box of projected layers (issue #426).
+* Added a browser version of the library, for running commands in web apps and Observable notebooks (experimental). See https://mapshaper.org/docs/guides/web-apps.html (issue #323).
 
 v0.8.36
 * Fixed a bug that could prevent the mouse wheel from zooming the map in Chrome and Edge, if a browser extension was also listening for mouse wheel events (issue #736).

@@ -8,6 +8,7 @@ import { getGeoKeyProjection, replaceProj4Projection } from '../geotiff/mapshape
 import { runningInBrowser } from '../mapshaper-env';
 import { getFileBase } from '../utils/mapshaper-filename-utils';
 import require from '../mapshaper-require';
+import { loadOptionalLib } from '../mapshaper-optional-libs';
 import { getPixelCoordinatesWarning, getPixelTransform, getWorldFileBBox, getWorldTransform,
   parseWorldFile, scaleWorldTransform } from '../rasters/mapshaper-world-file';
 import { message, stop, warn, warnOnce } from '../utils/mapshaper-logging';
@@ -100,6 +101,7 @@ function getGeoTIFFGeoreferencing(image, world) {
 async function loadGeoTIFFLib() {
   var mod;
   if (runningInBrowser()) {
+    await loadOptionalLib('geotiff');
     mod = require('geotiff');
     if (!mod || !mod.fromArrayBuffer) {
       stop('GeoTIFF library is not loaded');
@@ -118,6 +120,7 @@ async function loadGeoTIFFLib() {
 async function loadGeoKeysToProj4Lib() {
   var mod;
   if (runningInBrowser()) {
+    await loadOptionalLib('geotiff');
     return require('geotiff-geokeys-to-proj4');
   }
   if (!geoKeysToProj4Promise) {

@@ -1,6 +1,7 @@
 import GeoJSON, { getIdField } from '../geojson/geojson-export';
 import { stop } from '../utils/mapshaper-logging';
 import require from '../mapshaper-require';
+import { loadOptionalLib } from '../mapshaper-optional-libs';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
 import { runningInBrowser } from '../mapshaper-env';
 import { probablyDecimalDegreeBounds } from '../geom/mapshaper-latlon';
@@ -12,9 +13,10 @@ import { reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
 import utils from '../utils/mapshaper-utils';
 
 export async function exportGeoPackage(dataset, opts) {
-  var geopackage = require('@ngageoint/geopackage');
-  var gpkg;
+  var geopackage, gpkg;
   var filename = getOutputFilename(opts);
+  if (runningInBrowser()) await loadOptionalLib('geopackage');
+  geopackage = require('@ngageoint/geopackage');
   if (!geopackage || !geopackage.GeoPackageAPI) {
     stop('GeoPackage library is not loaded');
   }

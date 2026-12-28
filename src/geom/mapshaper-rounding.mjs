@@ -84,7 +84,7 @@ export function getBinaryRoundingFunction(bits) {
   if ((bits >= 1 && bits <= 32) === false) {
     error('Invalid bits argument:', bits);
   }
-  var isLE = require('os').endianness() == 'LE';
+  var isLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1; // little-endian
   var fp = new Float64Array(1);
   var leastBits = new Uint32Array(fp.buffer, isLE ? 0 : 4, 1);
   var mask = 2 ** 32 - 2 ** bits;  // e.g. bits = 4 -> 0b11110000

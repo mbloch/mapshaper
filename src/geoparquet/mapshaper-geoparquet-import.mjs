@@ -4,6 +4,7 @@ import { runningInBrowser } from '../mapshaper-env';
 import { stop, warnOnce } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import require from '../mapshaper-require';
+import { loadOptionalLib } from '../mapshaper-optional-libs';
 
 var hyparquetPromise = null;
 var compressorsPromise = null;
@@ -44,6 +45,7 @@ export async function importGeoParquet(input, optsArg) {
 
 export async function loadHyparquetLib() {
   if (runningInBrowser()) {
+    await loadOptionalLib('geoparquet');
     var mod = require('hyparquet');
     if (mod && mod.default && !mod.parquetReadObjects) {
       mod = mod.default;
@@ -62,6 +64,7 @@ export async function loadHyparquetLib() {
 
 export async function loadHyparquetCompressors() {
   if (runningInBrowser()) {
+    await loadOptionalLib('geoparquet');
     return getHyparquetCompressors(require('hyparquet-compressors'));
   }
   if (!compressorsPromise) {

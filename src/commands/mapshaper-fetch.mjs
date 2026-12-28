@@ -47,7 +47,7 @@ import {
   getTileRange,
   WEB_MERCATOR_MAX_LAT
 } from '../fetch/mapshaper-tile-math';
-import { runningInBrowser } from '../mapshaper-env';
+import { runningInBrowser, runningInGUI } from '../mapshaper-env';
 import { message, print, stop, warn } from '../utils/mapshaper-logging';
 
 var DEFAULT_BLEED = 10; // frame pixels
@@ -83,7 +83,7 @@ cmd.fetch = async function(catalog, targets, opts, signal) {
 };
 
 function printFetchHelp(lines) {
-  if (runningInBrowser()) {
+  if (runningInGUI()) {
     message({type: 'mapshaper-console-help', lines: lines});
   } else {
     print(formatFetchSourceList(lines));

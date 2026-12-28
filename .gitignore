@@ -5,6 +5,7 @@ npm-debug.log
 .npmignore
 .jshintrc
 /mapshaper.js
+/browser/
 /www/geopackage.js
 /www/geoparquet.js
 /www/geotiff.js

@@ -34,6 +34,10 @@ All processing is done in the browser, so your data stays private, even when usi
 
 The web UI works in recent desktop versions of Chrome, Firefox, Safari and Internet Explorer. Safari before v10.1 and IE before v10 are not supported.
 
+## Using Mapshaper in your own programs
+
+Mapshaper's commands can be run from [Node.js](https://mapshaper.org/docs/guides/programmatic.html), and in [web apps and Observable notebooks](https://mapshaper.org/docs/guides/web-apps.html).
+
 ## User-contributed resources
 
 [rmapshaper](https://github.com/ateucher/rmapshaper) is an R package written by Andy Teucher that gives R users access to many of mapshaper's editing commands.

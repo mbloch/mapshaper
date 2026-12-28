@@ -3,6 +3,7 @@ import { mergeDatasets } from '../dataset/mapshaper-merging';
 import { stop, warn, warnOnce } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import require from '../mapshaper-require';
+import { loadOptionalLib } from '../mapshaper-optional-libs';
 import { initProjLibrary } from '../crs/mapshaper-projections';
 import { runningInBrowser } from '../mapshaper-env';
 import { probablyDecimalDegreeBounds } from '../geom/mapshaper-latlon';
@@ -18,8 +19,7 @@ import { buildTopology } from '../topology/mapshaper-topology';
 // buffer and the on-disk copy for the duration of the parse.
 export async function importGeoPackage(input, optsArg) {
   var opts = optsArg || {};
-  var geopackage = require('@ngageoint/geopackage');
-  var gpkg;
+  var geopackage, gpkg;
   var datasets;
   var tmpPath = null;
   // Cache only a *string* filename for recovery purposes. If input.content
@@ -27,6 +27,8 @@ export async function importGeoPackage(input, optsArg) {
   // recovery path goes through that tmpPath instead.
   var sourceFilename = utils.isString(input.content) ? input.content : input.filename;
 
+  if (runningInBrowser()) await loadOptionalLib('geopackage');
+  geopackage = require('@ngageoint/geopackage');
   if (!geopackage || !geopackage.GeoPackageAPI) {
     stop('GeoPackage library is not loaded');
   }

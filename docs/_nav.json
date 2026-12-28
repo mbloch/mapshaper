@@ -39,7 +39,8 @@
         { "label": "Topology and cleaning", "file": "topology.md" },
         { "label": "Combining two layers", "file": "combining-layers.md" },
         { "label": "Preparing data for web maps", "file": "geojson-for-web-maps.md" },
-        { "label": "Using Mapshaper from Node.js", "file": "programmatic.md" }
+        { "label": "Using Mapshaper from Node.js", "file": "programmatic.md" },
+        { "label": "Web apps and Observable", "file": "web-apps.md" }
       ]
     },
     {

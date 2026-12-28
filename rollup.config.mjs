@@ -1,6 +1,7 @@
 import { nodeResolve } from '@rollup/plugin-node-resolve';
 import commonjs from '@rollup/plugin-commonjs';
 import json from '@rollup/plugin-json';
+import terser from '@rollup/plugin-terser';
 import nodePolyfills from 'rollup-plugin-polyfill-node';
 import fs from 'fs';
 import path from 'path';
@@ -33,6 +34,50 @@ const onGeoParquetBundle = {
     const src = path.join(__dirname, 'node_modules/@bokuweb/zstd-wasm/dist/web/zstd.wasm');
     const dest = path.join(__dirname, 'www/zstd.wasm');
     fs.writeFileSync(dest, fs.readFileSync(src));
+  }
+};
+
+// Replacements for several of mapshaper's modules in the browser library
+const BROWSER_MODULES = {
+  'src/mapshaper-env.mjs': 'src/browser/mapshaper-browser-env.mjs',
+  'src/mapshaper-require.mjs': 'src/browser/mapshaper-browser-require.mjs',
+  'src/mapshaper-optional-libs.mjs': 'src/browser/mapshaper-browser-libs.mjs',
+  'src/utils/mapshaper-worker-pool.mjs': 'src/browser/mapshaper-browser-worker-pool.mjs'
+};
+
+const PROJ_FILES = path.join(__dirname, 'node_modules/mproj/nad');
+
+const browserLibrary = {
+  name: 'browserlibrary',
+  async resolveId(source, importer, options) {
+    // projection definition files, e.g. mproj-nad/epsg
+    if (source.startsWith('mproj-nad/')) return path.join(PROJ_FILES, path.basename(source));
+    const resolved = importer && await this.resolve(source, importer, options);
+    const id = resolved && path.relative(__dirname, resolved.id).split(path.sep).join('/');
+    return id in BROWSER_MODULES ? path.join(__dirname, BROWSER_MODULES[id]) : resolved;
+  },
+  load(id) {
+    if (path.dirname(id) != PROJ_FILES) return null;
+    return 'export default ' + JSON.stringify(fs.readFileSync(id, 'utf8'));
+  },
+  transform(code, id) {
+    // mproj's function for reading projection files from disk isn't used, and
+    // some bundlers stop if they find a reference to a Node module
+    if (!/mproj\/dist\/mproj\.m?js$/.test(id)) return null;
+    return {code: code.replace(/\brequire\('(fs|path)'\)/g, 'null'), map: null};
+  },
+  generateBundle() {
+    // remove files that the current build doesn't generate
+    fs.rmSync(path.join(__dirname, 'browser'), {recursive: true, force: true});
+  },
+  writeBundle() {
+    [
+      '@ngageoint/geopackage/dist/sql-wasm.wasm',
+      '@bokuweb/zstd-wasm/dist/web/zstd.wasm'
+    ].forEach(file => {
+      fs.copyFileSync(path.join(__dirname, 'node_modules', file),
+        path.join(__dirname, 'browser', path.basename(file)));
+    });
   }
 };
 
@@ -202,4 +247,27 @@ export default [{
     file: 'mapshaper.js'
   }],
   plugins: [onBundle, nodeResolve(), json()]
+}, {
+  // A library for running commands in web apps. Large optional libraries are
+  // in separate files, which are loaded when they are first needed.
+  treeshake: true,
+  input: 'src/browser/mapshaper-browser.mjs',
+  onwarn: onGeoPackageWarn,
+  output: {
+    dir: 'browser',
+    format: 'es',
+    entryFileNames: 'mapshaper.mjs',
+    chunkFileNames: '[name].mjs'
+  },
+  plugins: [
+    browserLibrary,
+    nodeResolve({
+      browser: true,
+      preferBuiltins: false
+    }),
+    commonjs(),
+    json(),
+    nodePolyfills(),
+    terser({module: true})
+  ]
 }];

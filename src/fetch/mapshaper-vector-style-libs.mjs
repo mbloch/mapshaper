@@ -1,5 +1,6 @@
 import { runningInBrowser } from '../mapshaper-env';
 import require from '../mapshaper-require';
+import { loadOptionalLib } from '../mapshaper-optional-libs';
 import { stop } from '../utils/mapshaper-logging';
 
 // The libraries for styling vector tiles are loaded when they are first
@@ -9,7 +10,6 @@ import { stop } from '../utils/mapshaper-logging';
 var dynamicImportModule = Function('id', 'return import(id)');
 var STYLE_SPEC = '@maplibre/maplibre-gl-style-spec';
 var BASEMAPS = '@protomaps/basemaps';
-var BROWSER_SCRIPT = 'vector-styles.js';
 var libsPromise = null;
 
 // Returns {spec, basemaps}: the MapLibre style spec module (expression
@@ -33,9 +33,7 @@ async function loadInNode() {
 }
 
 async function loadInBrowser() {
-  if (!require(STYLE_SPEC) || !require(BASEMAPS)) {
-    await loadScript(BROWSER_SCRIPT);
-  }
+  await loadOptionalLib('vector-styles');
   if (!require(STYLE_SPEC) || !require(BASEMAPS)) {
     stop('The vector tile style library is not loaded');
   }
@@ -43,19 +41,6 @@ async function loadInBrowser() {
     spec: require(STYLE_SPEC),
     basemaps: require(BASEMAPS)
   };
-}
-
-// Loads a script of the web GUI (in a browser)
-export function loadScript(src) {
-  return new Promise(function(resolve, reject) {
-    var script = document.createElement('script');
-    script.src = src;
-    script.onload = resolve;
-    script.onerror = function() {
-      reject(new Error('Failed to load script: ' + src));
-    };
-    document.head.appendChild(script);
-  });
 }
 
 // a CommonJS module imported dynamically has its exports in "default"

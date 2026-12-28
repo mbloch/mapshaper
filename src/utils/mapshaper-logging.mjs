@@ -1,6 +1,6 @@
 
 import { getStashedVar } from '../mapshaper-stash';
-import { runningInBrowser } from '../mapshaper-env';
+import { runningInGUI } from '../mapshaper-env';
 import utils from '../utils/mapshaper-utils';
 
 var LOGGING = false;
@@ -82,7 +82,7 @@ export function warn() {
 // Print a progress glyph (e.g. one "." per downloaded tile). Glyphs accumulate
 // on their own line, which the next message, or endProgress(), terminates.
 export function progress(glyph) {
-  if (runningInBrowser()) {
+  if (runningInGUI()) {
     _message({type: 'mapshaper-console-progress', glyph: glyph || '.'});
   } else if (LOGGING && !getStashedVar('QUIET') && typeof process != 'undefined' && process.stderr) {
     process.stderr.write(glyph || '.');
@@ -91,7 +91,7 @@ export function progress(glyph) {
 }
 
 export function endProgress() {
-  if (runningInBrowser()) {
+  if (runningInGUI()) {
     _message({type: 'mapshaper-console-progress', done: true});
   } else {
     closeProgressLine();

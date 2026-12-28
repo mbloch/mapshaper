@@ -1,7 +1,10 @@
 import { applyFieldOrder } from '../datatable/mapshaper-data-utils';
 import { editShapes } from '../paths/mapshaper-shape-utils';
-import { getDatasetCRS, getProjInfo, isLatLngCRS } from '../crs/mapshaper-projections';
-import { getLayerBounds, getFeatureCount, getLayerSourceFile, layerHasRaster } from '../dataset/mapshaper-layer-utils';
+import { getDatasetCRS, getProjInfo, getProjTransform2, isInvertibleCRS, isLatLngCRS, parseCrsString } from '../crs/mapshaper-projections';
+import { getLayerBounds, getFeatureCount, getLayerSourceFile, layerHasPaths, layerHasRaster } from '../dataset/mapshaper-layer-utils';
+import { Bounds } from '../geom/mapshaper-bounds';
+import { getArcPresenceTest } from '../paths/mapshaper-path-utils';
+import { forEachPoint } from '../points/mapshaper-point-utils';
 import { getGridFileBand, getRasterBandCount, getRasterHeight, getRasterPixelType, getRasterWidth } from '../rasters/mapshaper-raster-utils';
 import { getRasterCategoryNames } from '../rasters/mapshaper-raster-categories';
 import { getRasterValidityMask } from '../rasters/mapshaper-raster-grid';
@@ -11,7 +14,7 @@ import { getHillshadeCellSizes } from './mapshaper-hillshade';
 import { getOklchLightnessChroma } from '../rasters/mapshaper-raster-color';
 import { expandCommandTargets } from '../dataset/mapshaper-target-utils';
 import { writeFiles } from '../io/mapshaper-file-export';
-import { runningInBrowser } from '../mapshaper-env';
+import { runningInGUI } from '../mapshaper-env';
 import utils from '../utils/mapshaper-utils';
 import geom from '../geom/mapshaper-geom';
 import { message } from '../utils/mapshaper-logging';
@@ -24,7 +27,7 @@ var MAX_RULE_LEN = 50;
 cmd.info = function(targets, opts) {
   var layers = expandCommandTargets(targets);
   var arr = layers.map(function(o) {
-    return getLayerInfo(o.layer, o.dataset);
+    return getLayerInfo(o.layer, o.dataset, {bbox_wgs84: true});
   });
 
   if (opts.save_to) {
@@ -43,7 +46,7 @@ cmd.info = function(targets, opts) {
       }]
     };
   }
-  if (runningInBrowser()) {
+  if (runningInGUI()) {
     message({
       type: 'mapshaper-console-info',
       layers: arr
@@ -55,7 +58,9 @@ cmd.info = function(targets, opts) {
 
 cmd.printInfo = cmd.info; // old name
 
-export function getLayerInfo(lyr, dataset) {
+// opts.bbox_wgs84: include the lat-long bounding box of projected layers (this
+//   is slower, because every vertex is converted)
+export function getLayerInfo(lyr, dataset, opts) {
   var n = getFeatureCount(lyr);
   var o = {
     layer_name: lyr.name,
@@ -88,11 +93,55 @@ export function getLayerInfo(lyr, dataset) {
     o.bbox = getLayerBounds(lyr, dataset.arcs).toArray();
     o.proj4 = getProjInfo(dataset);
   }
+  if (o.bbox && opts && opts.bbox_wgs84) {
+    var bbox2 = getProjectedLayerLatLongBounds(lyr, dataset);
+    if (bbox2) o.bbox_wgs84 = bbox2;
+  }
   o.source_file = getLayerSourceFile(lyr, dataset) || null;
   o.attribute_data = getAttributeTableInfo(lyr);
   return o;
 }
 
+// Returns the WGS84 bounding box of a projected layer, or null if the layer is
+// not projected or its coordinates can't be converted to lat-long.
+// (Converting the corners of the projected bounding box would be inaccurate.)
+export function getProjectedLayerLatLongBounds(lyr, dataset) {
+  var crs = getDatasetCRS(dataset);
+  var bounds = new Bounds();
+  var toLatLong, bbox, isUsed;
+  // The inverse of a composite projection, like albersusa, is only valid for
+  // part of the map
+  if (!crs || isLatLngCRS(crs) || !isInvertibleCRS(crs) || crs.__mixed_crs ||
+      crs.__projection_views) return null;
+  toLatLong = getProjTransform2(crs, parseCrsString('wgs84'));
+  if (layerHasRaster(lyr)) {
+    bbox = getLayerBounds(lyr, null).toArray();
+    for (var i = 0; i <= RASTER_BOUNDS_SAMPLES; i++) {
+      for (var j = 0; j <= RASTER_BOUNDS_SAMPLES; j++) {
+        addPoint(bbox[0] + (bbox[2] - bbox[0]) * i / RASTER_BOUNDS_SAMPLES,
+          bbox[1] + (bbox[3] - bbox[1]) * j / RASTER_BOUNDS_SAMPLES);
+      }
+    }
+  } else if (layerHasPaths(lyr)) {
+    isUsed = getArcPresenceTest(lyr.shapes, dataset.arcs);
+    dataset.arcs.forEach(function(iter, arcId) {
+      if (!isUsed(arcId)) return;
+      while (iter.hasNext()) addPoint(iter.x, iter.y);
+    });
+  } else {
+    forEachPoint(lyr.shapes, function(p) {
+      addPoint(p[0], p[1]);
+    });
+  }
+  return bounds.hasBounds() ? bounds.toArray() : null;
+
+  function addPoint(x, y) {
+    var p = toLatLong(x, y);
+    if (p && isFinite(p[0]) && isFinite(p[1])) bounds.mergePoint(p[0], p[1]);
+  }
+}
+
+var RASTER_BOUNDS_SAMPLES = 100; // per side
 var ELEVATION_PERCENTILES = [1, 25, 50, 75, 99];
 var ELEVATION_SAMPLES = 1e6;
 var IMAGE_PERCENTILES = [1, 25, 50, 75, 99];
@@ -494,6 +543,9 @@ export function getLayerInfoRows(info) {
   }
   if (info.raster_type || info.geometry_type && info.feature_count > info.null_shape_count) {
     rows.push(['Bounds', info.bbox.join(',')]);
+    if (info.bbox_wgs84) {
+      rows.push(['Lat-long', info.bbox_wgs84.map(function(c) { return +c.toFixed(6); }).join(',')]);
+    }
     rows.push(['CRS', info.proj4]);
   }
   rows.push(['Source', info.source_file || 'n/a']);

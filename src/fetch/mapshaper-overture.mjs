@@ -12,13 +12,11 @@ import { getPlanarShapeArea } from '../geom/mapshaper-polygon-geom';
 import cmd from '../mapshaper-cmd';
 import '../commands/mapshaper-dissolve';
 import { loadHyparquetCompressors, loadHyparquetLib, normalizeGeoParquetValue } from '../geoparquet/mapshaper-geoparquet-import';
-import { runningInBrowser } from '../mapshaper-env';
 import require from '../mapshaper-require';
 import { fetchWithRetries, runWithConcurrency } from './mapshaper-tile-fetch';
 import { getRequestInit } from './mapshaper-style-sources';
 import { explodeDissolvedLayer, getAttributeKey } from './mapshaper-vector-tile-stitch';
 import { clipToExtent } from './mapshaper-vector-tile-fetch';
-import { loadScript } from './mapshaper-vector-style-libs';
 import { endProgress, message, progress, stop, warn } from '../utils/mapshaper-logging';
 import { stopIfInterrupted } from '../utils/mapshaper-interrupt';
 import { getProgressMeter } from '../utils/mapshaper-progress-meter';
@@ -329,9 +327,6 @@ function intersectsBoxes(xmin, ymin, xmax, ymax, boxes) {
 }
 
 async function loadParquetLibs() {
-  if (runningInBrowser() && !require('hyparquet')) {
-    await loadScript('geoparquet.js');
-  }
   return {
     hyparquet: await loadHyparquetLib(),
     compressors: await loadHyparquetCompressors()

@@ -2979,6 +2979,8 @@ Print information about a dataset. Useful for seeing the fields in a layer's att
 
 For elevation rasters (single-band numeric rasters, and rasters imported with `raster-type=continuous`), `-info` also shows the nodata value and the number of nodata pixels, the range, mean and percentiles of the valid values, and the ground size of a pixel in meters.
 
+For projected layers, `-info` also shows the bounding box in WGS84 lat-long coordinates (`bbox_wgs84` in JSON output), if the coordinates can be converted.
+
 ```bash
 # Example: Get information about an unknown GeoJSON or TopoJSON dataset
 mapshaper mystery_file.json -info

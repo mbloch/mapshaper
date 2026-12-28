@@ -35,8 +35,10 @@
     "benchmark:raster": "MAPSHAPER_RUN_BENCHMARKS=1 playwright test browser-tests/raster-resampling-benchmark.spec.mjs --project=chromium --workers=1"
   },
   "main": "./mapshaper.js",
+  "browser": "./browser/mapshaper.mjs",
   "files": [
     "/bin/**",
+    "/browser/**",
     "/www/**",
     "!/www/nacis/**",
     "/mapshaper.js",
@@ -87,6 +89,7 @@
     "@rollup/plugin-commonjs": "^28.0.6",
     "@rollup/plugin-json": "^6.1.0",
     "@rollup/plugin-node-resolve": "^16.0.1",
+    "@rollup/plugin-terser": "^1.1.0",
     "big.js": "^7.0.1",
     "csv-spectrum": "^1.0.0",
     "eslint": "^8.16.0",
