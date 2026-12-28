@@ -98,17 +98,11 @@ export function makeCollapsibleSection(parent, title, opts) {
   };
 }
 
-// A switch: a track with a knob that sits left when off and right when on,
-// which is the direction users expect and the only thing that says which
-// state is which without a label for each. A third state says that the
-// features it is asking about disagree -- the knob sits over the join of a
-// half-and-half track, which is the only control that has to show "some of
-// them" rather than a value.
+// A switch, with a third state for when the selected features have different settings
+// (the knob is in the middle).
 //
-// role=checkbox rather than switch, which is what it looks like: 'mixed' is a
-// legal aria-checked value for a checkbox and not for a switch, and a switch
-// reporting a mixed selection as unchecked would be telling a screen reader
-// the one thing the third state exists to avoid saying.
+// role=checkbox is used instead of role=switch, because a switch can't have an
+// aria-checked value of 'mixed'.
 //
 // opts.onChange(on)  the switch was clicked
 // opts.title          the switch's accessible name (not a tooltip)

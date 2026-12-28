@@ -1,27 +1,15 @@
-// Dragging an anchored label's text away from its anchor: what the drag
-// writes, and which of the nine positions it ends up nearest.
+// Functions for dragging a label's text away from its anchor.
 //
-// A drag does not store a delta. resolveLabelPosition() falls back per
-// property rather than summing, so `label-pos=e dx=3` means "east's dy and
-// justification, with dx overridden to 3px" and not "3px east of east" -- a
-// bare delta would teleport the text to its anchor on the first pixel of
-// movement. So a drag materializes the offsets the label is drawn with, adds
-// its own movement to them, and drops the position: from then on the label
-// carries the numbers rather than a name for them.
+// A dx or dy value replaces the offset that label-pos stands for, instead of being added
+// to it. So a drag starts from the offsets that the label is drawn with, adds its own
+// movement, and removes label-pos.
 //
-// The awkward part is text-anchor, which decides both where the block of text
-// sits relative to dx and how a moving label reads. Text dragged to the left
-// of its anchor should be right-justified, so that growing the font or the
-// text extends it away from the point it labels rather than across it -- which
-// is what the legacy positioning mode did, and the reason the export font not
-// being the browser's does not pull the label back over its symbol. Changing
-// the anchor moves the block by half or all of its own width, so dx has to be
-// re-expressed against the new anchor in the same breath, which is what makes
-// this arithmetic rather than a rule.
+// Text that is dragged to the left of its anchor becomes right-justified, so that longer
+// text or a larger font extends away from the anchor instead of over it. Changing
+// text-anchor moves the text by half or all of its width, so dx is adjusted to match.
 //
-// Everything here works in the label's own coordinate space -- the space
-// inside its symbol group, which is what dx and dy are measured in -- so the
-// caller divides pointer movement by the symbol scale on the way in.
+// Coordinates are in the label's own space (like dx and dy), so the caller has to divide
+// pointer movement by the symbol scale.
 //
 // See docs/development/label-tool-design.md.
 

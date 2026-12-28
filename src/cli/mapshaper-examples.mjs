@@ -1,34 +1,14 @@
-// =============================================================================
 // Usage examples shown by `mapshaper -help <command>`.
 //
-// HOW TO READ THIS FILE
-//   - The default export is keyed by command name (the same name passed to
-//     parser.command(...) in mapshaper-options.mjs).
-//   - Each value is an array of example entries; entries render in order.
-//   - An entry is { description?, command }:
-//       description -- one or more lines of plain text shown above the
-//                      command line. Optional; omit for self-explanatory
-//                      one-liners.
-//       command     -- the bare argv string. The "$ mapshaper " prefix is
-//                      added automatically by applyExamples() so all examples
-//                      look consistent on screen. May span multiple lines if
-//                      the example uses backslash-continuation; just write a
-//                      template literal with literal newlines in it.
+// The default export is an object of arrays of {description, command} entries, keyed by
+// command name.
+//   description: (optional) one or more lines of text to show above the command
+//   command: the command, without "mapshaper". Can have several lines if they end with
+//     backslashes.
+// An entry without a command is skipped, so commenting out the `command:` line is
+// enough to hide an example.
 //
-// HOW TO COMMENT OUT
-//   - Single example, lightweight: just comment the `command:` line. Entries
-//     without a `command` are silently skipped, so this is the fastest way
-//     to park a description while you're polishing the invocation.
-//   - Single example, fully: comment the `{...},` entry.
-//   - All examples for a command: comment the `cmd: [...]` entry.
-//   - applyExamples() throws if a top-level key isn't a real command name,
-//     so typos in command names can't slip in unnoticed.
-//
-// SCOPE
-//   This is per-command help only. Top-level examples on the bare
-//   `mapshaper -help` page still go through parser.example(...) directly in
-//   mapshaper-options.mjs.
-// =============================================================================
+// Examples on the main `mapshaper -help` page are in mapshaper-options.mjs.
 
 const examples = {
 
@@ -320,21 +300,10 @@ const examples = {
   ]
 };
 
-// `cmd` is the parser created by getOptionParser(). For each entry in the
-// table above, look up the matching CommandOptions and forward the formatted
-// string to its existing .example() method, so the help printer needs no
-// changes.
-//
-// Entries without a usable `command` field (missing, commented out, blank)
-// are silently skipped, so a single `// command: '...'` is enough to disable
-// one example without commenting out its surrounding object.
-//
-// Top-level keys that don't match a registered command throw at startup, so
-// command-name typos surface immediately rather than disappearing.
-//
-// `table` is optional and defaults to the bundled `examples` object; it
-// exists so tests can pump synthetic tables through the same skip-and-format
-// logic without having to mutate the singleton.
+// Add the examples to the parser's commands (@parser is from getOptionParser()).
+// Entries without a `command` are skipped. Throws an error if a name isn't a command,
+// to catch typos.
+// table: (optional) replaces the examples above, for testing
 export function applyExamples(parser, table) {
   table = table || examples;
   Object.keys(table).forEach(function(cmdName) {

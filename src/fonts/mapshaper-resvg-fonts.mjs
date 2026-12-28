@@ -6,27 +6,19 @@ import {
 import { getFontWeight, isItalic } from './mapshaper-text-measure';
 import { warn } from '../utils/mapshaper-logging';
 
-// Choosing the fonts resvg draws an SVG document's text with, in Node.
+// Chooses the fonts that resvg uses to draw the text of an SVG document in Node.
 //
-// resvg, compiled to WebAssembly, cannot see the fonts installed on the
-// computer, so it is handed the files for the faces the document's text asks
-// for, found the way label measurement finds them (see
-// mapshaper-font-lookup.mjs). Three things a browser does for itself have to be
-// done here, or the image is drawn in other fonts than the labels were
-// measured and aligned in:
+// resvg (compiled to WebAssembly) can't see installed fonts, so it gets the font files
+// that label measurement would use (see mapshaper-font-lookup.mjs). Some things that a
+// browser does have to be done here:
 //
-// - Family names. The lookup compares names without spaces, punctuation or
-//   case, but resvg matches a family only by the exact typographic family name
-//   in the font file ("NYTFranklin", not "NYT Franklin", and not the
-//   per-weight "NYTFranklin Light"). Names are rewritten to the ones it
-//   matches.
-// - Fallback. resvg takes a character a label's fonts lack from any other
-//   loaded font, but only from fonts it was given, so a font that has it is
-//   found and loaded. A character that no font has is removed: resvg stops
-//   looking for fallbacks at the first one in a <text> element, which turns
-//   every missing character after it into an empty box.
-// - Variable fonts. resvg draws one at its default instance, whatever weight
-//   the text asks for. That can't be fixed here, only reported.
+// - Family names. resvg needs the exact family name in the font file, e.g.
+//   "NYTFranklin", not "NYT Franklin". Names are changed to match.
+// - Fallback. resvg only uses the fonts it is given, so a font is loaded for any
+//   character that a label's fonts don't have. Characters that no font has are removed;
+//   otherwise, every missing character after the first is drawn as an empty box.
+// - Variable fonts. resvg always draws these at their default weight. This can't be
+//   fixed here, so there is a warning.
 
 // Generic families that resvg resolves through its own options, which are
 // set to the faces the lookup resolves the same generics to.

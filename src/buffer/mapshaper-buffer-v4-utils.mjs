@@ -171,30 +171,12 @@ export function getOffsetFunction(crs, opts) {
   return opts && opts.polar ? clampPolar(offset) : offset;
 }
 
-// Convergence target for the scale-corrected offset: stop when the great-circle
-// distance reached is within SCALE_OFFSET_TOL (relative) or SCALE_OFFSET_ABS
-// (absolute, meters) of the requested ground distance.
-//
-// The iteration is a linear fixed point (m *= d/g), so the residual shrinks by a
-// roughly constant factor per step: a tighter tolerance costs extra tail
-// iterations no matter how good the warm-start guess is, and below ~1e-10 the
-// projection round-trip + haversine noise floor makes the test unreachable for
-// small d (it never converges and burns the iteration cap). 1e-8 relative is
-// 0.25 mm at a 25 km radius -- far below cartographic relevance -- and a sweep
-// over real data showed it sits just before the cost curve and the noise floor
-// bite (1e-7 and 1e-8 cost the same; 1e-9 adds ~5%; 1e-12 roughly doubles the
-// inverse-projection count and caps out on ~11% of points at 1 km).
-//
-// The tolerance does NOT need to guarantee bit-identical results for the same
-// (x, y, bearing, dist) across call paths: the only place two independent offset
-// computations must coincide -- a closed ring's seam -- closes by reusing the
-// first offset vertex's reference exactly (see makeFinalJoin in
-// mapshaper-path-buffer-v4), not by recomputing and comparing. Within a single
-// run the call order is fixed, so the warm-started result is deterministic.
-//
-// The absolute floor keeps tiny-distance helper calls (inset/probe offsets at
-// dist*1e-4 etc.) from chasing a sub-noise relative target; it is well below the
-// relative target for any d above ~100 m, so it never loosens normal offsets.
+// Iteration stops when the ground distance of an offset is within
+// SCALE_OFFSET_TOL (relative) or SCALE_OFFSET_ABS (meters) of the requested one.
+// A relative error of 1e-8 is 0.25 mm at 25 km. Much smaller tolerances are slower,
+// and can't be reached for short distances because of rounding errors (see
+// "Geodesic offsets in projected coordinates" in
+// docs/development/buffer-line-notes.md).
 var SCALE_OFFSET_TOL = 1e-8;
 var SCALE_OFFSET_ABS = 1e-6;
 var SCALE_OFFSET_MAX_ITER = 16;

@@ -23,29 +23,19 @@ import {
 } from '../points/mapshaper-symbol-collisions';
 
 // Move symbols apart to reduce overlaps, keeping each one within a fixed pixel
-// distance of its true position. Each symbol is laid out as the circle that
-// covers it, so the command works on the symbol types that are drawn around
-// their point (see getSymbolLayoutRadius()).
+// distance of its true position. Each symbol is treated as a circle around its point
+// (see getSymbolLayoutRadius()).
 //
-// The layout runs in the pixel space of the map that the symbols will be
-// rendered in, so the command needs to know the display scale: either from a
-// frame associated with the target, or from a width= option.
+// The layout is in output pixels, so the command needs to know the scale of the map,
+// from a frame or a width= option. Symbols in all of the target layers are moved
+// together.
 //
-// All targeted layers are laid out in a single simulation, so symbols in
-// different layers are moved apart from each other as well.
+// polygons= keeps each symbol in the polygon it started in. Symbols in polygons that
+// are too small may still overlap.
 //
-// An optional polygons= layer confines each symbol to the polygon it started
-// in, so that a symbol standing for one area can't drift into a neighboring
-// one. Symbols in an area too small to hold them barely move as a result, and
-// their collisions go unresolved -- that is the point of the option, but it does
-// mean fewer collisions get fixed.
-//
-// Clearance between symbols can be asked for in two ways. padding= surrounds
-// each symbol, so a pair ends up with the sum of their two paddings between
-// them; margin= is a gap a symbol claims from every neighbor, so a pair ends up
-// with the greater of their two margins. Use padding= to make a symbol keep its
-// distance in proportion to how much of it there is, and margin= to set a gap
-// that holds however the neighbor is configured.
+// padding= surrounds each symbol, so the space between a pair is the sum of the two.
+// margin= is a gap between a symbol and its neighbors, so the space between a pair is
+// the larger of the two.
 var DEFAULT_PADDING = 0; // pixels
 var DEFAULT_MARGIN = 0; // pixels
 

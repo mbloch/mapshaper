@@ -1,54 +1,26 @@
 import geom from '../geom/mapshaper-geom';
 import { getCornerParams, findInteriorCorners, isStructuralRun, bordersStraightRun, bordersStraightRingSpan } from './mapshaper-smooth-corners';
 
-// Scale-aware line smoothing primitives, shared by the -smooth command.
+// Line smoothing functions used by the -smooth command.
 //
-// The smoother treats a path as coordinate signals parameterized by arc length s
-// and applies a length-scaled low-pass filter. The user-facing distance is
-// calibrated so that it approximates the maximum displacement of the smoothed
-// line from the original at high-displacement features (e.g. acute bends): finer
-// detail is removed and larger features pass through progressively less changed.
-// In frequency terms the kernel's half-amplitude (-6 dB) wavelength sits at
-// roughly KERNEL_STRENGTH * distance, so detail a few times finer than the
-// distance is strongly attenuated. The distance is not a strict deviation
-// bound -- a tall, narrow sub-resolution spike can still be displaced by an
-// amount comparable to its own amplitude (inherent to convolution smoothers).
+// A path is treated as a series of coordinates by distance along the path, and
+// smoothed with a low-pass filter: a local quadratic fit with a Gaussian kernel (a
+// Savitzky-Golay filter), which shrinks curves less than a weighted average does.
+// There is an undocumented alternative, 'paek' (an exponential kernel, as in ArcGIS).
 //
-// The filter is a local second-degree polynomial fit whose quadratic term
-// corrects the inward shrinkage that plain weighted averaging causes on curved
-// features. The weight kernel selects the method (see smoothPoint):
-//  - 'gaussian' (default, the only documented method): Gaussian kernel
-//    e^(-t^2/2sigma^2), i.e. a Savitzky-Golay smoother.
-//  - 'paek': exponential kernel e^(-|t|/d) (Bodansky et al. 2002, the kernel
-//    ArcGIS's PAEK uses). Kept as an undocumented alternative; with the quadratic
-//    correction it differs only slightly from the gaussian method.
+// The user's distance is roughly the farthest that the line moves at sharp bends. It
+// is not a strict limit: a tall, narrow spike can move farther.
 //
-// The smoother works on a list of coordinate "channels": planar data is
-// smoothed in 2D (x, y); unprojected lng/lat data is converted to geocentric
-// x, y, z and smoothed in 3D Cartesian on the sphere (then converted back).
-// Averaging lng/lat directly would shear shapes toward the poles (a degree of
-// longitude shrinks with cos(lat)); the geocentric representation is isotropic
-// and handles the antimeridian and poles without special cases, mirroring how
-// -simplify treats spherical coordinates. The kernel scale stays in true ground
-// distance because arc length is measured with great-circle distance.
+// Lat-long paths are smoothed as geocentric x, y, z coordinates, which avoids
+// distortion near the poles and needs no special handling at the antimeridian.
 //
-// KERNEL_FROM_DISTANCE maps the user distance onto the internal reference scale
-// (tol) that keys corner detection, output sampling and densification. The kernel
-// itself is then widened by KERNEL_STRENGTH (below), so the distance approximates
-// the maximum displacement at sharp features and the -6 dB wavelength sits near
-// KERNEL_STRENGTH * distance. The remaining calibration constants are expressed
-// relative to the internal scale and map it onto kernel widths and output
-// sampling; they are collected here so the mapping can be retuned in one place.
-// See docs/reference.md.
+// The constants below convert the user's distance to an internal scale (tol), which
+// is used for corner detection and output sampling, and to the width of the kernel.
+// See docs/development/smoothing-notes.md
 var KERNEL_FROM_DISTANCE = 1.2;   // internal kernel scale = distance * this
-// Base smoothing strength baked into the default: the low-pass kernel scale is
-// this * tol (before the user's `strength` multiplier and the ring cap). It is
-// calibrated so the distance parameter approximates the maximum displacement of
-// the smoothed line from the original at high-displacement features (e.g. acute
-// bends) -- a markedly stronger, more intuitive effect than the raw -6 dB
-// mapping (which displaced the line far less than the distance). ONLY the kernel
-// scale is affected; tol -- and therefore corner detection, output sampling, the
-// prefilter and island dropping -- stays keyed to the raw distance.
+// The kernel's scale is this * tol. It is set so that the distance option is roughly
+// the farthest that the line moves at sharp bends. This only affects the kernel, not
+// corner detection, output sampling, the prefilter or the removal of islands.
 var KERNEL_STRENGTH = 5;
 var GAUSSIAN_SIGMA_FACTOR = 0.4;  // gaussian sigma = internal scale * this
 var PAEK_SCALE_FACTOR = 0.4;      // exponential kernel scale d = internal scale * this
@@ -56,39 +28,18 @@ var WINDOW_RADIUS_FACTOR = 1.2;   // window half-length = internal scale * this
 var SOURCE_SPACING_FACTOR = 0.25; // densify source to <= tolerance * this before smoothing
 var MAX_OUTPUT_FACTOR = 8;        // cap output (and source) vertices at inputCount * this
 var MIN_CLOSED_SEGMENTS = 16;     // floor on segments for closed rings (so they resolve)
-// A closed ring cannot be smoothed at a resolution coarser than the ring itself:
-// once the kernel window (radius = internal scale * WINDOW_RADIUS_FACTOR)
-// reaches half the ring's perimeter, every output point averages over the whole
-// loop and the ring degenerates toward a point (a circle once re-inflated). So
-// for a closed ring the internal scale is capped just below that threshold,
-// which is factor 1/(2*WINDOW_RADIUS_FACTOR) ~ 0.42. Up to the threshold the
-// ring keeps its shape (elongated stays elongated, and detail is rounded as much
-// as the ring's own size allows); the enclosed area it loses to curve-shortening
-// on the way is restored afterward by restoreRingArea() (a similarity rescale
-// about the centroid), so a small island is rounded at close to the full
-// requested scale without shrinking. The cap only binds when the requested
-// distance nears the ring's own size; large rings (perimeter >> distance) smooth
-// gently, lose negligible area and are effectively unaffected by either step.
+// Limits the kernel's scale for a closed ring. If the window reaches half of the
+// ring's perimeter, every output point is an average of the entire ring, which
+// becomes a circle. This is just below that size: 1 / (2 * WINDOW_RADIUS_FACTOR).
+// It only affects rings that are small compared to the distance. The area that they
+// lose by smoothing is restored by restoreRingArea().
 var MAX_RING_SCALE_FACTOR = 0.42;
 
-// Output resampling. The smoothed curve is a continuous function of arc length;
-// we sample it densely at a uniform step and then thin that dense polyline with a
-// single O(n) forward pass that keeps a vertex only where the curve has bent
-// enough since the last kept vertex. Filtering on accumulated bend angle (rather
-// than chord deviation, as Douglas-Peucker does) bounds the angle between
-// consecutive output segments *by construction*, so joins stay smooth with no
-// separate tangent test. This works cleanly because the filter consumes the
-// already-smoothed (denoised) curve, where per-vertex turning is small and
-// well-behaved. Density follows curvature for free: bends accumulate angle
-// quickly and keep many vertices; straight or gently-curving runs accumulate
-// slowly and collapse to long segments.
-//
-// Accumulated angle alone does not bound *absolute* deviation: a very gentle but
-// very long bend accumulates angle so slowly that its chord can bow far from the
-// curve before reaching the angle threshold. A sagitta guard handles that --
-// chord * accumulatedTurn / 8 estimates the bow of a circular arc, and we also
-// cut when it exceeds a fraction of the tolerance. Both tests are O(1) per dense
-// vertex, so the pass stays O(n).
+// The smoothed curve is sampled at small, equal steps, and then thinned in one pass:
+// a vertex is kept if the curve has turned enough since the last one. This limits the
+// angle between output segments, so bends look smooth and straight parts get few
+// vertices. A vertex is also kept if the segment would be too far from the curve
+// (estimated as length * turn / 8), as in a long, very gradual bend.
 var DENSE_STEP_FACTOR = 0.033;      // dense sampling step = tolerance * this at the
                                     // default bend angle. Must resolve the sharpest
                                     // smoothed feature (radius ~ the kernel scale)
@@ -323,13 +274,9 @@ function refineBounds(t, channels, bounds, params) {
       if (!leftStruct && !rightStruct) {
         bounds.splice(i, 1);
         changed = true;
-        // Removing bounds[i] only changes the spans of its two neighbours; the
-        // breakpoints before them stay stable, so resume the scan just before the
-        // removal (rechecking the left neighbour) instead of restarting from the
-        // start. Restarting made this O(breaks^2) -- a hang on a large ring where
-        // the smoothing distance is finer than the vertex spacing and nearly
-        // every vertex reads as a breakpoint. The removal sequence is identical to
-        // a from-scratch rescan (the stable prefix is never revisited).
+        // Removing bounds[i] only affects the spans on either side of it, so continue
+        // from the previous one. (Starting over is very slow if a ring has many
+        // breakpoints, as when the distance is less than the vertex spacing.)
         i = i < 2 ? 0 : i - 2;
       }
     }
@@ -363,14 +310,8 @@ function filterRingCornersByStructure(t, channels, n, corners, params) {
       if (!leftStruct && !rightStruct) {
         list.splice(i, 1);
         changed = true;
-        // As in refineBounds, only the removed corner's neighbours change, so
-        // resume just before the removal (i-- via i-2) rather than restarting the
-        // scan -- restarting is what made this O(corners^2) and hung on large
-        // rings smoothed below their vertex spacing (~half the vertices read as
-        // corners, nearly all culled). Cross-seam effects (the wrap between the
-        // last and first corner) are picked up by the outer while(changed) pass.
-        // The stable prefix is never revisited, so the surviving set matches a
-        // from-scratch rescan exactly.
+        // Continue from just before the removed corner, as in refineBounds. The
+        // while loop takes care of the first and last corners, which are neighbors.
         i = i < 2 ? -1 : i - 2;
       }
     }
@@ -770,21 +711,14 @@ function appendPoint(out, p, K) {
   for (var c = 0; c < K; c++) out[c].push(p[c]);
 }
 
-// Assemble the weighting samples for an arc, tagged with cumulative arc length.
+// Get the samples to smooth, with their distances along the path.
 //
-// Open arcs are padded with odd (point) reflections of the samples within
-// `radius` of each end: a sample at offset tau inside the end is mirrored to
-// -tau with position 2*endpoint - sample. This keeps the smoothing window full
-// and symmetric at the ends instead of one-sided. A one-sided window biases the
-// result inward (it averages only interior neighbors), dragging the smoothed
-// endpoint off a curving end; pinning it back then leaves a long, kinked final
-// segment. With odd reflection each mirror pair averages back to the endpoint,
-// so the endpoint is preserved *exactly* while detail right up to it is still
-// fully smoothed, and the curve leaves the endpoint along a smooth tangent.
-// (A straight run reflects to its own continuation, so straights stay straight.)
+// An open path is extended at both ends by samples rotated 180 degrees around the
+// endpoint (2 * endpoint - sample). This keeps the endpoints exactly in place without
+// a kink, because each sample is balanced by its reflection. Without this, the path
+// would be pulled inward at its ends.
 //
-// Closed arcs are instead replicated across enough periods (each shifted by the
-// perimeter length) that any query window wraps correctly around the ring.
+// A closed path is repeated often enough that a window can wrap around it.
 function buildSource(t, channels, closed, radius, L) {
   var n = t.length;
   var K = channels.length;
@@ -830,29 +764,14 @@ function buildOpenSource(t, channels, n, K, radius, L) {
   return {t: et, channels: ec, count: et.length, totalLength: L, closed: false};
 }
 
-// Both smoothing methods compute the smoothed coordinate as a local weighted
-// least-squares fit of a second-degree polynomial in the normalized arc-length
-// offset u = (t - phi)/scale, evaluated at u = 0 (the polynomial's constant
-// term). The quadratic term lets the fit follow curvature, so the smoothed point
-// is not pulled toward the chord on a bend the way a plain weighted average is.
-// That is what keeps either method from shrinking the amplitude of supra-
-// tolerance features. The methods differ only in the weight kernel (see
-// kernelWeight): 'paek' is Bodansky et al.'s exponential-weighted quadratic (the
-// algorithm ArcGIS uses); 'gaussian' is the Gaussian-weighted quadratic, i.e. a
-// Savitzky-Golay smoother (a sharper frequency cutoff than paek, now with the
-// same shrinkage correction). Normalizing by `scale` keeps the normal-equation
-// matrix well-scaled regardless of the absolute tolerance. The fit is linear in
-// the channel values, so for geocentric input the smoothed point stays in the
-// plane of nearby vertices (a great-circle arc is preserved up to discretization).
-// With too few points, or near-singular normal equations, falls back to the
-// plain weighted average using the same kernel.
+// Get a smoothed coordinate: a weighted least-squares fit of a quadratic to the
+// samples around it, in terms of u = (t - phi) / scale, evaluated at u = 0. The
+// quadratic follows the curve of the path, so bends shrink less than they would with
+// a weighted average. A weighted average is used if there are too few samples for a fit.
 //
-// Weights are tapered to reach zero at the window edge (|u| = radius/scale) by
-// subtracting the edge weight: w = max(0, kernel(u) - kernel(uEdge)). Without
-// this taper a source sample enters/leaves the moving window carrying a small
-// but nonzero weight, and that discrete jump -- amplified by the quadratic fit --
-// shows up as fine-scale jitter rendered as visible kinks. The taper is symmetric
-// in |u|, so odd-reflection endpoint preservation is unaffected.
+// The kernel's value at the edge of the window is subtracted from every weight, so
+// that weights fall to zero there. Otherwise samples entering and leaving the window
+// would cause small kinks.
 export function smoothPoint(t, channels, lo, hi, phi, method, scale, radius, gain) {
   var gaussian = method == 'gaussian';
   // gain scales the quadratic (Savitzky-Golay) curvature correction relative to

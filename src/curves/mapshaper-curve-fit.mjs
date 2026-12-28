@@ -1,38 +1,20 @@
 import { pointSegDistSq2, distance2D } from '../geom/mapshaper-basic-geom';
 
-// Fits an interpolating spline through a sequence of knots and flattens it to
-// a polyline. Used to derive a label path from the knots stored as a label's
-// multipoint geometry (see docs/development/label-tool-design.md).
+// Fits a smooth curve through a sequence of knots and converts it to a polyline. Used
+// for label paths, callouts and curved lines. The curve passes through every knot (like
+// Illustrator's Curvature tool), so it can be edited by moving the points that the user
+// clicked.
 //
-// The curve passes through every knot -- knots are not Bezier handles. This is
-// the behavior of Illustrator's Curvature tool, and it is what lets a curve be
-// re-edited by moving the points the user originally clicked.
+// This is Hobby's algorithm (John Hobby, "Smooth, Easy to Compute Interpolating
+// Splines", 1986), which Metafont, MetaPost and TikZ use. Curvature is approximately
+// equal on both sides of each knot, so the curve doesn't look kinked. The shape doesn't
+// change with scale or rotation, so a curve can be fitted in display coordinates while
+// its knots are stored in map coordinates.
 //
-// The fit is Hobby's algorithm: John Hobby, "Smooth, Easy to Compute
-// Interpolating Splines", Stanford CS-TR-85-1047 (1985) / Discrete &
-// Computational Geometry 1 (1986). It is the spline Metafont, MetaPost and
-// TikZ draw, chosen here because it was designed for the aesthetics of the
-// result rather than for analytic tidiness.
+// MAX_HANDLE and MAX_CHORD_RATIO prevent large bulges next to short segments. They have
+// no effect if the knots are evenly spaced.
 //
-// Hobby picks a tangent direction at each knot such that "mock curvature" -- a
-// first-order approximation of curvature that keeps the system linear -- is
-// equal on both sides of the knot. The curve is therefore near enough to
-// curvature-continuous to look it, where an earlier centripetal Catmull-Rom
-// fit here was only tangent-continuous and visibly kinked at every knot: its
-// curvature jumped by 55% to 220% of the curve's mean curvature at each one.
-//
-// Two properties of the method matter to the label tool. The solve is a single
-// tridiagonal system rather than an iteration, so the fit is deterministic and
-// the GUI preview and the CLI export cannot drift apart. And the curves are
-// invariant under translation, rotation and scaling (Hobby 1986), which is
-// what lets the tool fit in display coordinates while storing knots in map
-// coordinates.
-//
-// Left alone, the method bulges: a hard turn followed by a much shorter
-// segment throws the long segment into a wide arc, several times the length of
-// the short one. Two limits below hold that in, MAX_HANDLE and
-// MAX_CHORD_RATIO. Both are inert on a path whose chords are of comparable
-// length, so an ordinary label path is fitted exactly as Hobby describes.
+// See "Curve Fitting" in docs/development/label-tool-design.md
 
 // Curl controls how the curve behaves at the two ends of a run. At 0 it
 // approaches a straight line there; at 1 (Metafont's default) it approaches a
@@ -337,22 +319,13 @@ var VEL_A = Math.SQRT2,
 // never touches a curve that was not already misbehaving.
 var MAX_HANDLE = 0.4;
 
-// How much longer one chord may be than its neighbour *for the purposes of the
-// solve*. Hobby equalizes mock curvature across each knot, and a short chord
-// carries a lot of curvature, so without this a short segment dictates a wide
-// arc to a long one. Capping the ratio limits how far that reaches without
-// moving any knot or touching the curve where the chords are even.
+// When solving for the direction of the curve at a knot, the longer of the two chords
+// is treated as no more than this many times as long as the shorter one. Otherwise a
+// short chord can make a long one bulge.
 //
-// The cap is applied to the two chords of each knot's own row, not to the
-// chord lengths themselves. Capping the lengths -- shortening each chord to
-// within the ratio of its neighbour's capped length -- compounds along the
-// path, so that a short chord shortens every chord within log1.5(long/short)
-// knots of it. While a curve is being drawn the chord to the pointer is
-// short, and moving the pointer then swung the tangents four or more knots
-// back by up to 43 degrees; per row, a short chord reaches only the knots at
-// its ends.
-// Only the tangent directions are affected. The curve is still built on the
-// true chord lengths.
+// This applies to each knot separately. (Shortening the chords themselves would affect
+// knots farther along the path, and the curve would swing around while being drawn.)
+// The curve is still built with the true chord lengths.
 var MAX_CHORD_RATIO = 1.5;
 
 // Fits a run of knots, returning a cubic per interval.

@@ -1,19 +1,11 @@
 import { internal } from './gui-core';
 
-// The GUI's answer to "how wide does this text render", which is the question
-// the core cannot answer on its own.
+// Measures the text of labels, for svg-label-metrics.mjs (which caches the widths). Used
+// by label-align, and for testing if a label fits its path.
 //
-// Installed once at startup as the measure function of svg-label-metrics.mjs,
-// which memoizes what comes back and reads it out again for `label-align` and
-// for the path-fit check. Nothing is written to the user's data: a measurement
-// is derived from the text and the font, so it belongs in a cache keyed by
-// those, not in two columns of everybody's GeoJSON.
-//
-// A *record* is measured rather than a label on the map, because the width is
-// usually wanted for a label as it is about to be -- text being typed, a font
-// just chosen -- and because a label that is off screen, or on a layer that is
-// not displayed, still has to export correctly. So the record is rendered by
-// the same code the map uses, into an offscreen <svg>, and measured there.
+// The label is drawn in an offscreen <svg> by the same code that draws it on the map.
+// This works for labels that aren't on the map: ones being typed, ones out of view, and
+// layers that are hidden.
 //
 // See docs/development/label-tool-design.md.
 

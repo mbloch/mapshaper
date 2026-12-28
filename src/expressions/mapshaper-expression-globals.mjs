@@ -1,29 +1,16 @@
 import { addFeatureExpressionUtils } from '../expressions/mapshaper-expression-utils';
 import utils from '../utils/mapshaper-utils';
 
-// Detection support for the "data field shadows a JS global" warning.
+// For warning that a data field has the same name as a JS global.
 //
-// Background: getBaseContext() in mapshaper-expressions.mjs masks every
-// _enumerable_ property of the global object. ECMAScript built-ins are
-// defined as non-enumerable on globalThis (per spec), so they slip through
-// the mask and remain reachable inside a `with(env){with(record){...}}`
-// scope. As a result, a record with a field named e.g. `Math` silently
-// shadows the global Math whenever an expression touches it -- and the
-// failure is silent because `Math.PI` parses fine; it just resolves to
-// `undefined.PI` and then `TypeError: cannot read property PI of undefined`.
+// getBaseContext() in mapshaper-expressions.mjs hides the enumerable properties of the
+// global object from expressions, but built-ins like Math are not enumerable. If a
+// layer has a field named "Math", then Math.PI in an expression refers to the field,
+// and fails with a confusing error.
 //
-// We can't enumerate "what's in scope" at runtime in a useful way: probing
-// `Object.getOwnPropertyNames(globalThis)` works in Node but in browsers
-// also pulls in ~250 Window members (`name`, `length`, `top`, `find`,
-// `print`, `status`, ...) which are extremely common field names in real
-// datasets. Warning on every match against that surface produces an
-// avalanche of false positives.
-//
-// Instead this module hard-codes a small curated list of ECMAScript
-// built-ins that (a) are stable across versions and host environments and
-// (b) almost never make sense as data field names. Mapshaper-injected
-// helpers (sprintf, round, count, sum, etc.) are detected dynamically by
-// inspecting the per-command env -- see getShadowedNames() below.
+// This is a fixed list, because checking every global would cause false warnings in
+// browsers, where `name`, `length`, `status` etc. are globals. Mapshaper's own
+// functions (round, count, etc.) are found separately (see getShadowedNames()).
 
 export var RESERVED_GLOBALS = [
   // Constructors / namespaces

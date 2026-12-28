@@ -1,32 +1,20 @@
 import { blurFloatChannel, getBlurReach } from './mapshaper-box-blur';
 import { featurePreservingSmooth, getFpsReach } from './mapshaper-terrain-smoothing';
 
-// "Combing": the generalization of smoothing levels 3-7 (with texture and the
-// sieve, see mapshaper-terrain-generalize.mjs), which keeps the ribs and
-// gullies running down mountain slopes, as manual relief shading does, while
-// removing the roughness between them.
+// "Combing": the generalization of smoothing levels 3-7 (with texture and the sieve, see
+// mapshaper-terrain-generalize.mjs). It keeps the ribs and gullies that run down
+// mountain slopes, as manual relief shading does, and removes the roughness between
+// them.
 //
-// A smooth structure surface S keeps the large forms (FPS on a coarser grid,
-// so it removes much more than the FPS levels). It isn't blurred or mixed
-// with a blur of z, which would round crests, or clamped to the local range
-// of z, which leaves divots on smooth slopes and lips along cliff rims
-// without that blur. The detail it removes, z - S,
-// is blurred to the width of a rib and then averaged along the fall lines of S
-// with a straight oriented kernel. That keeps detail that varies across the
-// fall lines (ribs, gullies) and averages away detail that varies along them
-// (bumps, benches). The kernel is the same in both directions along its axis,
-// so the result has no seams at crests and valley axes, where the fall lines
-// reverse. The combed detail is added back to S, strengthened on steep slopes.
+// A smooth surface S keeps the large forms. The detail it removes, z - S, is blurred to
+// the width of a rib, averaged along the fall lines of S, and added back. This keeps
+// detail that varies across the fall lines (ribs, gullies), and removes detail that
+// varies along them (bumps). Where the fall lines have no clear direction (peaks), or
+// the detail varies more along them (cliffs, crests), a blur that is the same in every
+// direction is used instead.
 //
-// Combing alone would remove cliffs and benches, which vary along the fall
-// lines too, and misbehaves at peaks and saddles, where the fall lines have no
-// clear direction. So it is blended with a direction-neutral blur of the
-// detail, which is used where the fall lines have no clear direction, or where
-// the detail varies more along them than across them (cliffs, benches,
-// crests).
-//
-// Distances are in pixels, multiplied by a scale (1 for the gentle terrain of
-// level 7), and were tuned on 5 m to 500 m DEMs at native resolution.
+// Distances are in pixels, multiplied by a scale (1 for the gentle terrain of level 7).
+// See "Combing" in docs/development/terrain-fetch-hillshade.md
 
 // structure surface
 // The coarse grid's factor is rounded after scaling, but is at least 2 (FPS on

@@ -1,117 +1,46 @@
-// Structural-corner detection for -smooth's corner preservation (on by default;
-// disabled with no-corners).
+// Finds corners for -smooth to preserve (unless no-corners is used).
 //
-// Many boundaries alternate between natural, freely-curving stretches (coast,
-// river centerline) and artificial straight-line segments (state/county
-// borders). Plain low-pass smoothing rounds the sharp corners where artificial
-// segments meet. This module finds those corners so the caller can pin them and
-// smooth each span between them independently, leaving straight runs intact.
+// Many boundaries have both natural lines (e.g. rivers) and straight lines (e.g.
+// surveyed borders). Smoothing would round the corners at the ends of the straight
+// lines. The caller keeps the corners in place and smooths the spans between them.
+//   1. Find vertices where the path turns sharply, and where the turn is concentrated
+//      near the vertex instead of being spread out, as in a curve.
+//   1b. In open paths, also find the end of a long straight run where there is a small
+//      jog, e.g. where a border meets a river (see straightRunEndNear).
+//   2. Find spans between corners that are long and nearly straight ("structural").
+//   3. Drop corners that aren't next to one of these spans, e.g. spikes in a coastline,
+//      and repeat until nothing changes.
 //
-// The approach reduces "preserve straight segments and their corners" to
-// detecting the corners that bound long, low-curvature (straight or gently
-// curving) runs:
-//   1. Flag vertices whose direction changes sharply over a tolerance-scaled
-//      window AND where that turn is concentrated near the vertex rather than
-//      spread out. The concentration test compares the turn over a small inner
-//      window to the turn over the full window: for a uniform curve the ratio is
-//      a fixed fraction (the window-length ratio), so a steadily-curving stretch
-//      -- whether a tight coastline or a gentle, hundreds-of-km graticule arc --
-//      never qualifies; only a localized kink, where the inner turn approaches
-//      the full turn, is a corner.
-//   1b. (open paths) Also flag the end of a long straight run that turns sharply
-//      over a single segment but only gently over the window -- a small jog where
-//      a surveyed border meets a curve, which step 1's window would dilute below
-//      the corner angle. Keyed off the raw segment turn, but the pinned vertex is
-//      snapped to the nearby end of the straight run (stable under tiny vertex
-//      moves) and only where that run's line is actually left (so an incidental
-//      notch after which the run resumes on the same line is not flagged). See
-//      straightRunEndNear.
-//   2. Between flagged corners, classify each span as "structural" if it is long
-//      relative to the tolerance and its curvature stays low (so a straight or
-//      slowly-curving graticule line counts, but sub-tolerance wiggle does not).
-//   3. Drop corners that don't border any structural span (e.g. spikes inside a
-//      wiggly coastline), merging their spans, until the partition is stable.
-//
-// All geometry is done in the caller's smoothing channels (planar x,y or
-// geocentric x,y,z), so detection is isotropic and matches the smoothing space.
-// Angles are computed with plain dot products, which work in any dimension.
+// Coordinates can be planar (x, y) or geocentric (x, y, z).
+// See docs/development/smoothing-notes.md for how the thresholds were chosen.
 
 var CORNER_ANGLE = 35 * Math.PI / 180; // min concentrated turn to call a corner
 var TANGENT_WINDOW_FACTOR = 0.25;      // tangent-estimation half-window = tol * this
 var INNER_WINDOW_FACTOR = 0.4;         // concentration probe window = tangentWindow * this
 var CORNER_CONCENTRATION = 0.6;        // min ratio of inner-window turn to full-window turn
 var MIN_RUN_LEN_FACTOR = 1.0;          // a structural run must be at least tol * this long
-// ...and bend no tighter than radius tol * this. This is the curvature gate for
-// "structural" (straight or slowly-curving, e.g. a surveyed border or graticule
-// arc). It must be well above 1: at factor 1 a minimal run may turn a full
-// radian (~57 deg) over its own length, so ordinary coastal arcs qualify and
-// their end bends get pinned as spurious corners (radius ~1-1.6*tol). At 3 a
-// minimal run turns <= ~19 deg, excluding natural coastal curvature while still
-// admitting genuinely straight borders (radius ~infinite) and graticule arcs
-// (radius >> tol).
+// ...and must not bend more tightly than a radius of tol * this. At 3, the shortest run
+// can turn by up to 19 degrees. At 1 it could turn by 57 degrees, and many natural
+// curves would qualify.
 var MIN_RUN_RADIUS_FACTOR = 3.0;
 
-// Straightness gate used to decide corner *retention* (whether a detected corner
-// borders a run worth pinning), as distinct from isStructuralRun's per-vertex
-// gate that decides whether a span is copied verbatim. A run is "straight at the
-// smoothing scale" if every vertex stays within a thin corridor around the
-// straight chord joining the run's endpoints: max perpendicular deviation <=
-// STRAIGHT_DEV_FACTOR * chord length. Because this measures deviation from the
-// chord rather than summing raw per-segment turning, it is robust to
-// sub-tolerance digitizing wiggle: a finely ragged but geometrically straight
-// border (huge total per-vertex turning, tiny deviation) qualifies, so its
-// bounding corners are kept -- while isStructuralRun would (correctly, for its
-// own purpose) reject it as too wiggly to copy verbatim. The ratio behaves like
-// a minimum-radius-over-length gate: a run bending with radius R over length L
-// deviates from its chord by ~L/(8R), so the threshold corresponds to
-// R >~ L/(8*STRAIGHT_DEV_FACTOR) -- longer runs must be proportionally straighter
-// to count, which matches intuition (a 28 km stretch bending at radius 4 km is
-// obviously not straight). Genuinely curving coastline bows far from its chord
-// and is still rejected, so spurious corners inside wiggly stretches keep getting
-// culled. Tightened from 0.03 to 0.02 (a run may curve ~9 deg over its length, not
-// ~14) after a coastline island pinned corners at both ends of a ~10 deg-curving
-// stretch that read as "straight" only under the looser corridor: an acute corner
-// takes the full corridor regardless of the angle coupling below, so only the base
-// factor governs whether such a run can anchor a sharp corner.
+// For deciding if a corner is next to a straight run: a run is straight if none of its
+// vertices is farther from the line between its endpoints than this * the length of
+// that line. (An arc that turns by 9 degrees just qualifies.) Small wiggles don't
+// matter, unlike in isStructuralRun, which decides if a run is copied without smoothing.
 var STRAIGHT_DEV_FACTOR = 0.02;
 
-// Angle coupling for corner retention: how much sharper the corner must turn than
-// the run it borders already curves. A run that passes the chord test may still
-// bend gently within the STRAIGHT_DEV_FACTOR corridor -- for a circular arc the
-// chord-deviation ratio is ~ (the run's total turn)/8, so the base 0.02 admits a
-// run that curves ~9 deg over its length. Pinning a *gentle* bend at the end of
-// such a run is unsafe: the "corner" is barely sharper than the run's own
-// curving, so it is really a point on a smooth bend, not a junction. (This is the
-// failure mode on coarsely sampled / already-simplified coastlines, where a
-// gently curving stretch is sampled as a few long segments that read as a
-// borderline-straight run with soft bends at each end.) So the straightness limit
-// for retention is tightened for gentle corners: a corner is pinnable only if its
-// turn is at least PIN_TURN_RATIO times the run's own bend, i.e.
-//   turn >= PIN_TURN_RATIO * (8 * dev)  <=>  dev <= turn / (8 * PIN_TURN_RATIO).
-// retentionDevLimit() returns the smaller of STRAIGHT_DEV_FACTOR and
-// turn/(8*PIN_TURN_RATIO), so the coupling only bites for gentle corners (below
-// ~2*STRAIGHT_DEV_FACTOR*PIN_TURN_RATIO ~ 46 deg); sharp corners (surveyed-border
-// right angles, spits, hairpins) keep the full base tolerance, unchanged.
+// A corner must turn at least this many times as much as the run next to it bends.
+// Otherwise, it's probably part of a smooth curve with few vertices, not a corner. An
+// arc's deviation from a straight line is about 1/8 of its turn, so the limit is
+//   deviation <= turn / (8 * PIN_TURN_RATIO)
+// This is stricter than STRAIGHT_DEV_FACTOR for corners of less than about 46 degrees
+// (see retentionDevLimit()).
 var PIN_TURN_RATIO = 5;
 
-// Minimum length (in tol units) a straight run must have to justify *pinning* a
-// bordering corner. This is deliberately larger than MIN_RUN_LEN_FACTOR (the
-// floor for calling a span "structural" at all): pinning a corner is a stronger
-// commitment than copying a clean span, so it demands stronger evidence that the
-// run is a deliberate straight feature rather than incidental collinearity.
-//
-// The failure mode this guards against appears on sparse / already-simplified
-// data, where a gently curving coastline is sampled as a few long segments. A
-// short near-collinear stretch only ~1*tol long (often just 1-2 segments) then
-// passes the chord-deviation test -- with so few interior points there is almost
-// nothing to deviate -- and gets pinned, kinking an otherwise smooth curve. At
-// the smoothing scale such a stretch is indistinguishable from a coarsely
-// sampled bend, so it should not anchor a corner. Requiring the run to be
-// clearly longer than the smoothing distance (factor 2) drops these stubs while
-// keeping genuine straight borders (which run many times the distance) and even
-// coarsely sampled but truly long straight segments (e.g. a 2-3*tol contour
-// edge). Scales with corner-bias (via ctol), so a positive bias restores the
-// old 1*tol behaviour for users who want shorter runs pinned.
+// Minimum length of a straight run (in tol units) for keeping the corner next to it.
+// This is longer than MIN_RUN_LEN_FACTOR, because in simplified data a run of one or
+// two segments can be part of a curve. Depends on corner-bias (via ctol).
 var MIN_PIN_RUN_LEN_FACTOR = 2.0;
 
 // When a long straight run's end turns sharply into a curve with a small jog, the
@@ -147,21 +76,12 @@ var AUTO_BIAS_RATIO = 0.15;
 // but a handful of doublings already merges the whole neighbourhood.
 var AUTO_BIAS_FLOOR = -4;
 
-// Automatic corner-bias from the geometry's coarseness relative to the smoothing
-// distance. @medianSeg is a robust (median) segment length; @dist is the raw
-// smoothing distance, both in the same ground units. Corner detection keys off a
-// tangent window ~0.3*dist wide; when the typical segment is an appreciable
-// fraction of the distance (ratio r = medianSeg/dist above AUTO_BIAS_RATIO) that
-// window spans too few segments and gentle-but-coarse bends read as corners. We
-// return a negative bias that coarsens detection (as if the distance were larger)
-// enough to push the effective ratio back down: each halving of the effective
-// resolution costs one bias step, so bias = -log2(r / AUTO_BIAS_RATIO), floored.
-// Returns 0 (no adjustment) when the geometry is fine relative to the distance,
-// which is the normal case for detailed datasets smoothed at a real distance.
-// Note it only ever coarsens: a straight run that genuinely anchors a sharp corner
-// survives this (the corner is retained by bordering a long straight run, which
-// coarsening does not remove until it exceeds the run's length), while weakly
-// supported bends on coarse coastlines/contours fall below the corner threshold.
+// Get an automatic corner bias for paths with long segments compared to the smoothing
+// distance. In these, ordinary bends can look like corners, so the bias is negative (as
+// if the distance were larger). It is -log2(r / AUTO_BIAS_RATIO), where r is the
+// segment length / the distance, or 0 if r is less than AUTO_BIAS_RATIO.
+// @medianSeg: median segment length
+// @dist: smoothing distance, in the same units
 export function autoCornerBias(medianSeg, dist) {
   if (!(medianSeg > 0) || !(dist > 0)) return 0;
   var r = medianSeg / dist;
@@ -170,18 +90,10 @@ export function autoCornerBias(medianSeg, dist) {
   return b < AUTO_BIAS_FLOOR ? AUTO_BIAS_FLOOR : b;
 }
 
-// @cornerBias (optional, default 0 = neutral) scales only the distance-
-// proportional corner parameters, by dividing the tolerance they key off
-// (ctol = tol / k, k = cornerBiasScale(bias)). The dimensionless thresholds are
-// left untouched: the corner angle, the concentration ratio, and -- downstream,
-// inside isStraightRun / retentionDevLimit -- STRAIGHT_DEV_FACTOR and
-// PIN_TURN_RATIO. So corner-bias detects (and retains) corners exactly as if the
-// smoothing distance were tol/k, while the smoothing kernel keeps using the real
-// distance. In particular `-smooth corner-bias=-1 1km` gives the same corner
-// results as `-smooth 2km` (a negative bias finds fewer, only well-supported
-// corners; a positive bias finds more), but smooths at 1km. All lengths below are
-// derived from ctol; only cornerAngle and concentration (both dimensionless) stay
-// fixed.
+// @cornerBias (optional, default 0) finds corners as if the smoothing distance were
+// divided by cornerBiasScale(cornerBias), without changing how much the path is
+// smoothed. E.g. `-smooth corner-bias=-1 1km` finds the same corners as `-smooth 2km`.
+// It affects lengths, but not angles or ratios.
 export function getCornerParams(tol, cornerBias) {
   var ctol = tol / cornerBiasScale(cornerBias);
   return {
@@ -226,25 +138,13 @@ export function findInteriorCorners(t, channels, n, cyclic, params) {
     if (inner[j] < params.concentration * turns[j]) continue;
     if (isLocalMaxTurn(t, turns, j, W, L, m, lo, hi, cyclic)) corners.push(j);
   }
-  // Open paths: also flag the terminal vertex of a long straight run that bends
-  // sharply over a single segment but only gently over the tangent window -- e.g.
-  // where a surveyed border meets a coastline with a small jog. The windowed test
-  // above misses these because the wide window dilutes the sharp segment turn into
-  // a sub-threshold bend, so the straight run's end gets rounded into the adjacent
-  // curve. Here we key off the raw segment turn instead, but confine this rescue
-  // to a genuine straight-run end with two gates (plus straightRunEndNear):
-  //   1. the turn is fully concentrated in the inner window: inner-window turn >=
-  //      full-window turn. This is a stricter form of the windowed path's
-  //      concentration test (>= concentration * full) and is the crux of the
-  //      distinction. At a straight-run end the approaches carry ~no turning, so
-  //      the whole window's turn sits in the inner window (ratio >= 1); on a
-  //      steadily-curving coastline the turning is spread across the window (inner
-  //      < full), so a lone sharp segment there is rejected. The wide window
-  //      dilutes the end's departure below the corner threshold (which is why the
-  //      windowed path misses it), but the concentration ratio stays high.
-  //   2. (via straightRunEndNear) a bordering straight run's line is actually left,
-  //      so an incidental notch on an otherwise-continuing run is not pinned.
-  // Rings keep the windowed-only detection for now.
+  // Open paths: also find the end of a long straight run where the path turns sharply
+  // at one segment but only slightly over the wider window, e.g. where a border meets a
+  // coastline with a small jog. The test above misses these. To qualify:
+  //   1. all of the turning must be in the inner window (in a natural curve, it's spread
+  //      across the full window)
+  //   2. the path must leave the line of the straight run, and not just have a notch in
+  //      it (see straightRunEndNear)
   if (!cyclic) {
     var raw = new Float64Array(m);
     for (i = lo; i < hi; i++) raw[i] = vertexTurn(channels, K, i);
@@ -364,19 +264,11 @@ export function isStructuralRingSpan(t, channels, n, a, b, params) {
   return totalTurn / len <= params.maxTurnRate;
 }
 
-// Is span [a, b] (inclusive vertex indices, a < b, open frame) "straight at the
-// smoothing scale": clearly longer than the smoothing distance (>= minPinRunLen,
-// see MIN_PIN_RUN_LEN_FACTOR) AND confined to a thin corridor around its endpoint
-// chord (see STRAIGHT_DEV_FACTOR)? Used to decide whether a detected corner
-// borders a straight run worth pinning. Unlike isStructuralRun -- which sums raw
-// per-segment turning and is therefore defeated by sub-tolerance digitizing
-// noise -- this measures perpendicular deviation from the chord, so a finely
-// ragged but geometrically straight border still qualifies. The length floor is
-// the pinning-specific minPinRunLen (not minRunLen): a run only ~1*tol long has
-// too few interior points for the chord test to distinguish a true straight
-// border from a coarsely sampled bend, so it must not anchor a corner. @devLimit
-// overrides the corridor half-width (default STRAIGHT_DEV_FACTOR); retention
-// passes a per-corner value tightened for gentle bends (see retentionDevLimit).
+// Test if the span from vertex a to b (a < b) is long and straight enough for the
+// corner next to it to be kept (see MIN_PIN_RUN_LEN_FACTOR and STRAIGHT_DEV_FACTOR).
+// Unlike isStructuralRun, this ignores small wiggles.
+// @devLimit (optional): replaces STRAIGHT_DEV_FACTOR; stricter for gentle corners (see
+//   retentionDevLimit)
 export function isStraightRun(t, channels, a, b, params, devLimit) {
   var lim = devLimit === undefined ? STRAIGHT_DEV_FACTOR : devLimit;
   var len = t[b] - t[a];

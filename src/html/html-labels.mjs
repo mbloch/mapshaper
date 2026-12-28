@@ -6,35 +6,25 @@ import { labelHasHalo, DEFAULT_HALO_COLOR } from '../svg/svg-label-halo';
 import { getLabelTextDefaults } from '../svg/mapshaper-svg';
 import { stringEscape } from '../svg/svg-stringify';
 
-// Anchored labels and text blocks as HTML text, for HTML output with
-// html-labels. The label's callout and icon stay in the SVG overlay; its text,
-// background and padding become a <div> laid over the map, styled by CSS
-// classes.
+// Converts labels and text blocks to HTML text, for HTML output with html-labels. A
+// label's text, background and padding become a <div> on top of the map. Its callout and
+// icon stay in the SVG overlay.
 //
-// The text is put where SVG would draw it: its first baseline at the label's
-// y offset, and its text-anchor edge at its x offset, so that a callout drawn
-// in SVG still meets it. CSS places an absolutely positioned element by its
-// edges and not by a baseline, so each label is two elements:
+// The text has to be where SVG would draw it, but CSS can't position an element by its
+// baseline, so each label is two elements:
 //
-// - .ms-label, at the anchor: a flex row aligning its items' baselines, the
-//   first of them an empty strut STRUT px tall, whose baseline is its bottom.
-//   The strut is taller than any label, so the shared baseline is STRUT px
-//   down, and a negative margin of as much puts it on the anchor.
-// - .ms-label-box, the label, whose baseline is its first line's: a flex
-//   container's is, which an inline-block's is not. Its offsets and its
-//   anchor are then left, top and a translation.
+// - .ms-label, at the anchor: a flex row aligned by baseline. Its first item is an empty
+//   strut, STRUT px tall (taller than any label), so the baseline is STRUT px down, and
+//   a negative margin moves it to the anchor.
+// - .ms-label-box: the label. It's a flex container, because the baseline of an
+//   inline-block isn't its first line. Its offsets and text-anchor become left, top and
+//   a translation.
 //
-// Flex layout rather than an inline box on a zero-height line, which does the
-// same in a standards-mode page and not in a quirks-mode one, and a fragment
-// can be pasted into either.
+// (An inline box on a line with no height is simpler, but doesn't work in quirks mode.)
 //
-// Padding and background are the box's own, so they fit the text the browser
-// lays out rather than an estimate of it. Lines break where the SVG label's
-// do, soft breaks included, and do not rewrap.
-//
-// A halo is a copy of the text beneath it, as in SVG output, rather than a
-// stroke with paint-order, which Chrome and Safari apply a glyph at a time.
-// The two copies share one grid cell, so they lay out identically.
+// Lines break in the same places as in SVG output, and don't rewrap. A halo is a copy of
+// the text beneath it, as in SVG output, because Chrome and Safari draw paint-order
+// halos badly. Both copies are in the same grid cell, so they line up.
 
 var CLASS_PREFIX = 'ms-label-style-';
 var STRUT = 10000;

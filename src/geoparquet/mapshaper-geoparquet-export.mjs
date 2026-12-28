@@ -270,22 +270,14 @@ function getPropertyNames(properties, opts) {
   return Object.keys(index);
 }
 
-// A reader has to materialize an entire row group, so the meaningful unit is
-// bytes, not rows: a row of point geometry runs to a few dozen bytes where a
-// row of detailed polygon geometry can be tens of kilobytes. Sizing by a fixed
-// row count therefore lands hundreds of times off in either direction, so the
-// group size is derived from an estimate of the encoded row size instead.
-// The estimate ignores Parquet's own encoding, which only ever shrinks a
-// column, so groups tend to come out at half the target or less.
+// Row groups are sized in bytes, because readers load an entire group at once, and
+// rows range from a few dozen bytes to tens of KB. The size of a row is estimated
+// before Parquet's own encoding, so groups are often half of this size or less.
 //
-// The target is well below the 128MB that Hadoop-era guidance suggests, which
-// assumed a row group should fill an HDFS block. Mapshaper holds a whole
-// dataset in memory and needs roughly twenty times the output size to write
-// it, so it tops out around a couple of hundred megabytes -- at 128MB nearly
-// every file it can produce would be a single row group, giving readers no
-// parallelism and nothing to skip when filtering. Measured on a 23MB layer,
-// splitting one group into eight costs 0.03% of file size, so the smaller
-// target is close to free.
+// This is smaller than the 128MB that is often recommended, because most of
+// mapshaper's files would then be a single group, and readers couldn't skip data or
+// work in parallel. Smaller groups add very little to the file size (0.03% for a
+// 23MB layer in 8 groups).
 export var ROW_GROUP_TARGET_BYTES = 16 * 1024 * 1024;
 // A small leading group lets a reader fetching byte ranges over HTTP show the
 // start of the table without pulling a full-sized group.

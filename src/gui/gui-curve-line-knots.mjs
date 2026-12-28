@@ -1,26 +1,16 @@
-// The knots of curves drawn with the curve tool (gui-curve-lines.mjs).
+// Keeps the knots of curves drawn with the curve tool (gui-curve-lines.mjs), so that they
+// can be reshaped later, including after the tool has been closed and reopened.
 //
-// A curve is stored as an ordinary line. The knots it was fitted through are
-// not in the data, and nothing outside the tool knows about them: the tool
-// keeps them here, for as long as the page is open, so that a curve can be
-// reshaped by dragging its knots, including after the tool has been closed
-// and opened again.
+// A curve is stored as an ordinary line. Its knots are not in the data; they are only
+// kept here until the page is closed. They are stored with the path they produced, and a
+// line only has knots if its path is exactly the same. (Feature ids aren't used, because
+// they can change.) If a line has been edited in another way, its knots no longer apply.
+// Undoing the edit brings back the path, and the knots with it.
 //
-// Knots are found by geometry rather than by feature id. Each set of knots is
-// kept with the path it produced, as read back from the layer, and a line has
-// knots only while its path is exactly that path. Ids shift when features are
-// deleted, and any command, or undo, can change a line; a line whose path has
-// changed has no knots, rather than knots that would reshape it into something
-// it no longer is. Undoing a knot drag restores the previous path, and with it
-// the previous knots.
-//
-// The curve is fitted in display coordinates (see fitCurveThroughKnots()),
-// but the cache keeps knots and paths in the layer's CRS, so that they stay
-// where they belong when the display projection changes; the tool converts
-// knots on the way in and out. A knot is [x, y], or [x, y, true] for a
-// corner, where the curve turns sharply rather than passing smoothly through
-// the knot. A closed curve's first knot is repeated at the end, and the two
-// are corners together.
+// Curves are fitted in display coordinates (see fitCurveThroughKnots()), but knots and
+// paths are kept in the layer's CRS, in case the display projection changes. A knot is
+// [x, y], or [x, y, true] for a corner. A closed curve's first knot is repeated at the
+// end, and the two are corners together.
 
 // The flattening tolerance of a curve, as a fraction of its size. The line is
 // the curve's only record once the tool closes, so it is flattened more finely

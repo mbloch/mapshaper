@@ -131,21 +131,10 @@ function makePolylineBufferWithTopology(lyr, dataset, opts) {
   return dataset2;
 }
 
-// Build a geodesic buffer for a projected dataset by reusing the spherical
-// (lat-long) buffer pipeline. The buffer construction already runs in web
-// Mercator internally and treats lng/lat input as geodesic, so we only need to
-// move the source coordinates into lng/lat and the result back:
-//   1. Clone the target layer + arcs and reproject the clone to WGS84 lng/lat.
-//      (Reprojecting projected -> lng/lat requires the source CRS to have an
-//      inverse; hence the isInvertibleCRS guard. The clone keeps the original
-//      dataset untouched and avoids reprojecting unrelated sibling layers.)
-//   2. Run the normal buffer on the lng/lat clone -- isLatLngCRS(clone) is true,
-//      so the construction selects geodesic offsets automatically.
-//   3. Reproject the buffer output back to the source CRS (lng/lat -> projected
-//      uses the always-present forward transform). projectDataset's
-//      pre-projection clip/clamp handles buffer geometry that exceeds the
-//      destination projection's valid extent; any remaining unprojectable
-//      vertices are dropped (and counted) by projectArcs2/projectPointLayer.
+// Make a geodesic buffer of a projected layer: convert a copy of the layer to lat-long
+// (the source CRS must have an inverse), run the normal lat-long buffer, and project
+// the result back to the source CRS. Parts of the buffer that can't be projected are
+// removed.
 // build: function(lyr, dataset) that returns the output dataset (-circles uses
 //   this function too)
 export function runCommandInLatLng(lyr, dataset, build) {

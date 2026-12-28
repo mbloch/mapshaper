@@ -1,24 +1,16 @@
 import { smoothPoint } from '../smooth/mapshaper-smooth-algos';
 
-// Smooths a freehand ("pencil") stroke with a Gaussian kernel while it is
-// being drawn, placing vertices one at a time, a little behind the pointer.
-// Vertices never move once they are placed.
+// Smooths a freehand ("pencil") stroke while it is being drawn, adding vertices one at a
+// time, a little behind the pointer. Vertices don't move after they are added.
 //
-// The trace of the pointer samples is densified to even spacing and smoothed
-// with -smooth's Gaussian-weighted quadratic fit, in arc length. The quadratic
-// keeps small bends from being flattened the way a plain weighted average
-// flattens them, at the cost of letting a little more of the jitter of a slow
-// stroke through. A smoothed point depends only on the trace within a window around it, so it
-// is final as soon as the trace extends a window radius beyond it. At the
-// start of the stroke the trace is extended by an odd reflection about its
-// first point, which keeps the smoothed curve starting exactly there, and the
-// end is treated the same way when the stroke is finished.
+// The pointer's path is resampled to even spacing and smoothed with the Gaussian-
+// weighted quadratic fit of -smooth, which preserves small bends better than a weighted
+// average. A smoothed point is final when the path extends a full window past it. The
+// path is extended by reflection at both ends, so the curve starts and ends exactly
+// where the stroke does.
 //
-// Vertices are kept from the smoothed points where the curve has turned by a
-// given angle since the last vertex, or where the chord from the last vertex
-// would stray too far from a gentle curve -- the rule -smooth uses to space
-// its output. So vertices are close together at bends and far apart on
-// straight stretches, and they appear one at a time.
+// A vertex is added where the curve has turned by a given angle since the last one, or
+// where a straight segment would be too far from the curve, as in -smooth.
 //
 // Distances are in pixels. For samples in other units, the pixelSize option
 // gives the size of a pixel in those units.

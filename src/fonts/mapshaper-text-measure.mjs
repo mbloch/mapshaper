@@ -7,20 +7,12 @@ import { runningInBrowser } from '../mapshaper-env';
 import require from '../mapshaper-require';
 import { warnOnce } from '../utils/mapshaper-logging';
 
-// Measuring a label's text outside a browser, from the font files installed on
-// this computer.
+// Measures the text of labels in Node, from the font files installed on this computer.
+// (The GUI measures by rendering; see gui-label-measure.mjs.) This is used for aligning
+// labels and for testing if a label fits its path (see svg-label-metrics.mjs).
 //
-// The GUI measures by rendering (gui-label-measure.mjs) and the core asks it
-// for widths through svg-label-metrics.mjs. Nothing answered that question in
-// Node, so `-style label-align=left` from the command line re-justified a
-// label's lines and left the block where it was, and the path-fit check could
-// not tell whether a label was longer than its curve.
-//
-// Advance widths plus kerning, which is what a browser lays out with: summing
-// hmtx advances alone is exact for most text but out by up to 5% on strings
-// like "AVATAR Toledo", and the pair positioning that closes that gap is what
-// fontkit's layout() applies. Measured against Chrome on the same fonts, this
-// agrees to a hundredth of a pixel.
+// Widths include kerning (from fontkit's layout()), and match Chrome's to a hundredth
+// of a pixel. Without kerning, they could be up to 5% too large.
 //
 // See docs/development/label-tool-design.md.
 

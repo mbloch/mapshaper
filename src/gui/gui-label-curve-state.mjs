@@ -1,19 +1,13 @@
-// State of a label curve being drawn, and the operations the curvature tool
-// performs on it.
+// The state of a label curve while it's being drawn, and functions for changing it.
 //
-// Knots are held in the map's display coordinates, not in pixels, so that a
-// half-drawn curve stays where the user put it across a pan or a zoom. They are
-// converted to the layer's own coordinates once, when the command is emitted,
-// and nothing is written until then: an abandoned curve leaves no data
-// mutation, no undo entry and no session history entry.
+// Knots are in display coordinates, so the curve stays in place when the map moves. They
+// are converted to the layer's coordinates when the curve is finished. Until then, the
+// data doesn't change, so an abandoned curve leaves nothing to undo.
 //
-// The distance thresholds are therefore the caller's to supply, in the same
-// space as the knots -- the tool scales its pixel thresholds by the current
-// pixel size. The defaults below are the pixel values, for callers working in
-// screen space.
+// Distance thresholds are in the same units as the knots, so the tool scales them by the
+// size of a pixel. The defaults are for coordinates in pixels.
 //
-// Written as functions over a plain object rather than as a class, so that
-// every transition can be tested without a map, a layer or a DOM.
+// These are functions of a plain object, so that they can be tested without a map.
 //
 // See docs/development/label-tool-design.md.
 

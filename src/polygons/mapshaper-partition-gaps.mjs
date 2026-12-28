@@ -518,24 +518,13 @@ function getCrossingOffset(p, q, edge) {
   return da * db < 0 ? Math.abs(da / (da - db) - 0.5) : Infinity;
 }
 
-// The narrowest gap worth dividing, in coordinate units: the automatic
-// gap-width, one hundredth of the median distance between vertices.
+// The narrowest gap worth dividing, in coordinate units: the automatic gap-width, one
+// hundredth of the median segment length.
 //
-// Dividing a gap is only an improvement while the gap has a width worth
-// dividing. Awarding a whole gap to one feature moves that feature's boundary
-// across to the far bank, by the width of the gap; dividing it instead gives
-// every neighbor a strip of its own, and the boundary between two strips runs
-// half the gap's width from the bank it was cut from, out and back. Wide gap:
-// the first is a visible displacement and the second is a fair division. Gap a
-// few millimeters wide: the first is imperceptible, and the second decorates
-// several features with hairline slivers, which is worse for having more of them.
-//
-// A layer's median segment length is the scale at which its boundaries were
-// drawn. A small fraction of that scale marks where dividing a gap stops being
-// worth it: the displacement would be smaller than the data's own detail, and
-// the pieces would be hairline slivers. This is deliberately independent of
-// the gap-width in effect: raising that to fill wider gaps should not coarsen
-// the data's own scale.
+// Narrower gaps are given to a single feature. Dividing them would add hairline
+// slivers to several features, and moving a boundary by less than the data's own
+// detail isn't noticeable. This doesn't depend on the gap-width option, because
+// filling wider gaps doesn't change the detail of the data.
 export function getMinDivisibleGapWidth(lyr, arcs) {
   var width = getMedianPolygonSegmentLength(lyr, arcs) *
     GAP_WIDTH_SEGMENT_FRACTION;

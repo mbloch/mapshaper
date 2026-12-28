@@ -491,20 +491,14 @@ function getStartDirection(path) {
   return getUnitVector(c[0], next);
 }
 
-// A solid arrowhead on a curve, and the curve that runs into it:
-// {dir, path}, or null if the curve does not reach past the head.
+// Fits a solid arrowhead to the end of a curve. Returns {dir, path}, where path is the
+// rest of the curve, or null if the curve is shorter than the head.
 //
-// Pointed along the curve's tangent at the tip, the head faces off to one side
-// of where the line goes on a bend, and the line cut back along the curve then
-// meets the back of the head off-centre and at a slant. So the head points
-// along the chord from its tip to where the curve leaves it, which puts that
-// point at the middle of its base, and the curve is re-fitted to leave the
-// head along the same line: it starts at the middle of the base, heading
-// along the head's axis, and keeps its own direction into the text. The
-// control point that does both is where those two lines cross. Starting on
-// the base rather than inside the head keeps the line centred exactly, since
-// a curve bends away from its starting direction; its round cap reaches back
-// into the head, where it is hidden.
+// The head points along the line from its tip to the place where the curve leaves it.
+// (Following the curve's direction at the tip would make the head look crooked on a
+// bend.) The rest of the curve is refitted to start at the middle of the head's base, in
+// line with the head, and to end in its original direction. Its control point is where
+// those two lines cross.
 //
 // path: a quadratic Bezier from the anchor end; len: the head's length
 function getCurveIntoArrowHead(path, len) {

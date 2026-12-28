@@ -2,19 +2,11 @@ import { internal } from './gui-core';
 import { knotIsCorner } from './gui-curve-line-knots';
 import { KNOT_HIT_THRESHOLD } from './gui-label-curve-state';
 
-// The visible guide for a label path being placed: a line along the curve the
-// text will follow, and a handle on each knot.
+// Draws a label path while it's being placed: a line along the curve, and a handle on
+// each knot. (The path of an existing label is drawn by gui-label-selection.mjs.)
 //
-// This covers the curve under construction only. Once the curve is a label, its
-// path and knots are drawn by the selection cue instead
-// (gui-label-selection.mjs), which knows which knots can be grabbed and draws
-// in the selection's colour; drawing both left a violet fringe around every
-// handle.
-//
-// A path label's geometry is a multipoint, so the guide cannot be drawn the way
-// vertex editing draws a path's vertices -- there is no path in the data to take
-// vertices from. Both parts of the guide are synthesized here instead, as
-// display-only layers that never enter the catalog.
+// These are temporary layers, because a label's geometry is a multipoint and doesn't
+// contain the path.
 //
 // See docs/development/label-tool-design.md.
 

@@ -116,27 +116,21 @@ export function LayerRenderer(gui, container) {
     }
   };
 
-  // Draw highlight effect for hover and selection
-  // Highlights get drawn on the main canvas most of the time, because redrawing
-  //   is noticeably slower during animations with multiple canvases.
-  // Highlights are drawn on a separate canvas while hovering, because this
-  //   is generally faster than redrawing all of the shapes.
-  // Fast-nav forces the same path: _mainCanv has a CSS transform but stale
-  //   pixels, so painting on it would visually go through that transform a
-  //   second time and detach the highlight from its feature.
-  // The <svg> the symbol layers are drawn into. Each layer owns a <g> inside
-  // it; this is for content that belongs to no layer, which at present means
-  // the label being typed into before it has been created.
-  //
-  // Sized on the way out, because a caller that is not drawing a layer would
-  // otherwise get an <svg> that no layer has sized -- which happens whenever
-  // the map has no symbol layer at all, exactly the case where the first label
-  // is being placed.
+  // Get the <svg> that contains the symbol layers, for drawing things that don't belong
+  // to a layer (e.g. a label that is being typed). Its size is updated here, because
+  // there might not be a symbol layer to do that.
   this.getSvgRoot = function() {
     _svg.ensureSize();
     return _svg.node();
   };
 
+  // Draw highlight effect for hover and selection
+  // Highlights get drawn on the main canvas most of the time, because redrawing
+  //   is noticeably slower during animations with multiple canvases.
+  // Highlights are drawn on a separate canvas while hovering, because this
+  //   is generally faster than redrawing all of the shapes.
+  // This is also done during fast-nav, because _mainCanv has a CSS transform then, which
+  //   would move the highlight away from its feature.
   this.drawOverlayLayers = function(layers, action) {
     var canv;
     if (action == 'hover' || _fastActive) {

@@ -136,20 +136,11 @@ export function replaceAnchoredSymbol(container, id, rec, shp, ext) {
   return node;
 }
 
-// Markup for a label that is not in any layer yet: the one being typed into
-// before it has been created.
+// Get the markup of a label that isn't in a layer yet, because it's still being typed.
 //
-// Rendered by the same path the layer's own symbols take, which is the whole
-// point. A pending label is then laid out, positioned and styled exactly as the
-// committed one will be, so the editor can treat it as an ordinary label: the
-// caret, the box, the ghosted curve and the em-based label positions are all
-// read back off the rendered text, and none of them have to be recomputed for a
-// label that does not exist. Getting `dy: '0.7em'` right by hand would mean
-// resolving em units against the font this label happens to use.
-//
-// Deliberately carries neither data-id nor the mapshaper-svg-symbol class. The
-// hit test, the reposition pass and the selection cue all find labels by those,
-// and a node with no feature behind it must not be found by any of them.
+// It is rendered like any other label, so the editor can treat it as one. It has no
+// data-id or mapshaper-svg-symbol class, so that hit testing and other code that looks
+// for features won't find it.
 //
 // @rec: the label's record, as -labels coordinates= will write it
 // @shp: its knots, in the layer's display coordinates

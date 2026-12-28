@@ -40,38 +40,26 @@ var SAVED_FIELDS = ['texture', 'sky', 'skyEast', 'skyNorth'];
 // garbage they keep (see createHillshadeWorkerPool())
 var WORKER_IDLE_TIME = 5000;
 
-// The 'hillshade' mode: controls that preview an opaque -hillshade on an
-// elevation raster. The map shows the hillshade in place of the elevation
-// layer, which is not changed until Apply runs -hillshade, which is what goes
-// into the session history and the undo stack. Leaving the mode any other way
-// -- Cancel, the panel's ×, another tool, another layer -- drops the preview.
+// The 'hillshade' mode: a panel for previewing an opaque -hillshade of an elevation
+// raster. The map shows the hillshade in place of the elevation layer, which doesn't
+// change until Apply runs the -hillshade command. Leaving the mode any other way drops
+// the preview.
 //
-// The panel reads the elevations once, and keeps what takes time to compute:
-// the smoothed terrain for each smoothing level and Sea areas setting, and
-// the fields of shading (see computeShadingFields()), which depend only on the
-// light, the exaggeration, Low relief and the terrain. Other settings recombine the
-// fields. While a slider is dragged, the part of the raster in view is shaded
-// at full resolution, or if that's more than WINDOW_MAX_PIXELS, a box of that
-// many pixels in the middle of the view, drawn over the last full image (see
-// renderWindowDraft()). When the slider is let go of, the preview is made at
-// full size, with the fields recomputed for the new settings (see
-// renderExact()), which gives the same image as -hillshade. The workers that
-// compute them stay open until the panel closes or they have been idle for
-// WORKER_IDLE_TIME.
+// The slow parts are kept: smoothed terrain for each smoothing level and Sea areas
+// setting, and the fields of shading (see computeShadingFields()). Settings that don't
+// affect these only recombine them. While a slider is being dragged, only the part of
+// the raster in view is updated, or the middle of it if that's more than
+// WINDOW_MAX_PIXELS (see renderWindowDraft()). When the slider is released, the full
+// image is updated, and is the same as the output of -hillshade (see renderExact()).
+// Workers are closed after WORKER_IDLE_TIME without use, or with the panel.
 //
-// With a layer chosen in the Blend with menu, the map shows that layer
-// blended with the hillshade (see gui-raster-blend-preview.mjs) in place of
-// the hillshade, and Apply runs -hillshade and then -blend. The blend's
-// shading is read from the preview images as -blend reads a hillshade layer
-// (see readBlendShading()), so the blend previewed is the one Apply makes.
-// The panel opens with the settings of the last Apply on the layer.
+// If a layer is chosen in the Blend with menu, the map shows that layer blended with the
+// hillshade (see gui-raster-blend-preview.mjs), and Apply runs -hillshade and then
+// -blend.
 //
-// The bookmark in the title bar saves the settings as a style, and applies
-// saved ones (see gui-saved-settings.mjs), so that a style can be kept while
-// the elevations or the layer to blend with are edited. A style has the
-// hillshade's settings and the blend's, but not the layer to blend with.
-// Closing the panel without Apply keeps its settings, if they changed, as the
-// menu's Last unapplied settings.
+// The panel opens with the settings of the last Apply on the layer. The bookmark in the
+// title bar is for saving settings as a style (see gui-saved-settings.mjs). If the panel
+// is closed without Apply, its settings can be found under Last unapplied settings.
 export function HillshadeTool(gui) {
   var parent = gui.container.findChild('.mshp-main-map');
   var panel = El('div').addClass('label-style-panel raster-tone-panel raster-hillshade-panel')

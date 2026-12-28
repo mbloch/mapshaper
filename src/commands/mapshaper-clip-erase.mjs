@@ -284,24 +284,12 @@ export function getClipMessage(nullCount, sliverCount) {
   return '';
 }
 
-// Warn (once per source/target pair) when a -clip / -erase / slice almost
-// certainly won't do what the user wants. Two checks, in order of strength:
-//
-//   1. CRS mismatch -- one side is lat/lng and the other is projected. This
-//      uses the same logic as requireDatasetsHaveCompatibleCRS() in
-//      mapshaper-merging.mjs, but fires here as a friendlier, command-aware
-//      warning before mergeDatasets() would otherwise stop() with a generic
-//      message. It also catches a class of cases the bbox check misses: a
-//      projected layer whose bbox straddles (0,0) often *does* overlap an
-//      unprojected lat/lng bbox, even though the two are useless together.
-//   2. Bbox-disjoint -- a fallback for the case where CRSes look compatible
-//      (or are unknown on both sides) but the layers clearly aren't in the
-//      same place. Usually a wrong-source-picker error.
-//
-// Empty target layers are ignored (separate failure mode; would just be
-// noise). The CRS warning suppresses the bbox warning for the same target,
-// so users see one warning per problem, not two.
-// Skipped entirely if opts.no_warn is set.
+// Warn if a -clip or -erase probably won't do what the user wants, because:
+//   1. one layer is lat-long and the other is projected. (mergeDatasets() would stop
+//      with a less helpful message, and the bounding boxes can still overlap.)
+//   2. the layers' bounding boxes don't overlap (usually the wrong file was used)
+// Shows at most one warning for each target layer. Empty layers are ignored. No
+// warnings are shown if opts.no_warn is set.
 export function warnIfBoundsDontOverlap(targetLayers, targetDataset, clipDataset, type) {
   var srcCRS = getDatasetCRS(clipDataset);
   var targetCRS = getDatasetCRS(targetDataset);

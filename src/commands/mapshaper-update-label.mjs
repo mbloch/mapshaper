@@ -17,19 +17,9 @@ var labelKind = {
   notKindReason: 'it has no label-text property'
 };
 
-// Rewrites the knots of a label that already exists.
-//
-// -add-label creates and -style sets properties, so neither can move a label:
-// a label's knots are its geometry, not an attribute. This is the command the
-// GUI emits when a knot or an anchor is dragged, so that an interactive move is
-// an ordinary command with undo and session history rather than a direct
-// mutation with hand-rolled undo.
-//
-// Nothing about the label's text is touched, and nothing needs to be: a text
-// measurement describes the *text*, and moving a knot changes the length of
-// the *path*. The fit check compares the two at render time, against the
-// curve as it then stands, so a move can turn a fitting label into an
-// overflowing one with no measurement going out of date.
+// Moves the knots of an existing label. (These are its geometry, so -style can't change
+// them.) The GUI runs this command when a knot or an anchor is dragged, so that the
+// edit is added to the undo and session history.
 //
 // See docs/development/label-tool-design.md.
 export function updateLabel(targetLayers, dataset, opts) {

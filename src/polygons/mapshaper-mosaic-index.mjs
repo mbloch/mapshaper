@@ -107,22 +107,13 @@ export function MosaicIndex(lyr, nodes, optsArg) {
     return getTileIdsByShapeIds(shapeIds).map(tileIdToTile);
   };
 
-  // Experimental: assign tiles to a shape by winding-number fill instead of
-  // boundary flood. The shape's rings are treated as a set of directed edges;
-  // a tile belongs to the shape if the winding number of its interior is
-  // nonzero. Unlike the boundary flood (PolygonTiler), this resolves
-  // self-overlapping construction rings the way a true polygon union does:
-  // overlapping bands accumulate winding (kept) and concave "dip-to-vertex"
-  // pockets cancel against the bands that cover them (dropped). This makes the
-  // post-hoc band-coverage audit and artifact-hole filter unnecessary.
+  // Assign tiles to a shape by winding number: a tile belongs to the shape if the
+  // winding number of its interior is not zero. Unlike PolygonTiler, this correctly
+  // combines rings that overlap themselves or each other, as in a buffer outline.
   //
-  // Implementation: flood integer winding deltas across the planar mosaic.
-  // Crossing a mosaic arc changes the winding by the net signed number of the
-  // shape's ring-darts on that arc (an integer, so no FP drift). One direct
-  // ray-cast establishes the absolute winding of a seed tile; the flood is
-  // bounded to the shape's bounding box (the buffer cannot extend past its
-  // own rings' bbox), so the cost is proportional to the shape's footprint
-  // rather than the whole mosaic.
+  // The winding number of one tile is calculated directly. The others are found by
+  // moving from tile to tile: crossing an arc changes the number by the number of times
+  // the shape's rings use that arc. This stays inside the shape's bounding box.
   var windStamp = new Uint32Array(mosaic.length);
   var windVal = new Int32Array(mosaic.length);
   var tileBounds = [];

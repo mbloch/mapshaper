@@ -188,21 +188,9 @@ export function getOverlayLayers(activeLyr, hitData, styleOpts) {
   }
   layers = [];
   if (styleOpts.interactionMode == 'label') {
-    // The label tool draws its own hover and selection cues in SVG, shaped to
-    // the label rather than to the point it hangs from (gui-label-selection.mjs).
-    // The canvas overlay would otherwise highlight the anchor -- or, on a layer
-    // with no labels on it yet, the polygons the tool is only using as a
-    // backdrop, which offers a hover effect for something that cannot be hit.
-    //
-    // The curve being placed is the exception, and is drawn only while the tool
-    // is on: a curve is a guide for placing text, not map content.
-    //
-    // Only that curve is guided. A curve that is already a label draws its own
-    // path and knot handles in the selection cue, and drawing both put two
-    // rings on every knot -- the guide's showing as a violet fringe around the
-    // cue's, the two being almost but not quite the same size. The cue is the
-    // one to keep: its knots are the ones that can be grabbed, and it is in the
-    // selection's colour rather than the tool's.
+    // The label tool draws its own hover and selection effects (see
+    // gui-label-selection.mjs), so nothing is highlighted here. The only thing to draw is
+    // the path of a label that is being placed.
     pending = getPendingLabelPath();
     return getLabelPathGuideLayers(activeLyr, pending ? [pending] : []);
   }

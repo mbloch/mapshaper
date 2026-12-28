@@ -83,19 +83,12 @@ export function getDragPlacement(start, now) {
   };
 }
 
-// The properties a placement writes: the offset as it will be stored, the
-// text-anchor to go with it, and whether the knots are reversed.
+// Get the properties to save after a path label's text is moved: its offset and
+// text-anchor, and whether its knots are reversed.
 //
-// A flip is a reversal of the path, not an attribute -- textPath's `side` is
-// not usable in a browser, see "Alignment properties" in the design doc -- so
-// the placement has to be carried across the reversal, or the text jumps to the
-// far end of the curve as it flips:
-//
-//   - an offset measured from one end of the path is measured from the other,
-//     which is one reason the drag writes percentages: a length would have to
-//     be measured against the curve to be turned around;
-//   - text-anchor's ends swap with the path's, so that the text keeps the
-//     stretch of curve it was on rather than being reflected about its anchor.
+// Text is moved to the other side of its path by reversing the path. (Browsers don't
+// support textPath's `side` attribute.) To keep the text in place, its offset is then
+// measured from the other end, and the start and end values of text-anchor are swapped.
 //
 // anchor: the label's text-anchor, or '' when it has none (which renders as
 //   middle, and so needs nothing written for it)

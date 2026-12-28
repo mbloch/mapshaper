@@ -113,15 +113,11 @@ export function getUpdateLabelCommand(coords, id, target) {
   return parts.join(' ');
 }
 
-// The command that places a path label's text on its curve, run once when a
-// drag on the glyphs is released.
+// Get the command for moving a path label's text along its path or to the other side of
+// it, run after the text is dragged.
 //
-// Sliding writes one property. Flipping writes three things that have to agree
-// -- the reversed knots, the offset measured from the other end, and the
-// swapped text-anchor -- so they go in one command string: the console runs it
-// as a single transaction, which makes a flip one undo step and one line of
-// session history rather than two of each, and leaves no state in which the
-// knots have turned around but the text has not.
+// Moving the text to the other side reverses the knots, and changes the offset and
+// text-anchor to match. These are in a single command, so they are undone together.
 //
 //   offset: the value for label-start-offset, e.g. '42%'
 //   anchor: the value for text-anchor, or '' to leave it alone
@@ -142,17 +138,11 @@ export function getLabelPlacementCommand(opts) {
   return parts.join(' ');
 }
 
-// The command that offsets a label's text from its anchor, run once when a
-// drag on the glyphs is released in Draggable mode.
+// Get the command for moving a label's text away from its anchor, run after the text is
+// dragged in Draggable mode.
 //
-// All three properties, not a delta: a value on the record wins over the
-// position per property, so the drag materializes what the label was drawn
-// with and the position goes -- "stop taking a position, carry these offsets
-// instead", which is one command because it is one edit.
-//
-// label-pos= is always written, even by a label that has none. -labels reads an
-// empty value as "remove this", and removing a property no record carries adds
-// nothing to the layer, so there is nothing to be gained by asking first.
+// The label's position (label-pos) is removed and replaced by dx, dy and text-anchor.
+// label-pos= is always included; it has no effect on a label without a position.
 //
 //   dx, dy: the offsets, in px
 //   anchor: the value for text-anchor

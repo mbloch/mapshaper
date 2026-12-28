@@ -1,30 +1,18 @@
 // Removes the effects of direct sunlight from aerial imagery, using a DEM, so
-// that the terrain can be lit from another direction (e.g. by a hillshade)
+// that the terrain can be lit from another direction, e.g. by a hillshade
 // (see -deshadow).
 //
-// Each band's linear value is modeled as A * (S * I + D): A is the ground's
-// albedo, S the direct sunlight, D the diffuse skylight, and I the cosine of
-// the sun's angle of incidence on the ground (0 in cast shadows and on slopes
-// facing away from the sun). Values are corrected to those of flat ground,
-// v * (sin(altitude) + c) / (I + c), where c = D / S (topographic
-// C-correction): shadows are a special case, where I is 0.
+// The linear value of each band is modeled as A * (S * I + D), where A is the
+// ground's albedo, S is direct sunlight, D is light from the sky, and I is the
+// cosine of the sun's angle to the ground (0 in shadow). Values are corrected to
+// those of flat ground: v * (sin(altitude) + c) / (I + c), where c = D / S.
 //
-// 1. The sun's position is fitted by correlating I with the image's linear
-//    luma within tiles (across the whole image, albedo varies with the
-//    terrain, e.g. from forested valleys to snowy peaks), other than nearly
-//    flat ones (see FLAT_TILE_SLOPE), and by how
-//    consistently the image is darker just inside the edges of the DEM's
-//    cast shadows than just outside them. With the image's date (or range
-//    of dates), only positions on the sun's path are tried.
-//    A mosaic of images taken at different times gets the sun position of
-//    each region that matches its lighting better than the image's.
-// 2. c is fitted to each band from the ratios of sunlit to shadowed ground in
-//    tiles (see fitShadowRatios()), or, without shadows large enough to
-//    measure, from the bands' regressions on I across slopes (see
-//    fitDiffuseRatios()); and to each class of ground, by color (see
-//    fitGroundClasses()). Shadows darken forest less than rock or snow
-//    (sunlit forest is partly shadowed by its own trees), so forest has a
-//    larger c.
+// 1. Fit the sun's position, from the shading of slopes and the edges of shadows.
+//    The regions of a mosaic can have different suns.
+// 2. Fit c to each band, and to each class of ground by color (e.g. shadows darken
+//    forest less than rock).
+//
+// See docs/development/deshadow-notes.md for how the steps work.
 
 import { getMessagePortClient, serveMessagePort } from '../utils/mapshaper-worker-messages';
 
@@ -36,14 +24,11 @@ import { getMessagePortClient, serveMessagePort } from '../utils/mapshaper-worke
 var FIT_TILES = 240;
 var MIN_FIT_TILE = 16;
 var MIN_TILE_CELLS = 50;
-// Tiles whose cells have a mean slope of less than FLAT_TILE_SLOPE degrees
-// aren't scored, as their shading varies too little to show among the
-// variation of the ground cover (e.g. fields), and their correlations, near
-// 0 for any sun, would dilute those of the image's hills and mountains;
-// unless the sun casts shadows on at least FLAT_TILE_SHADOWS of their cells
-// (e.g. a plain below cliffs). In gentler terrain, tiles less steep than
-// FLAT_TILE_SHARE of the tile at the FLAT_TILE_QUANTILE of mean slopes are
-// left out instead.
+// Tiles with a mean slope of less than FLAT_TILE_SLOPE degrees aren't used for
+// fitting the sun, because their shading varies too little, unless at least
+// FLAT_TILE_SHADOWS of their cells are in shadow (e.g. a plain below cliffs). In
+// gentler terrain, the limit is FLAT_TILE_SHARE of the tile at the
+// FLAT_TILE_QUANTILE of mean slopes.
 var FLAT_TILE_SLOPE = 5;
 var FLAT_TILE_SHADOWS = 0.02;
 var FLAT_TILE_SHARE = 0.5;
@@ -54,16 +39,11 @@ var MAX_ALTITUDE = 88;
 // weaker fits (e.g. of composites of imagery taken at many times) give
 // little or no correction, or a harmful one
 export var MIN_SUN_FIT = 0.3;
-// A weaker fit is still used if its sun's cast shadows are clearly in the
-// image, as with a high sun, whose shadows are a small part of the image,
-// over ground cover that varies more than the shading of the slopes. On cells
-// facing the sun (see EDGE_FACING), the median log brightness of cells in the
-// cast shadows, minus the mean of sunlit cells within CONFIRM_RADIUS meters,
-// must be at most CONFIRM_CONTRAST, over at least MIN_CONFIRM_AREA square
-// meters, and at least CONFIRM_MARGIN below that of the shadows of suns at
-// the same altitude 90 degrees to either side and opposite (where dark ground
-// on steep slopes would look like shadow). Composites of imagery taken at many
-// times lack such dark shadows.
+// A weaker fit is used anyway if the sun's shadows are clearly in the image: the
+// median log brightness of cells in shadow, minus the mean of sunlit cells within
+// CONFIRM_RADIUS meters, is at most CONFIRM_CONTRAST, over at least
+// MIN_CONFIRM_AREA square meters. It also has to be at least CONFIRM_MARGIN lower
+// than for suns in three other directions, as dark ground can look like shadow.
 var CONFIRM_RADIUS = 50;
 var CONFIRM_CONTRAST = -0.7;
 var CONFIRM_MARGIN = 0.4;
@@ -80,24 +60,16 @@ var FIT_CELLS = 120000;
 var MAX_FIT_CELL = 60;
 var COARSE_FIT_CELLS = 25000;
 var MAX_COARSE_FIT_CELL = 120;
-// Mosaics: each position of the image fit's grid is scored in each tile (see
-// scoreTiles()), so that the best position of any group of tiles is known
-// without fitting it, wherever the image's own sun is. The candidate regions
-// are blocks (CANDIDATE_BLOCKS on a side), columns and rows
-// (CANDIDATE_STRIPS), of at least MIN_REGION_TILES tiles and with at least
-// MIN_CANDIDATE_TILES tiles in all; a region's best position is a candidate
-// if it is at least CANDIDATE_SPACING degrees from the image's sun and
-// matches the region better by CANDIDATE_Z standard errors, by scoreSun()
-// (see getPairedZ()) or by its shadow edges (see getEdgeZ()). The
-// MAX_CANDIDATES strongest are fitted on their regions. Each tile gets the
-// sun that matches it and its neighbors best, if by LABEL_MARGIN better than
-// the image's, and areas of fewer than MIN_REGION_TILES tiles get the sun of
-// the tiles around them. Each sun is fitted again on its tiles (to
-// REFIT_PRECISION degrees), and the tiles labeled again, up to MAX_REFITS
-// times or until no more than SETTLED_LABELS of the tiles change; then each
-// area's sun is fitted on it. Positions within SAME_SUN degrees are merged, and an area keeps its
-// sun only if the evidence in the area supports it over each neighboring
-// area's sun (see getAreaSupport()).
+// For finding the regions of a mosaic (see "Mosaics" in deshadow-notes.md).
+// Candidate regions are blocks (CANDIDATE_BLOCKS on a side), and columns and rows
+// (CANDIDATE_STRIPS), with at least MIN_CANDIDATE_TILES tiles. A region's best sun is
+// a candidate if it's at least CANDIDATE_SPACING degrees from the image's sun and
+// fits the region better by CANDIDATE_Z standard errors; the MAX_CANDIDATES strongest
+// are used. A tile gets another sun if that fits better by LABEL_MARGIN, and areas of
+// fewer than MIN_REGION_TILES tiles are merged into their surroundings. Suns within
+// SAME_SUN degrees are merged. Suns are refitted (to REFIT_PRECISION degrees) up to
+// MAX_REFITS times, or until no more than SETTLED_LABELS of the tiles change.
+// REGION_Z: see getAreaSupport()
 var CANDIDATE_BLOCKS = [2, 4];
 var CANDIDATE_STRIPS = [2, 3, 4, 6];
 var MIN_CANDIDATE_TILES = 60;
@@ -199,18 +171,14 @@ var EDGE_BLUR_RADIUS = 1.2;
 // measured from shadows in NAIP and USGS imagery of western US mountains
 var MIN_SLOPE_FIT_SHARE = 0.5;
 var TYPICAL_DIFFUSE = [0.1, 0.17, 0.31];
-// Without shadows to measure c from (mostly in coarse imagery), the image's
-// shading can be stronger than the DEM's lighting at the image's resolution
-// shows: a coarse pixel on a shaded slope includes small shadows and facets
-// facing away from the sun that the DEM's smoothed slopes miss (and shaded
-// slopes are often more forested). Where sunlit ground's direct light is less
-// than flat ground's, I / flat is raised to the power K that leaves the
-// fewest edges: the one that minimizes the total variation of the corrected
-// log luma between neighboring pixels (see fitShadingResponse()), from 1 to
-// MAX_RESPONSE, to within RESPONSE_TOLERANCE. Only pairs of pixels of similar
-// colors are compared, the RESPONSE_PAIR_SHARE of them whose colors differ
-// least (in steps of PAIR_COLOR_STEP, up to MAX_PAIR_COLOR_DIFF), as changes
-// in ground cover change colors and changes in lighting mostly don't.
+// Without shadows to measure c from (mostly in coarse imagery), slopes facing away
+// from the sun can be darker in the image than the DEM's lighting explains. So where
+// ground gets less direct light than flat ground, I / flat is raised to a power from 1
+// to MAX_RESPONSE: the one that leaves the least variation between neighboring pixels
+// (see fitShadingResponse()). Only the RESPONSE_PAIR_SHARE of pairs with the most
+// similar colors are compared, because a change of color usually means a change in
+// ground cover. (Colors are compared in steps of PAIR_COLOR_STEP, up to
+// MAX_PAIR_COLOR_DIFF.)
 var MAX_RESPONSE = 4;
 var RESPONSE_TOLERANCE = 0.02;
 var RESPONSE_PAIR_SHARE = 0.5;
@@ -238,21 +206,14 @@ var SHADOW_CLASSES = 8;
 var LUMA_WEIGHTS = [0.2126, 0.7152, 0.0722];
 // see facesSun()
 var EDGE_FACING = 0.3;
-// The image's sun is fitted by the sum of scoreSun(), which follows the
-// shading of slopes, and scoreShadowEdges(), which follows the edges of cast
-// shadows: the shading alone can match the wrong sun better where ground
-// cover varies with the slopes, and a high sun's shadows are too small a part
-// of the image to count in it (or to show at the fit level). Shadow edges are
-// scored on the terrain grid, and in the first search of a free fit (or the
-// first search along the sun's path) on up to COARSE_EDGE_CELLS cells, no
-// larger than MAX_COARSE_EDGE_CELL meters (where small shadows still show). A
-// shadowed cell facing the sun is paired with each sunlit cell facing the sun
-// EDGE_PAIR_STEP cells (or a DEM pixel) away in 8 directions; of the pairs,
-// EDGE_PAIR_REDUNDANCY nearby ones count as one observation, and the share in
-// which the shadowed cell is darker is taken at its lower confidence bound
-// (EDGE_SCORE_Z standard errors), so that a few tiny shadows that happen to
-// match don't outscore many edges. Slopes are measured over FACING_SPAN
-// meters (at least EDGE_PAIR_STEP cells).
+// For scoring a sun by the edges of its shadows (see scoreShadowEdges(), and "The
+// sun's position" in deshadow-notes.md). Shadowed cells are paired with sunlit cells
+// EDGE_PAIR_STEP cells (or a DEM pixel) away. EDGE_PAIR_REDUNDANCY nearby pairs count
+// as one observation. The score is the share of pairs in which the shadowed cell is
+// darker, at its lower confidence bound (EDGE_SCORE_Z standard errors), so a few tiny
+// shadows that happen to match don't win. The first search uses at most
+// COARSE_EDGE_CELLS cells, no larger than MAX_COARSE_EDGE_CELL meters. Slopes are
+// measured over FACING_SPAN meters.
 var COARSE_EDGE_CELLS = 4e6;
 var MAX_COARSE_EDGE_CELL = 2.5;
 var EDGE_PAIR_STEP = 2;
@@ -1361,22 +1322,14 @@ function* mergeUnsupportedAreas(regions, cache, sun, base, refit) {
   return compactSuns(suns, labels, tw, th);
 }
 
-// How strongly the evidence in an area supports its sun over a neighboring
-// area's, in standard errors, by scoreSun() (see getPairedZ()) and by the
-// shadow edges that one sun casts in the area and the other doesn't (see
-// getEdgeEvidence()); it is supported with at least REGION_Z. The support is
-// -Infinity if the area's sun is worse by CONFLICT_Z by scoreSun() or by the
-// edges of all their shadows in the area (the sun that lit an area casts the
-// most consistently darker edges there, as each sun's shadows that the other
-// doesn't cast have edges darker only by chance), or if the edges that one
-// sun casts and the other doesn't favor the other sun; otherwise it's the
-// larger of scoreSun()'s z and the strength with which those edges favor the
-// area's sun. (All the edges in an area can't support its sun: they favor a
-// sun fitted on the area over one fitted on the whole image by many standard
-// errors, even in an image lit by one sun.) If the image's sun was fitted
-// partly by its shadow edges, the edges must favor the area's sun (or the
-// support is -Infinity): scoreSun() alone would pull areas without them
-// toward the sun that the image's shadow edges ruled out.
+// How strongly the evidence in an area supports its sun over a neighboring area's, in
+// standard errors. (REGION_Z or more is enough.) This is the larger of two scores: the
+// shading of slopes (getPairedZ()), and the edges of the shadows that only one of the
+// suns casts (getEdgeEvidence()).
+// Returns -Infinity if any of the evidence contradicts the area's sun:
+// - it fits the shading, or the edges of all its shadows, worse by CONFLICT_Z
+// - the edges that only one sun casts favor the other sun (or don't favor this one, if
+//   the image's sun was fitted partly by its shadow edges)
 // @zr see getPairedZ(), over the area's tiles
 // @ze see getEdgeZ(), of the area's sun and the other in the area's tiles, or
 //   NaN if either has fewer than MIN_EDGE_OBSERVATIONS observations (as one
@@ -3114,32 +3067,15 @@ function getOtherShadows(hard, light) {
   return out;
 }
 
-// Adds to the mask shadows too small for it (and for the DEM to cast
-// reliably), e.g. of ledges a few meters high in imagery of several meters per
-// pixel: pixels in the shadows of suns NEAR_SHADOW_ALTITUDE degrees lower
-// (@nearShadows; a DEM smoother than the terrain casts shorter shadows, and
-// not those of features about its cell size) that are at least half shadowed,
-// by their luma, the mean luma of the sunlit pixels within SMALL_SHADOW_REF
-// DEM cells and the luma gain of the image's shadows. (Their color doesn't
-// tell them: small shadows can be lit by sunlit ground around them, e.g. red
-// rock, more than by the sky.) Connected areas of those pixels larger than
-// SMALL_SHADOW_CELLS DEM cells (of the data it was interpolated from, at
-// @demSpacing) are left out, as more likely darker ground.
-// With @despeckle, small areas of those pixels outside the lower suns'
-// shadows are added too: small shadows the DEM doesn't cast at all, unless
-// they are on gentle terrain or their colors look less like shadow than those
-// in the lower suns' shadows (see filterSpeckles(); dark trees, buildings and
-// water are as dark). If the lower suns' shadows are too few to compare
-// with, or the image has no color signatures (see addSignatureShadows()),
-// none are added, and mask.despeckled is false (otherwise true).
-// The shadows of the mask no larger than SMALL_SHADOW_CELLS cells of
-// @demPixelSize, with those added, are relit to the luma of that sunlit
-// ground, in the color of the sunlit ground nearest them (see
-// relightShadows()): they are too small for their own color to be worth
-// keeping, and gains for the whole image leave those that are bluer (deeper,
-// lit more by the sky) grayish. Larger ones that are mostly shadows added
-// are brightened by gains of their own (see getAreaGains()), and others are
-// relit like the mask's other shadows.
+// Adds shadows to the mask that are too small for the DEM to cast reliably (e.g. of
+// ledges a few meters high), and sets the gains for relighting them. See "Small
+// shadows" in docs/development/deshadow-notes.md.
+// These are pixels in the shadows of slightly lower suns (@nearShadows) that are at
+// least half shadowed, by their luma. Connected areas larger than SMALL_SHADOW_CELLS
+// DEM cells are left out, as they are more likely to be dark ground.
+// With @despeckle, small dark areas outside of @nearShadows are added too, unless they
+// look less like shadow (see filterSpeckles()). None are added if there isn't enough
+// to compare them with; then mask.despeckled is false (otherwise true).
 // Sets mask.small to {pixels, gains}: pixels is 1 for the pixels of the small
 //   shadows and 2 for the pixels around them (0 for others); gains are each
 //   of those pixels' gains (three, in order of their indexes)
@@ -3296,27 +3232,16 @@ function getAreaGains(all, ratio, sizes, src, bands, L, ref, w, fillSize, maxSiz
   return {index: index, gains: gains, lo: lo, hi: hi};
 }
 
-// Leaves out of the small shadows that @despeckle adds (@ratio > 0 outside
-// @nearShadows) the connected areas on terrain whose mean @steepness is less
-// than SPECKLE_SLOPE (LARGE_SPECKLE_SLOPE for those with pixels in areas
-// larger than @fillSize pixels, by @sizes: the shadows that large that the
-// DEM misses are of cliffs), those in forest: whose mean color in @image is
-// green (see looksLikeTrees(), by @lighting and @shadowColor) or whose
-// sunlit surroundings are (by @ref and @w, see isGreenGround()), since the
-// DEM shows the ground under the trees but not the trees, whose clumps and
-// the gaps between them look like shadow,
-// and those that look less like shadow than most of
-// those in the lower suns' shadows: whose mean @signature (log likelihood
-// ratio of shadow to sunlit ground by color, see addSignatureShadows()) is
-// below SPECKLE_QUANTILE of theirs, unless they are as deep as
-// SPECKLE_DEPTH_QUANTILE of them (by their mean log @ratio; thin shadows on
-// rock lit by the rock around them can look like dark sunlit rock).
-// Quantiles are over pixels, of their areas' means. Small shadows are lit by
-// the ground around them as well as by the sky, so they look less like shadow
-// than larger ones, by how much depending on the image, while dark trees look
-// like sunlit forest. Terrain the DEM shows as gentle has few ledges or
-// boulders to cast them, and dark trees and buildings on it can look like
-// shadow (e.g. junipers on red soil).
+// Removes areas from the small shadows that @despeckle adds (@ratio > 0 outside
+// @nearShadows) if they are more likely to be something else:
+// - areas on gentle terrain: with a mean @steepness of less than SPECKLE_SLOPE, or
+//   LARGE_SPECKLE_SLOPE if they are part of an area larger than @fillSize pixels
+// - trees: areas that are green (see looksLikeTrees(), by @lighting and @shadowColor),
+//   or on green ground (by @ref and @w, see isGreenGround())
+// - areas whose mean @signature (log likelihood ratio of shadow to sunlit ground, see
+//   addSignatureShadows()) is below SPECKLE_QUANTILE of those in the lower suns'
+//   shadows, unless they are as dark as SPECKLE_DEPTH_QUANTILE of them. (Small shadows
+//   get light from the ground around them, so their color is less like shadow.)
 // Returns false, leaving out nothing, if fewer than MIN_SPECKLE_REF pixels
 // are in the lower suns' shadows
 function filterSpeckles(ratio, nearShadows, signature, steepness, sizes, fillSize, image, ref, w, W, H,
@@ -4159,17 +4084,14 @@ function nearestLitClass(m, ratios, f, I, flat) {
   return best;
 }
 
-// Gain of each band of each pixel, from its class's c in shadow and on sunlit
-// ground (blended over CLASS_RADIUS, log scale). A pixel's share s of shadow
-// is from its I and its I if it were sunlit, I_lit (I = (1 - s) I_lit): its I
-// without cast shadows, or LIT_FLOOR times flat ground's where the DEM faces
-// away from the sun (and a DEM smoothes cliffs into slopes lit at a lower
-// angle). Its value relative to flat ground's is (1 - s) R^k + s c / (flat +
-// c), with R = (I_lit + c_lit) / (flat + c_lit) and k the share of the DEM's
-// lighting of sunlit ground that the image shows around it (see
-// getLightingResponse()) (with c_lit = c and k = 1, the gain is (flat + c) /
-// (I + c)). Pixels known to be sunlit can be given I and I without cast
-// shadows of at least LIT_FLOOR times flat ground's.
+// Gets the gain of each band of each pixel, from its class's c in shadow and on sunlit
+// ground (blended over CLASS_RADIUS, log scale). A pixel's value relative to flat
+// ground is
+//   (1 - s) R^k + s c / (flat + c), with R = (I_lit + c_lit) / (flat + c_lit)
+// s is the pixel's share of shadow: I = (1 - s) I_lit
+// I_lit is its I without cast shadows. Where the DEM faces away from the sun, and for
+//   pixels known to be sunlit, it's at least LIT_FLOOR times flat ground's
+// k is the share of the DEM's lighting that the image shows (see getLightingResponse())
 // @ratios, @litRatios c of each class, in shadow and on sunlit ground
 // @flat, @direct, @pixelI I of flat ground, I without cast shadows, and I,
 //   of each pixel
@@ -4470,30 +4392,18 @@ function getSteepness(terrain, cells, demPixelSize) {
   return getPixelValues(boxMeanValid(slope, w, h, r), cells, Float32Array);
 }
 
-// Adds shadows that the DEM's shadows at the fitted sun don't explain (e.g. in
-// parts of an image taken at a lower sun), from how shadows look in the
-// image. Each pixel's log luma and log blue/red and green/red ratios are
-// scored by mixtures of Gaussians fitted to shadows where the mask and the
-// DEM agree and to ground that no plausible sun shadows (see
-// getPlausibleShadows()). Connected areas of pixels that are more likely
-// shadow than sunlit, and that a plausible sun shadows, are added if their
-// mean log likelihood ratio is at least SIGNATURE_LLR (a pixel's color alone
-// is weak evidence, especially at edges and in small shadows) and a single
-// plausible sun explains them (see matchAreaSuns()). Nothing is added unless
-// the sunlit samples are at least MIN_SUNLIT_SHARE of the image: in steep
-// terrain, where a plausible sun shadows most of the ground, they leave out
-// kinds of sunlit ground (e.g. forest on slopes facing away from the sun),
-// which can then look like shadow.
-// Light shadows (e.g. on snow, which the edge test takes for dark ground) are
-// added too, without the edge test: in the DEM's shadows, areas of pixels left
-// out that are more likely shadow than sunlit by the wider score (from sunlit
-// colors in shadow as well, see getShiftedScorer()), whose mean log likelihood
-// ratio by that is at least SIGNATURE_LLR, that a single plausible sun
-// explains, and that have insides (at least MIN_LIGHT_INNER of their pixels
-// have all their neighbors in the area; partly shadowed pixels along the edges
-// of other shadows are about as light, and as blue). Sets mask.light to 1 for
-// their pixels, if there are any: they are relit with the gains of the other
-// shadows (see getMaskSamples())
+// Adds shadows that the DEM's shadows at the fitted sun don't explain (e.g. in parts of
+// an image taken at a lower sun), from their colors. See "Shadows found by color" in
+// docs/development/deshadow-notes.md.
+// Connected areas are added if their mean log likelihood ratio of shadow to sunlit
+// ground is at least SIGNATURE_LLR, and a single plausible sun explains them (see
+// matchAreaSuns()). Nothing is added if the sunlit samples are less than
+// MIN_SUNLIT_SHARE of the image.
+// Light shadows (e.g. on snow) are found with a wider score (see getShiftedScorer()).
+// At least MIN_LIGHT_INNER of an area's pixels must have all their neighbors in it,
+// because the edges of other shadows look similar. Sets mask.light to 1 for their
+// pixels, if there are any; they get the same gains as other shadows (see
+// getMaskSamples()).
 // @bandPx distance (pixels) around the DEM's shadows that the mask searches
 // @adjacentPx optional distance (pixels) from the mask of shadows that no
 //   plausible sun explains (see addAdjacentShadows())
@@ -5276,16 +5186,13 @@ export function getShadowMask(L, nir, valid, predicted, W, H, pixelSize, band, f
   return {hard: hard, near: inc, threshold: T, count: count, posterior: px.posterior};
 }
 
-// Pixels near the DEM's shadows that are more likely shadowed than sunlit,
-// by their luma (see getDarkLikelihoods()) and the share of shadow in their
-// zone: in the DEM's shadows at the fitted sun (@fitted), only in those at
-// the lower sun (@predicted), and near those. The shares are fitted to the
-// pixels of each zone (expectation-maximization), so that where luma tells
-// shadow from sunlit ground (e.g. rock) the mask follows the image, and where
-// it doesn't (e.g. forest, in coarse imagery) it follows the DEM. Dark pixels
-// are also darker than the luma that best reproduces the DEM's shadows
-// (see getAgreementThreshold()): shadows lit by light reflected from sunlit
-// ground around them (e.g. snow) aren't relit like shadows lit by the sky.
+// Finds pixels near the DEM's shadows that are more likely shadowed than sunlit, by
+// their luma (see getDarkLikelihoods()) and the share of shadow in their zone: in the
+// DEM's shadows at the fitted sun (@fitted), only in those at the lower sun
+// (@predicted), or near those. The shares are fitted to the image, so the mask follows
+// the image where shadows are distinct (e.g. on rock), and the DEM where they aren't
+// (e.g. in forest). Dark pixels must also be darker than the luma that best reproduces
+// the DEM's shadows (see getAgreementThreshold()).
 // Returns {near, threshold, dark, darkBoth, posterior}: near is 1 for valid
 //   pixels near the DEM's shadows; threshold is that luma; dark is 1 for dark
 //   pixels; darkBoth for those also dark in near-infrared (or dark, without

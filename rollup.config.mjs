@@ -6,6 +6,7 @@ import nodePolyfills from 'rollup-plugin-polyfill-node';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import stripComments from './rollup-strip-comments.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -117,7 +118,8 @@ export default [{
     strict: false,
     format: 'iife',
     file: 'www/mapshaper-gui.js'
-  }]
+  }],
+  plugins: [stripComments()]
 }, {
   treeshake: false,
   input: 'src/mapshaper-gui-modules.mjs',
@@ -134,7 +136,8 @@ export default [{
     }),
     commonjs(),
     json(),
-    nodePolyfills()
+    nodePolyfills(),
+    stripComments()
   ]
 }, {
   treeshake: false,
@@ -153,7 +156,8 @@ export default [{
     }),
     commonjs(),
     json(),
-    nodePolyfills()
+    nodePolyfills(),
+    stripComments()
   ]
 }, {
   treeshake: false,
@@ -172,7 +176,8 @@ export default [{
     }),
     commonjs(),
     json(),
-    nodePolyfills()
+    nodePolyfills(),
+    stripComments()
   ]
 }, {
   treeshake: false,
@@ -191,7 +196,8 @@ export default [{
     }),
     commonjs(),
     json(),
-    nodePolyfills()
+    nodePolyfills(),
+    stripComments()
   ]
 }, {
   treeshake: true,
@@ -208,7 +214,8 @@ export default [{
       preferBuiltins: false
     }),
     commonjs(),
-    json()
+    json(),
+    stripComments()
   ]
 }, {
   // tree-shaken, so that the raster modules' unused imports stay out of a
@@ -219,7 +226,8 @@ export default [{
     strict: false,
     format: 'iife',
     file: 'www/hillshade-worker.js'
-  }
+  },
+  plugins: [stripComments()]
 }, {
   treeshake: true,
   input: 'src/mapshaper-deshadow-worker.mjs',
@@ -227,7 +235,8 @@ export default [{
     strict: false,
     format: 'iife',
     file: 'www/deshadow-worker.js'
-  }
+  },
+  plugins: [stripComments()]
 }, {
   treeshake: true,
   input: 'src/mapshaper-blend-worker.mjs',
@@ -235,7 +244,8 @@ export default [{
     strict: false,
     format: 'iife',
     file: 'www/blend-worker.js'
-  }
+  },
+  plugins: [stripComments()]
 }, {
   treeshake: true,
   context: 'null', // prevent a Rollup warning from msgpack
@@ -246,7 +256,7 @@ export default [{
     format: 'iife',
     file: 'mapshaper.js'
   }],
-  plugins: [onBundle, nodeResolve(), json()]
+  plugins: [onBundle, nodeResolve(), json(), stripComments()]
 }, {
   // A library for running commands in web apps. Large optional libraries are
   // in separate files, which are loaded when they are first needed.

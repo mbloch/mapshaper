@@ -100,27 +100,14 @@ function resolveCollisions(nodes, strength) {
   });
 }
 
-// Sweep along the x axis, using the greatest reach still ahead of the current
-// node to know when to stop looking for neighbors. A node's reach is its radius
-// plus its margin if that margin is positive: only a positive margin widens the
-// area a symbol needs, and clamping is what makes the bound below safe.
+// Sweep along the x axis. A node's reach is its radius plus its margin, or just its
+// radius if the margin is negative. The inner loop can stop when the next node is
+// farther away than the two reaches, because the distance that a pair needs,
+// a.r + b.r + max(a.margin, b.margin), is never larger than a.reach + b.reach. (This
+// wouldn't be true for two negative margins, if they were included in the reach.)
 //
-// Breaking out of the inner loop is valid because the separation a pair needs,
-// a.r + b.r + max(a.margin, b.margin), never exceeds a.reach + b.reach. With
-// margins clamped at 0 that holds, since max(ma, mb) <= max(ma, 0) + max(mb, 0).
-// Without the clamp it fails for two negative margins -- max(-3, -3) is -3, not
-// -6 -- and the sweep quietly stops short of pairs that are still colliding.
-//
-// Margins are collected into an array in the same pass that builds the bound,
-// which normalizes a missing margin to 0 once per node instead of guarding every
-// comparison in the loop below.
-//
-// Note the sort happens once per pass while the callback moves nodes as it goes,
-// so the bound is applied to positions that have already shifted and a pair that
-// drifts into range mid-pass can be missed until the next pass re-sorts. A
-// consequence is that padding and an equivalent margin, which ask for the same
-// separation, don't produce identical output: the margin gives a node a longer
-// reach, which prunes less and catches a few more of those pairs.
+// Nodes are sorted once per pass, but the callback moves them, so a pair that comes
+// within range during a pass can be missed until the next one.
 function forEachCollision(nodes, cb) {
   var n = nodes.length,
       maxAhead = new Float64Array(n),

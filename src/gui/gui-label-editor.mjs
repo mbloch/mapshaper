@@ -18,22 +18,15 @@ import {
   growBoxToCaret
 } from './gui-label-caret';
 import { setLabelTextSession } from './gui-label-style-state';
-// Editing label text in place.
+// For editing the text of a label on the map.
 //
-// An offscreen <textarea> holds focus and is the model of record for the whole
-// session: native keyboard handling, selection, clipboard, IME and text-level
-// undo all come from it, and none of them have to be reimplemented against SVG.
-// On every keystroke its value is written into the real SVG text node, so the
-// thing being edited is the thing that renders and exports.
+// An offscreen <textarea> has the focus and contains the text, so typing, selection,
+// clipboard, input methods and undo work normally. After each keystroke, the text is
+// copied to the label's SVG text. The caret and selection are drawn using the SVG
+// character position APIs, which work the same way for straight and curved labels.
 //
-// The caret and selection are drawn from the SVG character position APIs. Those
-// behave the same on <text> and on <text><textPath>, which is what makes one
-// editor serve both kinds of label.
-//
-// A session runs in one of two modes. An existing label is edited in place, and
-// the commit writes its text. A *pending* label has no feature yet: it is drawn
-// by the renderer from a record the tool has not saved, and it becomes a feature
-// only if the session ends with something to show. See "pending" below.
+// A label can also be "pending": it is drawn from a record that isn't in the data yet,
+// and only gets added if some text is entered. See openPending().
 //
 // See docs/development/label-tool-design.md.
 
@@ -77,24 +70,15 @@ export function LabelEditor(gui, ext) {
     return true;
   };
 
-  // Opens a session on a label that does not exist yet, at @coords in the
-  // layer's display coordinates.
+  // Start editing a label that doesn't exist yet, at @coords in the layer's display
+  // coordinates.
   //
-  // Nothing is written to the data here, and nothing will be unless the session
-  // ends with a glyph in it. Placing a label is a gesture that can be thought
-  // better of -- it is one click, and taking it back is one press of Escape --
-  // so the click cannot be the thing that commits a feature. Deferring is what
-  // makes an abandoned label leave *nothing*: no feature, no layer, no command,
-  // no history entry, and nothing that has to be cleaned up afterwards by a
-  // mechanism that might be switched off.
+  // The label is only added to the data if it has text when editing ends. If it
+  // doesn't, there is nothing to undo or clean up. In the meantime, it is drawn like any
+  // other label (see renderPendingSymbol).
   //
-  // What the user sees in the meantime is a real rendered label, drawn from a
-  // record the tool has not saved (see renderPendingSymbol). The editor cannot
-  // tell the difference, so the caret, box, curve and hit region all work as
-  // they do for a committed label.
-  //
-  // @opts.getStyle: returns the style the label should wear, read on every
-  //   render so that setting a font or a position before typing is visible
+  // @opts.getStyle: returns the label's style. Called on every render, so changes to
+  //   the font or position are visible before any text is typed
   // @opts.create: runs the command that creates the label, as
   //   create(text, done); the tool owns which layer a new label goes into
   self.openPending = function(target, opts) {
@@ -303,32 +287,16 @@ export function LabelEditor(gui, ext) {
     return true;
   };
 
-  // What a closing session does to the label it was editing: creates it, saves
-  // its text, removes it, or does nothing at all.
+  // Save the result when editing ends. A label without visible text is never kept,
+  // because it couldn't be seen or selected on the map.
   //
-  // A label that draws no glyphs is not a label. It puts no mark on the map, so
-  // it cannot be seen, clicked or selected, and the only way to discover one is
-  // to export the layer and read the geometry. Leaving one behind is a way to
-  // accumulate invisible features, which is why no session ever stores a blank
-  // string.
+  // - A pending label with text is created, by a single command.
+  // - A pending label without text leaves no trace.
+  // - An existing label without text is removed by a command.
+  // - An existing label is saved if its text changed.
   //
-  // The four cases:
-  //
-  // - A pending label with text is **created** here, by the one command that
-  //   writes its geometry, its style and its text together. This is the only
-  //   place a label is created, and it cannot run without a glyph to show.
-  // - A pending label with no text does **nothing**. There is no feature, no
-  //   layer, no command and no history entry to take back: placing a label and
-  //   thinking better of it costs exactly nothing, in the same way that
-  //   abandoning a half-drawn curve does.
-  // - An existing label emptied of its text is **removed** by a command, since
-  //   there is no session to abandon -- it was created before this one, perhaps
-  //   by the script the file was built by.
-  // - An existing label whose text changed has that text **saved**.
-  //
-  // A text block is saved with the soft breaks it was last drawn with, and is
-  // saved even when the typed text did not change if those breaks did: a font
-  // installed since, or a width set from the console, moves them.
+  // A text block is saved with its current soft breaks. It is also saved if only these
+  // have changed, e.g. after a font was installed or the width was changed.
   function commit(o) {
     var blank = textHasNoGlyphs(o.text);
     var breaks = getBreaks(o);
@@ -483,24 +451,15 @@ export function LabelEditor(gui, ext) {
     return o.target.gui && o.target.gui.svg_container;
   }
 
-  // Writes the session's text into the SVG, so that what is on screen is what
-  // will be saved.
+  // Update the label's SVG to show the current text.
   //
-  // Every character the user typed has to end up as a character the text engine
-  // laid out, or the caret cannot be put after it. Two kinds of character do not
-  // survive being written naively, and both of them are ones people type
-  // constantly:
+  // The caret can only be put next to characters that the browser has laid out, so:
+  //   - Spaces: SVG normally removes extra spaces. xml:space prevents this.
+  //   - Line breaks: an empty <tspan> has no position, so getRenderedLines() adds a
+  //     placeholder to empty lines.
   //
-  //   - Spaces. SVG's default whitespace handling collapses runs and drops
-  //     leading and trailing ones, so typing a space moved no glyphs and left
-  //     the caret where it was. xml:space stops that.
-  //   - Line breaks. An empty <tspan> lays out nothing, so a line just opened
-  //     with Enter had no position for the caret to move to. The placeholder in
-  //     getRenderedLines() gives it one.
-  //
-  // Bold stretches are <tspan>s inside the line they fall on. The character
-  // position APIs count the characters of descendant elements in document
-  // order, so the rendered indexes stay the edited ones whatever the runs are.
+  // Bold words are <tspan>s inside a line. This doesn't affect character positions,
+  // because the position APIs count the characters of nested elements in order.
   function writeText(o) {
     var content = o.nodes.content;
     var breaks = getBreaks(o);
@@ -686,22 +645,9 @@ export function LabelEditor(gui, ext) {
     }, 'label-edit-column'));
   }
 
-  // Keeps clicks near the label inside the session instead of ending it.
-  //
-  // Glyph-precise hit testing is not enough for this: a curved label's bounding
-  // box is mostly empty air, and even on a straight one the natural gesture for
-  // putting the caret at the end of the text lands just past the last glyph. A
-  // click that misses by a pixel would dismiss the session.
-  //
-  // The region carries the feature's data-id so that the existing hit test
-  // resolves a click on it to this label, and it goes after the symbol node so
-  // that document order still finds the real symbol first.
-  // A faint copy of the curve the text is set along, shown for as long as the
-  // label is open. Without it the path is only visible in the shape of the
-  // text, which says nothing about where the text can still go -- and on a
-  // label that has just been placed, with nothing typed into it yet, there is
-  // nothing on screen at all. Drawn from the same <defs> path the <textPath>
-  // references, so it cannot drift from the text it belongs to.
+  // A faint copy of the label's path, shown while the text is being edited so that the
+  // user can see where there is room for text (or see anything at all, if there is no
+  // text yet). It refers to the same <defs> path as the text, so the two always match.
   function ghostPath(pathId) {
     var el = document.createElementNS(SVG_NS, 'use');
     el.setAttribute('href', '#' + pathId);
@@ -709,6 +655,11 @@ export function LabelEditor(gui, ext) {
     return el;
   }
 
+  // Areas around the label where clicking doesn't end the editing session. Without
+  // these, a click just past the last letter or inside a curve would end it. They have
+  // the label's data-id, so that hit testing finds the label, and they come after the
+  // symbol's node, so that the real symbol is found first.
+  //
   // Updated in place rather than rebuilt. Every caret move redraws the
   // overlay, and a click is one: a region replaced by the first click of a
   // double-click takes the node the button went down on out of the document,

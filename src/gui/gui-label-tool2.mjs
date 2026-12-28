@@ -143,18 +143,10 @@ export function initLabelTool(gui, ext, hit) {
     // hit target it was working with
   }, null, 10);
 
-  // A session that has imported nothing has no layer for a label to go into,
-  // and every one of this tool's gestures needs one: a click has no coordinate
-  // space to land in, and the pending label is drawn into the target layer's
-  // own SVG container. Without this the toolbar appeared, a tool armed, the
-  // cursor became a crosshair, and clicking the map did nothing at all.
-  //
-  // So the tool makes the layer it needs, which is what the point and line
-  // tools do on entry as well (`addEmptyLayer()` in `gui-edit-points.mjs` and
-  // `gui-draw-lines2.mjs`). It is named rather than left unnamed, unlike
-  // theirs: it is the layer `getLabelTarget()` would have created for a label
-  // anyway, and naming it is what lets the `-labels` commands name their
-  // target and so replay from the session history.
+  // Add a layer for labels if nothing has been imported yet. (The point and line tools
+  // also do this, with addEmptyLayer().) Without a layer, clicking the map would do
+  // nothing. The layer is named, so that the -labels commands in the session history can
+  // refer to it.
   //
   // Called before entering the tool's own mode, because getInitialTool() reads
   // the active layer to decide what to arm.
@@ -1541,18 +1533,11 @@ export function initLabelTool(gui, ext, hit) {
     };
   }
 
-  // Turns the previewed placement into one command.
+  // Run the command that saves the text's new placement.
   //
-  // Unlike a knot drag, the preview is *not* rolled back on the way in. A knot
-  // drag has to roll back because it previews by swapping a copy of the knots
-  // into the display shapes, which the data layer can share -- the command
-  // must be what changes the data, or undo gets a step that undoes nothing.
-  // This preview only writes attributes on the rendered markup and leaves the
-  // data alone, so there is nothing to take back; rolling it back anyway drew
-  // the label at its old offset for the frame or two before the command's
-  // redraw arrived, which read as a flash of the text somewhere else on the
-  // curve. The rollback is kept for the command failing, which is the one case
-  // where no redraw comes to replace the preview.
+  // The preview only changes attributes of the rendered label, not the data, so it isn't
+  // undone first (the text would flash in its old position). It is only undone if the
+  // command fails. (Dragging a knot is different: its preview can change the data.)
   function commitTextDrag(o) {
     if (o.kind == 'offset') {
       commitOffsetDrag(o);

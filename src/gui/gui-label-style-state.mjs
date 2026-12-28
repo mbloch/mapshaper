@@ -120,27 +120,14 @@ export function getToggleState(flags) {
   return on == flags.length ? 'on' : 'mixed';
 }
 
-// What a drag on a label's glyphs means: 'fixed' moves the label, anchor and
-// text together, and 'draggable' leaves the anchor where it is and offsets the
-// text from it.
+// What happens when a label's text is dragged: 'fixed' moves the label and its anchor
+// together, and 'draggable' moves the text and leaves the anchor in place.
 //
-// A question that has to be answered somewhere, and answering it with a mode
-// rather than by hit priority is what keeps a centred label -- whose text sits
-// on top of its own anchor -- grabbable at all.
+// This is a setting of the tool, not a property of the label. The tool starts in Fixed
+// mode, so that text isn't moved away from its anchor by accident.
 //
-// It belongs to the tool and not to the label. Which segment is lit cannot be
-// derived from a record: a label with label-pos=ne can be dragged or not, and
-// one that has been dragged stays dragged when the toggle goes back to Fixed.
-// A per-label "locked" flag would be a field nothing else reads and one more
-// column in -o out.csv.
-//
-// Fixed on entry, so that a stray drag cannot displace text in a session that
-// never asked for it, and remembered while the tool stays on.
-//
-// Text blocks keep a mode of their own, which starts out Draggable. A block is
-// usually an annotation set off from the point it is about, and is placed by
-// dragging it away from its anchor; point text more often sits where its
-// position puts it and is moved as a whole.
+// Text blocks have a separate setting, which starts as Draggable, because they are
+// usually placed at some distance from their anchor.
 //
 // @kind: 'point' (the default) or 'block' -- see getLabelPositionKind()
 export var LABEL_POSITION_MODES = ['fixed', 'draggable'];

@@ -330,21 +330,14 @@ export function fontHasBoldFace(fontName) {
   });
 }
 
-// The installed font the browser draws unfonted text in, or '' if it cannot
-// be worked out.
+// The name of the font that this browser uses for text without a font-family, or '' if
+// it can't be identified.
 //
-// A label with no font-family is drawn in whatever this browser resolves
-// sans-serif to -- Helvetica on a Mac, Arial on Windows -- and neither the
-// user nor mapshaper can see which. That is fine until the data leaves: Node
-// has no family to find metrics for, and an exported SVG saying sans-serif is
-// opened somewhere that resolves it to a different face. Naming it is what
-// lets a label be measured anywhere, so the tool writes this onto the labels
-// it creates.
+// The label tool adds this name to new labels. Without it, a label could be drawn in a
+// different font on another computer, and Node couldn't measure it.
 //
-// Found by measuring, not by guessing from the platform: the name is written
-// onto the user's labels, so a wrong one would change how they are drawn.
-// Nothing is returned unless an installed font measures identically to the
-// generic, in which case naming it cannot change anything.
+// The font is found by measuring text. An installed font is only returned if it measures
+// the same as the browser's sans-serif, so naming it doesn't change how labels look.
 export function getDefaultFontName() {
   if (cachedDefaultFont === undefined) {
     cachedDefaultFont = detectDefaultFont();

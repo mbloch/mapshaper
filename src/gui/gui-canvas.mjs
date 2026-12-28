@@ -1021,29 +1021,22 @@ function getShapePencil(arcs, ext) {
   };
 }
 
-// Returns a function that draws one line feature with its arrowheads and fade,
-// and returns false if the feature has neither to draw (a style of 'none', or
-// no stroke), for the caller to draw it the usual way.
+// Returns a function that draws a line feature with its arrowheads and fade. It returns
+// false if the feature has neither (a style of 'none', or no stroke), and the caller
+// should draw it the usual way.
 //
-// Heads are sized by the same factor as the line width, so that a preview
-// matches the exported SVG. Far enough in that paths are clipped to the view
-// (see protectIterForDrawing()), the line is drawn clipped and untrimmed and
-// only the heads are added, since a clipped path's ends are not its ends. The
-// fade is placed by the whole line, so it is unaffected by the clipping.
-//
-// A faded part is stroked on its own, with its own gradient, as in SVG.
+// Heads are scaled by the same amount as the line width, so the preview matches the
+// exported SVG. If the map is zoomed in enough for paths to be clipped to the view (see
+// protectIterForDrawing()), the line isn't shortened to fit its heads, because the ends
+// of a clipped path aren't the ends of the line. The fade is based on the whole line.
 //
 // A hover or selection halo (style.highlight.halo; see getOverlayStyle() in
-// gui-overlay-styler.mjs) is wider than the line by the halo's width. Its
-// heads are made for the line's own width, so that they have the line's
-// heads' size, tip and angle, and are grown by half the halo's width all
-// round, as the line is. The halo is translucent, so the line is clipped out
-// of its heads rather than drawn over them. A highlight that is not a halo is
-// a line of its own width, with heads to match.
+// gui-overlay-styler.mjs) is wider than the line. Its heads are the size of the line's
+// own heads, enlarged by half the halo's width on every side. The halo is translucent,
+// so the line is clipped out of its heads. Other highlights are drawn like lines.
 //
-// A tapered line is filled, at any scale: its outline is built from the whole
-// line, whose ends set its widths, and clipped to the view (see
-// fillTaperedParts()).
+// A tapered line is drawn as a fill, made from the whole line and clipped to the view
+// (see fillTaperedParts()).
 function getArrowLinePencil(arcs, ext, lineScale) {
   var t = getScaledTransform(ext);
   var iter = new internal.ShapeIter(arcs);

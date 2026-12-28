@@ -1,26 +1,12 @@
 import { internal } from './gui-core';
 
-// Drawing which labels are selected for styling.
+// Draws outlines around labels that are selected for styling. (The older label_style mode
+// adds a halo to the text instead.)
 //
-// The older label_style mode marks selected labels with a halo on the glyphs
-// (text.label-style-selected). That reads as "this text is highlighted", which
-// is fine for a mode whose only job is styling. The label tool needs it to read
-// as "this is an object you have hold of", because one click selects a label
-// and another reaches into its text -- so the cue is an outline around the
-// object rather than a wash over the letters.
-//
-// Two shapes, because a label is one of two things:
-//
-// - An anchored label is a block of text: a box around it, plus a marker on
-//   the anchor point when the anchor is neither drawn by the label nor covered
-//   by the box. The anchor is worth showing there because it is what the text
-//   is positioned against, and a position or a drag can put it well outside
-//   the box -- see appendAnchoredCue().
-// - A path label is a line of text on a curve: its own curve, stroked. A box
-//   round a curve is mostly empty air and says very little about what is
-//   selected. The curve already exists as a path in the layer's <defs> -- it is
-//   what the text is laid along -- so this strokes a copy of it and is exact by
-//   construction rather than by recomputation.
+// - An anchored label has a box around its text, and a marker on its anchor if that isn't
+//   covered by the box or a symbol (see appendAnchoredCue()).
+// - A path label has a line along its path. (A box around a curve would be mostly empty.)
+//   This is a copy of the path in <defs> that the text follows, so they always match.
 //
 // See docs/development/label-tool-design.md.
 
@@ -45,20 +31,9 @@ var KNOT_RADIUS = 3;
 var WIDTH_HANDLE_SIZE = 6;
 var GAP_HANDLE_RADIUS = 2.5;
 
-// How many labels get an outline before the cue falls back to the halo.
-//
-// Each outline costs a getBBox() on its text node. That is once per label per
-// SVG redraw rather than once per frame -- navigation repositions the symbol
-// layer instead of rebuilding it, and the cue moves with the map by wearing the
-// label's own transform -- but a select-all on a big layer would still pay it,
-// for an outline per label too small to tell apart anyway.
-//
-// Over the cap the selected labels wear a halo instead (.label-cue-marked),
-// which is a class on the text node and costs no measurement. It says less
-// than an outline -- no anchors, no knots, no box -- but a selection of
-// hundreds is a group being restyled rather than objects being handled one by
-// one, and the one thing it has to say is which labels are in it. This used to
-// draw nothing at all, so selecting a whole layer left the map unchanged.
+// The largest number of labels that get outlines. Each outline needs a call to getBBox()
+// whenever the layer is redrawn, which would be slow for a large selection. If more
+// labels are selected, they get a halo instead (.label-cue-marked).
 var MAX_OUTLINES = 200;
 
 // getEditingId: returns the feature id of an open text editing session, or -1.
@@ -187,32 +162,20 @@ export function LabelSelection(gui, ext, hit, getEditingId, getHandles, getState
     groups.push(g);
   }
 
-  // A box around the text, the anchor it is positioned against, and while the
-  // two are being pulled apart, a line between them.
+  // Draw a box around the text of a selected label, a marker on its anchor, and while the
+  // text is being dragged, a line between them.
   //
-  // The anchor is only marked when there is something to say: nothing else is
-  // drawn there, and the text is somewhere other than on top of it. A label
-  // that draws a symbol has the symbol, and a marker on top of it would
-  // obscure what the label actually looks like; a label whose text sits over
-  // its own anchor has the box, which says where it is more precisely than a
-  // ring inside it would. What is left -- offset text with nothing at its
-  // anchor -- is the case where the ring is the only thing that says what the
-  // text hangs off.
+  // The anchor is only marked if there is no symbol there and it's outside the text.
   //
-  // A selected label's handles go in a group of their own, after the symbol
-  // rather than before it: they sit on the callout and on the edge of the box,
-  // and painted beneath the line they would be hidden by it.
+  // Handles go in a separate group, in front of the symbol, so that the callout doesn't
+  // cover them.
   //
   // @handleTarget: the layer, when the label is selected and so may have
   //   handles, or null
   //
-  // A selected text block also shows its column, the width it wraps to, as a
-  // fainter dashed box behind the solid one. The solid box is the label itself
-  // -- the wrapped text, which is what a callout meets -- and is usually
-  // narrower than its column; the column is what the width handle drags.
-  //
-  // A label with a box of its own is outlined on the box (see labelHasOwnBox()),
-  // and its width handle is at the corner of that.
+  // A text block also has a fainter dashed box showing the width that its text wraps to,
+  // which is what its width handle changes. If a label has a box of its own, the outline
+  // follows that (see labelHasOwnBox()).
   function appendAnchoredCue(g, nodes, rec, id, handleTarget) {
     var drawn = getPreviewRecord && getPreviewRecord(id) || rec;
     var pad = getCuePadding(drawn);

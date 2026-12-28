@@ -158,21 +158,9 @@ function getAdjustedPoint(x, y, shp, arcs, vstep, weight) {
   return p;
 }
 
-// Ceiling on the vertical scan below, which is otherwise unbounded: the scan
-// walks its chord in steps of vstep, so it runs for roughly the shape's height
-// over vstep, and nothing constrains that ratio. A tall hairline sliver -- the
-// kind a buffer mosaic produces between two nearly-coincident arcs -- makes it
-// astronomical.
-//
-// Truncating is safe rather than free: the scan only replaces p when it finds a
-// strictly better point, so stopping early keeps the best point so far, which
-// is still inside the polygon -- but on a shape thin enough to need more steps
-// than this, that point can differ from the one an unbounded scan would reach
-// (measured on a 1.1m x 111km rectangle: same polygon, ~12% less clearance).
-// The ceiling does bind on real data -- two of the -clean fixtures reach
-// ~180,000 steps here -- yet cutting every scan off at 10,000 left all 744
-// buffer fixture cases byte-identical, because the long tail is usually a
-// plateau the scan walks without improving on.
+// Limits the vertical scan below, which could take a huge number of steps in a tall,
+// extremely thin polygon. Stopping early is safe: the best point so far is still
+// inside the polygon, but it may be a little closer to the edge than necessary.
 var MAX_SCAN_STEPS = 10000;
 
 // Try to find a better-fit point than @p by scanning vertically

@@ -39,10 +39,7 @@ function cleanPath(path, arcs, type) {
 
 // Remove pairs of ids where id[n] == ~id[n+1] or id[0] == ~id[n-1];
 // (in place)
-// Iterative (was recursive): each pass removes at most one spike pair --
-// the wrap-around pair first, otherwise the first interior pair -- and repeats
-// until none remain. A path with many spikes used to recurse once per removal,
-// risking a stack overflow on degenerate input.
+// Not recursive, because a path with many spikes could overflow the stack.
 export function removeSpikesInPath(ids) {
   var removed = true;
   while (removed) {

@@ -693,20 +693,11 @@ function snapSideToOpposite(side, lo, hi, other, arcs, footpoints, closeDistance
   }
 }
 
-// Nearest-point queries against an arc, indexing each arc once rather than
-// scanning it per query.
+// Finds the nearest point on an arc, using an index. Without an index, repairing
+// detailed boundaries (arcs with thousands of vertices) can take many minutes.
 //
-// Growing a seam tests every vertex along one arc against the whole of the
-// facing arc, and snapping repeats that for the vertices it accepted, so a scan
-// per query costs the product of the two arcs' lengths. That is unnoticeable
-// where a mosaic's arcs run between neighboring junctions a few vertices apart,
-// but a detailed boundary is one arc of thousands of vertices, and a mosaic of
-// those presents thousands of seams to walk: enough for the same repair to run
-// for many minutes.
-//
-// The index is built from live coordinates, and seam snapping moves coordinates
-// only once every seam has been measured, so one instance serves a whole pass
-// over a layer and must not outlive it.
+// An index is made from the current coordinates, so it can only be used for one pass
+// over a layer, before the vertices are moved.
 function ArcFootpoints(arcs, spherical) {
   var data = arcs.getVertexData();
   var indexes = new Map();

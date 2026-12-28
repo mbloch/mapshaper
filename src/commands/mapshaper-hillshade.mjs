@@ -307,18 +307,12 @@ function getFlatGroundColor(stops, setup) {
 
 var rampBaseCache = {key: null, value: null};
 
-// base-color= is the color of flat open ground under the light of the other
-// options, which is the ramp's base color (see getHillshadeRampColors()) only
-// where flat ground's tone is 0, as at DEFAULT_ALTITUDE. Elsewhere this finds
-// the base color that gives flat ground @flat, by Newton's method in OKLab,
-// with the response of flat ground to the base color measured by a probe
-// along each axis. The ramp's colors are whole RGB values, so it stops within
-// rounding of @flat, or at the nearest color the ramp can give flat ground: a
-// light enough color would need a base lighter than white, and the ramp's
-// hues run the short way around from the shadow color to the base color.
-// There the Newton steps run into the edge of the gamut, where clamping turns
-// them, so they can stop at a corner (e.g. #ffff00 where #ffffff is nearer),
-// and a search along the RGB axes finishes.
+// Find the base color that gives flat ground the color @flat. The two are the same
+// only if flat ground's tone is 0, as at DEFAULT_ALTITUDE. This uses Newton's method in
+// OKLab. The result may not be exact: colors are rounded, and some colors can't be
+// reached (e.g. if the base color would have to be lighter than white). In that case,
+// Newton's method can stop at the edge of the gamut, so a search along the RGB axes
+// finds the nearest color.
 // @flat {r, g, b}; @shadow, @highlight {r, g, b} or null
 // @setup from getHillshadeToneSetup()
 // Returns {r, g, b}

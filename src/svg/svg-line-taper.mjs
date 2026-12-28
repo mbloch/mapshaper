@@ -1,31 +1,21 @@
 import { isSvgNumber } from './svg-properties';
 
-// line-taper= narrows a line toward its tail: 0-1, the share of the line's
-// width it loses there, so 1 tapers it to a point and 0.5 to half its width.
-// The width changes evenly along the whole line, from the tail to the head,
-// which is the start unless only the start has a head (as with line-fade=).
-// A tapered line need not have heads.
+// line-taper= narrows a line toward its tail. It ranges from 0 to 1, the share of the
+// line's width that is lost, so 1 tapers the line to a point. The tail is the start of
+// the line, unless only the start has a head (as with line-fade=).
 //
-// A line whose width changes can't be stroked, so it is drawn as a fill: the
-// outline of a stroke whose width runs from one end's to the other's. The
-// outline is built from pieces -- a quadrilateral for each segment, and a join
-// at each vertex between segments -- all wound the same way and filled as one
-// path with the nonzero rule, so that where they overlap they are simply
-// filled. Tracing a single outline around the line would be smaller, but its
-// inner side folds over itself at every sharp bend, and the fold leaves a hole.
-// One path, rather than a path per piece, keeps a translucent fill even and
-// leaves no seams between the pieces.
+// A stroke can't change width, so the line is drawn as a filled path, made from a
+// quadrilateral for each segment and a join at each vertex. They all wind the same way,
+// so with the nonzero rule, overlaps are filled. (A single outline would be smaller, but
+// it would have holes at sharp bends. Separate paths would show seams.)
 //
-// Its ends are round, as an untapered line's are, unless stroke-linecap= is
-// butt or square, which both end it flat. An end with a head is flat.
+// The ends are round, unless stroke-linecap= is butt or square, which both make them
+// flat. An end with a head is flat.
 //
-// A dashed tapered line is the same outline, built only along its dashes:
-// stroke-dasharray= lengths are px along the line, as for a stroked line,
-// and do not shrink with the taper, and the pattern starts at the line's
-// first point. The dashes have butt ends, unless stroke-linecap= says
-// otherwise, as an untapered dashed line's do.
+// If the line is dashed, only the dashes are drawn. Their lengths don't change with the
+// taper. They have butt ends, unless stroke-linecap= is set.
 //
-// The canvas in the GUI draws the same pieces (see getArrowLinePencil() in
+// The GUI draws the same pieces on its canvas (see getArrowLinePencil() in
 // gui-canvas.mjs).
 //
 // Coordinates are px, y down: the SVG export's space, or the canvas's.

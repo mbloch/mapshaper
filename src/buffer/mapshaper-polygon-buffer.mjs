@@ -216,17 +216,9 @@ function removeArtifactHoles(dataset2, lyr, dataset, opts, spherical) {
       skipShape: function(shape, arcs) {
         return shapeHasFillInsideHole(shape, arcs);
       },
-      // Under the topological path a hole is often a tile withheld from this
-      // feature because it is a neighbour's territory (see
-      // getTopologicalBufferTileIds). The distance test cannot tell those from
-      // dissolve artifacts -- both lie inside this feature's own buffer -- so
-      // it deleted them, giving this feature ground another feature also
-      // claims. It got worse as the radius grew, since a bigger buffer leaves
-      // a shallower ring behind: across 3108 US counties it double-covered
-      // 7.6km2 at R=500m and 507km2 at R=5km, mostly Virginia's independent
-      // cities inside the counties enclosing them, and on 01_thin_gap_detail2
-      // at 5km it consumed one of the two features outright. Holes that no
-      // other feature covers are still the filter's to judge.
+      // In a topological buffer, a hole can be an area that belongs to a neighbor (see
+      // getTopologicalBufferTileIds). These look the same as artifacts to the distance
+      // test, so holes that are covered by another feature are kept.
       coverageIndex: opts.topological ?
         new PathIndex(dataset2.layers[0].shapes.filter(Boolean), dataset2.arcs) :
         null
@@ -404,31 +396,19 @@ function getGapMaxWideningFactor(opts) {
   return k;
 }
 
-// Fill enclosed holes and narrow-mouthed inlets of a polygon mosaic (e.g. a
-// river up to its mouth) without growing the outer boundary. This is a
-// topology-aware morphological closing of the mosaic with two thresholds:
-//   - the mouth radius r = mouthSize/2 gates which gaps are sealed off from the
-//     open coast (only openings narrower than the mouth size are closed);
-//   - the fill radius R = k*mouthSize/2 (k = max-widening factor) controls how
-//     far into a sealed inlet the fill reaches and how wide an interior gap must
-//     be to stay open.
+// Fill holes and narrow-mouthed inlets (e.g. a river, up to its mouth) without
+// moving the outer boundary. This is a morphological closing with two radii:
+//   - r = mouthSize/2: gaps with a mouth narrower than mouthSize get filled
+//   - R = k*r (k is the max-widening factor): limits how wide a gap can be behind
+//     its mouth and still get filled
 // Steps:
-//   - the topological buffer grows every feature by R and partitions the
-//     contested space by nearest source (the per-feature dilation, T_R); this
-//     covers every interior gap narrower than k*mouthSize and splits it down the
-//     medial axis;
-//   - the mask is the closing of the land by the mouth radius r: dilate the land
-//     by r, union it (D_r), erode by r. The mask is the original land plus any
-//     gap narrower than the mouth size, with the outward collar pulled back to
-//     the source outline; its interior holes are the gaps wider than the mouth
-//     that lie behind a narrow mouth (rivers' wide reaches, enclosed lakes);
-//   - holes of the mask narrower than k*mouthSize are filled (their max
-//     inscribed circle is smaller than R), so only genuinely large open bodies
-//     (e.g. the Great Lakes) stay open;
-//   - clipping T_R to the filled mask drops the R-wide collar and the kept-open
-//     bodies but keeps each feature's original area plus its medial share of the
-//     narrow-gap fill.
-// Feature order is preserved so source attributes stay aligned.
+//   1. Buffer each feature by R, dividing the overlaps between the nearest features.
+//   2. Make a mask: buffer the land by r and shrink it by r. This is the land plus
+//      the gaps with narrow mouths. Wider areas behind the mouths are holes.
+//   3. Fill holes in the mask that are narrower than k*mouthSize, so only large
+//      bodies of water (e.g. the Great Lakes) stay open.
+//   4. Clip the buffers to the mask.
+// Features stay in the same order, so they still match their attributes.
 function makeGapFillPolygonBuffer(lyr, dataset, opts) {
   var parsed = parseFillGaps(opts);
   var k = getGapMaxWideningFactor(opts);
@@ -452,22 +432,11 @@ function makeGapFillPolygonBuffer(lyr, dataset, opts) {
   }
   var dilatedLyr = dilated.layers[0];
   if (!dilatedLyr || !dilated.arcs) return dilated;
-  // Mouth-gating mask: closing of the land by the mouth radius r (dilate by r,
-  // union, erode by r). Built separately from the fill dilation because the
-  // mouth threshold stays at the mouth size while the fill reaches further.
-  // Two settings keep the dilation from falling short at the tips of a hairline
-  // gap, which is where the mouth of the fill ends up: whatever the dilation fails
-  // to bridge there is left as a residual indentation at the mouth, in proportion
-  // to r, and no later stage can recover it.
-  //   - circumscribe_joins: the round joins are otherwise inscribed in the true
-  //     circular offset and fall a join sagitta short of it (~0.5% of r at the
-  //     default 8 segments/quadrant). See makeInscribedRoundJoin: the correction
-  //     costs one vertex per join, in contrast to raising quad-segs, whose cost is
-  //     linear in vertices through every stage below (dilate, union, erode, mask).
-  //   - tolerance 0: the default pre-simplification budget is 1% of the radius,
-  //     several times a hairline gap's width, so it smooths away the very tips
-  //     being bridged (and undoes the join correction with them). Skipping it
-  //     costs only a few percent here, since the joins dominate the vertex count.
+  // Mask: buffer the land by r, then shrink it by r (step 2, above). If the buffer
+  // doesn't close a narrow gap completely, there will be a notch at its mouth. So:
+  //   - circumscribe_joins: normal round joins are up to 0.5% too small. (Using more
+  //     segments would also work, but would slow down every later step.)
+  //   - tolerance 0: simplifying the paths first can remove the tips of a gap.
   var dilatedAtR = makePolygonBuffer(lyr, dataset,
     Object.assign({}, baseOpts, {radius: mouthRadius, topological: false,
       circumscribe_joins: true, tolerance: 0}));
@@ -561,16 +530,11 @@ function fillNarrowMaskHoles(maskDataset, keepRadius) {
   });
 }
 
-// A gap should be an inlet, not gentle coastline texture. The mouth-gating
-// closing bridges EVERY concavity a disk of radius r cannot reach, so shallow
-// scallops with a sub-mouth-size opening get sealed and filled like real inlets.
-// A bridged open-coast concavity is a genuine gap when it is either convoluted
-// (its coastline arc is at least INLET_MIN_RATIO times its mouth chord) or
-// genuinely deep (its greatest depth is at least INLET_MIN_DEPTH_RATIO of its
-// mouth chord). Requiring EITHER keeps winding rivers (long arc, short mouth) and
-// deep-but-smooth embayments (large sagitta), while dropping shallow scallops
-// that fail both. Enclosed fills (rivers behind a mouth, lakes) have no
-// open-water bridge and are always kept.
+// A filled gap should be an inlet, not a slight curve in the coastline. A gap that is
+// open to the sea is only filled if its coastline is at least INLET_MIN_RATIO times
+// the width of its mouth (e.g. a winding river), or it is at least
+// INLET_MIN_DEPTH_RATIO times as deep as its mouth is wide (e.g. a bay). Gaps that
+// are not open to the sea are always filled.
 var INLET_MIN_RATIO = 1.5;       // coastline-arc / mouth-chord (perimeter/chord)
 var INLET_MIN_DEPTH_RATIO = 0.5; // max inlet depth / mouth-chord (sagitta/chord)
 // A genuine gap must penetrate the coast by a real distance, not just dimple it.
@@ -1069,24 +1033,14 @@ function makePolygonDebugOffsetGeoJSON(lyr, dataset, opts) {
   return {type: 'GeometryCollection', geometries: geometries};
 }
 
-// Clean-outline polygon buffer (the default polygon-grow construction): offset
-// each source ring to a single self-contained closed loop (no source-path band
-// edge), strip self-overlaps with the crossing-direction loop remover (safe
-// because a single offset loop has a consistent +/-1 base winding), then union
-// the loops by winding number. The loops carry far fewer rings and self-
-// intersections into the dissolve than the band-ribbon construction, and the
-// direction remover collapses more overshoot loops than the source-turn gate.
+// Default method for growing polygons. Each outer ring is offset as a single closed
+// loop, self-overlaps are removed, and the loops are combined by winding number. This
+// gives the dissolve much less work than band-method.
 //
-// Used for the positive (grow) buffer. The outer source rings are offset
-// outward with the fast clean-outline construction (a single self-contained loop
-// per ring, crossing-direction loop removal, winding union) -- this is where the
-// method pays off, since a large coastline's outer boundary dominates the
-// dissolve cost. Holes shrink, which is an INWARD offset; an inward outline
-// offset is fragile (its elbow insets self-cross on concave holes and invert on
-// over-shrink, and mapshaper's winding flood can't tell a collapsed contour from
-// a valid one because it normalizes orientation), so holes are shrunk with the
-// same method as negative buffers (see getErodedPolygonGeometry) and then carved
-// out of the grown outer (see makeOutlineBufferGeometry).
+// Holes shrink, and offsetting a ring inward this way is unreliable: it can cross
+// itself or turn inside out. So holes are shrunk with the same method as negative
+// buffers (see getErodedPolygonGeometry), and cut out of the grown outer rings (see
+// makeOutlineBufferGeometry).
 function makeOutlinePolygonBufferGeoJSON(lyr, dataset, opts) {
   var distanceFn = getBufferDistanceFunction(lyr, dataset, opts);
   var hasPositiveDistance = false;
@@ -1558,34 +1512,19 @@ function buildPoleEnclosingNormalizedSource(lyr, dataset) {
   return {layer: normLyr, dataset: normDataset};
 }
 
-// Buffer a polygon sliced at the antimeridian (lng +/-180) and/or a pole
-// (lat +/-90): build the offset (the pole-touching source rings are added back,
-// see makePolygonBufferGeoJSON), dissolve, and constrain the result to the world
-// rectangle. The overshoot past the antimeridian is handled one of two ways,
-// depending on the source:
+// Buffer a polygon that was divided at the antimeridian and/or a pole, and keep the
+// result inside the world rectangle. There are two cases:
 //
-//  - A pole-abutting shape that does NOT span the antimeridian (e.g. a cap slice
-//    reaching the pole from a limited range of longitudes) genuinely wraps when
-//    grown: a fixed ground distance spans an unbounded longitude range as
-//    latitude approaches +/-90, so the offset ring's near-pole corners swing all
-//    the way across the antimeridian. That wrapped part is real coverage, so it
-//    is folded back into [-180,180] by an antimeridian split; a plain world-rect
-//    clip would discard it and drop the whole shape.
+//  - The shape touches a pole but doesn't span the antimeridian: its buffer can extend
+//    across the antimeridian, because degrees of longitude are short near a pole. That
+//    part belongs to the buffer, so it gets divided and moved to the other side.
 //
-//  - A shape whose source already sits on the antimeridian seam (an
-//    Antarctica-style shell spanning +/-180) only spills a thin band past the
-//    seam, and that band is redundant -- the shell already covers those
-//    longitudes -- so it is clipped off to keep the seam pinned to the extent.
-//    Wrapping such a full-width ring instead mangles it (the near-global ring
-//    reads as an antimeridian crossing and gets cut apart), so the split is
-//    skipped for these.
+//  - The shape already reaches the antimeridian on both sides (e.g. Antarctica): the
+//    part of the buffer past the edge covers nothing new, so it is clipped off.
+//    (Dividing a ring this wide would break it.)
 //
-// Only positive (grow) distances are supported. A negative (erode) buffer would
-// have to keep the artificial seam edges pinned to the extent while only the
-// coastline moves inward; the winding-fill construction can't do that without
-// producing self-intersecting geometry (the pinned seam coincides with the
-// source boundary, which the dissolve cannot resolve), so we reject it with a
-// clear message rather than emit a result whose seams have crept inward.
+// Negative distances are not supported. The cut edges would have to stay in place
+// while the coastline moves, which creates intersections that can't be dissolved.
 function makePolarPolygonBuffer(lyr, dataset, opts) {
   if (polarBufferHasNegativeDistance(lyr, dataset, opts)) {
     stop('The polar option does not support negative (erode) buffers yet.');
@@ -1933,12 +1872,8 @@ function makeTopologicalPolygonBufferGeometries(shapes, distances, sourceIds,
     if (!distances[i] || !shape) return null;
     var tileIds = utils.uniq(mosaicIndex.getTileIdsByShapeId(sourceIds[i])
       .concat(tilesByShape[i] || []));
-    // No artifact-hole filtering here. Every hole in this geometry is a tile
-    // withheld from this feature on purpose (see assignBufferTiles),
-    // so there is nothing for a single-shape heuristic to clean up and it can
-    // only do harm: the interior-point territory test it used to run missed the
-    // holes it could not sample, and filling those handed a neighbour's ground
-    // to this feature -- 18.6 km2 of it across 3108 US counties at R=5km.
+    // Holes are not filtered here, because every hole in this geometry is an area that
+    // was assigned to another feature (see assignBufferTiles).
     return getTileIdsGeometry(tileIds, mosaicIndex, pathfind);
   });
   profileEnd('topo:assignTiles');
@@ -2471,16 +2406,9 @@ function removePositiveBufferArtifactHoles(geom, shape, arcs, distance) {
   var threshold = getPositiveHoleArtifactThreshold(distance, arcs);
   var minHoleArea = getPositiveHoleArtifactAreaThreshold(distance, arcs);
   var sourceHoles = getSourceHoleShapes(shape, arcs);
-  // Each candidate hole is classified by probing many points against the
-  // source shape. Both per-probe tests used to rescan the whole source shape:
-  //   - "is the probe inside the source shape?" (testPointInPolygon)
-  //   - "is the probe near a source hole boundary?" (point-to-shape distance)
-  // On large rings (e.g. a U.S. state buffer) this point-in-ring scan dominated
-  // runtime. Build the spatial indexes once per feature instead:
-  //   - PathIndex.pointIsEnclosed() runs point-in-polygon via a per-ring
-  //     scanline index (O(log n) per probe instead of O(n)).
-  //   - shapeIndex / holeIndex are chunk-bounds indexes that prune far segments
-  //     for the point-to-shape distance queries.
+  // Each hole is classified by testing many points against the source shape. These
+  // indexes are built once per feature, because scanning all of a large ring for each
+  // point is slow.
   var ctx = {
     arcs: arcs,
     threshold: threshold,
@@ -2630,15 +2558,10 @@ function getPositiveHoleArtifactThreshold(distance, arcs) {
   return getCoordinateDistance(distance, arcs) * 0.5;
 }
 
-// Minimum area for a grow-generated interior ring to be treated as a real hole
-// rather than numerical noise. A positive buffer can legitimately enclose a hole
-// far smaller than the buffer disk (a pocket between source arms whose mouth just
-// closed leaves an arbitrarily small gap), so this is only a degenerate-sliver
-// floor -- a tiny fraction of the buffer-disk area -- NOT a "holes smaller than
-// the radius are artifacts" rule. (It used to be the full disk area d*d, which
-// silently deleted real holes whose area was less than the radius squared; the
-// near-source boundary classifier in positiveBufferHoleIsArtifact is what
-// actually distinguishes self-overlap artifacts from real holes.)
+// Holes in a grown polygon that are smaller than this are numerical noise. The limit
+// is a tiny fraction of the area of the buffer disk, because a real hole can be much
+// smaller than the disk. (Larger artifacts are found by
+// positiveBufferHoleIsArtifact.)
 function getPositiveHoleArtifactAreaThreshold(distance, arcs) {
   var d = getCoordinateDistance(distance, arcs);
   return d * d * 0.01;

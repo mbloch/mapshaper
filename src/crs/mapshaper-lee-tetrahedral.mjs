@@ -46,21 +46,13 @@ var MIN_PIECE_AREA = 1e-6;
 
 // Frame-cut tracing parameters (see createFrameCutPaths).
 //
-// FRAME_INSET is how far inside the frame the traced sampling lines run, and it
-// is bounded on both sides. Measured over 18003 samples with a 6000-sample
-// edge, the safe window is about [4e-8, 1.3e-7] and this value is its centre:
-//
-// * Too small and invertLeeRaw becomes ill-conditioned, because the frame edge
-//   coincides with a Lee face boundary. The share of samples that fail to
-//   invert climbs from 0.2% inside the window to 4% at 3e-8 and 14% at 1e-8,
-//   and *which* samples fail depends on last-bit floating-point behaviour, so
-//   different JS engines traced different seams from the same input.
-// * Too large and the strip of sphere between the traced seam and the true
-//   frame edge survives the cut, leaving a hairline connection that shows up as
-//   a long chord running along the frame edge. This appears by 1.6e-7.
-//
-// The 0.2% of samples that fail inside the window are the four facet vertices,
-// which genuinely have no inverse.
+// FRAME_INSET is how far inside the frame the sampling lines run. Values from about
+// 4e-8 to 1.3e-7 are safe (measured with 18003 samples):
+// * If it's too small, many samples fail to invert (4% at 3e-8, 14% at 1e-8), and
+//   which ones fail depends on the JS engine, so engines trace different seams.
+// * If it's too large (1.6e-7), a thin strip along the frame edge isn't cut, and shows
+//   up as a long line.
+// About 0.2% of samples always fail: the four facet vertices, which have no inverse.
 var FRAME_INSET = 8e-8;
 // Guards the lower bound above. Inside the window the failure rate is 0.2%, so
 // this only trips on a regression, and the resulting map would be mis-cut.

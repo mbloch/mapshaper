@@ -1,67 +1,31 @@
 import { Heap } from '../simplify/mapshaper-heap';
 import geom from '../geom/mapshaper-geom';
 
-// Remove intricate sub-scale detail from a single arc so that -smooth has a
-// clean line to work with, WITHOUT thinning the rest of the line: smooth makes a
-// better approximation of the original when it has more detail to work with, so
-// we only cut where there is genuine intricate detail and leave everything else
-// at full resolution.
+// Remove intricate detail (e.g. jetties and narrow inlets) from an arc before it is
+// smoothed. The rest of the arc keeps all of its vertices, because -smooth works
+// better with more detail.
 //
-// Two phases:
+//  1. Find vertices to remove with weighted Visvalingam simplification, which takes
+//     narrow features apart from the tip. A vertex can only be removed if the segment
+//     that replaces it is no longer than the detail distance.
+//  2. Extend some of the removed sections, so that a narrow spike with long sides gets
+//     cut off at its base.
+//  3. Replace a section with a straight line if its original length is at least
+//     @tortuosity times the length of the line. Otherwise, restore its vertices.
 //
-//  1. IDENTIFY candidate chords with a chord-length-gated weighted Visvalingam
-//     peel. Weighted Visvalingam removes the least-significant vertex first
-//     (smallest angle-weighted triangle area), so a thin feature is peeled from
-//     its tip inward and each removal sweeps the smallest possible triangle --
-//     this finds the minimal chord that slices a feature off. The gate (a vertex
-//     is only removable when the chord that would replace it is <= the detail
-//     distance D) segments the line into runs that each fit within the detail
-//     scale and bounds every candidate chord to <= D, so cuts stay local.
-//
-//  2. MERGE survivors that hide a slicing chord. A spike with long bare flanks
-//     parks its base vertices as survivors (each flank chord alone exceeds D), so
-//     the short chord that closes the excursion sits between non-adjacent
-//     survivors. Where a near-degenerate closing chord (a needle returning close
-//     to its base: chord <= MERGE_CHORD_FRACTION * D, tortuosity >= threshold)
-//     exists within an arc-length window, widen the run so the next phase can
-//     slice it. Restricting to short closing chords keeps the merge from sweeping
-//     a wide excursion across neighbouring geometry and introducing a crossing.
-//
-//  3. COMMIT selectively. For each run of removed vertices between two survivors,
-//     compare the original sub-path length to the chord across it (tortuosity).
-//     Collapse the run to its chord only when it is convoluted (tortuosity >=
-//     threshold) -- a jetty, fjord or crinkle. Otherwise restore the run's
-//     original vertices, so gentle stretches keep full detail for -smooth.
-//
-// A ROUNDNESS gate protects substantial, rounded loops from both the merge pass
-// and the commit. Tortuosity (path length / chord) alone cannot tell a thin
-// needle from a round bulge -- both can be highly tortuous, and a closing chord
-// of length ~0 makes tortuosity infinite for either. Worst case: a closed ring
-// stores its start and end vertex at the same coordinate, so the seam chord
-// (vertex 0 -> vertex n-1) has length 0 and infinite tortuosity, which used to
-// make the merge pass splice out the entire ring -- destroying every island
-// whose perimeter fit inside the merge window, regardless of size or roundness.
-// The gate distinguishes them by the enclosed area: for a candidate section
-// closed by its chord, protect it when area / loop-perimeter >= roundness * D
-// (the isoperimetric area-to-perimeter ratio, biased by the detail distance). A
-// thin needle encloses ~0 area (never protected -> still cut); a round island
-// encloses a large area (protected). Because area/perimeter equals radius/2 for
-// a circle, the default gate protects circular features at or above the detail
-// resolution and preferentially removes smaller or less-round ones.
+// Rounded loops are protected if area / perimeter >= roundness * distance. Without
+// this, small islands would be removed: a ring starts and ends at the same point, so
+// its tortuosity is infinite.
 //
 // @xx, @yy  coordinate arrays for one arc (may be typed-array subarrays).
-// @opts: {distance, tortuosity, spherical, weighting, roundness}
-//   distance   detail size threshold in ground units (meters when spherical): the
-//              longest chord the filter is allowed to create.
-//   tortuosity min original-length / chord ratio for a run to be cut (default 2).
-//   spherical  measure area/length on the sphere (lng/lat -> geocentric x,y,z).
-//   weighting  Visvalingam angle-weight coefficient (default 0.7), matching
-//              -simplify's weighted_visvalingam.
-//   roundness  min enclosed-area / loop-perimeter (as a fraction of the detail
-//              distance) for a loop to be protected from removal (default 0.2);
-//              higher removes more, 0 disables the protection.
-// Returns {xx: [], yy: []}. Arc endpoints are always preserved, so shared
-// topology nodes stay put and the operation is topology-safe like -simplify.
+// @opts:
+//   distance   longest segment that the filter can create (meters if spherical)
+//   tortuosity min ratio of original length to straight-line length
+//   spherical  measure area and length on a sphere
+//   weighting  Visvalingam weight, as in -simplify (default 0.7)
+//   roundness  protects loops, see above (default 0.2). Higher values remove more; 0
+//              turns off the protection.
+// Returns {xx: [], yy: []}. The endpoints are always kept, so topology is preserved.
 var DEFAULT_WEIGHTING = 0.7;
 var DEFAULT_TORTUOSITY = 4;
 // Protect a candidate loop from collapse when its enclosed-area / loop-perimeter

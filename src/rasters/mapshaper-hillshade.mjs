@@ -1000,35 +1000,19 @@ function getSkySamples(dirs, steps) {
   });
 }
 
-// The light of shading, as a share of the light on flat open ground, from the
-// shade of computeHillshade() and the sky of computeSkyView(), both at the
-// exaggeration of shading. The light of an even sky is the share of it a
-// pixel sees raised to the power of twice the high-relief= setting @ambient:
-// none is lost at 0, the share seen at 0.5, and its square at 1. Only pixels
-// that don't see the whole sky change, so canyons and valleys darken and open
-// terrain keeps its light (a larger sky share at higher settings darkened
-// canyons too, but dimmed the highlights of open slopes as much). Scaling the
-// sky that isn't seen by twice the setting instead took all of the sky's
-// light from deep valleys at 1, which left only the light of the sun there.
-// Cast shadows (@shadow) block @strength of the sun's light and of the sky's
-// tilt toward it, since the terrain that casts them hides the sky near the
-// sun too. Slopes facing away from the sun have little of either to lose, and
-// terrain in shadow keeps the light of the sky, which @ambient lowers in
-// valleys. Blocking only the sun's light left the terrain in shadow lit from
-// the side of the sun, so it didn't read as shadow. Only a positive tilt is
-// blocked: the negative tilt of a slope facing away from the sun is light it
-// doesn't get, and scaling it down made those slopes lighter in shadow.
-// Pixels outside @mask see the whole sky, as flat open ground does, and so do
-// all pixels if @sky is null; in shadow they lose @strength of the sun's
-// light. Written to @shade.
+// Combines the light of the sun (@shade, from computeHillshade()) and the sky, as a
+// share of the light on flat open ground. Written to @shade.
+// The sky's light is the share of the sky that a pixel sees, to the power of twice the
+// high-relief= setting, so valleys darken and open terrain doesn't change. Cast shadows
+// block @strength of the sun's light, and of the extra light from the side of the sky
+// near the sun (only if it's positive; it's negative on slopes facing away). Pixels
+// outside @mask, or all pixels if @sky is null, see the whole sky.
+// See "Sky light" in docs/development/terrain-fetch-hillshade.md
 // @sky {sky, skyEast, skyNorth} from computeSkyView(), or null
 // @azimuth the direction the sky is brightest toward
 // @shadow optional, from computeCastShadows()
-// @sunScale optional factor of the sun's light alone (see
-//   getOpaqueShadeScale()): the sky is as bright under any altitude=. Scaling
-//   the sky's light too dimmed everything under a low light, the slopes
-//   facing it included (the brightest highlight on the Tetons, 3DEP 1 m, was
-//   #dadada at 20 degrees, against #f8f8f8 at 45).
+// @sunScale optional factor of the sun's light alone (see getOpaqueShadeScale());
+//   the sky is as bright under any altitude=
 export function combineAmbientLight(shade, sky, mask, ambient, azimuth, shadow, strength, sunScale) {
   var power = 2 * (ambient > 0 ? Math.min(1, ambient) : 0);
   var tiltEast = SKY_TILT * Math.sin(azimuth * Math.PI / 180);
@@ -1059,17 +1043,11 @@ var AMBIENT_HIGHLIGHT_KNEE = 0.6;
 // Where shadows start to roll off, as a share of full shadow
 var AMBIENT_SHADOW_KNEE = 0.6;
 
-// Signed tones of shading (see getHillshadeTones()): lightness is a power of
-// the light of combineAmbientLight(), from AMBIENT_DARK_L with no light through
+// Converts light from combineAmbientLight() to signed tones (see getHillshadeTones()).
+// Lightness is a power of the light, from AMBIENT_DARK_L with no light through
 // AMBIENT_FLAT_L on flat ground to AMBIENT_TOP_L at AMBIENT_MAX_LIGHT.
-// Unlike the tone curve of getHillshadeTones(), which follows a slope's angle
-// to the light, this keeps darkening as light is lost, so shaded slopes that
-// see the sky stay lighter than the valleys below them. Highlights above
-// AMBIENT_HIGHLIGHT_KNEE approach the full highlight exponentially rather than
-// being clipped, which flattened bright sunny slopes into white patches (42%
-// of the lit pixels of Mount Hood). Shadows below AMBIENT_SHADOW_KNEE approach
-// full shadow the same way, short of it at no light: clipped, deep valleys
-// and terrain in cast shadows became flat patches of the shadow color.
+// Tones past AMBIENT_HIGHLIGHT_KNEE and AMBIENT_SHADOW_KNEE approach the full highlight
+// or shadow gradually. Clipping them would leave flat patches of color.
 // low-relief= acts on the slopes instead (see getLowReliefSlope()).
 // @opts.maxOpacity, @opts.highlightRatio, @opts.highlightScale as in
 //   getHillshadeTones(); @opts.shadeScale is applied to the sun's light by
@@ -1142,21 +1120,15 @@ export function getAerialRange(elev, valid) {
   return getElevationPercentiles(elev, valid, 0.02, 0.98);
 }
 
-// Texture shading (Leland Brown 2010): a fractional Laplacian of the
-// elevations, positive on ridges and negative in drainages at every scale.
-// Brown filters in the frequency domain (spectrum times |k|^alpha); this
-// approximates it as a sum of differences of Gaussians, using
-// |k|^a = C * integral (1 - exp(-t k^2)) t^(-1-a/2) dt, sampled at
-// half-octave scales up to @maxSigma pixels (see getTextureMaxScale()).
-// Brown's unbounded scales make plains ringed by mountains read as giant
-// drainages.
-// Elevation differences are divided by the pixel size, like a slope, so the
-// result does not depend on the extent or (with automatic exaggeration) the
-// zoom level.
-// The wider blurs are made on copies of the grid reduced by a power of two
-// (see getTextureScaleGroups()), whose blocks are aligned with the whole grid,
-// so that a tile of it gets the same result. That took a third less time,
-// and changed the field by under 2% of its 98th percentile.
+// Texture shading (Leland Brown 2010): a fractional Laplacian of the elevations,
+// positive on ridges and negative in drainages at every scale.
+// Brown's method uses the frequency domain (spectrum times |k|^alpha). This approximates
+// it with a sum of differences of Gaussians, at half-octave scales up to @maxSigma
+// pixels (see getTextureMaxScale()), using
+//   |k|^a = C * integral (1 - exp(-t k^2)) t^(-1-a/2) dt
+// Elevation differences are divided by the pixel size, like a slope, so the result
+// doesn't depend on the extent. Wide blurs are made on reduced copies of the grid (see
+// getTextureScaleGroups()), aligned so that a tile gets the same result as the whole.
 // @cellSizes ground size of a pixel in each row
 // @origin optional {x, y}: the position of this grid in the whole grid, if
 //   it is a tile
@@ -1474,24 +1446,16 @@ export function applyTextureTones(tones, texture, valid, strength, highlightOpac
   return tones;
 }
 
-// Cast shadows of the light at @azimuth: the share of the sun's disc that the
-// terrain upwind hides from each pixel, 0-1. Shadows reach @lengthRatio times
-// the height of the terrain that casts them (at @exaggeration; Infinity for a
-// sun on the horizon), however far that is, so this needs the whole grid (it
-// can't run in tiles).
-// One sweep along the light's direction, a column (or row) at a time, carries
-// the surfaces of the shadows of the lowest and highest edges of the disc,
-// and the distance to the terrain that casts each: a surface falls with the
-// distance, and rises to the terrain wherever the terrain is higher. A pixel
-// below the lowest edge's surface is in the penumbra, and in full shadow at
-// the depth the highest edge would reach, so penumbras widen with the
-// distance from the terrain that casts them. The two surfaces can come from
-// different terrain, and each gives the shadow of its own: the darker is
-// kept. With the lowest edge's alone, terrain whose top just reached the
-// shadow of distant terrain lost its own shadow to the distant terrain's
-// wide penumbra, which left light streaks behind it. Rows (or columns) are
-// interpolated where the light crosses them between pixels. Shadows are then
-// spread sideways (see spreadShadowsAcross()).
+// Cast shadows of the light at @azimuth: the share of the sun's disc that terrain hides
+// from each pixel, 0-1. Shadows reach @lengthRatio times the height of the terrain that
+// casts them (at @exaggeration; Infinity for a sun on the horizon), however far that
+// is, so this needs the whole grid.
+// Sweeps the grid once in the direction of the light, tracking the height of the
+// shadows of the lowest and highest edges of the disc, and the distance to the terrain
+// that casts each. Pixels between the two are partly shadowed. The two can come from
+// different terrain; the darker one is used. Shadows are then spread sideways (see
+// spreadShadowsAcross()).
+// See `shadows=` in docs/development/terrain-fetch-hillshade.md
 // @cellWidths, @cellHeights per-row ground size of a pixel, in elevation units
 // @discWidth optional, the half-width of the sun's disc across the light, in
 //   degrees, if wider than it is high (see getShadowDiscWidth())
@@ -1597,27 +1561,15 @@ export function computeCastShadows(elev, valid, width, height, cellWidths, cellH
   return spreadShadowsAcross(out, dist, valid, width, height, cellWidths, cellHeights, tx, ty, t);
 }
 
-// Spreads shadows sideways, as the sun's disc does. Each shadowed pixel
-// spreads its shadow along its line, straight across the light: a staircase
-// of pixels, one per column (or row), so that values are not resampled.
-// Spread down columns (or rows), as the sweep runs, shadows under a light
-// from a diagonal were spread at an angle to it, and lines spread very
-// differently from their neighbors left streaks along the columns. Each
-// pixel's tent has a half-width of @spread times the distance to the
-// terrain that casts it. The total amount of shadow is kept, apart from what
-// would fall on invalid pixels and what goes past full shadow. A pixel whose
-// shadow comes from far away spreads it widely, but its neighbors may be in
-// full shadow from nearby terrain and spread nothing back, which left light
-// streaks through full shadow, so each pixel is also given the average of
-// its neighbors under a tent, if that is darker. The tent's half-width is
-// the average of those of the tents spread over the pixel, weighted as they
-// are spread: with each pixel's own tent, neighbors whose shadows came from
-// terrain at very different distances got very different averages, which
-// left streaks along the light under a wide disc (see getShadowDiscWidth()).
-// A tent's weights are linear on each side of its center, so a line's tents
-// are added up as differences of their coefficients (out = c + l * j), and
-// gathered from running sums, which keeps the time per pixel the same
-// however wide the tents are.
+// Spreads shadows sideways, as the sun's disc does. Each shadowed pixel spreads its
+// shadow straight across the light, along a staircase of pixels (so values don't need
+// to be resampled), with a triangular kernel. Its half-width is @spread times the
+// distance to the terrain that casts the shadow. The total amount of shadow is kept,
+// except for what falls on invalid pixels or goes past full shadow.
+// Each pixel is also given the average of its neighbors, if that is darker, to prevent
+// light streaks where shadows cast from near and far meet.
+// Kernels are added up as differences of their coefficients (out = c + l * j), and
+// gathered from running sums, so the time doesn't depend on their width.
 // @tx, @ty the direction the light travels, in pixels, y down
 function spreadShadowsAcross(shadow, dist, valid, width, height, cellWidths, cellHeights, tx, ty, spread) {
   var out = new Float32Array(shadow.length);
@@ -1780,17 +1732,13 @@ function tentSum(p, pj, lo, j, hi, q) {
 // sideways spread to four times that to hide thin streaks blurred them more.
 var SHADOW_DISC_RADIUS = 1;
 
-// Long shadows of isolated peaks are thin rays, with light gaps between them
-// across flat ground: a shadow is as wide as the peak at its base and widens
-// with the disc, so the longer it is, the more it looks like a spike. The
-// disc widens across the light with @lengthFactor, the shadows= setting
-// times the exaggeration relative to the automatic one, above 1, to the
-// power @softening (0 keeps it round), which widens and fades long shadows.
-// Its height is set by computeCastShadows() so that shadows fade along the
-// light over as much as they spread across it at their ends: a larger round
-// disc lengthened the shadows' faint ends, a disc that only widened left the
-// ends sharp and the sides soft, and matching the spread halfway along the
-// fade left the sides near the ends softer than the ends.
+// Long shadows of isolated peaks look like spikes, so the sun's disc is widened across
+// the light to blur them.
+// @lengthFactor the shadows= setting times the exaggeration relative to the automatic
+//   one. The disc is widened by this (if above 1) to the power @softening; 0 keeps it
+//   round.
+// computeCastShadows() sets the disc's height so that shadows fade as much along the
+// light as across it at their ends.
 // Returns the half-width, in degrees
 export function getShadowDiscWidth(lengthFactor, softening) {
   return SHADOW_DISC_RADIUS * Math.pow(Math.max(1, lengthFactor), softening > 0 ? softening : 0);

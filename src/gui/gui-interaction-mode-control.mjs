@@ -9,30 +9,22 @@ import { blendIsAvailable } from './gui-blend-sources';
 export function InteractionMode(gui) {
   var self = this;
 
-  // Each menu holds the tools that suit the active layer, so the label tool
-  // appears only where the layer is one labels go into: 'labels' and
-  // 'emptyPoints'. On any other layer it would be an entry for editing a layer
-  // that does not exist yet -- making one is the business of the "Draw"
-  // links in the layer panel (gui-add-layer-links.mjs), which create the layer
-  // and open this tool on it in one click.
+  // Each menu has the tools that suit the active layer. The label tool is only listed
+  // for 'labels' and 'emptyPoints'. For other layers, the "Draw" links in the layer panel
+  // (gui-add-layer-links.mjs) make a new layer and open the tool.
+  // (Once it's open, the label tool can be used on any target; see
+  // labelModeIsAvailable().)
   //
-  // The tool still acts on any target once it is open: see
-  // labelModeIsAvailable().
+  // Lines and polygons are drawn, reshaped and styled in 'line_style' and
+  // 'polygon_style' modes. Drawing and reshaping are turned on from the mode's toolbar
+  // (see setArmedTool()). 'edit_lines' and 'edit_polygons' are not separate modes:
+  // setMode() opens the style mode with drawing turned on, and makes a layer if needed.
   //
-  // Lines and polygons are drawn, reshaped and styled in one mode each,
-  // 'line_style' and 'polygon_style', with drawing or reshaping armed from the
-  // mode's toolbar (see setArmedTool()). 'edit_lines' and 'edit_polygons' are not modes of their
-  // own: setMode() takes them as "open the mode with drawing armed", creating
-  // a layer to draw in if there is none, which is what the layer panel's
-  // "Draw" links ask for.
-  //
-  // Points are added and moved in 'point_style'. On a layer of plain points
-  // a click on empty map always adds one, so the tool mode there is
-  // 'edit_points' with nothing to arm (see getToolMode()); a layer of circles
-  // keeps its selection for restyling instead. 'edit_points' opens the mode,
-  // creating a point layer if there is none. The symbol tool is not offered on a layer of plain points: it draws only
-  // symbols, and the panel's Convert button is the way from points to
-  // symbols.
+  // Points are added and moved in 'point_style'. On a layer of plain points, clicking an
+  // empty part of the map always adds a point (see getToolMode()). On a layer of circles,
+  // it doesn't, because circles are selected for styling. 'edit_points' opens the mode,
+  // and makes a point layer if needed. The symbol tool is not listed for plain points;
+  // the panel's Convert button changes them to symbols.
   var menus = {
     standard: ['info', 'selection', 'box', 'ruler'],
     // With no data, the layer panel's links are the way into the editing

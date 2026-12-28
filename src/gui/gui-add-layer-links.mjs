@@ -4,23 +4,11 @@ import {
   DRAW_KINDS, findDrawKind, getAddLayerCommand, getNewLayerName, kindFitsLayer
 } from './gui-add-layer-commands';
 
-// The "Add labels" and "Draw" links in the layer panel: one click creates a
-// layer and opens the tool that draws into it.
+// The "Add labels" and "Draw" links in the layer panel. One click makes a layer and
+// opens the tool that draws in it.
 //
-// They replace "Add empty layer", which created an inert layer of a geometry
-// type chosen in a popup -- the user then had to find the tool that draws into
-// it in the arrow menu, which only lists the tools that suit the active layer's
-// geometry type. So adding labels to a polygon layer was one click (the label
-// tool makes the layer it needs), while drawing a line beside it was a popup and
-// a hunt through a menu.
-//
-// The links are named for the drawing rather than for the layer, because the
-// drawing is what the user came to do; that a layer is created is in the tip on
-// each link, and in the layer list directly below them.
-//
-// Labels have a link of their own, because placing labels by hand is more
-// common than drawing, and is not quite drawing. The other kinds are in a menu
-// opened from "Draw".
+// Labels have their own link, because placing labels is more common than drawing. The
+// other kinds of layer are in a menu that opens from "Draw".
 export function AddLayerLinks(gui) {
   var row = gui.container.findChild('.layer-add-links');
   if (!row.node()) return;

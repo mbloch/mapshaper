@@ -511,26 +511,15 @@ export function getLabelPositionStyle(pos) {
   return Object.assign({'label-pos': pos}, labelPositionStyles[pos.toLowerCase()]);
 }
 
-// Fills in the offsets and justification a label's position stands for, for
-// rendering. Returns @rec itself when there is nothing to add, and a copy when
-// there is: a renderer must not write into the record it was handed.
+// Adds the offsets and text-anchor that a label's position (label-pos) stands for.
+// Returns @rec itself if there is nothing to add, otherwise a copy (the record must not
+// be changed).
 //
-// label-pos is the only one of the four that is stored. The other three used to
-// be written alongside it, which made the table below a code generator rather
-// than a lookup: four columns in the user's data where one was meant, and the
-// table's own values -- '0' next to '0.45em' -- became the types of a column
-// that -merge-layers then had to agree about.
+// Values in the record take precedence, one property at a time: `label-pos=n dx=3` means
+// "north, but 3px to the right".
 //
-// A value on the record wins over the position, per property, so that
-// `label-pos=n dx=3` reads as "north, nudged 3px right" rather than losing the
-// north. That is also what makes this change invisible to files written before
-// it: they carry all three alongside label-pos, with exactly the values this
-// would supply.
-//
-// With label-padding, the offsets a position supplies move away from the
-// anchor by the padding, so that a background or callout box clears the
-// anchor as the glyphs did. They are then in px. Offsets of the record's own
-// are left where they are: they say where the text goes.
+// With label-padding, the position's offsets are moved away from the anchor by the
+// padding, and are in px. Offsets from the record are not changed.
 export function resolveLabelPosition(rec) {
   var style = rec && rec['label-pos'] ? getLabelPositionStyle(rec['label-pos']) : null;
   var out = null;

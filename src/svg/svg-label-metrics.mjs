@@ -1,28 +1,14 @@
 import { sha1 } from '../utils/mapshaper-sha1';
 
-// How wide a label's text renders, which is the one thing about a label that
-// cannot be worked out from the data.
+// Gets the width of a label's text. This is needed for label-align (svg-label-align.mjs),
+// and for testing if a label fits its path (svg-label-fit.mjs).
 //
-// Two features need it: `label-align`, which holds a block of text still while
-// the lines inside it re-justify (svg-label-align.mjs), and the path-fit check,
-// which drops a path label whose text is longer than its path
-// (svg-label-fit.mjs). Both need font metrics, which reach this module from
-// whichever of two places can supply them -- the GUI measures by rendering,
-// and Node reads the installed font files (mapshaper-text-measure.mjs) -- and
-// the answers are memoized here.
+// The GUI measures text by rendering it, and Node reads the installed font files
+// (mapshaper-text-measure.mjs). Widths are cached here, and are never added to the
+// user's data. The cache key contains every value that affects the width, so a cached
+// width can't be out of date.
 //
-// **A measurement is not the user's data.** It is derived from values the user
-// did set -- the text and six font properties -- and it lives in this cache
-// alone: no column in the table, nothing exported, nothing for an edit to keep
-// in step with. See docs/development/label-tool-design.md.
-//
-// The cache is keyed by a fingerprint of exactly the values the width depends
-// on, which is what makes that safe: a width is a pure function of its inputs,
-// so a cache entry cannot go stale -- change the text or the font and the
-// fingerprint changes with it, and the lookup simply misses. Nothing has to be
-// invalidated, and a feature can be copied, merged, filtered or renumbered
-// without its measurement following it around, because the measurement was
-// never attached to the feature in the first place.
+// See docs/development/label-tool-design.md.
 
 // Properties the width depends on. A change to any of them gives a different
 // fingerprint, so a measurement is never read for text it does not describe.
@@ -45,17 +31,9 @@ var cache = new Map();
 var measureFn = null;
 var measuring = false;
 
-// Installed at startup, by the GUI in a browser and by mapshaper-api.mjs
-// outside one: (rec) -> width in px, or null.
-//
-// An inversion, and a deliberate one. The alternative was for the GUI to
-// measure ahead of every reader -- before each render, before each export,
-// after each edit -- which is three hooks to keep in step and a fourth for the
-// console, where a user can type -o svg without going near the export dialog.
-// A reader that can ask for a measurement needs no hooks at all, and where
-// nothing can be measured -- a font this machine has not got, a browser too
-// old to measure in -- every reader falls back exactly as it did before this
-// existed.
+// Sets the function for measuring text: (rec) -> width in px, or null. Called at startup
+// by the GUI, and by mapshaper-api.mjs outside of a browser. Text is measured when a
+// width is first needed, so other code doesn't have to measure labels in advance.
 export function setTextMeasureFunction(fn) {
   measureFn = fn || null;
 }

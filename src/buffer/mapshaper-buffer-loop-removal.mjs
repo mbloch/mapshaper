@@ -1,31 +1,16 @@
 import { quicksortIds } from '../paths/mapshaper-snapping';
 
-// Removes small self-overlap "fold-back" loops from a constructed two-sided
-// buffer outline ring before it is handed to the dissolve.
+// Removes small self-overlap loops from the outline of a two-sided buffer before
+// it is dissolved. These loops form on the inside of bends that are tighter than
+// the buffer radius. The dissolve would fill them anyway, so removing them first
+// saves time without changing the result.
 //
-// When a line is buffered by a radius larger than the local radius of curvature
-// of the path, the offset on the concave side of a shallow undulation crosses
-// itself, leaving a small loop. These loops are pure self-overlap: the region
-// they enclose is already inside the buffer, so the dissolve fills them and the
-// final boundary runs straight through the crossing point. Collapsing each loop
-// to its crossing point up front removes segments and self-intersections the
-// dissolve would otherwise have to process, with no change to the dissolved
-// area beyond the buffer's own error tolerance.
+// A loop can also be a real hole, which has to be kept. A loop's orientation and
+// its number of segments don't show which it is, but the source path does: the
+// path has to turn a long way to enclose a hole. So a loop is only removed if the
+// part of the path that made it turns by less than `maxTurn` degrees.
 //
-// The hard part is telling a pure self-overlap (safe to collapse) from a
-// genuine buffer hole (a winding-0 pocket the dissolve must keep open). Pocket
-// orientation looks tempting but is NOT a reliable signal: a real hole can wind
-// either with or against the outer boundary depending on how the outline
-// threads through the crossing, and overlaps occur in both orientations too.
-// The segment gap is no help either -- a coarse self-crossing line can form a
-// real hole spanning only a handful of segments.
-//
-// The reliable signal is on the *source path*. A hole exists only where the
-// path winds far enough to enclose a region the offset cannot cover (a large
-// cumulative turn between the two crossing offsets); a mere overshoot of a
-// shallow concavity spans a small turn. So a crossing is collapsed only when
-// the source span feeding it turns by less than `maxTurn` degrees, regardless
-// of pocket orientation; otherwise it is left for the dissolve.
+// See docs/development/buffer-line-notes.md
 
 // Look-ahead window: how many ring segments ahead to test for a crossing. The
 // turn gate (not the window) is the safety criterion in removeBufferRingLoops;
@@ -361,29 +346,16 @@ function segHit(ax, ay, bx, by, cx, cy, dx, dy) {
   return [ax + t * abx, ay + t * aby];
 }
 
-// Exact per-collapse coverage test. A collapse drops the loop
-// L = [X, b, ring[nextRingIndex..s], X] and replaces anchor->b..c->d with
-// anchor->X->d; it is area-neutral iff the dropped region stays covered by the
-// rest of the outline. The dropped span is mostly reversed-arc "dip" folds
-// (double-covered self-overlap, safe to drop), but it may also swallow a genuine
-// offset lobe (single-covered real boundary). We measure exactly how much of the
-// dropped region would become UNCOVERED and refuse the collapse when that exceeds
-// a "big clip" threshold; small residual clips are left for the dissolve.
+// Test whether a loop can be removed without uncovering part of the buffer.
+// Removing the loop [X, b, ring[nextRingIndex..s], X] replaces anchor->b..c->d with
+// anchor->X->d. A point in the loop is still covered afterwards if
+// windingFullRing(point) - windingLoop(point) != 0. A fold inside the buffer has a
+// winding number of at least 2, and survives losing 1; a real edge doesn't.
 //
-// Coverage is decided by winding against the stable pass-input ring (not the
-// mid-pass output), so it is independent of collapse order: a point in the loop
-// is still covered afterward iff windingFullRing(point) - windingLoop(point) != 0.
-// For a two-sided line outline the main body always covers the buffer interior,
-// so a fold has |winding| >= 2 (body + fold) and survives losing one layer, while
-// real boundary has |winding| == 1 and drops to 0. The uncovered area is
-// integrated with a horizontal scanline (below) rather than point-sampled, so an
-// interior uncovered pocket cannot be missed.
-//
-// An area pre-filter keeps this off the hot path: a loop whose own area is below
-// the threshold cannot produce a clip above it, so only large loops are swept.
-// The threshold is in ring units; under web Mercator the scale factor is >= 1
-// everywhere, so it is an upper bound on the real m^2 area and no genuinely large
-// clip is skipped regardless of latitude.
+// Winding is measured against the ring as it was at the start of the pass, so the
+// order of removals doesn't matter. Loops smaller than the threshold are not
+// measured, because they can't uncover a larger area than that. (The threshold is
+// in ring units, which in Mercator are never larger than meters on the ground.)
 function collapseKeepsAreaCovered(ring, n, X, b, nextRingIndex, s, index, fillFloor, clipBudget) {
   // Area pre-filter keeps the scanline off the hot path: a loop can neither clip
   // nor fill more than its own (absolute winding) area, so it is safe to skip
@@ -606,19 +578,12 @@ function coverageScratch(cap) {
   return _covScratch;
 }
 
-// Sweep the removed loop L and measure two area quantities the collapse would
-// change, both integrated with horizontal scanlines across L's bounding box (at
-// each scanline the winding of the full ring and of the loop are step functions
-// of x, reconstructed from the sorted edge crossings). For a point inside L
-// (windingLoop != 0), the winding after the collapse is windingFull - windingLoop:
-// (The dissolve only keeps areas where the winding number has the same sign as the
-// ring as a whole, so areas with a winding number of the opposite sign are
-// uncovered.)
-//   - UNCOVERED: was covered and would become uncovered. This is the "big clip" a
-//     collapse of a real single-covered lobe would make.
-//   - FILLED: was a hole/exterior and would become covered. This is a real buffer hole (or an open outer-wall notch) the
-//     collapse would swallow -- undetectable by the uncovered measure alone,
-//     since filling adds coverage rather than removing it.
+// Measure two areas that would change if loop L were removed, by scanning across
+// its bounding box:
+//   - uncovered: areas that are covered now and wouldn't be afterwards
+//   - filled: holes (or notches in the outer edge) that would become covered
+// Inside L, the winding number after removal is windingFull - windingLoop. Areas
+// where its sign is opposite to the ring's are not covered (as in the dissolve).
 // Returns the uncovered area and writes the filled area to _lastFillArea.
 // The first @be entries of scr.band0 and scr.band1 are the ring edges that can reach
 // the loop's y-band (see collectRingEdges).

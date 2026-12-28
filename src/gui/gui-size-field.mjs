@@ -1,29 +1,21 @@
 import { El } from './gui-el';
 import { selectOnFocus } from './gui-panel-controls';
 
-// A number field with a stepper attached to its right edge: type a size, click
-// the stepper's arrows, or use the arrow keys while the field has focus. Each covers a
-// different way a size is really chosen -- typed when it is known, stepped when
-// it is being judged against the map, keyboard when the hand is already in the
-// field. The panel's sizes were display-only spans with a −/+ pair, so the only
-// route from 12 to 24 was twelve clicks.
+// A number field with a stepper on its right edge. The value can be typed, or changed
+// with the stepper or the arrow keys.
 //
-// Blank is a state here, not a value: a size over a mixed selection has no
-// number to show, and leaving the field must not invent one. That is why
-// ClickText() is not wrapped, close as its parse/bounds/commit behaviour is --
-// it holds a number at all times and reverts a blank field to it, which here
-// would restyle labels the user never looked at.
+// The field can be blank, if the selected features have different sizes. Leaving a blank
+// field doesn't change anything. (This is why ClickText() isn't used: it always contains
+// a number.)
 //
 // opts:
 //   min, max      bounds, inclusive (default 1, 999)
 //   step, bigStep arrow-key and button increments (default 1, 10)
 //   onSet(value)  a size was typed into the field
-//   onStep(delta) a step was asked for. The caller resolves what to step from,
-//                 because the field may be blank while the labels are not.
-//   onDone()      the user finished with the field, by pressing Enter or
-//                 Escape. Whether that means giving up the keyboard is the
-//                 caller's question: the field cannot know what else wants it.
-//   decimals      how finely a typed size is kept (default 1)
+//   onStep(delta) the size should change by this much. (The caller knows the current
+//                 size, which may not be shown.)
+//   onDone()      Enter or Escape was pressed
+//   decimals      number of decimal places to keep (default 1)
 //   title         the field's accessible name (not a tooltip)
 export function SizeField(parent, opts) {
   var o = Object.assign({min: 1, max: 999, step: 1, bigStep: 10}, opts || {});

@@ -1,28 +1,18 @@
 import { isSvgNumber } from './svg-properties';
 
-// A halo is a stroke around a label's glyphs, painted underneath their fill so
-// that it widens the letters' outline without eating into them. Three
-// properties describe one, named after the icon-* properties they sit beside
-// in the panel:
+// A halo is a stroke around a label's text, drawn beneath it. Properties:
 //
-//   halo-width    how far the halo reaches past the edge of the glyphs, in px.
-//                 A halo is drawn when this is above 0 and not otherwise.
-//   halo-color    defaults to white, the halo nearly every map wants
-//   halo-opacity  0-1, apart from the text's own opacity
+//   halo-width    how far the halo extends past the edge of the glyphs, in px.
+//                 There is no halo unless this is above 0.
+//   halo-color    default is white
+//   halo-opacity  0-1, separate from the opacity of the text
 //
-// Not stroke, stroke-width and stroke-opacity, which labels already accept and
-// which would then mean two things at once: a label's record styles its icon
-// too (see getIconStyleData()), so a halo stored as a stroke would ring the
-// symbol as well as the text.
+// (stroke, stroke-width and stroke-opacity aren't used, because they also apply to a
+// label's icon.)
 //
-// The stroke is twice halo-width because a stroke is centred on the outline:
-// the inner half is hidden under the fill, and only the outer half shows.
-//
-// In the GUI the halo is the text element's own stroke, with paint-order
-// putting it underneath. Export draws it as a second copy of the text instead
-// -- see splitLabelHalos() -- because Illustrator and Figma ignore paint-order
-// when they import SVG and would draw the stroke over the letters, and Chrome
-// and Safari draw paint-order halos badly where letters overlap.
+// The stroke is twice as wide as halo-width, because its inner half is hidden by the
+// text. The GUI draws it as the text's own stroke, using paint-order. Exported files
+// have a second copy of the text instead (see splitLabelHalos()).
 
 export var DEFAULT_HALO_COLOR = '#ffffff';
 var HALO_PAINT_ORDER = 'stroke fill';
@@ -61,32 +51,18 @@ export function applyLabelHalo(o, rec) {
   return o;
 }
 
-// Rewrites every halo'd <text> in @o as a group of two: a stroked copy of the
-// text underneath, and the text itself on top with no stroke. Returns @o, or
-// the group that replaces it if @o is itself a halo'd label.
+// Replaces each <text> that has a halo with a group: a stroked copy of the text, and the
+// text itself on top, without a stroke. Returns @o, or the group that replaces it if @o
+// is a label with a halo.
 //
-// The two copies are identical apart from their paint, so they sit in exactly
-// the same place whatever the label's position, alignment or path.
+// This is used instead of paint-order, which Illustrator and Figma ignore. Chrome and
+// Safari draw one glyph at a time, so where letters overlap, a paint-order halo covers
+// the letters next to it.
 //
-// The halo copy is unfilled, which matches paint-order, where the fill covers
-// the stroke's inner half and nothing else. Its halo-opacity is written as
-// opacity rather than stroke-opacity, which Illustrator ignores on import; the
-// two look the same on a copy with nothing painted but its stroke.
-//
-// Illustrator's GPU preview compounds a translucent halo where glyphs
-// overlap; its CPU preview and its output do not. Nothing in the SVG was
-// found to avoid it: filling the copy (imported as two objects, and no
-// better), and putting the opacity on a group or two nested groups around
-// the copy, all show the same thing.
-//
-// Things that apply to the label as a whole move to the group: its transform,
-// which places it, and its opacity, which would otherwise fade each copy on its
-// own and let the halo show through the letters. That is also how opacity
-// reads on a single element with paint-order, which is faded as one image.
-//
-// Browsers need the copy too: Chrome and Safari paint a text element's stroke
-// and fill one glyph at a time, so with paint-order the halos of overlapping
-// letters compound a translucent halo, and cover the letters beside them.
+// The copy has no fill, and uses opacity because Illustrator ignores stroke-opacity.
+// The label's transform and opacity are moved to the group, so the text and halo fade
+// together. (Illustrator's GPU preview still draws overlapping halos too dark; see
+// docs/development/label-tool-design.md.)
 export function splitLabelHalos(o) {
   if (!o) return o;
   if (o.tag == 'text' && isHaloText(o)) return splitHalo(o);

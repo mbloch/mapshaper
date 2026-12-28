@@ -667,6 +667,20 @@ The previous construction is still available with `band-method`.
   (a second, localized dissolve), trading the stabber's complexity for
   topology-merge complexity rather than removing it. Not pursued.
 
+## Geodesic offsets in projected coordinates
+
+In Mercator coordinates, the length of an offset is corrected until the great-circle distance
+that it reaches is close enough to the buffer distance. Each step reduces the error by about
+the same factor, so a smaller tolerance always costs more steps.
+
+`SCALE_OFFSET_TOL` is 1e-8 (0.25 mm at 25 km). On real data, 1e-7 and 1e-8 took the same time,
+1e-9 took about 5% longer, and 1e-12 needed about twice as many projections. Below about 1e-10,
+rounding errors can prevent the test from ever passing: at 1e-12 and 1 km, about 11% of points
+reached the limit on the number of steps.
+
+Two calculations of the same offset don't have to be identical. The only place where this would
+matter is the seam of a closed ring, where the first vertex is reused.
+
 ## Polygon buffers and source repair (2026-12)
 
 Randomized tests compared buffers to a brute-force distance calculation. The
@@ -715,6 +729,68 @@ Use `-clean` first to remove these overlaps.
 
 Not fixed: long lat-long edges (around 100 km) with a small radius can be
 off by several percent of the radius.
+
+### Holes that belong to other polygons
+
+In a topological buffer, a hole is often an area that was given to a neighbor. The hole filter
+can't tell these from artifacts, because both are inside the buffer. Removing them gave the
+same area to two polygons. In a buffer of 3108 US counties, this was 7.6 km² at 500 m and
+507 km² at 5 km, mostly around Virginia's independent cities. So holes that another polygon
+covers are kept, and output that has been divided between polygons isn't filtered at all. (A
+second filter there gave away another 18.6 km² at 5 km.)
+
+The minimum area of a hole in a grown polygon is only for removing slivers. It used to be the
+square of the radius, which removed real holes: when the mouth of a bay closes, the hole that
+is left can be any size.
+
+### Medial lines
+
+Overlaps are divided along medial lines (`mapshaper-buffer-voronoi.mjs`), which are found from
+the Voronoi diagram of points along the source rings.
+
+- **Smoothing** removes the zigzag that comes from using separate points. It depends on the width
+  of the channel, not on the buffer distance. With fill-gaps, the distance can be much larger
+  than the gaps, and smoothing by the distance would push the line out of a narrow channel. At
+  0.4 of the half-width, the line moved by up to about 0.3 of the half-width (Columbia River,
+  8 to 80 km).
+- **Centering.** Where a channel is narrower than the spacing of the points, the line bounces
+  from side to side. More points don't fix this, because a channel can narrow to nothing. So
+  vertices that are off center are moved to the middle. The limit is 0.5 (distance to the near
+  side divided by distance to the far side). Typical values are about 0.9 for good vertices, and
+  0.1 or less for bad ones.
+- **`MEDIAL_OVERLAP_SLACK`** (1.3): medial lines are kept a little past the buffer distance, so
+  they reach the edge of the overlap. The largest value needed in real data was about 1.18.
+
+### fill-gaps
+
+This closes gaps that are open to the outside through a narrow mouth, without growing the outer
+boundary. It uses two radii: a small one (half of the gap size) decides which mouths are closed,
+and a larger one (multiplied by the max-widening factor) decides how wide a gap can be behind
+its mouth and still be filled.
+
+1. A topological buffer with the larger radius divides the gaps between the polygons.
+2. The polygons are grown and then shrunk by the smaller radius, to make a mask.
+3. Holes in the mask are filled, unless they are too wide (e.g. the Great Lakes).
+4. The buffer is clipped to the mask.
+
+Step 2 uses `tolerance=0` and joins that are outside of the circle instead of inside it.
+Otherwise, a dent is left at the mouth of a very narrow gap: normal joins are about 0.5% of the
+radius too short, and the default tolerance is 1% of the radius, which can be several times
+the width of the gap. More vertices per join would also work, but would slow every later step.
+
+A shallow curve in a coastline can also be closed by step 2. Filled areas next to open water are
+only kept if the original coastline was convoluted or the gap was deep, relative to the mouth.
+
+### Poles and the antimeridian
+
+A grown polygon that was divided at the antimeridian or reaches a pole is handled in one of two
+ways:
+
+- If it reaches a pole but doesn't span the antimeridian, its buffer can wrap around, because a
+  fixed distance covers any number of degrees near a pole. The part past the antimeridian is
+  real, and is moved to the other side.
+- If it already spans the antimeridian (e.g. Antarctica), the part past the edge is redundant,
+  and is clipped off. Wrapping it would cut the ring apart.
 
 ## Validation procedure
 

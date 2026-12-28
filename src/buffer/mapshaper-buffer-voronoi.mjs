@@ -6,27 +6,17 @@ import { findMedian } from '../utils/mapshaper-utils';
 import { profileStart, profileEnd, profileEnabled } from '../utils/mapshaper-profile';
 import { message } from '../utils/mapshaper-logging';
 
-// Build approximate inter-feature Voronoi (medial-axis) cut lines for the
-// topological polygon buffer. Where two features' buffers overlap, the
-// contested space should be partitioned by proximity to the source polygons;
-// the locus of points equidistant from two sources is a generalized Voronoi
-// boundary. We approximate it by sampling points along the source rings (one
-// label per feature) and emitting the dual Voronoi edges that separate sites of
-// different features.
+// Build lines for dividing the area where the buffers of two features overlap, so
+// that each part goes to the nearer feature. The lines are approximate Voronoi edges
+// (medial lines), made by sampling points along the source rings and keeping the
+// edges between points of different features. They are added to the buffer mosaic,
+// which drops the parts that are outside the buffers.
 //
-// The returned lines are injected into the buffer mosaic as cut-lines: they
-// subdivide each contested tile along the equidistant boundary, and any portion
-// lying outside the buffers is pruned by the mosaic builder (detachAcyclicArcs).
-// Only the boundary between two features' final regions survives the per-feature
-// tile dissolve.
-//
-// @coordDistances: per-feature buffer distance in source-coordinate units (the
-// caller converts from meters via getCoordinateDistance), used both as the
-// densification scale and as the proximity prune (two sites can only be jointly
-// contested if they are within the sum of their features' radii).
+// @coordDistances: buffer distance of each feature, in source coordinates. Two
+//   features can only compete for an area within the sum of their distances.
 // @getScale (optional): returns the scale of the coordinate space at a given y
-// coordinate, if the scale is not constant (i.e. Mercator). Buffer distances are
-// multiplied by the local scale.
+//   coordinate, if the scale is not constant (i.e. Mercator). Buffer distances are
+//   multiplied by the local scale.
 
 // Baseline cap used to derive the spacing floor totalLen/MAX_SITES. On small
 // inputs this floor sits well below the buffer distance and adaptive sampling
@@ -369,33 +359,18 @@ function assembleChains(segments, coords) {
   return chains;
 }
 
-// Gaussian smoothing distance for a medial chain, as a fraction of the local
-// channel half-width (see smoothMedialChain). The shared smoother widens this
-// distance into its kernel (window several times wider), so a small fraction
-// keeps the smoothed centerline well inside the channel -- the smoothed line
-// deviates from the raw medial by roughly this fraction of the half-width --
-// while still averaging out the discrete-sampling zigzag. 0.4 measured a worst-
-// case deviation of ~0.3 of the half-width across buffer distances from 8 to
-// 80 km on the Columbia gap.
+// Smoothing distance for a medial line, as a fraction of half the width of the
+// channel it follows. The kernel is several times wider than this distance, so the
+// fraction has to be small to keep the line near the middle of the channel.
 var MEDIAL_SMOOTH_CLEARANCE_FACTOR = 0.1;
 
-// Replace the discrete-sampling zigzag of a raw medial polyline with a smooth
-// centerline using the shared scale-aware Gaussian low-pass filter.
+// Smooth out the zigzags that sampling causes in a medial line.
 //
-// The smoothing distance is keyed to the medial's own local clearance (its
-// distance to the nearest source = the channel half-width, read from the segment
-// index), NOT to the buffer distance. This decoupling is deliberate: in fill-gaps
-// a user may pick a buffer distance far larger than the actual gaps (to be sure
-// the gaps close), and a distance-keyed kernel would then be wide enough to bow
-// the medial clean out of a narrow channel and mispartition it. Keyed to the
-// channel width, the kernel is always proportional to the channel it smooths.
-//
-// Planar (the medial is constructed in planar coordinate space), no corner
-// preservation (a medial axis between two features has no structural corners,
-// and the zigzag we want gone would read as corners), and gain=0 -- the
-// curvature-correction term (gain>0) has a transition-band overshoot that would
-// re-amplify the very zigzag we are removing. Open-path endpoints are preserved
-// exactly, so extendChainEndpoints' terminal-tangent extension still works.
+// The smoothing distance depends on the width of the channel, not on the buffer
+// distance, which can be much larger than the gaps (e.g. with fill-gaps) and would
+// pull the line out of a narrow channel. gain is 0 because the curvature correction
+// can overshoot and bring the zigzags back. The endpoints don't move, which
+// extendChainEndpoints relies on.
 function smoothMedialChain(points, index) {
   var n = points.length;
   if (n < 3) return points;
@@ -431,16 +406,10 @@ function clearanceAt(index, x, y) {
   return index ? nearestSegment(index, x, y, -1).dist : Infinity;
 }
 
-// A medial vertex counts as off-center when its distance to the nearer bank
-// falls below this fraction of its distance to the opposite bank (1 = exactly
-// centered). Where a channel narrows past the site spacing the sampled Voronoi
-// can no longer resolve it: the triangles spanning the neck are slivers whose
-// circumcenters land on, or beyond, one bank, so the assembled chain zigzags
-// from side to side instead of running down the middle. Finer sampling cannot
-// cure this -- a channel that pinches to a point has zero width while the
-// spacing has a floor (see spacingFromGap) -- so the geometry is corrected
-// afterwards instead. 0.5 leaves the well-sampled interior (measured balance
-// ~0.9) untouched and catches the zigzag (~0.1 and below).
+// A medial vertex is off-center if its distance to the nearer bank is less than this
+// fraction of its distance to the other bank (1 is exactly centered). Where a channel
+// is narrower than the spacing of the samples, the line zigzags between the banks.
+// Vertices of a well-sampled line are around 0.9, and those of a zigzag below 0.1.
 var MEDIAL_BALANCE_TOLERANCE = 0.5;
 
 // Pull medial vertices that are off-center, or have slipped inside a source
@@ -495,16 +464,10 @@ function isSpike(a, b, c) {
   return abx * bcx + aby * bcy < MIN_SPIKE_COS * Math.sqrt(len2);
 }
 
-// Straighten the runs of vertices at each end of a chain that lie inside a
-// source polygon. Such a vertex cannot be a medial point (its distance to that
-// polygon's boundary would be 0), and it cannot be re-centered either: these
-// runs trail past the mouth of a gap, where the banks converge into a border the
-// medial construction deliberately does not see (a shared arc partitions any
-// overlap by itself, so collectCandidateArcPaths prunes it), leaving no channel
-// to center them in. They are not dropped, because a chain has to poke out past
-// the gap it divides to node against the enclosing boundary (see
-// extendChainEndpoints): the run is collapsed to one straight segment, which
-// keeps the chain's reach and loses only its wandering.
+// Straighten the vertices at each end of a chain that are inside a source polygon.
+// They are past the mouth of a gap, where there is no channel for them to follow.
+// They are straightened instead of removed because the chain has to reach past the
+// gap to connect to the boundary around it (see extendChainEndpoints).
 function straightenChainTails(points, ctx) {
   var last = points.length - 1;
   var lo = 0, hi = last;
@@ -781,22 +744,15 @@ function computeVertexGaps(ctx, verts, coordDistances) {
   return gaps;
 }
 
-// True when medial vertex c lies in the buffer overlap of features fp and fq:
-// within fp's radius of an fp-owned source segment AND within fq's radius of an
-// fq-owned source segment. Measured against the actual source segments via the
-// index, so it is correct regardless of how coarsely the banks were sampled --
-// unlike the sample-pair distance, which overestimates the gap when the nearest
-// samples on opposite banks are staggered or far from the true closest approach.
-// Slack on each reach when rescuing a cross-feature edge whose sample endpoints
-// fell outside the cheap proximity test. It absorbs the discretization of the
-// medial graph near a pinch point: the connecting Voronoi edge is bounded by the
-// site spacing (capped at the buffer distance), so a genuinely contested edge can
-// run up to ~1.5x reach and its medial vertices can land a similar fraction
-// outside the overlap. 1.3 covers the worst real case observed (~1.18) with
-// headroom, while spurious edges between sites contested with *other* features
-// miss by far more (>=1.5 or have no nearby source segment) and stay pruned.
+// Extra reach, for keeping an edge between two features whose sample points are too
+// far apart for the first proximity test. Near a pinch point, the vertices of edges
+// that are needed can be up to about 1.2x the buffer distance from the source
+// segments; edges that aren't needed are at least 1.5x away.
 var MEDIAL_OVERLAP_SLACK = 1.3;
 
+// Test if medial vertex c is in the area where the buffers of features fp and fq
+// overlap: within reach of a source segment of each. This measures the segments
+// themselves, because distances between sample points can overestimate the gap.
 function medialVertexInOverlap(ctx, c, fp, fq, rp, rq) {
   var sp = rp * MEDIAL_OVERLAP_SLACK, sq = rq * MEDIAL_OVERLAP_SLACK;
   return ctx.tree.findNearestInFeature(c[0], c[1], sp, fp).id !== -1 &&
@@ -921,17 +877,11 @@ function getMidpointGap(path, k, reach, ctx) {
   return path.midGaps[k];
 }
 
-// Re-sample every candidate path: emit each original vertex (tagged with its
-// vid) plus interior points spaced by the local gap-derived spacing (see
-// segmentSpacing). Paths are open, so the last vertex has no following segment.
-// Open-coast segments (both endpoints out of reach of every other feature) are
-// not densified -- keptSites would discard those interior points, and densifying
-// them at spacing = buffer distance is what used to emit tens of millions of
-// sites along a nationwide coastline. A segment with one contested endpoint
-// still densifies at that endpoint's rate, so a channel that pinches shut is
-// sampled into its mouth. Long open-coast edges are midpoint-probed (see
-// segmentSpacing) so a contested channel whose bounding edges lack a vertex
-// within reach is still sampled.
+// Sample the candidate paths: each original vertex (tagged with its vid), and points
+// between them, spaced by the width of the local gap (see segmentSpacing). Segments
+// out of reach of other features get no extra points, because keptSites would
+// discard them and a long coastline would have millions. Paths are open, so the last
+// vertex has no following segment.
 export function densifyVertices(verts, gaps, coordDistances, spacingFloor, coarsen, ctx) {
   var coords = [];
   var owner = [];
@@ -966,13 +916,10 @@ export function densifyVertices(verts, gaps, coordDistances, spacingFloor, coars
   return {coords: coords, owner: owner, origin: origin};
 }
 
-// Spacing used to densify a segment endpoint. Open coast (no other feature
-// within reach) returns Infinity so densifyVertices emits no interior points --
-// those sites cannot shape the medial and used to dominate the site count on
-// large inputs. Touching/coincident borders keep the coarse buffer-distance
-// spacing (the source boundary already partitions them; fine sampling would only
-// flood the triangulation with collinear sites). Real gaps densify at a fraction
-// of the local width, floored and capped.
+// Spacing of the samples near a segment endpoint. Returns Infinity (no samples) if no
+// other feature is within reach. Features that touch get the coarse spacing, because
+// their shared border already divides them. Otherwise it's a fraction of the width of
+// the gap, within limits.
 export function spacingFromGap(gap, maxSpacing, spacingFloor, coarsen) {
   if (!isFinite(gap)) return Infinity;
   // A gap at or below the buffer's positional tolerance means the two features

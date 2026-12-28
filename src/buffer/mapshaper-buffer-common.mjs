@@ -216,15 +216,10 @@ export function bufferIntersection3(ax, ay, bx, by, cx, cy, dx, dy) {
   return hits;
 }
 
-// Fast segment intersection for buffer construction geometry (joins,
-// section splits, closures). Join vertices are approximation geometry, so a
-// small positional error when segments are nearly parallel is harmless.
-// This used to call the topology-grade segmentIntersection(), which
-// switches to robust BigInt math when segments are nearly parallel --
-// consecutive offset segments meet at the path's bend angle, so paths with
-// many shallow bends made buffer construction disproportionately expensive
-// (on a large test file, buffer construction generated ~4% of all
-// segment-intersection calls but ~60% of the robust BigInt calls).
+// Fast segment intersection for constructing buffers. Small errors are harmless
+// here, so this avoids the robust BigInt math of segmentIntersection(), which is
+// slow for nearly parallel segments (these are common, because consecutive offset
+// segments meet at the bend angle of the path).
 // Returns [x, y] or null. Endpoint touches count as intersections;
 // collinear overlaps return null (callers fall back to other join logic).
 export function bufferIntersection2(ax, ay, bx, by, cx, cy, dx, dy) {

@@ -212,21 +212,13 @@ export function getPolylineBufferMaker(dataset, opts) {
     return lng;
   }
 
-  // each path may be converted into multiple buffer rings, which later
-  // need to be dissolved
-  // Re-anchor a closed ring [v0, v1, ..., v0] so its offset seam falls at the
-  // midpoint of a chosen edge (vk -> vk+1): returns [m, vk+1, ..., vk, m] where
-  // m = midpoint(vk, vk+1). The offset then starts/ends mid-edge (a collinear
-  // seam) and every original vertex becomes an interior join.
+  // Change a closed ring [v0, v1, ..., v0] to start and end at the midpoint m of an
+  // edge: [m, vk+1, ..., vk, m]. Then the ends of the offset line up, and every
+  // original vertex is an interior join.
   //
-  // The seam edge is chosen by chooseSeamEdge() to sit away from concave (reflex)
-  // corners. In winding-fill mode a concave corner dips the offset back to its
-  // source vertex (resolved later by the dissolve); a seam landing next to such a
-  // dip leaves the pre-dissolve overshoot-loop remover (removeBufferRingLoops*)
-  // starting from an anchor buried inside that tangle, where it can collapse the
-  // true outer boundary instead of the self-overlap (an inward notch). Putting the
-  // seam in a clean convex stretch keeps the remover's first-vertex anchor on the
-  // real boundary.
+  // chooseSeamEdge() picks an edge away from concave corners. The outline crosses
+  // itself near these, and a ring that starts there can confuse the loop remover
+  // into cutting a notch in the outer edge of the buffer.
   function startRingAtEdgeMidpoint(verts) {
     var k = chooseSeamEdge(verts);
     var n = verts.length - 1; // distinct vertices (verts[0] == verts[n])
@@ -316,23 +308,13 @@ export function getPolylineBufferMaker(dataset, opts) {
     }
     return rings;
 
-    // Build one offset side's rings, collapsing self-overlap overshoot loops in
-    // each single winding-fill ring before the dissolve. The winding dissolve
-    // (the dominant cost for polygon buffers) would fill these loops anyway, so
-    // removing them up front cuts its self-intersection load; the source-turn
-    // gate (via per-ring srcPos) keeps real buffer holes. Section-band mode
-    // (no winding_fill) and the source-path edge get no provenance and pass
-    // through unchanged.
+    // Build one offset side's rings, and remove self-overlap loops from winding-fill
+    // rings before they are dissolved (the dissolve is the slowest step, and these
+    // loops slow it down). Rings made by band-method are not changed.
     //
-    // The source-turn gate is applied to both closed source rings AND open
-    // one-sided arcs (e.g. a topological polygon's unbuffered-boundary remnant,
-    // buffered with caps). An open arc can have a concave-join dent that is its
-    // region's only coverage, which a purely geometric remover would cut away --
-    // but the source-turn gate keeps such coverage via per-ring source-position
-    // provenance, so it is safe here and lets the topological pipeline's
-    // per-feature dissolve start from far cleaner rings (its dominant cost).
-    // Callers whose winding construction is not safe to collapse this way (the
-    // one-sided line buffer) opt out by passing no_loop_removal.
+    // Loops of open one-sided arcs can be the only thing covering an area. They are
+    // kept by testing how much the source path turns (see srcPos). Callers can turn
+    // off loop removal with no_loop_removal.
     function buildOneSidedRings(sideVerts) {
       // Outline mode offsets a closed source ring to a single self-contained
       // loop with no source-path edge to close it, so the loop must close on
@@ -819,21 +801,13 @@ export function getPolylineBufferMaker(dataset, opts) {
   }
 
   // ---------------------------------------------------------------------
-  // The traversal above approximates the buffer (the union of each
-  // segment's offset band, plus join sectors and caps) with swept outline
-  // rings. Several of its join constructions can cut parts of a band out
-  // of every emitted ring: concave elbow joins eliminate band corners
-  // (and, when the intersection falls near the far end of an offset
-  // segment, nearly whole bands); ring splits leave radial edges that
-  // nearby bands wrap behind when the path curves on toward the buffered
-  // side. Most such cut regions are covered incidentally by other rings.
-  // This pass probes every band against the rings that were actually
-  // emitted and emits an explicit band ring for each band with an
-  // uncovered gap larger than the error budget (smaller gaps are
-  // legitimate join trimming within the buffer's stated tolerance). A
-  // band ring is a subset of the buffer, so adding one is always safe;
-  // it is inset slightly so its edges cannot coincide with the other
-  // rings' edges.
+  // The outline rings above can miss parts of the buffer: joins at concave bends cut
+  // the corners off bands, and splitting a ring leaves edges that other bands can
+  // wrap behind. Most of these areas are covered by other rings. This tests every
+  // band against the finished rings, and adds a ring for each band with a gap larger
+  // than the error budget. A band is always inside the buffer, so adding one is
+  // safe. It is inset slightly, so its edges don't coincide with other edges.
+  // (See "The core failure mode" in docs/development/buffer-line-notes.md)
   function addUncoveredCutBandRings(rings, verts, dist) {
     var n = verts.length;
     if (n < 3 || rings.length === 0) return;
@@ -870,22 +844,14 @@ export function getPolylineBufferMaker(dataset, opts) {
     });
   }
 
-  // Identify the path segments whose offset bands could have been cut by
-  // the join construction, so the band audit can skip the rest. A band
-  // can only lose coverage near:
-  // - a concave bend whose corner cut escapes the adjacent band, i.e. the
-  //   eliminated offset corner's perpendicular foot falls outside the
-  //   neighbor segment (with a long enough neighbor, the cut region is
-  //   covered by the neighbor's band; this is also a superset of the
-  //   non-intersecting bends that split the ring);
-  // - a path endpoint (the ring's start and cap-closing radial edges);
-  // - a fold, where the path returns near itself (offset geometry from a
-  //   path-distant stretch can cross the band).
-  // All cut regions lie within the local offset reach of their bend or
-  // fold, so segments more than ~2.5r along the path from every risk
-  // vertex are provably covered by their own section ring and are not
-  // audited. Returns null when nothing is at risk, or a Uint8Array of
-  // per-segment flags.
+  // Find path segments whose offset bands could have gaps, so the others don't have to
+  // be tested. A band can only have a gap near:
+  // - a concave bend, if the corner that was cut off is outside the band of the
+  //   neighboring segment
+  // - an end of the path
+  // - a fold, where the path comes back near itself
+  // Segments more than about 2.5r along the path from any of these are safe.
+  // Returns a Uint8Array of flags for each segment, or null if none are at risk.
   function findAtRiskSegments(verts, dist) {
     var n = verts.length;
     var probe0 = getOffsetPoint(verts[0][0], verts[0][1], 0, dist);
@@ -999,25 +965,16 @@ export function getPolylineBufferMaker(dataset, opts) {
     return risky;
   }
 
-  // Returns a function that probes the emitted rings along the band
-  // perpendicular at a path point, and returns the length of the longest
-  // sub-interval of (0, 0.98r] that no ring covers.
+  // Returns a function that tests the line perpendicular to a path at a given point,
+  // and returns the length of the longest part of it, from 0 to 0.98r, that is not
+  // covered by a ring.
   //
-  // Coverage uses the total signed winding of all rings combined: a point
-  // is reported covered where that total is nonzero. The dissolve's own
-  // union semantics are "covered where SOME ring's winding is nonzero", so
-  // these differ only where rings of opposite winding overlap and cancel
-  // (total 0 but individually nonzero). There the audit reports a gap and
-  // patches it with a band ring; since a band ring is always a subset of
-  // the buffer, the extra patch is harmless. Crucially, a nonzero total
-  // implies some ring is nonzero, so this can never report a covered point
-  // as a gap-free covered one falsely -- it only ever errs toward patching,
-  // never toward leaving a real gap. Tracking one signed winding instead of
-  // a per-ring table keeps the inner loop and the gap walk simple.
+  // A point is covered if the winding number of all rings together is not zero. (The
+  // dissolve tests rings one at a time. If two rings cancel out, this finds a gap
+  // that isn't there, which adds a harmless extra band.)
   //
-  // Ring edges are indexed in vertical slabs of width r, so each query
-  // scans only the edges in the slab(s) the stab line crosses; the winding
-  // at the near end is seeded by an upward ray over those same edges.
+  // Ring edges are indexed in vertical slabs of width r, so each test only reads the
+  // edges in the slabs that the line crosses.
   function getRingStabber(rings, dist) {
     var probe0 = getOffsetPoint(rings[0][0][0], rings[0][0][1], 0, dist);
     var slabW = distance2D(rings[0][0][0], rings[0][0][1], probe0[0], probe0[1]);
@@ -1297,28 +1254,14 @@ export function getPolylineBufferMaker(dataset, opts) {
     return prefix;
   }
 
-  // Shared per-segment offset construction for the constant-radius "clean"
-  // buffer outline. Walks the left offset of `verts`, joining adjacent offset
-  // segments with inscribed round joins (convex bends), elbow/shallow joins, and
-  // reversed makeConcaveJoin arcs (concave bends) -- every emitted vertex stays
-  // at distance `dist`, so the traced side keeps a true +/-1 winding. This is
-  // the single construction used by BOTH the open two-sided line outline
-  // (makeOffsetSide) and the clean-outline-winding polygon grow
-  // (buildCleanOutlineRings), so a construction fix lands in one place for both.
+  // Trace the left offset of a path at a constant distance, with round joins at convex
+  // bends and reversed arcs at concave bends. Used for the outlines of two-sided line
+  // buffers (makeOffsetSide) and grown polygons (buildCleanOutlineRings).
   //
-  // Returns parallel arrays { points, segs }: each offset vertex (consecutive
-  // duplicates dropped) and the source segment it derives from, in trace order.
-  // Returning the finished arrays rather than taking a per-vertex `emit` callback
-  // keeps the tracer a pure (verts, dist) -> data function (easy to unit-test in
-  // isolation) and puts the consecutive-duplicate dedup in one place, so the line
-  // and polygon callers can't drift apart on it. (Both styles measure the same;
-  // the line caller reuses `points`/`segs` in place, so construction is still a
-  // single pass.) The final segment endpoint is NOT pushed; it is returned as
-  // `lastPoint` so the caller can either append it (open side) or close the ring
-  // on its first
-  // vertex (closed outline -- its collinear midpoint seam makes the recomputed
-  // final point a sub-ULP duplicate of the first offset vertex, which must be
-  // dropped rather than emitted, see makeLeftBufferRings closure notes).
+  // Returns { points, segs, lastPoint }: the offset vertices without consecutive
+  // duplicates, and the source segment that each one comes from. lastPoint is the end
+  // of the last segment. It is not in points: an open path adds it, and a closed ring
+  // uses its first vertex instead, because the two can differ by a rounding error.
   function traceCleanOffsetSide(verts, dist) {
     var x1, y1, x2, y2, bearing, bearingPrev, joinAngle, hit;
     var p1, p2, p1Prev, p2Prev, firstBearing, lastBearing, joinPoints, i;
@@ -1371,22 +1314,10 @@ export function getPolylineBufferMaker(dataset, opts) {
           joinPoints = concaveJoin(x1, y1, bearing - 90, -joinAngle, dist);
           var exposedWedge = false;
           if (!opts.coarse_bridge) {
-            // Exposure-gated coarse bridge (default): a dip may be emitted
-            // coarsely only when it cannot affect the output.
-            // 1. Exposure gate: probe the full-resolution arc + tips against
-            //    the source path (wedgeIsExposed; each probe uses its own
-            //    radius with a 0.98 margin, erring toward "exposed" = the
-            //    full arc). An uncovered arc point is potential true output
-            //    boundary -- an exposed dip that the loop remover refuses to
-            //    collapse IS the boundary there, so it must stay at full
-            //    resolution (see the caution at makeCoarseConcaveJoin).
-            //    Collapsed coarse dips legally clip up to the remover's
-            //    per-collapse floor (the chord-to-arc lens is single-covered
-            //    where only the fold's own winding spans it); the remover's
-            //    neighborhood clip budget keeps clustered dips from
-            //    compounding several such clips into one visible dent (a
-            //    102k m^2 dent on the innerlines 2km Sabine River fold
-            //    cluster before the budget existed).
+            // Use a coarse join unless it could affect the output (it could if part
+            // of the full join isn't covered by the rest of the buffer; see
+            // wedgeIsExposed and makeCoarseConcaveJoin). The clip budget of the loop
+            // remover keeps groups of coarse joins from adding up to a visible dent.
             if (!vertsSegIndex) vertsSegIndex = buildVertsSegmentIndex(verts);
             exposedWedge = wedgeIsExposed(vertsSegIndex, segId - 1, segId,
               x1, y1, joinPoints, p2Prev, p1);
@@ -1569,26 +1500,17 @@ export function getPolylineBufferMaker(dataset, opts) {
       [getOffsetPoint(x, y, startDir + 180, dist)];
   }
 
-  // Round join: an equal-angle-step polygonal approximation of the arc between
-  // the incoming and outgoing offset edges. Returns the vertices after the
-  // incoming edge's end (p2Prev), which the caller emits first; the last vertex
-  // replaces the outgoing edge's start (p1). Both p2Prev and the last vertex
-  // lie on the offset circle, so the straight edges attach at the true distance:
-  // moving either radially outward would carry the attached edge outward too, and
-  // since it also seeds the elbow joins of the segments that follow, the bias
-  // would propagate into a collar of offset-vs-source overshoot along the whole
-  // outline -- which the fill-gaps mask cannot tell from a real gap fill (its
-  // coast test tolerance is itself calibrated to the join sagitta).
+  // Round join between two offset edges, with vertices at equal angles. Returns the
+  // vertices after the end of the incoming edge (p2Prev), which the caller emits
+  // first; the last vertex replaces the start of the outgoing edge (p1). Both of these
+  // stay at the exact buffer distance, because moving them outward would move the
+  // edges they belong to.
   //
-  // Inscribed (default): vertices at the true offset distance, stepping from the
-  // incoming perpendicular round to the outgoing one. Because its chords cut the
-  // corner, the join lies INSIDE the true circular offset, falling short of it by
-  // up to one sagitta (~0.5% of dist at the default 8 segments/quadrant).
+  // Inscribed (default): the vertices are at the buffer distance, so the edges between
+  // them are slightly too close (by up to 0.5% at 8 segments per quadrant).
   //
-  // Circumscribed (circumscribe_joins): vertices at the half-step angles, moved
-  // out to circumscribedJoinDist, so that every edge from p2Prev to the last
-  // vertex is tangent to the offset circle and the join never dips inside it.
-  // This costs one more vertex than the inscribed join.
+  // Circumscribed (circumscribe_joins): the vertices are moved outward so the edges are
+  // tangent to the circle, and the join is never too small. This adds one vertex.
   function makeInscribedRoundJoin(cx, cy, startBearing, arcAngle, dist) {
     var pointCount = Math.max(1, Math.round(arcAngle / roundJoinSegAngle));
     var stepAngle = arcAngle / pointCount;
@@ -1682,21 +1604,12 @@ export function getPolylineBufferMaker(dataset, opts) {
     return makeRoundJoin(cx, cy, startBearing, arcAngle, dist).reverse();
   }
 
-  // Coarse alternative to makeConcaveJoin: bridges a concave bend with as few
-  // as one reversed arc vertex (CLEAN_OUTLINE_BRIDGE_STEP), producing a
-  // smaller ring for the winding dissolve to chew through. Used by default
-  // only behind the exposure gate above (plus the loop remover's neighborhood
-  // clip budget); opts.coarse_bridge forces it everywhere, unguarded.
-  // CAUTION -- unsound WITHOUT those guards (2026-07-02 eval, see
-  // "coarse-bridge" in docs/development/buffer-line-notes.md): a dip that the
-  // loop remover refuses to collapse can be real output boundary (near-U-turn
-  // bends whose wedge nothing else covers; single-sided polygon grows; hole
-  // boundaries), and there the coarse chords replace the true arc. Chord
-  // vertices stay on the radius-dist circle, so coarse geometry never falls
-  // OUTSIDE the true buffer -- the failures are inward dents (sagitta up to
-  // (1-cos45)*dist ~ 0.29*dist at the 90-degree step) and spurious holes
-  // (chord-triangle slivers whose at-radius vertices defeat the artifact-hole
-  // filter's distance classification).
+  // Coarse version of makeConcaveJoin, with as few as one vertex, which makes the
+  // dissolve faster.
+  // CAUTION: only use this if the join can't be part of the buffer's boundary (see the
+  // exposure test above). Otherwise it can cause dents (up to 0.29 * dist deep) and
+  // false holes. opts.coarse_bridge turns off the test, for experiments. See
+  // "coarse-bridge" in docs/development/buffer-line-notes.md
   function makeCoarseConcaveJoin(cx, cy, startBearing, arcAngle, dist) {
     var segs = Math.min(roundJoinSegsPerQuadrant,
       Math.max(1, Math.ceil(arcAngle / CLEAN_OUTLINE_BRIDGE_STEP)));

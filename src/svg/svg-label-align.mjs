@@ -1,24 +1,11 @@
 import { getMeasuredTextWidth } from './svg-label-metrics';
 
-// Line justification, as a property of its own because SVG has no such thing.
+// Aligns the lines of a label (label-align=) without moving the label.
 //
-// text-anchor does two jobs at once: it justifies the lines of a label, and it
-// decides where the block of them sits relative to x. A label pinned north of
-// its anchor is centred on x because that is what its position means, so a user
-// who asks for left-aligned lines and gets text-anchor=start has answered the
-// first question and silently changed the answer to the second: the block
-// slides half its own width to the right, off the point it labels.
-//
-// label-align asks only the first question. Holding the block still while the
-// lines re-justify means moving x the other way by the same amount, and the
-// amount is half or all of the block's width -- a font metric, which is why
-// this needs a measurement rather than arithmetic. The width comes from
-// svg-label-metrics.mjs, which measures in the GUI and remembers.
-//
-// With no usable measurement the lines are still re-justified and the block
-// still moves. A label that reads the way it was asked to read, in the wrong
-// place, is closer to the request than one that ignores it -- and the block was
-// moving before this property existed.
+// text-anchor can't be used for this, because it also sets the label's position: changing
+// it moves the text by half or all of its width. So x is moved by the same amount in the
+// other direction. This depends on the width of the text (see svg-label-metrics.mjs). If
+// the text can't be measured, the lines are still aligned, but the label moves.
 //
 // See docs/development/label-tool-design.md.
 

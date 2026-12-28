@@ -9,15 +9,11 @@ import { applyLabelHalo } from './svg-label-halo';
 import { message, warn } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 
-// Renders a path-aligned label as <text><textPath>, with the path itself
-// hoisted into <defs> by svg-definitions.mjs.
+// Renders a label along a path as <text><textPath>. svg-definitions.mjs moves the path
+// into <defs>.
 //
-// A label's knots are its geometry, so a point label is an anchored label and a
-// multipoint label is a path-aligned one. Note that this changes what a
-// multipoint feature carrying label-text used to export as: previously the same
-// label was drawn once at every point. Nothing depended on that -- the
-// duplicate rendering was a known wart, flagged by a commented-out warning in
-// layerHasLabels().
+// A label with a single point is an anchored label, and a label with several points
+// (knots) follows a path.
 //
 // See docs/development/label-tool-design.md.
 

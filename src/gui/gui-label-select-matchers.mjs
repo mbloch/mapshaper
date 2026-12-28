@@ -105,25 +105,13 @@ export function getMatchingLabelIds(records, id, kind, isLabel) {
   });
 }
 
-// The menu items worth offering for a right-click on label @id, as
+// Get the menu items to show after right-clicking on label @id, as
 // [{name, label, ids}, ...].
 //
-// "All labels" and "same text style" are always offered, the first because it
-// asks nothing of the layer and the second because it is the item this section
-// is mostly for: styling the type of a map as a group. Offering it only when it
-// differs from "all labels" would make it come and go between one right-click
-// and the next, and its count is worth reading either way -- "same text style
-// 40" over a layer of 40 says the labels are uniform, which is a fact about the
-// layer and not a reason to hide the item.
-//
-// The rest are dropped rather than shown and disabled when:
-//
-// - They would select the label already pointed at and nothing else, which
-//   would look like a way of narrowing the selection to one label -- a plain
-//   click on that label already is one.
-// - They match every label on the layer, which "all labels" says more plainly.
-// A layer with one label on it gets no section at all: every item there would
-// select the label that was right-clicked, which clicking it already does.
+// "All labels" and "same text style" are always included. Other items are left out if:
+// - they would only select the label that was clicked
+// - they match every label, like "all labels"
+// If there is only one label in the layer, there are no items.
 export function getLabelSelectActions(records, id, isLabel) {
   var rec = records && records[id];
   var all = getMatchingLabelIds(records, id, 'all', isLabel);

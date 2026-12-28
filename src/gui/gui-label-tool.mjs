@@ -1052,13 +1052,8 @@ export function LabelTool(gui) {
     input.node().setAttribute('placeholder', mixed ? MIXED_TEXT : '');
   }
 
-  // Alignment stays live whatever is selected, including nothing. It was
-  // disabled for anything but a multi-line or path label, on the grounds that
-  // alignment and the position grid both write text-anchor and only one of
-  // them can be answering the question -- but that reserved it for labels that
-  // already have a second line, when the style is usually chosen before the
-  // text is typed. Choosing left-aligned and then writing two lines has to
-  // work.
+  // Alignment can always be changed, because it is often chosen before typing a second
+  // line of text.
   function updateAlignButtons(align) {
     var disabled = !controlsEnabled();
     labelAlignments.forEach(function(item) {
@@ -2015,18 +2010,11 @@ export function LabelTool(gui) {
     });
   }
 
-  // Adding a symbol moves a label sitting at the centre out from under it, in
-  // the same command, so that the pair is one undo step and the text is never
-  // briefly drawn over the symbol it just asked for.
+  // Adding a symbol to a label that is centered on its anchor also moves the text, in the
+  // same command, so that the text isn't on top of the symbol. Removing the symbol
+  // doesn't move the text back.
   //
-  // Removing one moves nothing. It used to put the label back to the centre,
-  // which threw away a placement the user had made by hand for the sake of an
-  // invariant -- that text with nothing at its anchor sits on the anchor --
-  // that was never worth what it cost.
-  //
-  // Not for path labels, whose text runs along a curve: the commands ignore a
-  // position given for one and warn about it, and a warning from adding a
-  // symbol would be about something the user did not ask for.
+  // Not for path labels, which ignore positions (and show a warning).
   function addIconPositionChange(styles, ids) {
     if (anyLabelIsOnAPath(ids)) return;
     if (everyTargetIsCentred(ids)) {
