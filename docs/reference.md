@@ -2875,6 +2875,8 @@ The `calc` functions are also available in the context of `calc=` expressions, w
 
 Argument expressions take the same form as `-each` expressions. If no records are processed, `count()` and `sum()` return `0`, and the other functions return `null`.
 
+Missing values (`null`, `undefined`, `NaN` and empty strings) are ignored by `sum()`, `mean()`, `median()`, `min()`, `max()` and the other numeric functions, while `count()` counts every record. If all the values are missing, `sum()` returns `0` and the other numeric functions return `null`.
+
 **Assignments**
 
 The `-calc` expression can take the form of one or more assignments. This creates global variables that can be accessed by subsequent expressions using the `global` namespace. For example:
