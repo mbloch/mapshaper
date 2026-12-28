@@ -11,7 +11,49 @@ This is a curated list of recently added features. For the full list of changes,
 
 <div class="whats-new-entry">
 
+**Vector basemaps.** Fetch styled OpenStreetMap layers for the area of a map frame, using the new `protomaps` and `openfreemap` sources. → See [`-fetch`](/docs/reference.html#-fetch).
+
+</div>
+
+<div class="whats-new-entry">
+
+**Overture Maps data.** Download buildings, roads, places, boundaries and other unstyled data from [Overture Maps](https://docs.overturemaps.org/), using the new `overture` source. → See [`-fetch`](/docs/reference.html#-fetch).
+
+</div>
+
+<div class="whats-new-entry">
+
+**Data-driven symbols.** New panels in the web UI set the color and size of circle symbols and icons from data values.
+
+</div>
+
+<div class="whats-new-entry">
+
 **Mapshaper in web apps and Observable.** Run Mapshaper commands in your own web app or Observable notebook, using a new browser version of the library (experimental). → See [Using Mapshaper in web apps and Observable](/docs/guides/web-apps.html).
+
+</div>
+
+<div class="whats-new-entry">
+
+**Geometry checks.** Find problems such as self-intersections, spikes, duplicate geometry and incorrect winding order, without modifying the data. → See [`-check-geometry`](/docs/reference.html#-check-geometry).
+
+</div>
+
+<div class="whats-new-entry">
+
+**Circles.** Create a circle around each feature or a whole layer, or a circle with a given center and radius. → See the new [`-circles`](/docs/reference.html#-circles) command.
+
+</div>
+
+<div class="whats-new-entry">
+
+**Dividing polygons by lines.** The `-divide` command now can use line features to split polygons. → See [`-divide`](/docs/reference.html#-divide).
+
+</div>
+
+<div class="whats-new-entry">
+
+**Alpha shapes (experimental).** Convert points to polygons that follow their outline, also known as concave hulls. → See [`-alpha-shapes`](/docs/reference.html#-alpha-shapes).
 
 </div>
 
