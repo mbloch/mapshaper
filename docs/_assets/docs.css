@@ -33,6 +33,8 @@ a:hover { color: #1A6A96; text-decoration: underline; }
 code, pre, .mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.88em;
+  /* show operators like !== and => as they are typed */
+  font-variant-ligatures: none;
 }
 
 /* --- Header ---------------------------------------------------------- */

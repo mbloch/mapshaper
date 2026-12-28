@@ -1647,6 +1647,16 @@ Flatten a polygon layer by converting overlapping areas to separate polygons.
 
 Common options: `name=` `+` `target=`
 
+**Example**
+```bash
+# Extract gaps and overlaps from a polygon layer.
+# (n is 0 for gaps, including any intentional holes, and 2 or more for overlaps.)
+mapshaper polygons.shp \
+-mosaic calc='n = count()' \
+-filter 'n !== 1' \
+-o problems.shp
+```
+
 
 ### -point-grid
 
@@ -2009,6 +2019,14 @@ mapshaper islands.shp -simplify 5% min-vertices=6 -o simplified/
 
 # Keep cities inside the same countries.
 mapshaper cities.shp -i countries.shp -simplify 5% protect=cities -o simplified/
+
+# Simplify the boundaries between countries, but not the outer boundary.
+# (The countries are also simplified, because they share boundaries with the
+# "lines" layer.)
+mapshaper countries.shp \
+  -lines + name=lines \
+  -simplify variable percentage='TYPE == "outer" ? 1 : 0.1' target=lines \
+  -o simplified.shp target=countries
 ```
 
 ### -smooth
