@@ -1,6 +1,6 @@
 {
   "name": "mapshaper",
-  "version": "0.8.36",
+  "version": "0.8.37",
   "description": "A tool for editing geospatial data for mapping and GIS.",
   "keywords": [
     "shapefile",
