@@ -57,7 +57,7 @@
 </ol>
 <p><img src="/docs/images/canyon0.jpg" alt="A rectangle drawn over the basemap"></p>
 <ol start="2">
-<li>Load a DEM into the frame: <code>-fetch 3dep-1m</code>. The DEM is needed both for removing shadows from the imagery and for creating the hillshade.</li>
+<li>Load a DEM into the frame: <code>-fetch 3dep-1m</code>. The DEM is needed both for creating the hillshade and possibly also for removing shadows from the imagery.</li>
 </ol>
 <p><img src="/docs/images/canyon1.jpg" alt="Elevation data"></p>
 <ol start="3">
@@ -65,7 +65,7 @@
 </ol>
 <p><img src="/docs/images/canyon2.jpg" alt="Aerial imagery"></p>
 <ol start="4">
-<li>Remove shadows from the imagery: <code>-deshadow dem=3dep-1m</code></li>
+<li>If the imagery contains large cast shadows, remove them: <code>-deshadow dem=3dep-1m</code></li>
 </ol>
 <p><img src="/docs/images/canyon3.jpg" alt="Imagery with shadows removed"></p>
 <ol start="5">

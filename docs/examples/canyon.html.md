@@ -16,7 +16,7 @@ Difficulty: easy
 
 ![A rectangle drawn over the basemap](/docs/images/canyon0.jpg)
 
-2. Load a DEM into the frame: `-fetch 3dep-1m`. The DEM is needed both for removing shadows from the imagery and for creating the hillshade.
+2. Load a DEM into the frame: `-fetch 3dep-1m`. The DEM is needed both for creating the hillshade and possibly also for removing shadows from the imagery.
 
 ![Elevation data](/docs/images/canyon1.jpg)
 
@@ -24,7 +24,7 @@ Difficulty: easy
 
 ![Aerial imagery](/docs/images/canyon2.jpg)
 
-4. Remove shadows from the imagery: `-deshadow dem=3dep-1m`
+4. If the imagery contains large cast shadows, remove them: `-deshadow dem=3dep-1m`
 
 ![Imagery with shadows removed](/docs/images/canyon3.jpg)
 

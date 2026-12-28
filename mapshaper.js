@@ -105080,7 +105080,7 @@ ${css.join('\n')}
     if (info.raster_type || info.geometry_type && info.feature_count > info.null_shape_count) {
       rows.push(['Bounds', info.bbox.join(',')]);
       if (info.bbox_wgs84) {
-        rows.push(['Lat-long', info.bbox_wgs84.map(function(c) { return +c.toFixed(6); }).join(',')]);
+        rows.push(['Lat/lon', info.bbox_wgs84.map(function(c) { return +c.toFixed(6); }).join(',')]);
       }
       rows.push(['CRS', info.proj4]);
     }
