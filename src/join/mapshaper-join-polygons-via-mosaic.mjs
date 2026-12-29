@@ -71,11 +71,11 @@ function interpolateFieldsByArea(destLyr, sourceLyr, mosaicIndex, opts) {
       tileRecords.push(mosaicRecords[tileIds[i]]);
     }
     for (i=0; i<quantitativeFields.length; i++) {
-      field = sourceFields[i];
+      field = quantitativeFields[i];
       destRec[field] = getInterpolatedNumber(field, tileRecords, sourceRecords);
     }
     for (i=0; i<qualitativeFields.length; i++) {
-      field = sourceFields[i];
+      field = qualitativeFields[i];
       destRec[field] = getInterpolatedCategory(field, tileRecords, sourceRecords);
     }
   });
