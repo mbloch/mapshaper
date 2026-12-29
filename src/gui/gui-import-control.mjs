@@ -1,5 +1,4 @@
 import { promptToRunCommandFiles, getRunCommand } from './gui-command-file-prompt';
-import { CatalogControl } from './gui-catalog-control';
 import { utils, internal, stop } from './gui-core';
 import { El } from './gui-el';
 import { SimpleButton } from './gui-elements';
@@ -168,11 +167,6 @@ export function ImportControl(gui, opts) {
   var gpkgListRequestId = 0;
   var gpkgListPending = false;
   var manifestFiles = opts.files || [];
-  var catalog;
-
-  if (opts.catalog) {
-    catalog = new CatalogControl(gui, opts.catalog, downloadFiles);
-  }
 
   var submitBtn = new SimpleButton('#import-options .submit-btn').on('click', importQueuedFiles);
   new SimpleButton('#import-options .cancel-btn').on('click', gui.clearMode);
@@ -207,7 +201,6 @@ export function ImportControl(gui, opts) {
 
   function turnOff() {
     var target;
-    if (catalog) catalog.reset(); // re-enable clickable catalog
     finishImport();
     gui.clearProgressMessage();
     initialImport = false; // unset 'quick view' mode, if on

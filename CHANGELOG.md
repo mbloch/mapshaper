@@ -1,8 +1,7 @@
 v0.8.38
 * Functions like `mean()`, `median()` and `min()` in -calc and calc= expressions now ignore missing values. Previously, missing values were usually counted as 0 (PR #737).
 * Multipoint features can now be joined to polygons and polygons can be joined to multipoint features, using all of the points. Previously, only the first point was used (PR #738).
-* The -join command now stops with an error if `sum()` or `sum-fields=` would count the same line or multipoint feature in several polygons.
-* The -join command now stops with an error if `interpolate=` is used in a join that isn't polygon-to-polygon. Previously, the option was ignored in some joins.
+* The -join command now stops with an error if `sum()` or `sum-fields=` would count the same line or multipoint feature in several polygons, of if `interpolate=` is used in a join that isn't polygon-to-polygon.
 * The -fuzzy-join command no longer accepts multipoint features (use -explode to convert them to single points).
 * Fixed a bug that could cause incorrect output from -dissolve, -clean, -mosaic and -union when overlapping polygons had some of the same vertices but topology had not been detected (e.g. in TopoJSON files without shared arcs, or when using the `no-topology` option).
 * Fixed wrong and missing values in the output of `-join interpolate=` when interpolating both number and string fields (PR #739).

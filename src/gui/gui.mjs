@@ -67,9 +67,6 @@ function getImportOpts(manifest) {
       return {name: name, command_action: 'prompt'};
     }));
   }
-  if (manifest.catalog) {
-    opts.catalog = manifest.catalog;
-  }
   opts.quick_view = vars['quick-view'] || vars.q || !!manifest.quick_view;
   opts.target = vars.target || manifest.target || null;
   opts.name = vars.name || manifest.name || null;
