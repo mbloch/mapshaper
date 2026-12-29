@@ -189,7 +189,7 @@ body.map-view {
 
 }
 
-/* When the page is preloaded with data (CLI files, ?files= or ?catalog= URL
+/* When the page is preloaded with data (CLI files or ?files= URL
    params), suppress the splash header links so they don't flash into view
    for ~a second before the editor mounts and hides them. */
 .mapshaper-preload #splash-buttons {
@@ -586,63 +586,9 @@ div.alert-box.command-file-prompt {
 	background: var(--xlt-theme-col);
 }
 
-.catalog-mode .file-catalog {
-	height: 32%;
-}
-
-
 /*#file-selection-btn.inline-btn {
 	padding: 2px 4px 3px 3px;
 }*/
-
-/* --- File catalog --------------- */
-
-.catalog-mode .file-catalog,
-.catalog-mode .file-catalog-spacer {
-	display: block;
-}
-
-.catalog-area {
-	overflow: hidden;
-	border: 1.5px solid #aaa;
-	border-radius: 19px;
-	background-color: var(--bg-col);
-}
-
-.file-catalog table {
-	margin: 0;
-	border-collapse: collapse;
-	height: 100%;
-	width: 100%;
-}
-
-.file-catalog th {
-	vertical-align: top;
-	height: 40px;
-}
-
-.file-catalog,
-.file-catalog-spacer {
-	display: none;
-}
-
-.file-catalog td {
-	margin: 0;
-	cursor: pointer;
-	vertical-align: top;
-}
-
-.file-catalog td:hover {
-	background-color: #e2e2e2;
-}
-
-.file-catalog.downloading td.downloading {
-	background-color: #d5d5d5;
-	background-size: 0% 100%;
-	background-repeat: no-repeat;
-	background-position: top left;
-	background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAMAAABFaP0WAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAAZQTFRFt7e3AAAAgOo4JQAAAA5JREFUeNpiYAABgAADAAAGAAHgQhFOAAAAAElFTkSuQmCC);
-}
 
 /* --- Import screen -------------- */
 

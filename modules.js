@@ -50,8 +50,6 @@
 	  typeof self !== "undefined" ? self :
 	  typeof window !== "undefined" ? window : {});
 
-	// shim for using process in browser
-	// based off https://github.com/defunctzombie/node-process/blob/master/browser.js
 
 	function defaultSetTimout() {
 	    throw new Error('setTimeout has not been defined');
@@ -70,23 +68,18 @@
 
 	function runTimeout(fun) {
 	    if (cachedSetTimeout === setTimeout) {
-	        //normal enviroments in sane situations
 	        return setTimeout(fun, 0);
 	    }
-	    // if setTimeout wasn't available but was latter defined
 	    if ((cachedSetTimeout === defaultSetTimout || !cachedSetTimeout) && setTimeout) {
 	        cachedSetTimeout = setTimeout;
 	        return setTimeout(fun, 0);
 	    }
 	    try {
-	        // when when somebody has screwed with setTimeout but no I.E. maddness
 	        return cachedSetTimeout(fun, 0);
 	    } catch(e){
 	        try {
-	            // When we are in I.E. but the script has been evaled so I.E. doesn't trust the global object when called normally
 	            return cachedSetTimeout.call(null, fun, 0);
 	        } catch(e){
-	            // same as above but when it's a version of I.E. that must have the global object for 'this', hopfully our context correct otherwise it will throw a global error
 	            return cachedSetTimeout.call(this, fun, 0);
 	        }
 	    }
@@ -95,24 +88,18 @@
 	}
 	function runClearTimeout(marker) {
 	    if (cachedClearTimeout === clearTimeout) {
-	        //normal enviroments in sane situations
 	        return clearTimeout(marker);
 	    }
-	    // if clearTimeout wasn't available but was latter defined
 	    if ((cachedClearTimeout === defaultClearTimeout || !cachedClearTimeout) && clearTimeout) {
 	        cachedClearTimeout = clearTimeout;
 	        return clearTimeout(marker);
 	    }
 	    try {
-	        // when when somebody has screwed with setTimeout but no I.E. maddness
 	        return cachedClearTimeout(marker);
 	    } catch (e){
 	        try {
-	            // When we are in I.E. but the script has been evaled so I.E. doesn't  trust the global object when called normally
 	            return cachedClearTimeout.call(null, marker);
 	        } catch (e){
-	            // same as above but when it's a version of I.E. that must have the global object for 'this', hopfully our context correct otherwise it will throw a global error.
-	            // Some versions of I.E. have different rules for clearTimeout vs setTimeout
 	            return cachedClearTimeout.call(this, marker);
 	        }
 	    }
@@ -175,7 +162,6 @@
 	        runTimeout(drainQueue);
 	    }
 	}
-	// v8 likes predictible objects
 	function Item(fun, array) {
 	    this.fun = fun;
 	    this.array = array;
@@ -188,7 +174,7 @@
 	var browser = true;
 	var env = {};
 	var argv = [];
-	var version = ''; // empty string to avoid regexp issues
+	var version = '';
 	var versions = {};
 	var release = {};
 	var config = {};
@@ -212,7 +198,6 @@
 	    throw new Error('process.chdir is not supported');
 	}function umask() { return 0; }
 
-	// from https://github.com/kumavis/browser-process-hrtime/blob/master/index.js
 	var performance = global$1.performance || {};
 	var performanceNow =
 	  performance.now        ||
@@ -222,8 +207,6 @@
 	  performance.webkitNow  ||
 	  function(){ return (new Date()).getTime() };
 
-	// generate timestamp or delta
-	// see http://nodejs.org/api/process.html#process_process_hrtime
 	function hrtime(previousTimestamp){
 	  var clocktime = performanceNow.call(performance)*1e-3;
 	  var seconds = Math.floor(clocktime);
@@ -299,17 +282,10 @@
 	    throw new Error('Invalid string. Length must be a multiple of 4')
 	  }
 
-	  // the number of equal signs (place holders)
-	  // if there are two placeholders, than the two characters before it
-	  // represent one byte
-	  // if there is only one, then the three characters before it represent 2 bytes
-	  // this is just a cheap hack to not do indexOf twice
 	  placeHolders = b64[len - 2] === '=' ? 2 : b64[len - 1] === '=' ? 1 : 0;
 
-	  // base64 is 4/3 + up to two characters of the original data
 	  arr = new Arr(len * 3 / 4 - placeHolders);
 
-	  // if there are placeholders, only get up to the last complete 4 chars
 	  l = placeHolders > 0 ? len - 4 : len;
 
 	  var L = 0;
@@ -353,17 +329,15 @@
 	  }
 	  var tmp;
 	  var len = uint8.length;
-	  var extraBytes = len % 3; // if we have 1 byte left, pad 2 bytes
+	  var extraBytes = len % 3;
 	  var output = '';
 	  var parts = [];
-	  var maxChunkLength = 16383; // must be multiple of 3
+	  var maxChunkLength = 16383;
 
-	  // go through the array every three bytes, we'll deal with trailing stuff later
 	  for (var i = 0, len2 = len - extraBytes; i < len2; i += maxChunkLength) {
 	    parts.push(encodeChunk(uint8, i, (i + maxChunkLength) > len2 ? len2 : (i + maxChunkLength)));
 	  }
 
-	  // pad the end with zeros, but make sure to not forget the extra bytes
 	  if (extraBytes === 1) {
 	    tmp = uint8[len - 1];
 	    output += lookup[tmp >> 2];
@@ -479,42 +453,14 @@
 	 * @author   Feross Aboukhadijeh <feross@feross.org> <http://feross.org>
 	 * @license  MIT
 	 */
-	/* eslint-disable no-proto */
 
 
 	var INSPECT_MAX_BYTES = 50;
 
-	/**
-	 * If `Buffer.TYPED_ARRAY_SUPPORT`:
-	 *   === true    Use Uint8Array implementation (fastest)
-	 *   === false   Use Object implementation (most compatible, even IE6)
-	 *
-	 * Browsers that support typed arrays are IE 10+, Firefox 4+, Chrome 7+, Safari 5.1+,
-	 * Opera 11.6+, iOS 4.2+.
-	 *
-	 * Due to various browser bugs, sometimes the Object implementation will be used even
-	 * when the browser supports typed arrays.
-	 *
-	 * Note:
-	 *
-	 *   - Firefox 4-29 lacks support for adding new properties to `Uint8Array` instances,
-	 *     See: https://bugzilla.mozilla.org/show_bug.cgi?id=695438.
-	 *
-	 *   - Chrome 9-10 is missing the `TypedArray.prototype.subarray` function.
-	 *
-	 *   - IE10 has a broken `TypedArray.prototype.subarray` function which returns arrays of
-	 *     incorrect length in some situations.
-
-	 * We detect these buggy browsers and set `Buffer.TYPED_ARRAY_SUPPORT` to `false` so they
-	 * get the Object implementation, which is slower but behaves correctly.
-	 */
 	Buffer.TYPED_ARRAY_SUPPORT = global$1.TYPED_ARRAY_SUPPORT !== undefined
 	  ? global$1.TYPED_ARRAY_SUPPORT
 	  : true;
 
-	/*
-	 * Export kMaxLength after typed array support is determined.
-	 */
 	var _kMaxLength = kMaxLength();
 
 	function kMaxLength () {
@@ -528,11 +474,9 @@
 	    throw new RangeError('Invalid typed array length')
 	  }
 	  if (Buffer.TYPED_ARRAY_SUPPORT) {
-	    // Return an augmented `Uint8Array` instance, for best performance
 	    that = new Uint8Array(length);
 	    that.__proto__ = Buffer.prototype;
 	  } else {
-	    // Fallback: Return an object instance of the Buffer class
 	    if (that === null) {
 	      that = new Buffer(length);
 	    }
@@ -542,22 +486,12 @@
 	  return that
 	}
 
-	/**
-	 * The Buffer constructor returns instances of `Uint8Array` that have their
-	 * prototype changed to `Buffer.prototype`. Furthermore, `Buffer` is a subclass of
-	 * `Uint8Array`, so the returned instances will have all the node `Buffer` methods
-	 * and the `Uint8Array` methods. Square bracket notation works as expected -- it
-	 * returns a single octet.
-	 *
-	 * The `Uint8Array` prototype remains unmodified.
-	 */
 
 	function Buffer (arg, encodingOrOffset, length) {
 	  if (!Buffer.TYPED_ARRAY_SUPPORT && !(this instanceof Buffer)) {
 	    return new Buffer(arg, encodingOrOffset, length)
 	  }
 
-	  // Common case.
 	  if (typeof arg === 'number') {
 	    if (typeof encodingOrOffset === 'string') {
 	      throw new Error(
@@ -569,9 +503,8 @@
 	  return from(this, arg, encodingOrOffset, length)
 	}
 
-	Buffer.poolSize = 8192; // not used by this implementation
+	Buffer.poolSize = 8192;
 
-	// TODO: Legacy, not needed anymore. Remove in next major version.
 	Buffer._augment = function (arr) {
 	  arr.__proto__ = Buffer.prototype;
 	  return arr
@@ -593,14 +526,6 @@
 	  return fromObject(that, value)
 	}
 
-	/**
-	 * Functionally equivalent to Buffer(arg, encoding) but throws a TypeError
-	 * if value is a number.
-	 * Buffer.from(str[, encoding])
-	 * Buffer.from(array)
-	 * Buffer.from(buffer)
-	 * Buffer.from(arrayBuffer[, byteOffset[, length]])
-	 **/
 	Buffer.from = function (value, encodingOrOffset, length) {
 	  return from(null, value, encodingOrOffset, length)
 	};
@@ -626,9 +551,6 @@
 	    return createBuffer(that, size)
 	  }
 	  if (fill !== undefined) {
-	    // Only pay attention to encoding if it's a string. This
-	    // prevents accidentally sending in a number that would
-	    // be interpretted as a start offset.
 	    return typeof encoding === 'string'
 	      ? createBuffer(that, size).fill(fill, encoding)
 	      : createBuffer(that, size).fill(fill)
@@ -636,10 +558,6 @@
 	  return createBuffer(that, size)
 	}
 
-	/**
-	 * Creates a new filled Buffer instance.
-	 * alloc(size[, fill[, encoding]])
-	 **/
 	Buffer.alloc = function (size, fill, encoding) {
 	  return alloc(null, size, fill, encoding)
 	};
@@ -655,15 +573,9 @@
 	  return that
 	}
 
-	/**
-	 * Equivalent to Buffer(num), by default creates a non-zero-filled Buffer instance.
-	 * */
 	Buffer.allocUnsafe = function (size) {
 	  return allocUnsafe(null, size)
 	};
-	/**
-	 * Equivalent to SlowBuffer(num), by default creates a non-zero-filled Buffer instance.
-	 */
 	Buffer.allocUnsafeSlow = function (size) {
 	  return allocUnsafe(null, size)
 	};
@@ -683,9 +595,6 @@
 	  var actual = that.write(string, encoding);
 
 	  if (actual !== length) {
-	    // Writing a hex string, for example, that contains invalid characters will
-	    // cause everything after the first invalid character to be ignored. (e.g.
-	    // 'abxxcd' will be treated as 'ab')
 	    that = that.slice(0, actual);
 	  }
 
@@ -702,7 +611,7 @@
 	}
 
 	function fromArrayBuffer (that, array, byteOffset, length) {
-	  array.byteLength; // this throws if `array` is not a valid ArrayBuffer
+	  array.byteLength;
 
 	  if (byteOffset < 0 || array.byteLength < byteOffset) {
 	    throw new RangeError('\'offset\' is out of bounds')
@@ -721,11 +630,9 @@
 	  }
 
 	  if (Buffer.TYPED_ARRAY_SUPPORT) {
-	    // Return an augmented `Uint8Array` instance, for best performance
 	    that = array;
 	    that.__proto__ = Buffer.prototype;
 	  } else {
-	    // Fallback: Return an object instance of the Buffer class
 	    that = fromArrayLike(that, array);
 	  }
 	  return that
@@ -762,8 +669,6 @@
 	}
 
 	function checked (length) {
-	  // Note: cannot use `length < kMaxLength()` here because that fails when
-	  // length is NaN (which is otherwise coerced to zero.)
 	  if (length >= kMaxLength()) {
 	    throw new RangeError('Attempt to allocate Buffer larger than maximum ' +
 	                         'size: 0x' + kMaxLength().toString(16) + ' bytes')
@@ -772,7 +677,7 @@
 	}
 
 	function SlowBuffer (length) {
-	  if (+length != length) { // eslint-disable-line eqeqeq
+	  if (+length != length) {
 	    length = 0;
 	  }
 	  return Buffer.alloc(+length)
@@ -869,7 +774,6 @@
 	  var len = string.length;
 	  if (len === 0) return 0
 
-	  // Use a for loop to avoid recursion
 	  var loweredCase = false;
 	  for (;;) {
 	    switch (encoding) {
@@ -891,7 +795,7 @@
 	      case 'base64':
 	        return base64ToBytes(string).length
 	      default:
-	        if (loweredCase) return utf8ToBytes(string).length // assume utf8
+	        if (loweredCase) return utf8ToBytes(string).length
 	        encoding = ('' + encoding).toLowerCase();
 	        loweredCase = true;
 	    }
@@ -902,18 +806,10 @@
 	function slowToString (encoding, start, end) {
 	  var loweredCase = false;
 
-	  // No need to verify that "this.length <= MAX_UINT32" since it's a read-only
-	  // property of a typed array.
 
-	  // This behaves neither like String nor Uint8Array in that we set start/end
-	  // to their upper/lower bounds if the value passed is out of range.
-	  // undefined is handled specially as per ECMA-262 6th Edition,
-	  // Section 13.3.3.7 Runtime Semantics: KeyedBindingInitialization.
 	  if (start === undefined || start < 0) {
 	    start = 0;
 	  }
-	  // Return early if start > this.length. Done here to prevent potential uint32
-	  // coercion fail below.
 	  if (start > this.length) {
 	    return ''
 	  }
@@ -926,7 +822,6 @@
 	    return ''
 	  }
 
-	  // Force coersion to uint32. This will also coerce falsey/NaN values to 0.
 	  end >>>= 0;
 	  start >>>= 0;
 
@@ -969,8 +864,6 @@
 	  }
 	}
 
-	// The property is used by `Buffer.isBuffer` and `is-buffer` (in Safari 5-7) to detect
-	// Buffer instances.
 	Buffer.prototype._isBuffer = true;
 
 	function swap$1 (b, n, m) {
@@ -1098,20 +991,9 @@
 	  return 0
 	};
 
-	// Finds either the first index of `val` in `buffer` at offset >= `byteOffset`,
-	// OR the last index of `val` in `buffer` at offset <= `byteOffset`.
-	//
-	// Arguments:
-	// - buffer - a Buffer to search
-	// - val - a string, Buffer, or number
-	// - byteOffset - an index into `buffer`; will be clamped to an int32
-	// - encoding - an optional encoding, relevant is val is a string
-	// - dir - true for indexOf, false for lastIndexOf
 	function bidirectionalIndexOf (buffer, val, byteOffset, encoding, dir) {
-	  // Empty buffer means no match
 	  if (buffer.length === 0) return -1
 
-	  // Normalize byteOffset
 	  if (typeof byteOffset === 'string') {
 	    encoding = byteOffset;
 	    byteOffset = 0;
@@ -1120,13 +1002,11 @@
 	  } else if (byteOffset < -0x80000000) {
 	    byteOffset = -0x80000000;
 	  }
-	  byteOffset = +byteOffset;  // Coerce to Number.
+	  byteOffset = +byteOffset;
 	  if (isNaN(byteOffset)) {
-	    // byteOffset: it it's undefined, null, NaN, "foo", etc, search whole buffer
 	    byteOffset = dir ? 0 : (buffer.length - 1);
 	  }
 
-	  // Normalize byteOffset: negative offsets start from the end of the buffer
 	  if (byteOffset < 0) byteOffset = buffer.length + byteOffset;
 	  if (byteOffset >= buffer.length) {
 	    if (dir) return -1
@@ -1136,20 +1016,17 @@
 	    else return -1
 	  }
 
-	  // Normalize val
 	  if (typeof val === 'string') {
 	    val = Buffer.from(val, encoding);
 	  }
 
-	  // Finally, search either indexOf (if dir is true) or lastIndexOf
 	  if (internalIsBuffer(val)) {
-	    // Special case: looking for empty string/buffer always fails
 	    if (val.length === 0) {
 	      return -1
 	    }
 	    return arrayIndexOf(buffer, val, byteOffset, encoding, dir)
 	  } else if (typeof val === 'number') {
-	    val = val & 0xFF; // Search for a byte value [0-255]
+	    val = val & 0xFF;
 	    if (Buffer.TYPED_ARRAY_SUPPORT &&
 	        typeof Uint8Array.prototype.indexOf === 'function') {
 	      if (dir) {
@@ -1244,7 +1121,6 @@
 	    }
 	  }
 
-	  // must be an even number of digits
 	  var strLen = string.length;
 	  if (strLen % 2 !== 0) throw new TypeError('Invalid hex string')
 
@@ -1280,17 +1156,14 @@
 	}
 
 	Buffer.prototype.write = function write (string, offset, length, encoding) {
-	  // Buffer#write(string)
 	  if (offset === undefined) {
 	    encoding = 'utf8';
 	    length = this.length;
 	    offset = 0;
-	  // Buffer#write(string, encoding)
 	  } else if (length === undefined && typeof offset === 'string') {
 	    encoding = offset;
 	    length = this.length;
 	    offset = 0;
-	  // Buffer#write(string, offset[, length][, encoding])
 	  } else if (isFinite(offset)) {
 	    offset = offset | 0;
 	    if (isFinite(length)) {
@@ -1300,7 +1173,6 @@
 	      encoding = length;
 	      length = undefined;
 	    }
-	  // legacy write(string, encoding, offset, length) - remove in v0.13
 	  } else {
 	    throw new Error(
 	      'Buffer.write(string, encoding, offset[, length]) is no longer supported'
@@ -1334,7 +1206,6 @@
 	        return latin1Write(this, string, offset, length)
 
 	      case 'base64':
-	        // Warning: maxLength not taken into account in base64Write
 	        return base64Write(this, string, offset, length)
 
 	      case 'ucs2':
@@ -1421,12 +1292,9 @@
 	    }
 
 	    if (codePoint === null) {
-	      // we did not generate a valid codePoint so insert a
-	      // replacement char (U+FFFD) and advance only 1 byte
 	      codePoint = 0xFFFD;
 	      bytesPerSequence = 1;
 	    } else if (codePoint > 0xFFFF) {
-	      // encode to utf16 (surrogate pair dance)
 	      codePoint -= 0x10000;
 	      res.push(codePoint >>> 10 & 0x3FF | 0xD800);
 	      codePoint = 0xDC00 | codePoint & 0x3FF;
@@ -1439,18 +1307,14 @@
 	  return decodeCodePointsArray(res)
 	}
 
-	// Based on http://stackoverflow.com/a/22747272/680742, the browser with
-	// the lowest limit is Chrome, with 0x10000 args.
-	// We go 1 magnitude less, for safety
 	var MAX_ARGUMENTS_LENGTH = 0x1000;
 
 	function decodeCodePointsArray (codePoints) {
 	  var len = codePoints.length;
 	  if (len <= MAX_ARGUMENTS_LENGTH) {
-	    return String.fromCharCode.apply(String, codePoints) // avoid extra slice()
+	    return String.fromCharCode.apply(String, codePoints)
 	  }
 
-	  // Decode in chunks to avoid "call stack size exceeded".
 	  var res = '';
 	  var i = 0;
 	  while (i < len) {
@@ -1540,9 +1404,6 @@
 	  return newBuf
 	};
 
-	/*
-	 * Need to make sure that buffer isn't trying to write out of bounds.
-	 */
 	function checkOffset (offset, ext, length) {
 	  if ((offset % 1) !== 0 || offset < 0) throw new RangeError('offset is not uint')
 	  if (offset + ext > length) throw new RangeError('Trying to access beyond buffer length')
@@ -1978,7 +1839,6 @@
 	  return writeDouble(this, value, offset, false, noAssert)
 	};
 
-	// copy(targetBuffer, targetStart=0, sourceStart=0, sourceEnd=buffer.length)
 	Buffer.prototype.copy = function copy (target, targetStart, start, end) {
 	  if (!start) start = 0;
 	  if (!end && end !== 0) end = this.length;
@@ -1986,18 +1846,15 @@
 	  if (!targetStart) targetStart = 0;
 	  if (end > 0 && end < start) end = start;
 
-	  // Copy 0 bytes; we're done
 	  if (end === start) return 0
 	  if (target.length === 0 || this.length === 0) return 0
 
-	  // Fatal error conditions
 	  if (targetStart < 0) {
 	    throw new RangeError('targetStart out of bounds')
 	  }
 	  if (start < 0 || start >= this.length) throw new RangeError('sourceStart out of bounds')
 	  if (end < 0) throw new RangeError('sourceEnd out of bounds')
 
-	  // Are we oob?
 	  if (end > this.length) end = this.length;
 	  if (target.length - targetStart < end - start) {
 	    end = target.length - targetStart + start;
@@ -2007,12 +1864,10 @@
 	  var i;
 
 	  if (this === target && start < targetStart && targetStart < end) {
-	    // descending copy from end
 	    for (i = len - 1; i >= 0; --i) {
 	      target[i + targetStart] = this[i + start];
 	    }
 	  } else if (len < 1000 || !Buffer.TYPED_ARRAY_SUPPORT) {
-	    // ascending copy from start
 	    for (i = 0; i < len; ++i) {
 	      target[i + targetStart] = this[i + start];
 	    }
@@ -2027,12 +1882,7 @@
 	  return len
 	};
 
-	// Usage:
-	//    buffer.fill(number[, offset[, end]])
-	//    buffer.fill(buffer[, offset[, end]])
-	//    buffer.fill(string[, offset[, end]][, encoding])
 	Buffer.prototype.fill = function fill (val, start, end, encoding) {
-	  // Handle string cases:
 	  if (typeof val === 'string') {
 	    if (typeof start === 'string') {
 	      encoding = start;
@@ -2058,7 +1908,6 @@
 	    val = val & 255;
 	  }
 
-	  // Invalid ranges are not set to a default, so can range check early.
 	  if (start < 0 || this.length < start || this.length < end) {
 	    throw new RangeError('Out of range index')
 	  }
@@ -2090,17 +1939,12 @@
 	  return this
 	};
 
-	// HELPER FUNCTIONS
-	// ================
 
 	var INVALID_BASE64_RE = /[^+\/0-9A-Za-z-_]/g;
 
 	function base64clean (str) {
-	  // Node strips out invalid characters like \n and \t from the string, base64-js does not
 	  str = stringtrim(str).replace(INVALID_BASE64_RE, '');
-	  // Node converts strings with length < 2 to ''
 	  if (str.length < 2) return ''
-	  // Node allows for non-padded base64 strings (missing trailing ===), base64-js does not
 	  while (str.length % 4 !== 0) {
 	    str = str + '=';
 	  }
@@ -2127,44 +1971,34 @@
 	  for (var i = 0; i < length; ++i) {
 	    codePoint = string.charCodeAt(i);
 
-	    // is surrogate component
 	    if (codePoint > 0xD7FF && codePoint < 0xE000) {
-	      // last char was a lead
 	      if (!leadSurrogate) {
-	        // no lead yet
 	        if (codePoint > 0xDBFF) {
-	          // unexpected trail
 	          if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
 	          continue
 	        } else if (i + 1 === length) {
-	          // unpaired lead
 	          if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
 	          continue
 	        }
 
-	        // valid lead
 	        leadSurrogate = codePoint;
 
 	        continue
 	      }
 
-	      // 2 leads in a row
 	      if (codePoint < 0xDC00) {
 	        if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
 	        leadSurrogate = codePoint;
 	        continue
 	      }
 
-	      // valid surrogate pair
 	      codePoint = (leadSurrogate - 0xD800 << 10 | codePoint - 0xDC00) + 0x10000;
 	    } else if (leadSurrogate) {
-	      // valid bmp char, but last char was a lead
 	      if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
 	    }
 
 	    leadSurrogate = null;
 
-	    // encode utf8
 	    if (codePoint < 0x80) {
 	      if ((units -= 1) < 0) break
 	      bytes.push(codePoint);
@@ -2200,7 +2034,6 @@
 	function asciiToBytes (str) {
 	  var byteArray = [];
 	  for (var i = 0; i < str.length; ++i) {
-	    // Node's code seems to be doing this and not & 0x7F..
 	    byteArray.push(str.charCodeAt(i) & 0xFF);
 	  }
 	  return byteArray
@@ -2236,13 +2069,10 @@
 	}
 
 	function isnan (val) {
-	  return val !== val // eslint-disable-line no-self-compare
+	  return val !== val
 	}
 
 
-	// the following is from is-buffer, also by Feross Aboukhadijeh and with same lisence
-	// The _isBuffer check is for Safari 5-7 support, because it's missing
-	// Object.prototype.constructor. Remove this eventually
 	function isBuffer$1(obj) {
 	  return obj != null && (!!obj._isBuffer || isFastBuffer(obj) || isSlowBuffer(obj))
 	}
@@ -2251,7 +2081,6 @@
 	  return !!obj.constructor && typeof obj.constructor.isBuffer === 'function' && obj.constructor.isBuffer(obj)
 	}
 
-	// For Node v0.10 support. Remove this eventually.
 	function isSlowBuffer (obj) {
 	  return typeof obj.readFloatLE === 'function' && typeof obj.slice === 'function' && isFastBuffer(obj.slice(0, 0))
 	}
@@ -2333,8 +2162,6 @@
 		  try {
 		    safer.kStringMaxLength = browser$1.binding('buffer').kStringMaxLength;
 		  } catch (e) {
-		    // we can't determine kStringMaxLength in environments where process.binding
-		    // is unsupported, so let's not set it
 		  }
 		}
 
@@ -2382,7 +2209,6 @@
 		};
 
 
-		//------------------------------------------------------------------------------
 
 		bomHandling.StripBOM = StripBOMWrapper;
 		function StripBOMWrapper(decoder, options) {
@@ -2450,30 +2276,19 @@
 	  }
 	}
 
-	// StringDecoder provides an interface for efficiently splitting a series of
-	// buffers into a series of JS strings without breaking apart multi-byte
-	// characters. CESU-8 is handled as part of the UTF-8 encoding.
-	//
-	// @TODO Handling all encodings inside a single object makes it very difficult
-	// to reason about this code, so it should be split up in the future.
-	// @TODO There should be a utf8-strict encoding that rejects invalid UTF-8 code
-	// points as used by CESU-8.
 	function StringDecoder(encoding) {
 	  this.encoding = (encoding || 'utf8').toLowerCase().replace(/[-_]/, '');
 	  assertEncoding(encoding);
 	  switch (this.encoding) {
 	    case 'utf8':
-	      // CESU-8 represents each of Surrogate Pair by 3-bytes
 	      this.surrogateSize = 3;
 	      break;
 	    case 'ucs2':
 	    case 'utf16le':
-	      // UTF-16 represents each of Surrogate Pair by 2-bytes
 	      this.surrogateSize = 2;
 	      this.detectIncompleteChar = utf16DetectIncompleteChar;
 	      break;
 	    case 'base64':
-	      // Base-64 stores 3 bytes in 4 chars, and pads the remainder.
 	      this.surrogateSize = 3;
 	      this.detectIncompleteChar = base64DetectIncompleteChar;
 	      break;
@@ -2482,50 +2297,30 @@
 	      return;
 	  }
 
-	  // Enough space to store all bytes of a single character. UTF-8 needs 4
-	  // bytes, but CESU-8 may require up to 6 (3 bytes per surrogate).
 	  this.charBuffer = new Buffer(6);
-	  // Number of bytes received for the current incomplete multi-byte character.
 	  this.charReceived = 0;
-	  // Number of bytes expected for the current incomplete multi-byte character.
 	  this.charLength = 0;
 	};
 
 
-	// write decodes the given buffer and returns it as JS string that is
-	// guaranteed to not contain any partial multi-byte characters. Any partial
-	// character found at the end of the buffer is buffered up, and will be
-	// returned when calling write again with the remaining bytes.
-	//
-	// Note: Converting a Buffer containing an orphan surrogate to a String
-	// currently works, but converting a String to a Buffer (via `new Buffer`, or
-	// Buffer#write) will replace incomplete surrogates with the unicode
-	// replacement character. See https://codereview.chromium.org/121173009/ .
 	StringDecoder.prototype.write = function(buffer) {
 	  var charStr = '';
-	  // if our last write ended with an incomplete multibyte character
 	  while (this.charLength) {
-	    // determine how many remaining bytes this buffer has to offer for this char
 	    var available = (buffer.length >= this.charLength - this.charReceived) ?
 	        this.charLength - this.charReceived :
 	        buffer.length;
 
-	    // add the new bytes to the char buffer
 	    buffer.copy(this.charBuffer, this.charReceived, 0, available);
 	    this.charReceived += available;
 
 	    if (this.charReceived < this.charLength) {
-	      // still not enough chars in this buffer? wait for more ...
 	      return '';
 	    }
 
-	    // remove bytes belonging to the current character from the buffer
 	    buffer = buffer.slice(available, buffer.length);
 
-	    // get the character that was split
 	    charStr = this.charBuffer.slice(0, this.charLength).toString(this.encoding);
 
-	    // CESU-8: lead surrogate (D800-DBFF) is also the incomplete character
 	    var charCode = charStr.charCodeAt(charStr.length - 1);
 	    if (charCode >= 0xD800 && charCode <= 0xDBFF) {
 	      this.charLength += this.surrogateSize;
@@ -2534,19 +2329,16 @@
 	    }
 	    this.charReceived = this.charLength = 0;
 
-	    // if there are no more bytes in this buffer, just emit our char
 	    if (buffer.length === 0) {
 	      return charStr;
 	    }
 	    break;
 	  }
 
-	  // determine and set charLength / charReceived
 	  this.detectIncompleteChar(buffer);
 
 	  var end = buffer.length;
 	  if (this.charLength) {
-	    // buffer the incomplete character bytes we got
 	    buffer.copy(this.charBuffer, 0, buffer.length - this.charReceived, end);
 	    end -= this.charReceived;
 	  }
@@ -2555,7 +2347,6 @@
 
 	  var end = charStr.length - 1;
 	  var charCode = charStr.charCodeAt(end);
-	  // CESU-8: lead surrogate (D800-DBFF) is also the incomplete character
 	  if (charCode >= 0xD800 && charCode <= 0xDBFF) {
 	    var size = this.surrogateSize;
 	    this.charLength += size;
@@ -2565,38 +2356,26 @@
 	    return charStr.substring(0, end);
 	  }
 
-	  // or just emit the charStr
 	  return charStr;
 	};
 
-	// detectIncompleteChar determines if there is an incomplete UTF-8 character at
-	// the end of the given buffer. If so, it sets this.charLength to the byte
-	// length that character, and sets this.charReceived to the number of bytes
-	// that are available for this character.
 	StringDecoder.prototype.detectIncompleteChar = function(buffer) {
-	  // determine how many bytes we have to check at the end of this buffer
 	  var i = (buffer.length >= 3) ? 3 : buffer.length;
 
-	  // Figure out if one of the last i bytes of our buffer announces an
-	  // incomplete char.
 	  for (; i > 0; i--) {
 	    var c = buffer[buffer.length - i];
 
-	    // See http://en.wikipedia.org/wiki/UTF-8#Description
 
-	    // 110XXXXX
 	    if (i == 1 && c >> 5 == 0x06) {
 	      this.charLength = 2;
 	      break;
 	    }
 
-	    // 1110XXXX
 	    if (i <= 2 && c >> 4 == 0x0E) {
 	      this.charLength = 3;
 	      break;
 	    }
 
-	    // 11110XXX
 	    if (i <= 3 && c >> 3 == 0x1E) {
 	      this.charLength = 4;
 	      break;
@@ -2650,10 +2429,8 @@
 		"use strict";
 		var Buffer = requireSafer().Buffer;
 
-		// Export Node.js internal encodings.
 
 		internal = {
-		    // Encodings
 		    utf8:   { type: "_internal", bomAware: true},
 		    cesu8:  { type: "_internal", bomAware: true},
 		    unicode11utf8: "utf8",
@@ -2665,11 +2442,9 @@
 		    base64: { type: "_internal" },
 		    hex:    { type: "_internal" },
 
-		    // Codec.
 		    _internal: InternalCodec,
 		};
 
-		//------------------------------------------------------------------------------
 
 		function InternalCodec(codecOptions, iconv) {
 		    this.enc = codecOptions.encodingName;
@@ -2678,10 +2453,9 @@
 		    if (this.enc === "base64")
 		        this.encoder = InternalEncoderBase64;
 		    else if (this.enc === "cesu8") {
-		        this.enc = "utf8"; // Use utf8 for decoding.
+		        this.enc = "utf8";
 		        this.encoder = InternalEncoderCesu8;
 
-		        // Add decoder for versions of Node not supporting CESU-8
 		        if (Buffer.from('eda0bdedb2a9', 'hex').toString() !== '💩') {
 		            this.decoder = InternalDecoderCesu8;
 		            this.defaultCharUnicode = iconv.defaultCharUnicode;
@@ -2692,12 +2466,10 @@
 		InternalCodec.prototype.encoder = InternalEncoder;
 		InternalCodec.prototype.decoder = InternalDecoder;
 
-		//------------------------------------------------------------------------------
 
-		// We use node.js internal decoder. Its signature is the same as ours.
 		var StringDecoder = require$$1$1.StringDecoder;
 
-		if (!StringDecoder.prototype.end) // Node v0.8 doesn't have this method.
+		if (!StringDecoder.prototype.end)
 		    StringDecoder.prototype.end = function() {};
 
 
@@ -2718,8 +2490,6 @@
 		};
 
 
-		//------------------------------------------------------------------------------
-		// Encoder is mostly trivial
 
 		function InternalEncoder(options, codec) {
 		    this.enc = codec.enc;
@@ -2733,8 +2503,6 @@
 		};
 
 
-		//------------------------------------------------------------------------------
-		// Except base64 encoder, which must keep its state.
 
 		function InternalEncoderBase64(options, codec) {
 		    this.prevStr = '';
@@ -2754,8 +2522,6 @@
 		};
 
 
-		//------------------------------------------------------------------------------
-		// CESU-8 encoder is also special.
 
 		function InternalEncoderCesu8(options, codec) {
 		}
@@ -2764,15 +2530,13 @@
 		    var buf = Buffer.alloc(str.length * 3), bufIdx = 0;
 		    for (var i = 0; i < str.length; i++) {
 		        var charCode = str.charCodeAt(i);
-		        // Naive implementation, but it works because CESU-8 is especially easy
-		        // to convert from UTF-16 (which all JS strings are encoded in).
 		        if (charCode < 0x80)
 		            buf[bufIdx++] = charCode;
 		        else if (charCode < 0x800) {
 		            buf[bufIdx++] = 0xC0 + (charCode >>> 6);
 		            buf[bufIdx++] = 0x80 + (charCode & 0x3f);
 		        }
-		        else { // charCode will always be < 0x10000 in javascript.
+		        else {
 		            buf[bufIdx++] = 0xE0 + (charCode >>> 12);
 		            buf[bufIdx++] = 0x80 + ((charCode >>> 6) & 0x3f);
 		            buf[bufIdx++] = 0x80 + (charCode & 0x3f);
@@ -2784,8 +2548,6 @@
 		InternalEncoderCesu8.prototype.end = function() {
 		};
 
-		//------------------------------------------------------------------------------
-		// CESU-8 decoder is not implemented in Node v4.0+
 
 		function InternalDecoderCesu8(options, codec) {
 		    this.acc = 0;
@@ -2799,38 +2561,36 @@
 		        res = '';
 		    for (var i = 0; i < buf.length; i++) {
 		        var curByte = buf[i];
-		        if ((curByte & 0xC0) !== 0x80) { // Leading byte
-		            if (contBytes > 0) { // Previous code is invalid
+		        if ((curByte & 0xC0) !== 0x80) {
+		            if (contBytes > 0) {
 		                res += this.defaultCharUnicode;
 		                contBytes = 0;
 		            }
 
-		            if (curByte < 0x80) { // Single-byte code
+		            if (curByte < 0x80) {
 		                res += String.fromCharCode(curByte);
-		            } else if (curByte < 0xE0) { // Two-byte code
+		            } else if (curByte < 0xE0) {
 		                acc = curByte & 0x1F;
 		                contBytes = 1; accBytes = 1;
-		            } else if (curByte < 0xF0) { // Three-byte code
+		            } else if (curByte < 0xF0) {
 		                acc = curByte & 0x0F;
 		                contBytes = 2; accBytes = 1;
-		            } else { // Four or more are not supported for CESU-8.
+		            } else {
 		                res += this.defaultCharUnicode;
 		            }
-		        } else { // Continuation byte
-		            if (contBytes > 0) { // We're waiting for it.
+		        } else {
+		            if (contBytes > 0) {
 		                acc = (acc << 6) | (curByte & 0x3f);
 		                contBytes--; accBytes++;
 		                if (contBytes === 0) {
-		                    // Check for overlong encoding, but support Modified UTF-8 (encoding NULL as C0 80)
 		                    if (accBytes === 2 && acc < 0x80 && acc > 0)
 		                        res += this.defaultCharUnicode;
 		                    else if (accBytes === 3 && acc < 0x800)
 		                        res += this.defaultCharUnicode;
 		                    else
-		                        // Actually add character.
 		                        res += String.fromCharCode(acc);
 		                }
-		            } else { // Unexpected continuation byte
+		            } else {
 		                res += this.defaultCharUnicode;
 		            }
 		        }
@@ -2859,7 +2619,6 @@
 
 		var Buffer = requireSafer().Buffer;
 
-		// == UTF32-LE/BE codec. ==========================================================
 
 		utf32._utf32 = Utf32Codec;
 
@@ -2872,14 +2631,12 @@
 		utf32.utf32le = { type: '_utf32', isLE: true };
 		utf32.utf32be = { type: '_utf32', isLE: false };
 
-		// Aliases
 		utf32.ucs4le = 'utf32le';
 		utf32.ucs4be = 'utf32be';
 
 		Utf32Codec.prototype.encoder = Utf32Encoder;
 		Utf32Codec.prototype.decoder = Utf32Decoder;
 
-		// -- Encoding
 
 		function Utf32Encoder(options, codec) {
 		    this.isLE = codec.isLE;
@@ -2899,14 +2656,10 @@
 
 		        if (this.highSurrogate) {
 		            if (isHighSurrogate || !isLowSurrogate) {
-		                // There shouldn't be two high surrogates in a row, nor a high surrogate which isn't followed by a low
-		                // surrogate. If this happens, keep the pending high surrogate as a stand-alone semi-invalid character
-		                // (technically wrong, but expected by some applications, like Windows file names).
 		                write32.call(dst, this.highSurrogate, offset);
 		                offset += 4;
 		            }
 		            else {
-		                // Create 32-bit value from high and low surrogates;
 		                var codepoint = (((this.highSurrogate - 0xD800) << 10) | (code - 0xDC00)) + 0x10000;
 
 		                write32.call(dst, codepoint, offset);
@@ -2920,9 +2673,6 @@
 		        if (isHighSurrogate)
 		            this.highSurrogate = code;
 		        else {
-		            // Even if the current character is a low surrogate, with no previous high surrogate, we'll
-		            // encode it as a semi-invalid stand-alone character for the same reasons expressed above for
-		            // unpaired high surrogates.
 		            write32.call(dst, code, offset);
 		            offset += 4;
 		            this.highSurrogate = 0;
@@ -2936,7 +2686,6 @@
 		};
 
 		Utf32Encoder.prototype.end = function() {
-		    // Treat any leftover high surrogate as a semi-valid independent character.
 		    if (!this.highSurrogate)
 		        return;
 
@@ -2952,7 +2701,6 @@
 		    return buf;
 		};
 
-		// -- Decoding
 
 		function Utf32Decoder(options, codec) {
 		    this.isLE = codec.isLE;
@@ -2977,8 +2725,6 @@
 		            overflow.push(src[i]);
 		        
 		        if (overflow.length === 4) {
-		            // NOTE: codepoint is a signed int32 and can be negative.
-		            // NOTE: We copied this block from below to help V8 optimize it (it works with array, not buffer).
 		            if (isLE) {
 		                codepoint = overflow[i] | (overflow[i+1] << 8) | (overflow[i+2] << 16) | (overflow[i+3] << 24);
 		            } else {
@@ -2990,9 +2736,7 @@
 		        }
 		    }
 
-		    // Main loop. Should be as optimized as possible.
 		    for (; i < src.length - 3; i += 4) {
-		        // NOTE: codepoint is a signed int32 and can be negative.
 		        if (isLE) {
 		            codepoint = src[i] | (src[i+1] << 8) | (src[i+2] << 16) | (src[i+3] << 24);
 		        } else {
@@ -3001,7 +2745,6 @@
 		        offset = _writeCodepoint(dst, offset, codepoint, badChar);
 		    }
 
-		    // Keep overflowing bytes.
 		    for (; i < src.length; i++) {
 		        overflow.push(src[i]);
 		    }
@@ -3010,13 +2753,10 @@
 		};
 
 		function _writeCodepoint(dst, offset, codepoint, badChar) {
-		    // NOTE: codepoint is signed int32 and can be negative. We keep it that way to help V8 with optimizations.
 		    if (codepoint < 0 || codepoint > 0x10FFFF) {
-		        // Not a valid Unicode codepoint
 		        codepoint = badChar;
 		    } 
 
-		    // Ephemeral Planes: Write high surrogate.
 		    if (codepoint >= 0x10000) {
 		        codepoint -= 0x10000;
 
@@ -3024,11 +2764,9 @@
 		        dst[offset++] = high & 0xff;
 		        dst[offset++] = high >> 8;
 
-		        // Low surrogate is written below.
 		        var codepoint = 0xDC00 | (codepoint & 0x3FF);
 		    }
 
-		    // Write BMP char or low surrogate.
 		    dst[offset++] = codepoint & 0xff;
 		    dst[offset++] = codepoint >> 8;
 
@@ -3039,12 +2777,7 @@
 		    this.overflow.length = 0;
 		};
 
-		// == UTF-32 Auto codec =============================================================
-		// Decoder chooses automatically from UTF-32LE and UTF-32BE using BOM and space-based heuristic.
-		// Defaults to UTF-32LE. http://en.wikipedia.org/wiki/UTF-32
-		// Encoder/decoder default can be changed: iconv.decode(buf, 'utf32', {defaultEncoding: 'utf-32be'});
 
-		// Encoder prepends BOM (which can be overridden with (addBOM: false}).
 
 		utf32.utf32 = Utf32AutoCodec;
 		utf32.ucs4 = 'utf32';
@@ -3056,7 +2789,6 @@
 		Utf32AutoCodec.prototype.encoder = Utf32AutoEncoder;
 		Utf32AutoCodec.prototype.decoder = Utf32AutoDecoder;
 
-		// -- Encoding
 
 		function Utf32AutoEncoder(options, codec) {
 		    options = options || {};
@@ -3075,7 +2807,6 @@
 		    return this.encoder.end();
 		};
 
-		// -- Decoding
 
 		function Utf32AutoDecoder(options, codec) {
 		    this.decoder = null;
@@ -3087,14 +2818,12 @@
 
 		Utf32AutoDecoder.prototype.write = function(buf) {
 		    if (!this.decoder) { 
-		        // Codec is not chosen yet. Accumulate initial bytes.
 		        this.initialBufs.push(buf);
 		        this.initialBufsLen += buf.length;
 
-		        if (this.initialBufsLen < 32) // We need more bytes to use space heuristic (see below)
+		        if (this.initialBufsLen < 32)
 		            return '';
 
-		        // We have enough bytes -> detect endianness.
 		        var encoding = detectEncoding(this.initialBufs, this.options.defaultEncoding);
 		        this.decoder = this.iconv.getDecoder(encoding, this.options);
 
@@ -3132,8 +2861,8 @@
 		function detectEncoding(bufs, defaultEncoding) {
 		    var b = [];
 		    var charsProcessed = 0;
-		    var invalidLE = 0, invalidBE = 0;   // Number of invalid chars when decoded as LE or BE.
-		    var bmpCharsLE = 0, bmpCharsBE = 0; // Number of BMP chars when decoded as LE or BE.
+		    var invalidLE = 0, invalidBE = 0;
+		    var bmpCharsLE = 0, bmpCharsBE = 0;
 
 		    outer_loop:
 		    for (var i = 0; i < bufs.length; i++) {
@@ -3142,7 +2871,6 @@
 		            b.push(buf[j]);
 		            if (b.length === 4) {
 		                if (charsProcessed === 0) {
-		                    // Check BOM first.
 		                    if (b[0] === 0xFF && b[1] === 0xFE && b[2] === 0 && b[3] === 0) {
 		                        return 'utf-32le';
 		                    }
@@ -3167,11 +2895,9 @@
 		        }
 		    }
 
-		    // Make decisions.
 		    if (bmpCharsBE - invalidBE > bmpCharsLE - invalidLE)  return 'utf-32be';
 		    if (bmpCharsBE - invalidBE < bmpCharsLE - invalidLE)  return 'utf-32le';
 
-		    // Couldn't decide (likely all zeros or not enough data).
 		    return defaultEncoding || 'utf-32le';
 		}
 		return utf32;
@@ -3187,9 +2913,7 @@
 		"use strict";
 		var Buffer = requireSafer().Buffer;
 
-		// Note: UTF16-LE (or UCS2) codec is Node.js native. See encodings/internal.js
 
-		// == UTF16-BE codec. ==========================================================
 
 		utf16.utf16be = Utf16BECodec;
 		function Utf16BECodec() {
@@ -3200,7 +2924,6 @@
 		Utf16BECodec.prototype.bomAware = true;
 
 
-		// -- Encoding
 
 		function Utf16BEEncoder() {
 		}
@@ -3217,7 +2940,6 @@
 		};
 
 
-		// -- Decoding
 
 		function Utf16BEDecoder() {
 		    this.overflowByte = -1;
@@ -3251,13 +2973,7 @@
 		};
 
 
-		// == UTF-16 codec =============================================================
-		// Decoder chooses automatically from UTF-16LE and UTF-16BE using BOM and space-based heuristic.
-		// Defaults to UTF-16LE, as it's prevalent and default in Node.
-		// http://en.wikipedia.org/wiki/UTF-16 and http://encoding.spec.whatwg.org/#utf-16le
-		// Decoder default can be changed: iconv.decode(buf, 'utf16', {defaultEncoding: 'utf-16be'});
 
-		// Encoder uses UTF-16LE and prepends BOM (which can be overridden with addBOM: false).
 
 		utf16.utf16 = Utf16Codec;
 		function Utf16Codec(codecOptions, iconv) {
@@ -3268,7 +2984,6 @@
 		Utf16Codec.prototype.decoder = Utf16Decoder;
 
 
-		// -- Encoding (pass-through)
 
 		function Utf16Encoder(options, codec) {
 		    options = options || {};
@@ -3286,7 +3001,6 @@
 		};
 
 
-		// -- Decoding
 
 		function Utf16Decoder(options, codec) {
 		    this.decoder = null;
@@ -3299,14 +3013,12 @@
 
 		Utf16Decoder.prototype.write = function(buf) {
 		    if (!this.decoder) {
-		        // Codec is not chosen yet. Accumulate initial bytes.
 		        this.initialBufs.push(buf);
 		        this.initialBufsLen += buf.length;
 		        
-		        if (this.initialBufsLen < 16) // We need more bytes to use space heuristic (see below)
+		        if (this.initialBufsLen < 16)
 		            return '';
 
-		        // We have enough bytes -> detect endianness.
 		        var encoding = detectEncoding(this.initialBufs, this.options.defaultEncoding);
 		        this.decoder = this.iconv.getDecoder(encoding, this.options);
 
@@ -3343,7 +3055,7 @@
 		function detectEncoding(bufs, defaultEncoding) {
 		    var b = [];
 		    var charsProcessed = 0;
-		    var asciiCharsLE = 0, asciiCharsBE = 0; // Number of ASCII chars when decoded as LE or BE.
+		    var asciiCharsLE = 0, asciiCharsBE = 0;
 
 		    outer_loop:
 		    for (var i = 0; i < bufs.length; i++) {
@@ -3352,7 +3064,6 @@
 		            b.push(buf[j]);
 		            if (b.length === 2) {
 		                if (charsProcessed === 0) {
-		                    // Check BOM first.
 		                    if (b[0] === 0xFF && b[1] === 0xFE) return 'utf-16le';
 		                    if (b[0] === 0xFE && b[1] === 0xFF) return 'utf-16be';
 		                }
@@ -3370,13 +3081,9 @@
 		        }
 		    }
 
-		    // Make decisions.
-		    // Most of the time, the content has ASCII chars (U+00**), but the opposite (U+**00) is uncommon.
-		    // So, we count ASCII as if it was LE or BE, and decide from that.
 		    if (asciiCharsBE > asciiCharsLE) return 'utf-16be';
 		    if (asciiCharsBE < asciiCharsLE) return 'utf-16le';
 
-		    // Couldn't decide (likely all zeros or not enough data).
 		    return defaultEncoding || 'utf-16le';
 		}
 		return utf16;
@@ -3392,11 +3099,9 @@
 		"use strict";
 		var Buffer = requireSafer().Buffer;
 
-		// UTF-7 codec, according to https://tools.ietf.org/html/rfc2152
-		// See also below a UTF-7-IMAP codec, according to http://tools.ietf.org/html/rfc3501#section-5.1.3
 
 		utf7.utf7 = Utf7Codec;
-		utf7.unicode11utf7 = 'utf7'; // Alias UNICODE-1-1-UTF-7
+		utf7.unicode11utf7 = 'utf7';
 		function Utf7Codec(codecOptions, iconv) {
 		    this.iconv = iconv;
 		};
@@ -3406,7 +3111,6 @@
 		Utf7Codec.prototype.bomAware = true;
 
 
-		// -- Encoding
 
 		var nonDirectChars = /[^A-Za-z0-9'\(\),-\.\/:\? \n\r\t]+/g;
 
@@ -3415,8 +3119,6 @@
 		}
 
 		Utf7Encoder.prototype.write = function(str) {
-		    // Naive implementation.
-		    // Non-direct chars are encoded as "+<base64>-"; single "+" char is encoded as "+-".
 		    return Buffer.from(str.replace(nonDirectChars, function(chunk) {
 		        return "+" + (chunk === '+' ? '' : 
 		            this.iconv.encode(chunk, 'utf16-be').toString('base64').replace(/=+$/, '')) 
@@ -3428,7 +3130,6 @@
 		};
 
 
-		// -- Decoding
 
 		function Utf7Decoder(options, codec) {
 		    this.iconv = codec.iconv;
@@ -3450,26 +3151,24 @@
 		        inBase64 = this.inBase64,
 		        base64Accum = this.base64Accum;
 
-		    // The decoder is more involved as we must handle chunks in stream.
 
 		    for (var i = 0; i < buf.length; i++) {
-		        if (!inBase64) { // We're in direct mode.
-		            // Write direct chars until '+'
+		        if (!inBase64) {
 		            if (buf[i] == plusChar) {
-		                res += this.iconv.decode(buf.slice(lastI, i), "ascii"); // Write direct chars.
+		                res += this.iconv.decode(buf.slice(lastI, i), "ascii");
 		                lastI = i+1;
 		                inBase64 = true;
 		            }
-		        } else { // We decode base64.
-		            if (!base64Chars[buf[i]]) { // Base64 ended.
-		                if (i == lastI && buf[i] == minusChar) {// "+-" -> "+"
+		        } else {
+		            if (!base64Chars[buf[i]]) {
+		                if (i == lastI && buf[i] == minusChar) {
 		                    res += "+";
 		                } else {
 		                    var b64str = base64Accum + this.iconv.decode(buf.slice(lastI, i), "ascii");
 		                    res += this.iconv.decode(Buffer.from(b64str, 'base64'), "utf16-be");
 		                }
 
-		                if (buf[i] != minusChar) // Minus is absorbed after base64.
+		                if (buf[i] != minusChar)
 		                    i--;
 
 		                lastI = i+1;
@@ -3480,12 +3179,12 @@
 		    }
 
 		    if (!inBase64) {
-		        res += this.iconv.decode(buf.slice(lastI), "ascii"); // Write direct chars.
+		        res += this.iconv.decode(buf.slice(lastI), "ascii");
 		    } else {
 		        var b64str = base64Accum + this.iconv.decode(buf.slice(lastI), "ascii");
 
-		        var canBeDecoded = b64str.length - (b64str.length % 8); // Minimal chunk: 2 quads -> 2x3 bytes -> 3 chars.
-		        base64Accum = b64str.slice(canBeDecoded); // The rest will be decoded in future.
+		        var canBeDecoded = b64str.length - (b64str.length % 8);
+		        base64Accum = b64str.slice(canBeDecoded);
 		        b64str = b64str.slice(0, canBeDecoded);
 
 		        res += this.iconv.decode(Buffer.from(b64str, 'base64'), "utf16-be");
@@ -3508,16 +3207,6 @@
 		};
 
 
-		// UTF-7-IMAP codec.
-		// RFC3501 Sec. 5.1.3 Modified UTF-7 (http://tools.ietf.org/html/rfc3501#section-5.1.3)
-		// Differences:
-		//  * Base64 part is started by "&" instead of "+"
-		//  * Direct characters are 0x20-0x7E, except "&" (0x26)
-		//  * In Base64, "," is used instead of "/"
-		//  * Base64 must not be used to represent direct characters.
-		//  * No implicit shift back from Base64 (should always end with '-')
-		//  * String must end in non-shifted position.
-		//  * "-&" while in base64 is not allowed.
 
 
 		utf7.utf7imap = Utf7IMAPCodec;
@@ -3530,7 +3219,6 @@
 		Utf7IMAPCodec.prototype.bomAware = true;
 
 
-		// -- Encoding
 
 		function Utf7IMAPEncoder(options, codec) {
 		    this.iconv = codec.iconv;
@@ -3547,27 +3235,27 @@
 
 		    for (var i = 0; i < str.length; i++) {
 		        var uChar = str.charCodeAt(i);
-		        if (0x20 <= uChar && uChar <= 0x7E) { // Direct character or '&'.
+		        if (0x20 <= uChar && uChar <= 0x7E) {
 		            if (inBase64) {
 		                if (base64AccumIdx > 0) {
 		                    bufIdx += buf.write(base64Accum.slice(0, base64AccumIdx).toString('base64').replace(/\//g, ',').replace(/=+$/, ''), bufIdx);
 		                    base64AccumIdx = 0;
 		                }
 
-		                buf[bufIdx++] = minusChar; // Write '-', then go to direct mode.
+		                buf[bufIdx++] = minusChar;
 		                inBase64 = false;
 		            }
 
 		            if (!inBase64) {
-		                buf[bufIdx++] = uChar; // Write direct character
+		                buf[bufIdx++] = uChar;
 
-		                if (uChar === andChar)  // Ampersand -> '&-'
+		                if (uChar === andChar)
 		                    buf[bufIdx++] = minusChar;
 		            }
 
-		        } else { // Non-direct character
+		        } else {
 		            if (!inBase64) {
-		                buf[bufIdx++] = andChar; // Write '&', then go to base64 mode.
+		                buf[bufIdx++] = andChar;
 		                inBase64 = true;
 		            }
 		            if (inBase64) {
@@ -3596,7 +3284,7 @@
 		            this.base64AccumIdx = 0;
 		        }
 
-		        buf[bufIdx++] = minusChar; // Write '-', then go to direct mode.
+		        buf[bufIdx++] = minusChar;
 		        this.inBase64 = false;
 		    }
 
@@ -3604,7 +3292,6 @@
 		};
 
 
-		// -- Decoding
 
 		function Utf7IMAPDecoder(options, codec) {
 		    this.iconv = codec.iconv;
@@ -3620,27 +3307,24 @@
 		        inBase64 = this.inBase64,
 		        base64Accum = this.base64Accum;
 
-		    // The decoder is more involved as we must handle chunks in stream.
-		    // It is forgiving, closer to standard UTF-7 (for example, '-' is optional at the end).
 
 		    for (var i = 0; i < buf.length; i++) {
-		        if (!inBase64) { // We're in direct mode.
-		            // Write direct chars until '&'
+		        if (!inBase64) {
 		            if (buf[i] == andChar) {
-		                res += this.iconv.decode(buf.slice(lastI, i), "ascii"); // Write direct chars.
+		                res += this.iconv.decode(buf.slice(lastI, i), "ascii");
 		                lastI = i+1;
 		                inBase64 = true;
 		            }
-		        } else { // We decode base64.
-		            if (!base64IMAPChars[buf[i]]) { // Base64 ended.
-		                if (i == lastI && buf[i] == minusChar) { // "&-" -> "&"
+		        } else {
+		            if (!base64IMAPChars[buf[i]]) {
+		                if (i == lastI && buf[i] == minusChar) {
 		                    res += "&";
 		                } else {
 		                    var b64str = base64Accum + this.iconv.decode(buf.slice(lastI, i), "ascii").replace(/,/g, '/');
 		                    res += this.iconv.decode(Buffer.from(b64str, 'base64'), "utf16-be");
 		                }
 
-		                if (buf[i] != minusChar) // Minus may be absorbed after base64.
+		                if (buf[i] != minusChar)
 		                    i--;
 
 		                lastI = i+1;
@@ -3651,12 +3335,12 @@
 		    }
 
 		    if (!inBase64) {
-		        res += this.iconv.decode(buf.slice(lastI), "ascii"); // Write direct chars.
+		        res += this.iconv.decode(buf.slice(lastI), "ascii");
 		    } else {
 		        var b64str = base64Accum + this.iconv.decode(buf.slice(lastI), "ascii").replace(/,/g, '/');
 
-		        var canBeDecoded = b64str.length - (b64str.length % 8); // Minimal chunk: 2 quads -> 2x3 bytes -> 3 chars.
-		        base64Accum = b64str.slice(canBeDecoded); // The rest will be decoded in future.
+		        var canBeDecoded = b64str.length - (b64str.length % 8);
+		        base64Accum = b64str.slice(canBeDecoded);
 		        b64str = b64str.slice(0, canBeDecoded);
 
 		        res += this.iconv.decode(Buffer.from(b64str, 'base64'), "utf16-be");
@@ -3690,15 +3374,12 @@
 		"use strict";
 		var Buffer = requireSafer().Buffer;
 
-		// Single-byte codec. Needs a 'chars' string parameter that contains 256 or 128 chars that
-		// correspond to encoded bytes (if 128 - then lower half is ASCII). 
 
 		sbcsCodec._sbcs = SBCSCodec;
 		function SBCSCodec(codecOptions, iconv) {
 		    if (!codecOptions)
 		        throw new Error("SBCS codec is called without the data.")
 		    
-		    // Prepare char buffer for decoding.
 		    if (!codecOptions.chars || (codecOptions.chars.length !== 128 && codecOptions.chars.length !== 256))
 		        throw new Error("Encoding '"+codecOptions.type+"' has incorrect 'chars' (must be of len 128 or 256)");
 		    
@@ -3711,7 +3392,6 @@
 
 		    this.decodeBuf = Buffer.from(codecOptions.chars, 'ucs2');
 		    
-		    // Encoding buffer.
 		    var encodeBuf = Buffer.alloc(65536, iconv.defaultCharSingleByte.charCodeAt(0));
 
 		    for (var i = 0; i < codecOptions.chars.length; i++)
@@ -3745,7 +3425,6 @@
 		}
 
 		SBCSDecoder.prototype.write = function(buf) {
-		    // Strings are immutable in JS -> we use ucs2 buffer to speed up computations.
 		    var decodeBuf = this.decodeBuf;
 		    var newBuf = Buffer.alloc(buf.length*2);
 		    var idx1 = 0, idx2 = 0;
@@ -3770,10 +3449,8 @@
 		hasRequiredSbcsData = 1;
 		"use strict";
 
-		// Manually added data to be used by sbcs codec in addition to generated one.
 
 		sbcsData = {
-		    // Not supported by iconv, not sure why.
 		    "10029": "maccenteuro",
 		    "maccenteuro": {
 		        "type": "_sbcs",
@@ -3797,7 +3474,6 @@
 		        "chars": "\x80\x81éâ\x84à\x86çêëèïî\x8d\x8e\x8f\x90\u0651\u0652ô¤ـûùءآأؤ£إئابةتثجحخدذرزسشص«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀ضطظعغفµقكلمنهوىي≡\u064b\u064c\u064d\u064e\u064f\u0650≈°∙·√ⁿ²■\u00a0"
 		    },
 
-		    // Aliases of generated encodings.
 		    "ascii8bit": "ascii",
 		    "usascii": "ascii",
 		    "ansix34": "ascii",
@@ -3957,7 +3633,6 @@
 		hasRequiredSbcsDataGenerated = 1;
 		"use strict";
 
-		// Generated data for sbcs codec. Don't edit manually. Regenerate using generation/gen-sbcs.js script.
 		sbcsDataGenerated = {
 		  "437": "cp437",
 		  "737": "cp737",
@@ -4419,9 +4094,6 @@
 		"use strict";
 		var Buffer = requireSafer().Buffer;
 
-		// Multibyte codec. In this scheme, a character is represented by 1 or more bytes.
-		// Our codec supports UTF-16 surrogates, extensions for GB18030 and unicode sequences.
-		// To save memory and loading time, we read table files only when requested.
 
 		dbcsCodec._dbcs = DBCSCodec;
 
@@ -4436,7 +4108,6 @@
 		    UNASSIGNED_NODE[i] = UNASSIGNED;
 
 
-		// Class DBCSCodec reads and initializes mapping tables.
 		function DBCSCodec(codecOptions, iconv) {
 		    this.encodingName = codecOptions.encodingName;
 		    if (!codecOptions)
@@ -4444,41 +4115,27 @@
 		    if (!codecOptions.table)
 		        throw new Error("Encoding '" + this.encodingName + "' has no data.");
 
-		    // Load tables.
 		    var mappingTable = codecOptions.table();
 
 
-		    // Decode tables: MBCS -> Unicode.
 
-		    // decodeTables is a trie, encoded as an array of arrays of integers. Internal arrays are trie nodes and all have len = 256.
-		    // Trie root is decodeTables[0].
-		    // Values: >=  0 -> unicode character code. can be > 0xFFFF
-		    //         == UNASSIGNED -> unknown/unassigned sequence.
-		    //         == GB18030_CODE -> this is the end of a GB18030 4-byte sequence.
-		    //         <= NODE_START -> index of the next node in our trie to process next byte.
-		    //         <= SEQ_START  -> index of the start of a character code sequence, in decodeTableSeq.
 		    this.decodeTables = [];
-		    this.decodeTables[0] = UNASSIGNED_NODE.slice(0); // Create root node.
+		    this.decodeTables[0] = UNASSIGNED_NODE.slice(0);
 
-		    // Sometimes a MBCS char corresponds to a sequence of unicode chars. We store them as arrays of integers here. 
 		    this.decodeTableSeq = [];
 
-		    // Actual mapping tables consist of chunks. Use them to fill up decode tables.
 		    for (var i = 0; i < mappingTable.length; i++)
 		        this._addDecodeChunk(mappingTable[i]);
 
-		    // Load & create GB18030 tables when needed.
 		    if (typeof codecOptions.gb18030 === 'function') {
-		        this.gb18030 = codecOptions.gb18030(); // Load GB18030 ranges.
+		        this.gb18030 = codecOptions.gb18030();
 
-		        // Add GB18030 common decode nodes.
 		        var commonThirdByteNodeIdx = this.decodeTables.length;
 		        this.decodeTables.push(UNASSIGNED_NODE.slice(0));
 
 		        var commonFourthByteNodeIdx = this.decodeTables.length;
 		        this.decodeTables.push(UNASSIGNED_NODE.slice(0));
 
-		        // Fill out the tree
 		        var firstByteNode = this.decodeTables[0];
 		        for (var i = 0x81; i <= 0xFE; i++) {
 		            var secondByteNode = this.decodeTables[NODE_START - firstByteNode[i]];
@@ -4512,22 +4169,11 @@
 		    this.defaultCharUnicode = iconv.defaultCharUnicode;
 
 		    
-		    // Encode tables: Unicode -> DBCS.
 
-		    // `encodeTable` is array mapping from unicode char to encoded char. All its values are integers for performance.
-		    // Because it can be sparse, it is represented as array of buckets by 256 chars each. Bucket can be null.
-		    // Values: >=  0 -> it is a normal char. Write the value (if <=256 then 1 byte, if <=65536 then 2 bytes, etc.).
-		    //         == UNASSIGNED -> no conversion found. Output a default char.
-		    //         <= SEQ_START  -> it's an index in encodeTableSeq, see below. The character starts a sequence.
 		    this.encodeTable = [];
 		    
-		    // `encodeTableSeq` is used when a sequence of unicode characters is encoded as a single code. We use a tree of
-		    // objects where keys correspond to characters in sequence and leafs are the encoded dbcs values. A special DEF_CHAR key
-		    // means end of sequence (needed when one sequence is a strict subsequence of another).
-		    // Objects are kept separately from encodeTable to increase performance.
 		    this.encodeTableSeq = [];
 
-		    // Some chars can be decoded, but need not be encoded.
 		    var skipEncodeChars = {};
 		    if (codecOptions.encodeSkipVals)
 		        for (var i = 0; i < codecOptions.encodeSkipVals.length; i++) {
@@ -4539,10 +4185,8 @@
 		                    skipEncodeChars[j] = true;
 		        }
 		        
-		    // Use decode trie to recursively fill out encode tables.
 		    this._fillEncodeTable(0, 0, skipEncodeChars);
 
-		    // Add more encoding pairs when needed.
 		    if (codecOptions.encodeAdd) {
 		        for (var uChar in codecOptions.encodeAdd)
 		            if (Object.prototype.hasOwnProperty.call(codecOptions.encodeAdd, uChar))
@@ -4557,7 +4201,6 @@
 		DBCSCodec.prototype.encoder = DBCSEncoder;
 		DBCSCodec.prototype.decoder = DBCSDecoder;
 
-		// Decoder helpers
 		DBCSCodec.prototype._getDecodeTrieNode = function(addr) {
 		    var bytes = [];
 		    for (; addr > 0; addr >>>= 8)
@@ -4566,14 +4209,14 @@
 		        bytes.push(0);
 
 		    var node = this.decodeTables[0];
-		    for (var i = bytes.length-1; i > 0; i--) { // Traverse nodes deeper into the trie.
+		    for (var i = bytes.length-1; i > 0; i--) {
 		        var val = node[bytes[i]];
 
-		        if (val == UNASSIGNED) { // Create new node.
+		        if (val == UNASSIGNED) {
 		            node[bytes[i]] = NODE_START - this.decodeTables.length;
 		            this.decodeTables.push(node = UNASSIGNED_NODE.slice(0));
 		        }
-		        else if (val <= NODE_START) { // Existing node.
+		        else if (val <= NODE_START) {
 		            node = this.decodeTables[NODE_START - val];
 		        }
 		        else
@@ -4584,40 +4227,37 @@
 
 
 		DBCSCodec.prototype._addDecodeChunk = function(chunk) {
-		    // First element of chunk is the hex mbcs code where we start.
 		    var curAddr = parseInt(chunk[0], 16);
 
-		    // Choose the decoding node where we'll write our chars.
 		    var writeTable = this._getDecodeTrieNode(curAddr);
 		    curAddr = curAddr & 0xFF;
 
-		    // Write all other elements of the chunk to the table.
 		    for (var k = 1; k < chunk.length; k++) {
 		        var part = chunk[k];
-		        if (typeof part === "string") { // String, write as-is.
+		        if (typeof part === "string") {
 		            for (var l = 0; l < part.length;) {
 		                var code = part.charCodeAt(l++);
-		                if (0xD800 <= code && code < 0xDC00) { // Decode surrogate
+		                if (0xD800 <= code && code < 0xDC00) {
 		                    var codeTrail = part.charCodeAt(l++);
 		                    if (0xDC00 <= codeTrail && codeTrail < 0xE000)
 		                        writeTable[curAddr++] = 0x10000 + (code - 0xD800) * 0x400 + (codeTrail - 0xDC00);
 		                    else
 		                        throw new Error("Incorrect surrogate pair in "  + this.encodingName + " at chunk " + chunk[0]);
 		                }
-		                else if (0x0FF0 < code && code <= 0x0FFF) { // Character sequence (our own encoding used)
+		                else if (0x0FF0 < code && code <= 0x0FFF) {
 		                    var len = 0xFFF - code + 2;
 		                    var seq = [];
 		                    for (var m = 0; m < len; m++)
-		                        seq.push(part.charCodeAt(l++)); // Simple variation: don't support surrogates or subsequences in seq.
+		                        seq.push(part.charCodeAt(l++));
 
 		                    writeTable[curAddr++] = SEQ_START - this.decodeTableSeq.length;
 		                    this.decodeTableSeq.push(seq);
 		                }
 		                else
-		                    writeTable[curAddr++] = code; // Basic char
+		                    writeTable[curAddr++] = code;
 		            }
 		        } 
-		        else if (typeof part === "number") { // Integer, meaning increasing sequence starting with prev character.
+		        else if (typeof part === "number") {
 		            var charCode = writeTable[curAddr - 1] + 1;
 		            for (var l = 0; l < part; l++)
 		                writeTable[curAddr++] = charCode++;
@@ -4629,11 +4269,10 @@
 		        throw new Error("Incorrect chunk in "  + this.encodingName + " at addr " + chunk[0] + ": too long" + curAddr);
 		};
 
-		// Encoder helpers
 		DBCSCodec.prototype._getEncodeBucket = function(uCode) {
-		    var high = uCode >> 8; // This could be > 0xFF because of astral characters.
+		    var high = uCode >> 8;
 		    if (this.encodeTable[high] === undefined)
-		        this.encodeTable[high] = UNASSIGNED_NODE.slice(0); // Create bucket on demand.
+		        this.encodeTable[high] = UNASSIGNED_NODE.slice(0);
 		    return this.encodeTable[high];
 		};
 
@@ -4641,32 +4280,28 @@
 		    var bucket = this._getEncodeBucket(uCode);
 		    var low = uCode & 0xFF;
 		    if (bucket[low] <= SEQ_START)
-		        this.encodeTableSeq[SEQ_START-bucket[low]][DEF_CHAR] = dbcsCode; // There's already a sequence, set a single-char subsequence of it.
+		        this.encodeTableSeq[SEQ_START-bucket[low]][DEF_CHAR] = dbcsCode;
 		    else if (bucket[low] == UNASSIGNED)
 		        bucket[low] = dbcsCode;
 		};
 
 		DBCSCodec.prototype._setEncodeSequence = function(seq, dbcsCode) {
 		    
-		    // Get the root of character tree according to first character of the sequence.
 		    var uCode = seq[0];
 		    var bucket = this._getEncodeBucket(uCode);
 		    var low = uCode & 0xFF;
 
 		    var node;
 		    if (bucket[low] <= SEQ_START) {
-		        // There's already a sequence with  - use it.
 		        node = this.encodeTableSeq[SEQ_START-bucket[low]];
 		    }
 		    else {
-		        // There was no sequence object - allocate a new one.
 		        node = {};
-		        if (bucket[low] !== UNASSIGNED) node[DEF_CHAR] = bucket[low]; // If a char was set before - make it a single-char subsequence.
+		        if (bucket[low] !== UNASSIGNED) node[DEF_CHAR] = bucket[low];
 		        bucket[low] = SEQ_START - this.encodeTableSeq.length;
 		        this.encodeTableSeq.push(node);
 		    }
 
-		    // Traverse the character tree, allocating new nodes as needed.
 		    for (var j = 1; j < seq.length-1; j++) {
 		        var oldVal = node[uCode];
 		        if (typeof oldVal === 'object')
@@ -4678,7 +4313,6 @@
 		        }
 		    }
 
-		    // Set the leaf to given dbcsCode.
 		    uCode = seq[seq.length-1];
 		    node[uCode] = dbcsCode;
 		};
@@ -4698,8 +4332,8 @@
 		            hasValues = true;
 		        } else if (uCode <= NODE_START) {
 		            var subNodeIdx = NODE_START - uCode;
-		            if (!subNodeEmpty[subNodeIdx]) {  // Skip empty subtrees (they are too large in gb18030).
-		                var newPrefix = (mbCode << 8) >>> 0;  // NOTE: '>>> 0' keeps 32-bit num positive.
+		            if (!subNodeEmpty[subNodeIdx]) {
+		                var newPrefix = (mbCode << 8) >>> 0;
 		                if (this._fillEncodeTable(subNodeIdx, newPrefix, skipEncodeChars))
 		                    hasValues = true;
 		                else
@@ -4715,14 +4349,11 @@
 
 
 
-		// == Encoder ==================================================================
 
 		function DBCSEncoder(options, codec) {
-		    // Encoder state
 		    this.leadSurrogate = -1;
 		    this.seqObj = undefined;
 		    
-		    // Static data
 		    this.encodeTable = codec.encodeTable;
 		    this.encodeTableSeq = codec.encodeTableSeq;
 		    this.defaultCharSingleByte = codec.defCharSB;
@@ -4736,7 +4367,6 @@
 		        i = 0, j = 0;
 
 		    while (true) {
-		        // 0. Get next character.
 		        if (nextChar === -1) {
 		            if (i == str.length) break;
 		            var uCode = str.charCodeAt(i++);
@@ -4746,74 +4376,63 @@
 		            nextChar = -1;    
 		        }
 
-		        // 1. Handle surrogates.
-		        if (0xD800 <= uCode && uCode < 0xE000) { // Char is one of surrogates.
-		            if (uCode < 0xDC00) { // We've got lead surrogate.
+		        if (0xD800 <= uCode && uCode < 0xE000) {
+		            if (uCode < 0xDC00) {
 		                if (leadSurrogate === -1) {
 		                    leadSurrogate = uCode;
 		                    continue;
 		                } else {
 		                    leadSurrogate = uCode;
-		                    // Double lead surrogate found.
 		                    uCode = UNASSIGNED;
 		                }
-		            } else { // We've got trail surrogate.
+		            } else {
 		                if (leadSurrogate !== -1) {
 		                    uCode = 0x10000 + (leadSurrogate - 0xD800) * 0x400 + (uCode - 0xDC00);
 		                    leadSurrogate = -1;
 		                } else {
-		                    // Incomplete surrogate pair - only trail surrogate found.
 		                    uCode = UNASSIGNED;
 		                }
 		                
 		            }
 		        }
 		        else if (leadSurrogate !== -1) {
-		            // Incomplete surrogate pair - only lead surrogate found.
-		            nextChar = uCode; uCode = UNASSIGNED; // Write an error, then current char.
+		            nextChar = uCode; uCode = UNASSIGNED;
 		            leadSurrogate = -1;
 		        }
 
-		        // 2. Convert uCode character.
 		        var dbcsCode = UNASSIGNED;
-		        if (seqObj !== undefined && uCode != UNASSIGNED) { // We are in the middle of the sequence
+		        if (seqObj !== undefined && uCode != UNASSIGNED) {
 		            var resCode = seqObj[uCode];
-		            if (typeof resCode === 'object') { // Sequence continues.
+		            if (typeof resCode === 'object') {
 		                seqObj = resCode;
 		                continue;
 
-		            } else if (typeof resCode == 'number') { // Sequence finished. Write it.
+		            } else if (typeof resCode == 'number') {
 		                dbcsCode = resCode;
 
-		            } else if (resCode == undefined) { // Current character is not part of the sequence.
+		            } else if (resCode == undefined) {
 
-		                // Try default character for this sequence
 		                resCode = seqObj[DEF_CHAR];
 		                if (resCode !== undefined) {
-		                    dbcsCode = resCode; // Found. Write it.
-		                    nextChar = uCode; // Current character will be written too in the next iteration.
+		                    dbcsCode = resCode;
+		                    nextChar = uCode;
 
 		                } else {
-		                    // TODO: What if we have no default? (resCode == undefined)
-		                    // Then, we should write first char of the sequence as-is and try the rest recursively.
-		                    // Didn't do it for now because no encoding has this situation yet.
-		                    // Currently, just skip the sequence and write current char.
 		                }
 		            }
 		            seqObj = undefined;
 		        }
-		        else if (uCode >= 0) {  // Regular character
+		        else if (uCode >= 0) {
 		            var subtable = this.encodeTable[uCode >> 8];
 		            if (subtable !== undefined)
 		                dbcsCode = subtable[uCode & 0xFF];
 		            
-		            if (dbcsCode <= SEQ_START) { // Sequence start
+		            if (dbcsCode <= SEQ_START) {
 		                seqObj = this.encodeTableSeq[SEQ_START-dbcsCode];
 		                continue;
 		            }
 
 		            if (dbcsCode == UNASSIGNED && this.gb18030) {
-		                // Use GB18030 algorithm to find character(s) to write.
 		                var idx = findIdx(this.gb18030.uChars, uCode);
 		                if (idx != -1) {
 		                    var dbcsCode = this.gb18030.gbChars[idx] + (uCode - this.gb18030.uChars[idx]);
@@ -4826,7 +4445,6 @@
 		            }
 		        }
 
-		        // 3. Write dbcsCode character.
 		        if (dbcsCode === UNASSIGNED)
 		            dbcsCode = this.defaultCharSingleByte;
 		        
@@ -4834,8 +4452,8 @@
 		            newBuf[j++] = dbcsCode;
 		        }
 		        else if (dbcsCode < 0x10000) {
-		            newBuf[j++] = dbcsCode >> 8;   // high byte
-		            newBuf[j++] = dbcsCode & 0xFF; // low byte
+		            newBuf[j++] = dbcsCode >> 8;
+		            newBuf[j++] = dbcsCode & 0xFF;
 		        }
 		        else if (dbcsCode < 0x1000000) {
 		            newBuf[j++] = dbcsCode >> 16;
@@ -4856,28 +4474,26 @@
 
 		DBCSEncoder.prototype.end = function() {
 		    if (this.leadSurrogate === -1 && this.seqObj === undefined)
-		        return; // All clean. Most often case.
+		        return;
 
 		    var newBuf = Buffer.alloc(10), j = 0;
 
-		    if (this.seqObj) { // We're in the sequence.
+		    if (this.seqObj) {
 		        var dbcsCode = this.seqObj[DEF_CHAR];
-		        if (dbcsCode !== undefined) { // Write beginning of the sequence.
+		        if (dbcsCode !== undefined) {
 		            if (dbcsCode < 0x100) {
 		                newBuf[j++] = dbcsCode;
 		            }
 		            else {
-		                newBuf[j++] = dbcsCode >> 8;   // high byte
-		                newBuf[j++] = dbcsCode & 0xFF; // low byte
+		                newBuf[j++] = dbcsCode >> 8;
+		                newBuf[j++] = dbcsCode & 0xFF;
 		            }
 		        } else {
-		            // See todo above.
 		        }
 		        this.seqObj = undefined;
 		    }
 
 		    if (this.leadSurrogate !== -1) {
-		        // Incomplete surrogate pair - only lead surrogate found.
 		        newBuf[j++] = this.defaultCharSingleByte;
 		        this.leadSurrogate = -1;
 		    }
@@ -4885,18 +4501,14 @@
 		    return newBuf.slice(0, j);
 		};
 
-		// Export for testing
 		DBCSEncoder.prototype.findIdx = findIdx;
 
 
-		// == Decoder ==================================================================
 
 		function DBCSDecoder(options, codec) {
-		    // Decoder state
 		    this.nodeIdx = 0;
 		    this.prevBytes = [];
 
-		    // Static data
 		    this.decodeTables = codec.decodeTables;
 		    this.decodeTableSeq = codec.decodeTableSeq;
 		    this.defaultCharUnicode = codec.defaultCharUnicode;
@@ -4907,22 +4519,19 @@
 		    var newBuf = Buffer.alloc(buf.length*2),
 		        nodeIdx = this.nodeIdx, 
 		        prevBytes = this.prevBytes, prevOffset = this.prevBytes.length,
-		        seqStart = -this.prevBytes.length, // idx of the start of current parsed sequence.
+		        seqStart = -this.prevBytes.length,
 		        uCode;
 
 		    for (var i = 0, j = 0; i < buf.length; i++) {
 		        var curByte = (i >= 0) ? buf[i] : prevBytes[i + prevOffset];
 
-		        // Lookup in current trie node.
 		        var uCode = this.decodeTables[nodeIdx][curByte];
 
 		        if (uCode >= 0) { 
-		            // Normal character, just use it.
 		        }
-		        else if (uCode === UNASSIGNED) { // Unknown char.
-		            // TODO: Callback with seq.
+		        else if (uCode === UNASSIGNED) {
 		            uCode = this.defaultCharUnicode.charCodeAt(0);
-		            i = seqStart; // Skip one byte ('i' will be incremented by the for loop) and try to parse again.
+		            i = seqStart;
 		        }
 		        else if (uCode === GB18030_CODE) {
 		            if (i >= 3) {
@@ -4936,11 +4545,11 @@
 		            var idx = findIdx(this.gb18030.gbChars, ptr);
 		            uCode = this.gb18030.uChars[idx] + ptr - this.gb18030.gbChars[idx];
 		        }
-		        else if (uCode <= NODE_START) { // Go to next trie node.
+		        else if (uCode <= NODE_START) {
 		            nodeIdx = NODE_START - uCode;
 		            continue;
 		        }
-		        else if (uCode <= SEQ_START) { // Output a sequence of chars.
+		        else if (uCode <= SEQ_START) {
 		            var seq = this.decodeTableSeq[SEQ_START - uCode];
 		            for (var k = 0; k < seq.length - 1; k++) {
 		                uCode = seq[k];
@@ -4952,7 +4561,6 @@
 		        else
 		            throw new Error("iconv-lite internal error: invalid decoding table value " + uCode + " at " + nodeIdx + "/" + curByte);
 
-		        // Write the character to buffer, handling higher planes using surrogate pair.
 		        if (uCode >= 0x10000) { 
 		            uCode -= 0x10000;
 		            var uCodeLead = 0xD800 | (uCode >> 10);
@@ -4964,7 +4572,6 @@
 		        newBuf[j++] = uCode & 0xFF;
 		        newBuf[j++] = uCode >> 8;
 
-		        // Reset trie node.
 		        nodeIdx = 0; seqStart = i+1;
 		    }
 
@@ -4979,13 +4586,10 @@
 		DBCSDecoder.prototype.end = function() {
 		    var ret = '';
 
-		    // Try to parse all remaining chars.
 		    while (this.prevBytes.length > 0) {
-		        // Skip 1 character in the buffer.
 		        ret += this.defaultCharUnicode;
 		        var bytesArr = this.prevBytes.slice(1);
 
-		        // Parse remaining as usual.
 		        this.prevBytes = [];
 		        this.nodeIdx = 0;
 		        if (bytesArr.length > 0)
@@ -4997,13 +4601,12 @@
 		    return ret;
 		};
 
-		// Binary search for GB18030. Returns largest i such that table[i] <= val.
 		function findIdx(table, val) {
 		    if (table[0] > val)
 		        return -1;
 
 		    var l = 0, r = table.length;
-		    while (l < r-1) { // always table[l] <= val < table[r]
+		    while (l < r-1) {
 		        var mid = l + ((r-l+1) >> 1);
 		        if (table[mid] <= val)
 		            l = mid;
@@ -13309,43 +12912,10 @@
 		hasRequiredDbcsData = 1;
 		"use strict";
 
-		// Description of supported double byte encodings and aliases.
-		// Tables are not require()-d until they are needed to speed up library load.
-		// require()-s are direct to support Browserify.
 
 		dbcsData = {
 		    
-		    // == Japanese/ShiftJIS ====================================================
-		    // All japanese encodings are based on JIS X set of standards:
-		    // JIS X 0201 - Single-byte encoding of ASCII + ¥ + Kana chars at 0xA1-0xDF.
-		    // JIS X 0208 - Main set of 6879 characters, placed in 94x94 plane, to be encoded by 2 bytes. 
-		    //              Has several variations in 1978, 1983, 1990 and 1997.
-		    // JIS X 0212 - Supplementary plane of 6067 chars in 94x94 plane. 1990. Effectively dead.
-		    // JIS X 0213 - Extension and modern replacement of 0208 and 0212. Total chars: 11233.
-		    //              2 planes, first is superset of 0208, second - revised 0212.
-		    //              Introduced in 2000, revised 2004. Some characters are in Unicode Plane 2 (0x2xxxx)
 
-		    // Byte encodings are:
-		    //  * Shift_JIS: Compatible with 0201, uses not defined chars in top half as lead bytes for double-byte
-		    //               encoding of 0208. Lead byte ranges: 0x81-0x9F, 0xE0-0xEF; Trail byte ranges: 0x40-0x7E, 0x80-0x9E, 0x9F-0xFC.
-		    //               Windows CP932 is a superset of Shift_JIS. Some companies added more chars, notably KDDI.
-		    //  * EUC-JP:    Up to 3 bytes per character. Used mostly on *nixes.
-		    //               0x00-0x7F       - lower part of 0201
-		    //               0x8E, 0xA1-0xDF - upper part of 0201
-		    //               (0xA1-0xFE)x2   - 0208 plane (94x94).
-		    //               0x8F, (0xA1-0xFE)x2 - 0212 plane (94x94).
-		    //  * JIS X 208: 7-bit, direct encoding of 0208. Byte ranges: 0x21-0x7E (94 values). Uncommon.
-		    //               Used as-is in ISO2022 family.
-		    //  * ISO2022-JP: Stateful encoding, with escape sequences to switch between ASCII, 
-		    //                0201-1976 Roman, 0208-1978, 0208-1983.
-		    //  * ISO2022-JP-1: Adds esc seq for 0212-1990.
-		    //  * ISO2022-JP-2: Adds esc seq for GB2313-1980, KSX1001-1992, ISO8859-1, ISO8859-7.
-		    //  * ISO2022-JP-3: Adds esc seq for 0201-1976 Kana set, 0213-2000 Planes 1, 2.
-		    //  * ISO2022-JP-2004: Adds 0213-2004 Plane 1.
-		    //
-		    // After JIS X 0213 appeared, Shift_JIS-2004, EUC-JISX0213 and ISO2022-JP-2004 followed, with just changing the planes.
-		    //
-		    // Overall, it seems that it's a mess :( http://www8.plala.or.jp/tkubota1/unicode-symbols-map2.html
 
 		    'shiftjis': {
 		        type: '_dbcs',
@@ -13370,16 +12940,9 @@
 		        encodeAdd: {'\u00a5': 0x5C, '\u203E': 0x7E},
 		    },
 
-		    // TODO: KDDI extension to Shift_JIS
-		    // TODO: IBM CCSID 942 = CP932, but F0-F9 custom chars and other char changes.
-		    // TODO: IBM CCSID 943 = Shift_JIS = CP932 with original Shift_JIS lower 128 chars.
 
 
-		    // == Chinese/GBK ==========================================================
-		    // http://en.wikipedia.org/wiki/GBK
-		    // We mostly implement W3C recommendation: https://www.w3.org/TR/encoding/#gbk-encoder
 
-		    // Oldest GB2312 (1981, ~7600 chars) is a subset of CP936
 		    'gb2312': 'cp936',
 		    'gb231280': 'cp936',
 		    'gb23121980': 'cp936',
@@ -13387,7 +12950,6 @@
 		    'csiso58gb231280': 'cp936',
 		    'euccn': 'cp936',
 
-		    // Microsoft's CP936 is a subset and approximation of GBK.
 		    'windows936': 'cp936',
 		    'ms936': 'cp936',
 		    '936': 'cp936',
@@ -13396,7 +12958,6 @@
 		        table: function() { return require$$2 },
 		    },
 
-		    // GBK (~22000 chars) is an extension of CP936 that added user-mapped chars and some other.
 		    'gbk': {
 		        type: '_dbcs',
 		        table: function() { return require$$2.concat(require$$3) },
@@ -13404,11 +12965,6 @@
 		    'xgbk': 'gbk',
 		    'isoir58': 'gbk',
 
-		    // GB18030 is an algorithmic extension of GBK.
-		    // Main source: https://www.w3.org/TR/encoding/#gbk-encoder
-		    // http://icu-project.org/docs/papers/gb18030.html
-		    // http://source.icu-project.org/repos/icu/data/trunk/charset/data/xml/gb-18030-2000.xml
-		    // http://www.khngai.com/chinese/charmap/tblgbk.php?page=0
 		    'gb18030': {
 		        type: '_dbcs',
 		        table: function() { return require$$2.concat(require$$3) },
@@ -13420,8 +12976,6 @@
 		    'chinese': 'gb18030',
 
 
-		    // == Korean ===============================================================
-		    // EUC-KR, KS_C_5601 and KS X 1001 are exactly the same.
 		    'windows949': 'cp949',
 		    'ms949': 'cp949',
 		    '949': 'cp949',
@@ -13440,28 +12994,6 @@
 		    'ksc5601': 'cp949',
 
 
-		    // == Big5/Taiwan/Hong Kong ================================================
-		    // There are lots of tables for Big5 and cp950. Please see the following links for history:
-		    // http://moztw.org/docs/big5/  http://www.haible.de/bruno/charsets/conversion-tables/Big5.html
-		    // Variations, in roughly number of defined chars:
-		    //  * Windows CP 950: Microsoft variant of Big5. Canonical: http://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/CP950.TXT
-		    //  * Windows CP 951: Microsoft variant of Big5-HKSCS-2001. Seems to be never public. http://me.abelcheung.org/articles/research/what-is-cp951/
-		    //  * Big5-2003 (Taiwan standard) almost superset of cp950.
-		    //  * Unicode-at-on (UAO) / Mozilla 1.8. Falling out of use on the Web. Not supported by other browsers.
-		    //  * Big5-HKSCS (-2001, -2004, -2008). Hong Kong standard. 
-		    //    many unicode code points moved from PUA to Supplementary plane (U+2XXXX) over the years.
-		    //    Plus, it has 4 combining sequences.
-		    //    Seems that Mozilla refused to support it for 10 yrs. https://bugzilla.mozilla.org/show_bug.cgi?id=162431 https://bugzilla.mozilla.org/show_bug.cgi?id=310299
-		    //    because big5-hkscs is the only encoding to include astral characters in non-algorithmic way.
-		    //    Implementations are not consistent within browsers; sometimes labeled as just big5.
-		    //    MS Internet Explorer switches from big5 to big5-hkscs when a patch applied.
-		    //    Great discussion & recap of what's going on https://bugzilla.mozilla.org/show_bug.cgi?id=912470#c31
-		    //    In the encoder, it might make sense to support encoding old PUA mappings to Big5 bytes seq-s.
-		    //    Official spec: http://www.ogcio.gov.hk/en/business/tech_promotion/ccli/terms/doc/2003cmp_2008.txt
-		    //                   http://www.ogcio.gov.hk/tc/business/tech_promotion/ccli/terms/doc/hkscs-2008-big5-iso.txt
-		    // 
-		    // Current understanding of how to deal with Big5(-HKSCS) is in the Encoding Standard, http://encoding.spec.whatwg.org/#big5-encoder
-		    // Unicode mapping (http://www.unicode.org/Public/MAPPINGS/OBSOLETE/EASTASIA/OTHER/BIG5.TXT) is said to be wrong.
 
 		    'windows950': 'cp950',
 		    'ms950': 'cp950',
@@ -13471,22 +13003,17 @@
 		        table: function() { return require$$6 },
 		    },
 
-		    // Big5 has many variations and is an extension of cp950. We use Encoding Standard's as a consensus.
 		    'big5': 'big5hkscs',
 		    'big5hkscs': {
 		        type: '_dbcs',
 		        table: function() { return require$$6.concat(require$$7) },
 		        encodeSkipVals: [
-		            // Although Encoding Standard says we should avoid encoding to HKSCS area (See Step 1 of
-		            // https://encoding.spec.whatwg.org/#index-big5-pointer), we still do it to increase compatibility with ICU.
-		            // But if a single unicode point can be encoded both as HKSCS and regular Big5, we prefer the latter.
 		            0x8e69, 0x8e6f, 0x8e7e, 0x8eab, 0x8eb4, 0x8ecd, 0x8ed0, 0x8f57, 0x8f69, 0x8f6e, 0x8fcb, 0x8ffe,
 		            0x906d, 0x907a, 0x90c4, 0x90dc, 0x90f1, 0x91bf, 0x92af, 0x92b0, 0x92b1, 0x92b2, 0x92d1, 0x9447, 0x94ca,
 		            0x95d9, 0x96fc, 0x9975, 0x9b76, 0x9b78, 0x9b7b, 0x9bc6, 0x9bde, 0x9bec, 0x9bf6, 0x9c42, 0x9c53, 0x9c62,
 		            0x9c68, 0x9c6b, 0x9c77, 0x9cbc, 0x9cbd, 0x9cd0, 0x9d57, 0x9d5a, 0x9dc4, 0x9def, 0x9dfb, 0x9ea9, 0x9eef,
 		            0x9efd, 0x9f60, 0x9fcb, 0xa077, 0xa0dc, 0xa0df, 0x8fcc, 0x92c8, 0x9644, 0x96ed,
 
-		            // Step 2 of https://encoding.spec.whatwg.org/#index-big5-pointer: Use last pointer for U+2550, U+255E, U+2561, U+256A, U+5341, or U+5345
 		            0xa2a4, 0xa2a5, 0xa2a7, 0xa2a6, 0xa2cc, 0xa2ce,
 		        ],
 		    },
@@ -13506,8 +13033,6 @@
 		(function (exports$1) {
 			"use strict";
 
-			// Update this array if you add/rename/remove files in this directory.
-			// We support Browserify by skipping automatic module discovery and requiring modules directly.
 			var modules = [
 			    requireInternal(),
 			    requireUtf32(),
@@ -13520,7 +13045,6 @@
 			    requireDbcsData(),
 			];
 
-			// Put all encoding/alias/codec definitions to single object and export it.
 			for (var i = 0; i < modules.length; i++) {
 			    var module = modules[i];
 			    for (var enc in module)
@@ -13541,17 +13065,14 @@
 
 		var Buffer = requireSafer().Buffer;
 
-		// NOTE: Due to 'stream' module being pretty large (~100Kb, significant in browser environments), 
-		// we opt to dependency-inject it instead of creating a hard dependency.
 		streams = function(stream_module) {
 		    var Transform = stream_module.Transform;
 
-		    // == Encoder stream =======================================================
 
 		    function IconvLiteEncoderStream(conv, options) {
 		        this.conv = conv;
 		        options = options || {};
-		        options.decodeStrings = false; // We accept only strings, so we don't need to decode them.
+		        options.decodeStrings = false;
 		        Transform.call(this, options);
 		    }
 
@@ -13594,12 +13115,11 @@
 		    };
 
 
-		    // == Decoder stream =======================================================
 
 		    function IconvLiteDecoderStream(conv, options) {
 		        this.conv = conv;
 		        options = options || {};
-		        options.encoding = this.encoding = 'utf8'; // We output strings.
+		        options.encoding = this.encoding = 'utf8';
 		        Transform.call(this, options);
 		    }
 
@@ -13653,9 +13173,6 @@
 
 	var domain;
 
-	// This constructor is used to store event handlers. Instantiating this is
-	// faster than explicitly calling `Object.create(null)` to get a "clean" empty
-	// object (tested with v8 v4.9).
 	function EventHandlers() {}
 	EventHandlers.prototype = Object.create(null);
 
@@ -13663,8 +13180,6 @@
 	  EventEmitter.init.call(this);
 	}
 
-	// nodejs oddity
-	// require('events') === require('events').EventEmitter
 	EventEmitter.EventEmitter = EventEmitter;
 
 	EventEmitter.usingDomains = false;
@@ -13673,14 +13188,11 @@
 	EventEmitter.prototype._events = undefined;
 	EventEmitter.prototype._maxListeners = undefined;
 
-	// By default EventEmitters will print a warning if more than 10 listeners are
-	// added to it. This is a useful default which helps finding memory leaks.
 	EventEmitter.defaultMaxListeners = 10;
 
 	EventEmitter.init = function() {
 	  this.domain = null;
 	  if (EventEmitter.usingDomains) {
-	    // if there is an active domain, then attach to it.
 	    if (domain.active && !(this instanceof domain.Domain)) {
 	      this.domain = domain.active;
 	    }
@@ -13694,8 +13206,6 @@
 	  this._maxListeners = this._maxListeners || undefined;
 	};
 
-	// Obviously not all Emitters should be limited to 10. This function allows
-	// that to be increased. Set to zero for unlimited.
 	EventEmitter.prototype.setMaxListeners = function setMaxListeners(n) {
 	  if (typeof n !== 'number' || n < 0 || isNaN(n))
 	    throw new TypeError('"n" argument must be a positive number');
@@ -13713,11 +13223,6 @@
 	  return $getMaxListeners(this);
 	};
 
-	// These standalone emit* functions are used to optimize calling of event
-	// handlers for fast cases because emit() itself often has a variable number of
-	// arguments and can be deoptimized because of that. These functions always have
-	// the same number of arguments and thus do not get deoptimized, so the code
-	// inside them can execute faster.
 	function emitNone(handler, isFn, self) {
 	  if (isFn)
 	    handler.call(self);
@@ -13783,7 +13288,6 @@
 
 	  domain = this.domain;
 
-	  // If there is no 'error' event listener then throw.
 	  if (doError) {
 	    er = arguments[1];
 	    if (domain) {
@@ -13794,9 +13298,8 @@
 	      er.domainThrown = false;
 	      domain.emit('error', er);
 	    } else if (er instanceof Error) {
-	      throw er; // Unhandled 'error' event
+	      throw er;
 	    } else {
-	      // At least give some kind of context to the user
 	      var err = new Error('Uncaught, unspecified "error" event. (' + er + ')');
 	      err.context = er;
 	      throw err;
@@ -13812,7 +13315,6 @@
 	  var isFn = typeof handler === 'function';
 	  len = arguments.length;
 	  switch (len) {
-	    // fast cases
 	    case 1:
 	      emitNone(handler, isFn, this);
 	      break;
@@ -13825,7 +13327,6 @@
 	    case 4:
 	      emitThree(handler, isFn, this, arguments[1], arguments[2], arguments[3]);
 	      break;
-	    // slower
 	    default:
 	      args = new Array(len - 1);
 	      for (i = 1; i < len; i++)
@@ -13852,30 +13353,23 @@
 	    events = target._events = new EventHandlers();
 	    target._eventsCount = 0;
 	  } else {
-	    // To avoid recursion in the case that type === "newListener"! Before
-	    // adding it to the listeners, first emit "newListener".
 	    if (events.newListener) {
 	      target.emit('newListener', type,
 	                  listener.listener ? listener.listener : listener);
 
-	      // Re-assign `events` because a newListener handler could have caused the
-	      // this._events to be assigned to a new object
 	      events = target._events;
 	    }
 	    existing = events[type];
 	  }
 
 	  if (!existing) {
-	    // Optimize the case of one listener. Don't need the extra array object.
 	    existing = events[type] = listener;
 	    ++target._eventsCount;
 	  } else {
 	    if (typeof existing === 'function') {
-	      // Adding the second element, need to change to array.
 	      existing = events[type] = prepend ? [listener, existing] :
 	                                          [existing, listener];
 	    } else {
-	      // If we've already got an array, just append.
 	      if (prepend) {
 	        existing.unshift(listener);
 	      } else {
@@ -13883,7 +13377,6 @@
 	      }
 	    }
 
-	    // Check for listener leak
 	    if (!existing.warned) {
 	      m = $getMaxListeners(target);
 	      if (m && m > 0 && existing.length > m) {
@@ -13944,7 +13437,6 @@
 	      return this;
 	    };
 
-	// emits a 'removeListener' event iff the listener was removed
 	EventEmitter.prototype.removeListener =
 	    function removeListener(type, listener) {
 	      var list, events, position, i, originalListener;
@@ -14002,8 +13494,6 @@
 	      return this;
 	    };
 	    
-	// Alias for removeListener added in NodeJS 10.0
-	// https://nodejs.org/api/events.html#events_emitter_off_eventname_listener
 	EventEmitter.prototype.off = function(type, listener){
 	    return this.removeListener(type, listener);
 	};
@@ -14016,7 +13506,6 @@
 	      if (!events)
 	        return this;
 
-	      // not listening for removeListener, no need to emit
 	      if (!events.removeListener) {
 	        if (arguments.length === 0) {
 	          this._events = new EventHandlers();
@@ -14030,7 +13519,6 @@
 	        return this;
 	      }
 
-	      // emit removeListener for all listeners on all events
 	      if (arguments.length === 0) {
 	        var keys = Object.keys(events);
 	        for (var i = 0, key; i < keys.length; ++i) {
@@ -14049,7 +13537,6 @@
 	      if (typeof listeners === 'function') {
 	        this.removeListener(type, listeners);
 	      } else if (listeners) {
-	        // LIFO order
 	        do {
 	          this.removeListener(type, listeners[listeners.length - 1]);
 	        } while (listeners[0]);
@@ -14107,7 +13594,6 @@
 	  return this._eventsCount > 0 ? Reflect.ownKeys(this._events) : [];
 	};
 
-	// About 1.5x faster than the two-arg version of Array#splice().
 	function spliceOne(list, index) {
 	  for (var i = index, k = i + 1, n = list.length; k < n; i += 1, k += 1)
 	    list[i] = list[k];
@@ -14132,7 +13618,6 @@
 	var inherits;
 	if (typeof Object.create === 'function'){
 	  inherits = function inherits(ctor, superCtor) {
-	    // implementation from standard node.js 'util' module
 	    ctor.super_ = superCtor;
 	    ctor.prototype = Object.create(superCtor.prototype, {
 	      constructor: {
@@ -14204,11 +13689,7 @@
 	};
 
 
-	// Mark that a method should not be used.
-	// Returns a modified function which warns once by default.
-	// If --no-deprecation is set, then it is a no-op.
 	function deprecate(fn, msg) {
-	  // Allow for deprecating things in the process of starting up.
 	  if (isUndefined(global$1.process)) {
 	    return function() {
 	      return deprecate(fn, msg).apply(this, arguments);
@@ -14259,31 +13740,18 @@
 	};
 
 
-	/**
-	 * Echos the value of a value. Trys to print the value out
-	 * in the best way possible given the different types.
-	 *
-	 * @param {Object} obj The object to print out.
-	 * @param {Object} opts Optional options object that alters the output.
-	 */
-	/* legacy: obj, showHidden, depth, colors*/
 	function inspect(obj, opts) {
-	  // default options
 	  var ctx = {
 	    seen: [],
 	    stylize: stylizeNoColor
 	  };
-	  // legacy...
 	  if (arguments.length >= 3) ctx.depth = arguments[2];
 	  if (arguments.length >= 4) ctx.colors = arguments[3];
 	  if (isBoolean(opts)) {
-	    // legacy...
 	    ctx.showHidden = opts;
 	  } else if (opts) {
-	    // got an "options" object
 	    _extend(ctx, opts);
 	  }
-	  // set default options
 	  if (isUndefined(ctx.showHidden)) ctx.showHidden = false;
 	  if (isUndefined(ctx.depth)) ctx.depth = 2;
 	  if (isUndefined(ctx.colors)) ctx.colors = false;
@@ -14292,7 +13760,6 @@
 	  return formatValue(ctx, obj, ctx.depth);
 	}
 
-	// http://en.wikipedia.org/wiki/ANSI_escape_code#graphics
 	inspect.colors = {
 	  'bold' : [1, 22],
 	  'italic' : [3, 23],
@@ -14309,7 +13776,6 @@
 	  'yellow' : [33, 39]
 	};
 
-	// Don't use 'blue' not visible on cmd.exe
 	inspect.styles = {
 	  'special': 'cyan',
 	  'number': 'yellow',
@@ -14318,7 +13784,6 @@
 	  'null': 'bold',
 	  'string': 'green',
 	  'date': 'magenta',
-	  // "name": intentionally not styling
 	  'regexp': 'red'
 	};
 
@@ -14352,14 +13817,10 @@
 
 
 	function formatValue(ctx, value, recurseTimes) {
-	  // Provide a hook for user-specified inspect functions.
-	  // Check that value is an object with an inspect function on it
 	  if (ctx.customInspect &&
 	      value &&
 	      isFunction(value.inspect) &&
-	      // Filter out the util module, it's inspect function is special
 	      value.inspect !== inspect &&
-	      // Also filter out any prototype objects using the circular check.
 	      !(value.constructor && value.constructor.prototype === value)) {
 	    var ret = value.inspect(recurseTimes, ctx);
 	    if (!isString(ret)) {
@@ -14368,13 +13829,11 @@
 	    return ret;
 	  }
 
-	  // Primitive types cannot have properties
 	  var primitive = formatPrimitive(ctx, value);
 	  if (primitive) {
 	    return primitive;
 	  }
 
-	  // Look up the keys of the object.
 	  var keys = Object.keys(value);
 	  var visibleKeys = arrayToHash(keys);
 
@@ -14382,14 +13841,11 @@
 	    keys = Object.getOwnPropertyNames(value);
 	  }
 
-	  // IE doesn't make error fields non-enumerable
-	  // http://msdn.microsoft.com/en-us/library/ie/dww52sbt(v=vs.94).aspx
 	  if (isError(value)
 	      && (keys.indexOf('message') >= 0 || keys.indexOf('description') >= 0)) {
 	    return formatError(value);
 	  }
 
-	  // Some type of object without properties can be shortcutted.
 	  if (keys.length === 0) {
 	    if (isFunction(value)) {
 	      var name = value.name ? ': ' + value.name : '';
@@ -14408,29 +13864,24 @@
 
 	  var base = '', array = false, braces = ['{', '}'];
 
-	  // Make Array say that they are Array
 	  if (isArray(value)) {
 	    array = true;
 	    braces = ['[', ']'];
 	  }
 
-	  // Make functions say that they are functions
 	  if (isFunction(value)) {
 	    var n = value.name ? ': ' + value.name : '';
 	    base = ' [Function' + n + ']';
 	  }
 
-	  // Make RegExps say that they are RegExps
 	  if (isRegExp(value)) {
 	    base = ' ' + RegExp.prototype.toString.call(value);
 	  }
 
-	  // Make dates with properties first say the date
 	  if (isDate(value)) {
 	    base = ' ' + Date.prototype.toUTCString.call(value);
 	  }
 
-	  // Make error with message first say the error
 	  if (isError(value)) {
 	    base = ' ' + formatError(value);
 	  }
@@ -14477,7 +13928,6 @@
 	    return ctx.stylize('' + value, 'number');
 	  if (isBoolean(value))
 	    return ctx.stylize('' + value, 'boolean');
-	  // For some reason typeof null is "object", so special case here.
 	  if (isNull(value))
 	    return ctx.stylize('null', 'null');
 	}
@@ -14588,8 +14038,6 @@
 	}
 
 
-	// NOTE: These type checking functions intentionally don't use `instanceof`
-	// because it is fragile and can be easily faked with `Object.create()`.
 	function isArray(ar) {
 	  return Array.isArray(ar);
 	}
@@ -14648,7 +14096,7 @@
 	         typeof arg === 'boolean' ||
 	         typeof arg === 'number' ||
 	         typeof arg === 'string' ||
-	         typeof arg === 'symbol' ||  // ES6 symbol
+	         typeof arg === 'symbol' ||
 	         typeof arg === 'undefined';
 	}
 
@@ -14669,7 +14117,6 @@
 	var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep',
 	              'Oct', 'Nov', 'Dec'];
 
-	// 26 Feb 16:19:34
 	function timestamp() {
 	  var d = new Date();
 	  var time = [pad(d.getHours()),
@@ -14679,13 +14126,11 @@
 	}
 
 
-	// log is just a thin wrapper to console.log that prepends a timestamp
 	function log$1() {
 	  console.log('%s - %s', timestamp(), format.apply(null, arguments));
 	}
 
 	function _extend(origin, add) {
-	  // Don't do anything if add isn't an object
 	  if (!add || !isObject(add)) return origin;
 
 	  var keys = Object.keys(add);
@@ -14759,10 +14204,6 @@
 	promisify.custom = kCustomPromisifiedSymbol;
 
 	function callbackifyOnRejected(reason, cb) {
-	  // `!reason` guard inspired by bluebird (Ref: https://goo.gl/t5IS6M).
-	  // Because `null` is a special error value in callbacks which means "no error
-	  // occurred", we error-wrap so the callback consumer can distinguish between
-	  // "the promise rejected with null" or "the promise fulfilled with undefined".
 	  if (!reason) {
 	    var newReason = new Error('Promise was rejected with a falsy value');
 	    newReason.reason = reason;
@@ -14776,9 +14217,6 @@
 	    throw new TypeError('The "original" argument must be of type Function');
 	  }
 
-	  // We DO NOT return the promise as it gives the user a false sense that
-	  // the promise is actually somehow related to the callback's execution
-	  // and that the callback throwing will reject the promise.
 	  function callbackified() {
 	    var args = [];
 	    for (var i = 0; i < arguments.length; i++) {
@@ -14793,8 +14231,6 @@
 	    var cb = function() {
 	      return maybeCb.apply(self, arguments);
 	    };
-	    // In true node style we process the callback on `nextTick` with all the
-	    // implications (stack, `uncaughtException`, `async_hooks`)
 	    original.apply(this, args)
 	      .then(function(ret) { browser$1.nextTick(cb.bind(null, null, ret)); },
 	        function(rej) { browser$1.nextTick(callbackifyOnRejected.bind(null, rej, cb)); });
@@ -14897,15 +14333,9 @@
 	inherits$1(Readable, EventEmitter);
 
 	function prependListener(emitter, event, fn) {
-	  // Sadly this is not cacheable as some libraries bundle their own
-	  // event emitter implementation with them.
 	  if (typeof emitter.prependListener === 'function') {
 	    return emitter.prependListener(event, fn);
 	  } else {
-	    // This is a hack to make sure that our error handler is attached before any
-	    // userland ones.  NEVER DO THIS. This is here only because this code needs
-	    // to continue to work with older versions of Node.js that do not include
-	    // the prependListener() method. The goal is to eventually remove this hack.
 	    if (!emitter._events || !emitter._events[event])
 	      emitter.on(event, fn);
 	    else if (Array.isArray(emitter._events[event]))
@@ -14921,24 +14351,16 @@
 
 	  options = options || {};
 
-	  // object stream flag. Used to make read(n) ignore n and to
-	  // make all the buffer merging and length checks go away
 	  this.objectMode = !!options.objectMode;
 
 	  if (stream instanceof Duplex) this.objectMode = this.objectMode || !!options.readableObjectMode;
 
-	  // the point at which it stops calling _read() to fill the buffer
-	  // Note: 0 is a valid value, means "don't call _read preemptively ever"
 	  var hwm = options.highWaterMark;
 	  var defaultHwm = this.objectMode ? 16 : 16 * 1024;
 	  this.highWaterMark = hwm || hwm === 0 ? hwm : defaultHwm;
 
-	  // cast to ints.
 	  this.highWaterMark = ~ ~this.highWaterMark;
 
-	  // A linked list is used to store data chunks instead of an array because the
-	  // linked list can remove elements from the beginning faster than
-	  // array.shift()
 	  this.buffer = new BufferList();
 	  this.length = 0;
 	  this.pipes = null;
@@ -14948,32 +14370,19 @@
 	  this.endEmitted = false;
 	  this.reading = false;
 
-	  // a flag to be able to tell if the onwrite cb is called immediately,
-	  // or on a later tick.  We set this to true at first, because any
-	  // actions that shouldn't happen until "later" should generally also
-	  // not happen before the first write call.
 	  this.sync = true;
 
-	  // whenever we return null, then we set a flag to say
-	  // that we're awaiting a 'readable' event emission.
 	  this.needReadable = false;
 	  this.emittedReadable = false;
 	  this.readableListening = false;
 	  this.resumeScheduled = false;
 
-	  // Crypto is kind of old and crusty.  Historically, its default string
-	  // encoding is 'binary' so we have to make this configurable.
-	  // Everything else in the universe uses 'utf8', though.
 	  this.defaultEncoding = options.defaultEncoding || 'utf8';
 
-	  // when piping, we only care about 'readable' events that happen
-	  // after read()ing all the bytes and not getting any pushback.
 	  this.ranOut = false;
 
-	  // the number of writers that are awaiting a drain event in .pipe()s
 	  this.awaitDrain = 0;
 
-	  // if true, a maybeReadMore has been scheduled
 	  this.readingMore = false;
 
 	  this.decoder = null;
@@ -14989,7 +14398,6 @@
 
 	  this._readableState = new ReadableState(options, this);
 
-	  // legacy
 	  this.readable = true;
 
 	  if (options && typeof options.read === 'function') this._read = options.read;
@@ -14997,10 +14405,6 @@
 	  EventEmitter.call(this);
 	}
 
-	// Manually shove something into the read() buffer.
-	// This returns true if the highWaterMark has not been hit yet,
-	// similar to how Writable.write() returns true if you should
-	// write() some more.
 	Readable.prototype.push = function (chunk, encoding) {
 	  var state = this._readableState;
 
@@ -15015,7 +14419,6 @@
 	  return readableAddChunk(this, state, chunk, encoding, false);
 	};
 
-	// Unshift should *always* be something directly out of read()
 	Readable.prototype.unshift = function (chunk) {
 	  var state = this._readableState;
 	  return readableAddChunk(this, state, chunk, '', true);
@@ -15048,15 +14451,11 @@
 
 	      if (!addToFront) state.reading = false;
 
-	      // Don't add to the buffer if we've decoded to an empty string chunk and
-	      // we're not in object mode
 	      if (!skipAdd) {
-	        // if we want the data now, just emit it.
 	        if (state.flowing && state.length === 0 && !state.sync) {
 	          stream.emit('data', chunk);
 	          stream.read(0);
 	        } else {
-	          // update the buffer info.
 	          state.length += state.objectMode ? 1 : chunk.length;
 	          if (addToFront) state.buffer.unshift(chunk);else state.buffer.push(chunk);
 
@@ -15073,32 +14472,21 @@
 	  return needMoreData(state);
 	}
 
-	// if it's past the high water mark, we can push in some more.
-	// Also, if we have no data yet, we can stand some
-	// more bytes.  This is to work around cases where hwm=0,
-	// such as the repl.  Also, if the push() triggered a
-	// readable event, and the user called read(largeNumber) such that
-	// needReadable was set, then we ought to push more, so that another
-	// 'readable' event will be triggered.
 	function needMoreData(state) {
 	  return !state.ended && (state.needReadable || state.length < state.highWaterMark || state.length === 0);
 	}
 
-	// backwards compatibility.
 	Readable.prototype.setEncoding = function (enc) {
 	  this._readableState.decoder = new StringDecoder(enc);
 	  this._readableState.encoding = enc;
 	  return this;
 	};
 
-	// Don't raise the hwm > 8MB
 	var MAX_HWM = 0x800000;
 	function computeNewHighWaterMark(n) {
 	  if (n >= MAX_HWM) {
 	    n = MAX_HWM;
 	  } else {
-	    // Get the next highest power of 2 to prevent increasing hwm excessively in
-	    // tiny amounts
 	    n--;
 	    n |= n >>> 1;
 	    n |= n >>> 2;
@@ -15110,19 +14498,14 @@
 	  return n;
 	}
 
-	// This function is designed to be inlinable, so please take care when making
-	// changes to the function body.
 	function howMuchToRead(n, state) {
 	  if (n <= 0 || state.length === 0 && state.ended) return 0;
 	  if (state.objectMode) return 1;
 	  if (n !== n) {
-	    // Only flow one buffer at a time
 	    if (state.flowing && state.length) return state.buffer.head.data.length;else return state.length;
 	  }
-	  // If we're asking for more than the current hwm, then raise the hwm.
 	  if (n > state.highWaterMark) state.highWaterMark = computeNewHighWaterMark(n);
 	  if (n <= state.length) return n;
-	  // Don't have enough
 	  if (!state.ended) {
 	    state.needReadable = true;
 	    return 0;
@@ -15130,7 +14513,6 @@
 	  return state.length;
 	}
 
-	// you can override either this method, or the async _read(n) below.
 	Readable.prototype.read = function (n) {
 	  debug('read', n);
 	  n = parseInt(n, 10);
@@ -15139,9 +14521,6 @@
 
 	  if (n !== 0) state.emittedReadable = false;
 
-	  // if we're doing read(0) to trigger a readable event, but we
-	  // already have a bunch of data in the buffer, then just trigger
-	  // the 'readable' event and move on.
 	  if (n === 0 && state.needReadable && (state.length >= state.highWaterMark || state.ended)) {
 	    debug('read: emitReadable', state.length, state.ended);
 	    if (state.length === 0 && state.ended) endReadable(this);else emitReadable(this);
@@ -15150,46 +14529,20 @@
 
 	  n = howMuchToRead(n, state);
 
-	  // if we've ended, and we're now clear, then finish it up.
 	  if (n === 0 && state.ended) {
 	    if (state.length === 0) endReadable(this);
 	    return null;
 	  }
 
-	  // All the actual chunk generation logic needs to be
-	  // *below* the call to _read.  The reason is that in certain
-	  // synthetic stream cases, such as passthrough streams, _read
-	  // may be a completely synchronous operation which may change
-	  // the state of the read buffer, providing enough data when
-	  // before there was *not* enough.
-	  //
-	  // So, the steps are:
-	  // 1. Figure out what the state of things will be after we do
-	  // a read from the buffer.
-	  //
-	  // 2. If that resulting state will trigger a _read, then call _read.
-	  // Note that this may be asynchronous, or synchronous.  Yes, it is
-	  // deeply ugly to write APIs this way, but that still doesn't mean
-	  // that the Readable class should behave improperly, as streams are
-	  // designed to be sync/async agnostic.
-	  // Take note if the _read call is sync or async (ie, if the read call
-	  // has returned yet), so that we know whether or not it's safe to emit
-	  // 'readable' etc.
-	  //
-	  // 3. Actually pull the requested chunks out of the buffer and return.
 
-	  // if we need a readable event, then we need to do some reading.
 	  var doRead = state.needReadable;
 	  debug('need readable', doRead);
 
-	  // if we currently have less than the highWaterMark, then also read some
 	  if (state.length === 0 || state.length - n < state.highWaterMark) {
 	    doRead = true;
 	    debug('length less than watermark', doRead);
 	  }
 
-	  // however, if we've ended, then there's no point, and if we're already
-	  // reading, then it's unnecessary.
 	  if (state.ended || state.reading) {
 	    doRead = false;
 	    debug('reading or ended', doRead);
@@ -15197,13 +14550,9 @@
 	    debug('do read');
 	    state.reading = true;
 	    state.sync = true;
-	    // if the length is currently zero, then we *need* a readable event.
 	    if (state.length === 0) state.needReadable = true;
-	    // call internal read method
 	    this._read(state.highWaterMark);
 	    state.sync = false;
-	    // If _read pushed data synchronously, then `reading` will be false,
-	    // and we need to re-evaluate how much data we can return to the user.
 	    if (!state.reading) n = howMuchToRead(nOrig, state);
 	  }
 
@@ -15218,11 +14567,8 @@
 	  }
 
 	  if (state.length === 0) {
-	    // If we have nothing in the buffer, then we want to know
-	    // as soon as we *do* get something into the buffer.
 	    if (!state.ended) state.needReadable = true;
 
-	    // If we tried to read() past the EOF, then emit end on the next tick.
 	    if (nOrig !== n && state.ended) endReadable(this);
 	  }
 
@@ -15250,13 +14596,9 @@
 	  }
 	  state.ended = true;
 
-	  // emit 'readable' now to make sure it gets picked up.
 	  emitReadable(stream);
 	}
 
-	// Don't emit readable right away in sync mode, because this can trigger
-	// another read() call => stack overflow.  This way, it might trigger
-	// a nextTick recursion warning, but that's not so bad.
 	function emitReadable(stream) {
 	  var state = stream._readableState;
 	  state.needReadable = false;
@@ -15273,12 +14615,6 @@
 	  flow(stream);
 	}
 
-	// at this point, the user has presumably seen the 'readable' event,
-	// and called read() to consume some data.  that may have triggered
-	// in turn another _read(n) call, in which case reading = true if
-	// it's in progress.
-	// However, if we're not ended, or reading, and the length < hwm,
-	// then go ahead and try to read some more preemptively.
 	function maybeReadMore(stream, state) {
 	  if (!state.readingMore) {
 	    state.readingMore = true;
@@ -15292,16 +14628,11 @@
 	    debug('maybeReadMore read 0');
 	    stream.read(0);
 	    if (len === state.length)
-	      // didn't get any data, stop spinning.
 	      break;else len = state.length;
 	  }
 	  state.readingMore = false;
 	}
 
-	// abstract method.  to be overridden in specific implementation classes.
-	// call cb(er, data) where data is <= n in length.
-	// for virtual (non-string, non-buffer) streams, "length" is somewhat
-	// arbitrary, and perhaps not very meaningful.
 	Readable.prototype._read = function (n) {
 	  this.emit('error', new Error('not implemented'));
 	};
@@ -15342,17 +14673,12 @@
 	    dest.end();
 	  }
 
-	  // when the dest drains, it reduces the awaitDrain counter
-	  // on the source.  This would be more elegant with a .once()
-	  // handler in flow(), but adding and removing repeatedly is
-	  // too slow.
 	  var ondrain = pipeOnDrain(src);
 	  dest.on('drain', ondrain);
 
 	  var cleanedUp = false;
 	  function cleanup() {
 	    debug('cleanup');
-	    // cleanup event handlers once the pipe is broken
 	    dest.removeListener('close', onclose);
 	    dest.removeListener('finish', onfinish);
 	    dest.removeListener('drain', ondrain);
@@ -15364,18 +14690,9 @@
 
 	    cleanedUp = true;
 
-	    // if the reader is waiting for a drain event from this
-	    // specific writer, then it would cause it to never start
-	    // flowing again.
-	    // So, if this is awaiting a drain, then we just call it now.
-	    // If we don't know, then assume that we are waiting for one.
 	    if (state.awaitDrain && (!dest._writableState || dest._writableState.needDrain)) ondrain();
 	  }
 
-	  // If the user pushes more data while we're writing to dest then we'll end up
-	  // in ondata again. However, we only want to increase awaitDrain once because
-	  // dest will only emit one 'drain' event for the multiple writes.
-	  // => Introduce a guard on increasing awaitDrain.
 	  var increasedAwaitDrain = false;
 	  src.on('data', ondata);
 	  function ondata(chunk) {
@@ -15383,10 +14700,6 @@
 	    increasedAwaitDrain = false;
 	    var ret = dest.write(chunk);
 	    if (false === ret && !increasedAwaitDrain) {
-	      // If the user unpiped during `dest.write()`, it is possible
-	      // to get stuck in a permanently paused state if that write
-	      // also returned false.
-	      // => Check whether `dest` is still a piping destination.
 	      if ((state.pipesCount === 1 && state.pipes === dest || state.pipesCount > 1 && indexOf(state.pipes, dest) !== -1) && !cleanedUp) {
 	        debug('false write response, pause', src._readableState.awaitDrain);
 	        src._readableState.awaitDrain++;
@@ -15396,8 +14709,6 @@
 	    }
 	  }
 
-	  // if the dest has an error, then stop piping into it.
-	  // however, don't suppress the throwing behavior for this.
 	  function onerror(er) {
 	    debug('onerror', er);
 	    unpipe();
@@ -15405,10 +14716,8 @@
 	    if (listenerCount(dest, 'error') === 0) dest.emit('error', er);
 	  }
 
-	  // Make sure our error handler is attached before userland ones.
 	  prependListener(dest, 'error', onerror);
 
-	  // Both close and finish should trigger unpipe, but only once.
 	  function onclose() {
 	    dest.removeListener('finish', onfinish);
 	    unpipe();
@@ -15426,10 +14735,8 @@
 	    src.unpipe(dest);
 	  }
 
-	  // tell the dest that it's being piped to
 	  dest.emit('pipe', src);
 
-	  // start the flow if it hasn't been started already.
 	  if (!state.flowing) {
 	    debug('pipe resume');
 	    src.resume();
@@ -15453,17 +14760,13 @@
 	Readable.prototype.unpipe = function (dest) {
 	  var state = this._readableState;
 
-	  // if we're not piping anywhere, then do nothing.
 	  if (state.pipesCount === 0) return this;
 
-	  // just one destination.  most common case.
 	  if (state.pipesCount === 1) {
-	    // passed in one, but it's not the right one.
 	    if (dest && dest !== state.pipes) return this;
 
 	    if (!dest) dest = state.pipes;
 
-	    // got a match.
 	    state.pipes = null;
 	    state.pipesCount = 0;
 	    state.flowing = false;
@@ -15471,10 +14774,8 @@
 	    return this;
 	  }
 
-	  // slow case. multiple pipe destinations.
 
 	  if (!dest) {
-	    // remove all.
 	    var dests = state.pipes;
 	    var len = state.pipesCount;
 	    state.pipes = null;
@@ -15486,7 +14787,6 @@
 	    }return this;
 	  }
 
-	  // try to find the right one.
 	  var i = indexOf(state.pipes, dest);
 	  if (i === -1) return this;
 
@@ -15499,13 +14799,10 @@
 	  return this;
 	};
 
-	// set up data events if they are asked for
-	// Ensure readable listeners eventually get something
 	Readable.prototype.on = function (ev, fn) {
 	  var res = EventEmitter.prototype.on.call(this, ev, fn);
 
 	  if (ev === 'data') {
-	    // Start flowing on next tick if stream isn't explicitly paused
 	    if (this._readableState.flowing !== false) this.resume();
 	  } else if (ev === 'readable') {
 	    var state = this._readableState;
@@ -15529,8 +14826,6 @@
 	  self.read(0);
 	}
 
-	// pause() and resume() are remnants of the legacy readable stream API
-	// If the user uses them, then switch into old mode.
 	Readable.prototype.resume = function () {
 	  var state = this._readableState;
 	  if (!state.flowing) {
@@ -15577,9 +14872,6 @@
 	  while (state.flowing && stream.read() !== null) {}
 	}
 
-	// wrap an old-style stream as the async data source.
-	// This is *not* part of the readable stream interface.
-	// It is an ugly unfortunate mess of history.
 	Readable.prototype.wrap = function (stream) {
 	  var state = this._readableState;
 	  var paused = false;
@@ -15599,7 +14891,6 @@
 	    debug('wrapped data');
 	    if (state.decoder) chunk = state.decoder.write(chunk);
 
-	    // don't skip over falsy values in objectMode
 	    if (state.objectMode && (chunk === null || chunk === undefined)) return;else if (!state.objectMode && (!chunk || !chunk.length)) return;
 
 	    var ret = self.push(chunk);
@@ -15609,8 +14900,6 @@
 	    }
 	  });
 
-	  // proxy all the other methods.
-	  // important when wrapping filters and duplexes.
 	  for (var i in stream) {
 	    if (this[i] === undefined && typeof stream[i] === 'function') {
 	      this[i] = function (method) {
@@ -15621,14 +14910,11 @@
 	    }
 	  }
 
-	  // proxy certain important events.
 	  var events = ['error', 'close', 'destroy', 'pause', 'resume'];
 	  forEach(events, function (ev) {
 	    stream.on(ev, self.emit.bind(self, ev));
 	  });
 
-	  // when we try to consume some more bytes, simply unpause the
-	  // underlying stream.
 	  self._read = function (n) {
 	    debug('wrapped _read', n);
 	    if (paused) {
@@ -15640,53 +14926,35 @@
 	  return self;
 	};
 
-	// exposed for testing purposes only.
 	Readable._fromList = fromList;
 
-	// Pluck off n bytes from an array of buffers.
-	// Length is the combined lengths of all the buffers in the list.
-	// This function is designed to be inlinable, so please take care when making
-	// changes to the function body.
 	function fromList(n, state) {
-	  // nothing buffered
 	  if (state.length === 0) return null;
 
 	  var ret;
 	  if (state.objectMode) ret = state.buffer.shift();else if (!n || n >= state.length) {
-	    // read it all, truncate the list
 	    if (state.decoder) ret = state.buffer.join('');else if (state.buffer.length === 1) ret = state.buffer.head.data;else ret = state.buffer.concat(state.length);
 	    state.buffer.clear();
 	  } else {
-	    // read part of list
 	    ret = fromListPartial(n, state.buffer, state.decoder);
 	  }
 
 	  return ret;
 	}
 
-	// Extracts only enough buffered data to satisfy the amount requested.
-	// This function is designed to be inlinable, so please take care when making
-	// changes to the function body.
 	function fromListPartial(n, list, hasStrings) {
 	  var ret;
 	  if (n < list.head.data.length) {
-	    // slice is the same for buffers and strings
 	    ret = list.head.data.slice(0, n);
 	    list.head.data = list.head.data.slice(n);
 	  } else if (n === list.head.data.length) {
-	    // first chunk is a perfect match
 	    ret = list.shift();
 	  } else {
-	    // result spans more than one buffer
 	    ret = hasStrings ? copyFromBufferString(n, list) : copyFromBuffer(n, list);
 	  }
 	  return ret;
 	}
 
-	// Copies a specified amount of characters from the list of buffered data
-	// chunks.
-	// This function is designed to be inlinable, so please take care when making
-	// changes to the function body.
 	function copyFromBufferString(n, list) {
 	  var p = list.head;
 	  var c = 1;
@@ -15713,9 +14981,6 @@
 	  return ret;
 	}
 
-	// Copies a specified amount of bytes from the list of buffered data chunks.
-	// This function is designed to be inlinable, so please take care when making
-	// changes to the function body.
 	function copyFromBuffer(n, list) {
 	  var ret = Buffer.allocUnsafe(n);
 	  var p = list.head;
@@ -15746,8 +15011,6 @@
 	function endReadable(stream) {
 	  var state = stream._readableState;
 
-	  // If we get here before consuming all the bytes, then that is a
-	  // bug in node.  Should never happen.
 	  if (state.length > 0) throw new Error('"endReadable()" called on non-empty stream');
 
 	  if (!state.endEmitted) {
@@ -15757,7 +15020,6 @@
 	}
 
 	function endReadableNT(state, stream) {
-	  // Check that we didn't get one last unshift.
 	  if (!state.endEmitted && state.length === 0) {
 	    state.endEmitted = true;
 	    stream.readable = false;
@@ -15778,9 +15040,6 @@
 	  return -1;
 	}
 
-	// A bit simpler than readable streams.
-	// Implement an async ._write(chunk, encoding, cb), and it'll handle all
-	// the drain event emission and buffering.
 
 	Writable.WritableState = WritableState;
 	inherits$1(Writable, EventEmitter);
@@ -15802,93 +15061,55 @@
 	  });
 	  options = options || {};
 
-	  // object stream flag to indicate whether or not this stream
-	  // contains buffers or objects.
 	  this.objectMode = !!options.objectMode;
 
 	  if (stream instanceof Duplex) this.objectMode = this.objectMode || !!options.writableObjectMode;
 
-	  // the point at which write() starts returning false
-	  // Note: 0 is a valid value, means that we always return false if
-	  // the entire buffer is not flushed immediately on write()
 	  var hwm = options.highWaterMark;
 	  var defaultHwm = this.objectMode ? 16 : 16 * 1024;
 	  this.highWaterMark = hwm || hwm === 0 ? hwm : defaultHwm;
 
-	  // cast to ints.
 	  this.highWaterMark = ~ ~this.highWaterMark;
 
 	  this.needDrain = false;
-	  // at the start of calling end()
 	  this.ending = false;
-	  // when end() has been called, and returned
 	  this.ended = false;
-	  // when 'finish' is emitted
 	  this.finished = false;
 
-	  // should we decode strings into buffers before passing to _write?
-	  // this is here so that some node-core streams can optimize string
-	  // handling at a lower level.
 	  var noDecode = options.decodeStrings === false;
 	  this.decodeStrings = !noDecode;
 
-	  // Crypto is kind of old and crusty.  Historically, its default string
-	  // encoding is 'binary' so we have to make this configurable.
-	  // Everything else in the universe uses 'utf8', though.
 	  this.defaultEncoding = options.defaultEncoding || 'utf8';
 
-	  // not an actual buffer we keep track of, but a measurement
-	  // of how much we're waiting to get pushed to some underlying
-	  // socket or file.
 	  this.length = 0;
 
-	  // a flag to see when we're in the middle of a write.
 	  this.writing = false;
 
-	  // when true all writes will be buffered until .uncork() call
 	  this.corked = 0;
 
-	  // a flag to be able to tell if the onwrite cb is called immediately,
-	  // or on a later tick.  We set this to true at first, because any
-	  // actions that shouldn't happen until "later" should generally also
-	  // not happen before the first write call.
 	  this.sync = true;
 
-	  // a flag to know if we're processing previously buffered items, which
-	  // may call the _write() callback in the same tick, so that we don't
-	  // end up in an overlapped onwrite situation.
 	  this.bufferProcessing = false;
 
-	  // the callback that's passed to _write(chunk,cb)
 	  this.onwrite = function (er) {
 	    onwrite(stream, er);
 	  };
 
-	  // the callback that the user supplies to write(chunk,encoding,cb)
 	  this.writecb = null;
 
-	  // the amount that is being written when _write is called.
 	  this.writelen = 0;
 
 	  this.bufferedRequest = null;
 	  this.lastBufferedRequest = null;
 
-	  // number of pending user-supplied write callbacks
-	  // this must be 0 before 'finish' can be emitted
 	  this.pendingcb = 0;
 
-	  // emit prefinish if the only thing we're waiting for is _write cbs
-	  // This is relevant for synchronous Transform streams
 	  this.prefinished = false;
 
-	  // True if the error was already emitted and should not be thrown again
 	  this.errorEmitted = false;
 
-	  // count buffered requests
 	  this.bufferedRequestCount = 0;
 
-	  // allocate the first CorkedRequest, there is always
-	  // one allocated and free to use, and we maintain at most two
 	  this.corkedRequestsFree = new CorkedRequest(this);
 	}
 
@@ -15903,13 +15124,10 @@
 	};
 	function Writable(options) {
 
-	  // Writable ctor is applied to Duplexes, though they're not
-	  // instanceof Writable, they're instanceof Readable.
 	  if (!(this instanceof Writable) && !(this instanceof Duplex)) return new Writable(options);
 
 	  this._writableState = new WritableState(options, this);
 
-	  // legacy.
 	  this.writable = true;
 
 	  if (options) {
@@ -15921,29 +15139,19 @@
 	  EventEmitter.call(this);
 	}
 
-	// Otherwise people can pipe Writable streams, which is just wrong.
 	Writable.prototype.pipe = function () {
 	  this.emit('error', new Error('Cannot pipe, not readable'));
 	};
 
 	function writeAfterEnd(stream, cb) {
 	  var er = new Error('write after end');
-	  // TODO: defer error events consistently everywhere, not just the cb
 	  stream.emit('error', er);
 	  nextTick(cb, er);
 	}
 
-	// If we get something that is not a buffer, string, null, or undefined,
-	// and we're not in objectMode, then that's an error.
-	// Otherwise stream chunks are all considered to be of length=1, and the
-	// watermarks determine how many objects to keep in the buffer, rather than
-	// how many bytes or characters.
 	function validChunk(stream, state, chunk, cb) {
 	  var valid = true;
 	  var er = false;
-	  // Always throw error if a null is written
-	  // if we are not in object mode then throw
-	  // if it is not a buffer, string, or undefined.
 	  if (chunk === null) {
 	    er = new TypeError('May not write null values to stream');
 	  } else if (!Buffer.isBuffer(chunk) && typeof chunk !== 'string' && chunk !== undefined && !state.objectMode) {
@@ -15995,7 +15203,6 @@
 	};
 
 	Writable.prototype.setDefaultEncoding = function setDefaultEncoding(encoding) {
-	  // node::ParseEncoding() requires lower case.
 	  if (typeof encoding === 'string') encoding = encoding.toLowerCase();
 	  if (!(['hex', 'utf8', 'utf-8', 'ascii', 'binary', 'base64', 'ucs2', 'ucs-2', 'utf16le', 'utf-16le', 'raw'].indexOf((encoding + '').toLowerCase()) > -1)) throw new TypeError('Unknown encoding: ' + encoding);
 	  this._writableState.defaultEncoding = encoding;
@@ -16009,9 +15216,6 @@
 	  return chunk;
 	}
 
-	// if we're already writing something, then just put this
-	// in the queue, and wait our turn.  Otherwise, call _write
-	// If we return false, then we need a drain event, so set that flag.
 	function writeOrBuffer(stream, state, chunk, encoding, cb) {
 	  chunk = decodeChunk(state, chunk, encoding);
 
@@ -16021,7 +15225,6 @@
 	  state.length += len;
 
 	  var ret = state.length < state.highWaterMark;
-	  // we must ensure that previous needDrain will not be reset to false.
 	  if (!ret) state.needDrain = true;
 
 	  if (state.writing || state.corked) {
@@ -16072,7 +15275,6 @@
 	  onwriteStateUpdate(state);
 
 	  if (er) onwriteError(stream, state, sync, er, cb);else {
-	    // Check if we're actually ready to finish, but don't emit yet
 	    var finished = needFinish(state);
 
 	    if (!finished && !state.corked && !state.bufferProcessing && state.bufferedRequest) {
@@ -16080,9 +15282,7 @@
 	    }
 
 	    if (sync) {
-	      /*<replacement>*/
 	        nextTick(afterWrite, stream, state, finished, cb);
-	      /*</replacement>*/
 	    } else {
 	        afterWrite(stream, state, finished, cb);
 	      }
@@ -16096,9 +15296,6 @@
 	  finishMaybe(stream, state);
 	}
 
-	// Must force callback to be called on nextTick, so that we don't
-	// emit 'drain' before the write() consumer gets the 'false' return
-	// value, and has a chance to attach a 'drain' listener.
 	function onwriteDrain(stream, state) {
 	  if (state.length === 0 && state.needDrain) {
 	    state.needDrain = false;
@@ -16106,13 +15303,11 @@
 	  }
 	}
 
-	// if there's something in the buffer waiting, then process it
 	function clearBuffer(stream, state) {
 	  state.bufferProcessing = true;
 	  var entry = state.bufferedRequest;
 
 	  if (stream._writev && entry && entry.next) {
-	    // Fast case, write everything using _writev()
 	    var l = state.bufferedRequestCount;
 	    var buffer = new Array(l);
 	    var holder = state.corkedRequestsFree;
@@ -16127,8 +15322,6 @@
 
 	    doWrite(stream, state, true, state.length, buffer, '', holder.finish);
 
-	    // doWrite is almost always async, defer these to save a bit of time
-	    // as the hot path ends with doWrite
 	    state.pendingcb++;
 	    state.lastBufferedRequest = null;
 	    if (holder.next) {
@@ -16138,7 +15331,6 @@
 	      state.corkedRequestsFree = new CorkedRequest(state);
 	    }
 	  } else {
-	    // Slow case, write chunks one-by-one
 	    while (entry) {
 	      var chunk = entry.chunk;
 	      var encoding = entry.encoding;
@@ -16147,10 +15339,6 @@
 
 	      doWrite(stream, state, false, len, chunk, encoding, cb);
 	      entry = entry.next;
-	      // if we didn't call the onwrite immediately, then
-	      // it means that we need to wait until it does.
-	      // also, that means that the chunk and cb are currently
-	      // being processed, so move the buffer counter past them.
 	      if (state.writing) {
 	        break;
 	      }
@@ -16184,13 +15372,11 @@
 
 	  if (chunk !== null && chunk !== undefined) this.write(chunk, encoding);
 
-	  // .end() fully uncorks
 	  if (state.corked) {
 	    state.corked = 1;
 	    this.uncork();
 	  }
 
-	  // ignore unnecessary end() calls.
 	  if (!state.ending && !state.finished) endWritable(this, state, cb);
 	};
 
@@ -16229,8 +15415,6 @@
 	  stream.writable = false;
 	}
 
-	// It seems a linked list but it is not
-	// there will be only 2 of these for each stream
 	function CorkedRequest(state) {
 	  var _this = this;
 
@@ -16277,14 +15461,9 @@
 	  this.once('end', onend);
 	}
 
-	// the no-half-open enforcer
 	function onend() {
-	  // if we allow half-open state, or if the writable side ended,
-	  // then we're ok.
 	  if (this.allowHalfOpen || this._writableState.ended) return;
 
-	  // no more data can be written.
-	  // But allow more writes to happen in this tick.
 	  nextTick(onEndNT, this);
 	}
 
@@ -16292,47 +15471,6 @@
 	  self.end();
 	}
 
-	// a transform stream is a readable/writable stream where you do
-	// something with the data.  Sometimes it's called a "filter",
-	// but that's not a great name for it, since that implies a thing where
-	// some bits pass through, and others are simply ignored.  (That would
-	// be a valid example of a transform, of course.)
-	//
-	// While the output is causally related to the input, it's not a
-	// necessarily symmetric or synchronous transformation.  For example,
-	// a zlib stream might take multiple plain-text writes(), and then
-	// emit a single compressed chunk some time in the future.
-	//
-	// Here's how this works:
-	//
-	// The Transform stream has all the aspects of the readable and writable
-	// stream classes.  When you write(chunk), that calls _write(chunk,cb)
-	// internally, and returns false if there's a lot of pending writes
-	// buffered up.  When you call read(), that calls _read(n) until
-	// there's enough pending readable data buffered up.
-	//
-	// In a transform stream, the written data is placed in a buffer.  When
-	// _read(n) is called, it transforms the queued up data, calling the
-	// buffered _write cb's as it consumes chunks.  If consuming a single
-	// written chunk would result in multiple output chunks, then the first
-	// outputted bit calls the readcb, and subsequent chunks just go into
-	// the read buffer, and will cause it to emit 'readable' if necessary.
-	//
-	// This way, back-pressure is actually determined by the reading side,
-	// since _read has to be called to start processing a new chunk.  However,
-	// a pathological inflate type of transform can cause excessive buffering
-	// here.  For example, imagine a stream where every byte of input is
-	// interpreted as an integer from 0-255, and then results in that many
-	// bytes of output.  Writing the 4 bytes {ff,ff,ff,ff} would result in
-	// 1kb of data being output.  In this case, you could write a very small
-	// amount of input, and end up with a very large amount of output.  In
-	// such a pathological inflating mechanism, there'd be no way to tell
-	// the system to stop doing the transform.  A single 4MB write could
-	// cause the system to run out of memory.
-	//
-	// However, even in such a pathological case, only a single written chunk
-	// would be consumed, and then the rest would wait (un-transformed) until
-	// the results of the previous transformed chunk were consumed.
 
 	inherits$1(Transform, Duplex);
 
@@ -16376,15 +15514,10 @@
 
 	  this._transformState = new TransformState(this);
 
-	  // when the writable side finishes, then flush out anything remaining.
 	  var stream = this;
 
-	  // start out asking for a readable event once data is transformed.
 	  this._readableState.needReadable = true;
 
-	  // we have implemented the _read method, and done the other things
-	  // that Readable wants before the first _read call, so unset the
-	  // sync guard flag.
 	  this._readableState.sync = false;
 
 	  if (options) {
@@ -16405,16 +15538,6 @@
 	  return Duplex.prototype.push.call(this, chunk, encoding);
 	};
 
-	// This is the part where you do stuff!
-	// override this function in implementation classes.
-	// 'chunk' is an input chunk.
-	//
-	// Call `push(newChunk)` to pass along transformed output
-	// to the readable side.  You may call 'push' zero or more times.
-	//
-	// Call `cb(err)` when you are done with this chunk.  If you pass
-	// an error, then that'll put the hurt on the whole operation.  If you
-	// never call cb(), then you'll never get another chunk.
 	Transform.prototype._transform = function (chunk, encoding, cb) {
 	  throw new Error('Not implemented');
 	};
@@ -16430,9 +15553,6 @@
 	  }
 	};
 
-	// Doesn't matter what the args are here.
-	// _transform does all the work.
-	// That we got here means that the readable side wants more data.
 	Transform.prototype._read = function (n) {
 	  var ts = this._transformState;
 
@@ -16440,8 +15560,6 @@
 	    ts.transforming = true;
 	    this._transform(ts.writechunk, ts.writeencoding, ts.afterTransform);
 	  } else {
-	    // mark that we need a transform, so that any data that comes in
-	    // will get processed, now that we've asked for it.
 	    ts.needTransform = true;
 	  }
 	};
@@ -16449,8 +15567,6 @@
 	function done(stream, er) {
 	  if (er) return stream.emit('error', er);
 
-	  // if there's nothing in the write buffer, then that means
-	  // that nothing more will ever be provided
 	  var ws = stream._writableState;
 	  var ts = stream._transformState;
 
@@ -16479,11 +15595,8 @@
 	Stream.Transform = Transform;
 	Stream.PassThrough = PassThrough;
 
-	// Backwards-compat with node 0.4.x
 	Stream.Stream = Stream;
 
-	// old-style streams.  Note that the pipe method (the only relevant
-	// part of this class) is overridden in the Readable class.
 
 	function Stream() {
 	  EventEmitter.call(this);
@@ -16510,8 +15623,6 @@
 
 	  dest.on('drain', ondrain);
 
-	  // If the 'end' option is not supplied, dest.end() will be called when
-	  // source gets the 'end' or 'close' events.  Only dest.end() once.
 	  if (!dest._isStdio && (!options || options.end !== false)) {
 	    source.on('end', onend);
 	    source.on('close', onclose);
@@ -16533,18 +15644,16 @@
 	    if (typeof dest.destroy === 'function') dest.destroy();
 	  }
 
-	  // don't leave dangling pipes when there are errors.
 	  function onerror(er) {
 	    cleanup();
 	    if (EventEmitter.listenerCount(this, 'error') === 0) {
-	      throw er; // Unhandled stream error in pipe.
+	      throw er;
 	    }
 	  }
 
 	  source.on('error', onerror);
 	  dest.on('error', onerror);
 
-	  // remove all the event listeners that were added.
 	  function cleanup() {
 	    source.removeListener('data', ondata);
 	    dest.removeListener('drain', ondrain);
@@ -16568,7 +15677,6 @@
 
 	  dest.emit('pipe', source);
 
-	  // Allow for unix-like usage: A.pipe(B).pipe(C)
 	  return dest;
 	};
 
@@ -16600,17 +15708,13 @@
 			var bomHandling = requireBomHandling(),
 			    iconv = module.exports;
 
-			// All codecs and aliases are kept here, keyed by encoding name/alias.
-			// They are lazy loaded in `iconv.getCodec` from `encodings/index.js`.
 			iconv.encodings = null;
 
-			// Characters emitted in case of error.
 			iconv.defaultCharUnicode = '�';
 			iconv.defaultCharSingleByte = '?';
 
-			// Public API.
 			iconv.encode = function encode(str, encoding, options) {
-			    str = "" + (str || ""); // Ensure string.
+			    str = "" + (str || "");
 
 			    var encoder = iconv.getEncoder(encoding, options);
 
@@ -16627,7 +15731,7 @@
 			            iconv.skipDecodeWarning = true;
 			        }
 
-			        buf = Buffer.from("" + (buf || ""), "binary"); // Ensure buffer.
+			        buf = Buffer.from("" + (buf || ""), "binary");
 			    }
 
 			    var decoder = iconv.getDecoder(encoding, options);
@@ -16647,20 +15751,16 @@
 			    }
 			};
 
-			// Legacy aliases to convert functions
 			iconv.toEncoding = iconv.encode;
 			iconv.fromEncoding = iconv.decode;
 
-			// Search for a codec in iconv.encodings. Cache codec data in iconv._codecDataCache.
 			iconv._codecDataCache = {};
 			iconv.getCodec = function getCodec(encoding) {
 			    if (!iconv.encodings)
-			        iconv.encodings = requireEncodings(); // Lazy load all encoding definitions.
+			        iconv.encodings = requireEncodings();
 			    
-			    // Canonicalize encoding name: strip all non-alphanumeric chars and appended year.
 			    var enc = iconv._canonicalizeEncoding(encoding);
 
-			    // Traverse iconv.encodings to find actual codec.
 			    var codecOptions = {};
 			    while (true) {
 			        var codec = iconv._codecDataCache[enc];
@@ -16670,11 +15770,11 @@
 			        var codecDef = iconv.encodings[enc];
 
 			        switch (typeof codecDef) {
-			            case "string": // Direct alias to other encoding.
+			            case "string":
 			                enc = codecDef;
 			                break;
 
-			            case "object": // Alias with options. Can be layered.
+			            case "object":
 			                for (var key in codecDef)
 			                    codecOptions[key] = codecDef[key];
 
@@ -16684,15 +15784,13 @@
 			                enc = codecDef.type;
 			                break;
 
-			            case "function": // Codec itself.
+			            case "function":
 			                if (!codecOptions.encodingName)
 			                    codecOptions.encodingName = enc;
 
-			                // The codec function must load all tables and return object with .encoder and .decoder methods.
-			                // It'll be called only once (for each different options object).
 			                codec = new codecDef(codecOptions, iconv);
 
-			                iconv._codecDataCache[codecOptions.encodingName] = codec; // Save it to be reused later.
+			                iconv._codecDataCache[codecOptions.encodingName] = codec;
 			                return codec;
 
 			            default:
@@ -16702,7 +15800,6 @@
 			};
 
 			iconv._canonicalizeEncoding = function(encoding) {
-			    // Canonicalize encoding name: strip all non-alphanumeric chars and appended year.
 			    return (''+encoding).toLowerCase().replace(/:\d{4}$|[^0-9a-z]/g, "");
 			};
 
@@ -16726,23 +15823,15 @@
 			    return decoder;
 			};
 
-			// Streaming API
-			// NOTE: Streaming API naturally depends on 'stream' module from Node.js. Unfortunately in browser environments this module can add
-			// up to 100Kb to the output bundle. To avoid unnecessary code bloat, we don't enable Streaming API in browser by default.
-			// If you would like to enable it explicitly, please add the following code to your app:
-			// > iconv.enableStreamingAPI(require('stream'));
 			iconv.enableStreamingAPI = function enableStreamingAPI(stream_module) {
 			    if (iconv.supportsStreams)
 			        return;
 
-			    // Dependency-inject stream module to create IconvLite stream classes.
 			    var streams = requireStreams()(stream_module);
 
-			    // Not public API yet, but expose the stream classes.
 			    iconv.IconvLiteEncoderStream = streams.IconvLiteEncoderStream;
 			    iconv.IconvLiteDecoderStream = streams.IconvLiteDecoderStream;
 
-			    // Streaming API.
 			    iconv.encodeStream = function encodeStream(encoding, options) {
 			        return new iconv.IconvLiteEncoderStream(iconv.getEncoder(encoding, options), options);
 			    };
@@ -16754,7 +15843,6 @@
 			    iconv.supportsStreams = true;
 			};
 
-			// Enable Streaming API automatically if 'stream' module is available and non-empty (the majority of environments).
 			var stream_module;
 			try {
 			    stream_module = require$$4;
@@ -16764,7 +15852,6 @@
 			    iconv.enableStreamingAPI(stream_module);
 
 			} else {
-			    // In rare cases where 'stream' module is not available by default, throw a helpful exception.
 			    iconv.encodeStream = iconv.decodeStream = function() {
 			        throw new Error("iconv-lite Streaming API is not enabled. Use iconv.enableStreamingAPI(require('stream')); to enable it.");
 			    };
@@ -16782,9 +15869,7 @@
 
 	function promisifyRequest(request) {
 	    return new Promise((resolve, reject) => {
-	        // @ts-ignore - file size hacks
 	        request.oncomplete = request.onsuccess = () => resolve(request.result);
-	        // @ts-ignore - file size hacks
 	        request.onabort = request.onerror = () => reject(request.error);
 	    });
 	}
@@ -16801,62 +15886,26 @@
 	    }
 	    return defaultGetStoreFunc;
 	}
-	/**
-	 * Get a value by its key.
-	 *
-	 * @param key
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function get$1(key, customStore = defaultGetStore()) {
 	    return customStore('readonly', (store) => promisifyRequest(store.get(key)));
 	}
-	/**
-	 * Set a value with a key.
-	 *
-	 * @param key
-	 * @param value
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function set(key, value, customStore = defaultGetStore()) {
 	    return customStore('readwrite', (store) => {
 	        store.put(value, key);
 	        return promisifyRequest(store.transaction);
 	    });
 	}
-	/**
-	 * Set multiple values at once. This is faster than calling set() multiple times.
-	 * It's also atomic – if one of the pairs can't be added, none will be added.
-	 *
-	 * @param entries Array of entries, where each entry is an array of `[key, value]`.
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function setMany(entries, customStore = defaultGetStore()) {
 	    return customStore('readwrite', (store) => {
 	        entries.forEach((entry) => store.put(entry[1], entry[0]));
 	        return promisifyRequest(store.transaction);
 	    });
 	}
-	/**
-	 * Get multiple values by their keys
-	 *
-	 * @param keys
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function getMany(keys, customStore = defaultGetStore()) {
 	    return customStore('readonly', (store) => Promise.all(keys.map((key) => promisifyRequest(store.get(key)))));
 	}
-	/**
-	 * Update a value. This lets you see the old value and update it as an atomic operation.
-	 *
-	 * @param key
-	 * @param updater A callback that takes the old value and returns a new value.
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function update(key, updater, customStore = defaultGetStore()) {
 	    return customStore('readwrite', (store) => 
-	    // Need to create the promise manually.
-	    // If I try to chain promises, the transaction closes in browsers
-	    // that use a promise polyfill (IE10/11).
 	    new Promise((resolve, reject) => {
 	        store.get(key).onsuccess = function () {
 	            try {
@@ -16869,35 +15918,18 @@
 	        };
 	    }));
 	}
-	/**
-	 * Delete a particular key from the store.
-	 *
-	 * @param key
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function del(key, customStore = defaultGetStore()) {
 	    return customStore('readwrite', (store) => {
 	        store.delete(key);
 	        return promisifyRequest(store.transaction);
 	    });
 	}
-	/**
-	 * Delete multiple keys at once.
-	 *
-	 * @param keys List of keys to delete.
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function delMany(keys, customStore = defaultGetStore()) {
 	    return customStore('readwrite', (store) => {
 	        keys.forEach((key) => store.delete(key));
 	        return promisifyRequest(store.transaction);
 	    });
 	}
-	/**
-	 * Clear all values in the store.
-	 *
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function clear(customStore = defaultGetStore()) {
 	    return customStore('readwrite', (store) => {
 	        store.clear();
@@ -16913,14 +15945,8 @@
 	    };
 	    return promisifyRequest(store.transaction);
 	}
-	/**
-	 * Get all keys in the store.
-	 *
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function keys(customStore = defaultGetStore()) {
 	    return customStore('readonly', (store) => {
-	        // Fast path for modern browsers
 	        if (store.getAllKeys) {
 	            return promisifyRequest(store.getAllKeys());
 	        }
@@ -16928,14 +15954,8 @@
 	        return eachCursor(store, (cursor) => items.push(cursor.key)).then(() => items);
 	    });
 	}
-	/**
-	 * Get all values in the store.
-	 *
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function values(customStore = defaultGetStore()) {
 	    return customStore('readonly', (store) => {
-	        // Fast path for modern browsers
 	        if (store.getAll) {
 	            return promisifyRequest(store.getAll());
 	        }
@@ -16943,15 +15963,8 @@
 	        return eachCursor(store, (cursor) => items.push(cursor.value)).then(() => items);
 	    });
 	}
-	/**
-	 * Get all entries in the store. Each entry is an array of `[key, value]`.
-	 *
-	 * @param customStore Method to get a custom store. Use with caution (see the docs).
-	 */
 	function entries(customStore = defaultGetStore()) {
 	    return customStore('readonly', (store) => {
-	        // Fast path for modern browsers
-	        // (although, hopefully we'll get a simpler path some day)
 	        if (store.getAll && store.getAllKeys) {
 	            return Promise.all([
 	                promisifyRequest(store.getAllKeys()),
@@ -16980,32 +15993,10 @@
 		values: values
 	});
 
-	/**
-	 * @typedef {import('unist').Node} Node
-	 * @typedef {import('unist').Parent} Parent
-	 * @typedef {import('unist').Literal} Literal
-	 * @typedef {Object.<string, unknown>} Props
-	 * @typedef {Array.<Node>|string} ChildrenOrValue
-	 *
-	 * @typedef {(<T extends string, P extends Record<string, unknown>, C extends Node[]>(type: T, props: P, children: C) => {type: T, children: C} & P)} BuildParentWithProps
-	 * @typedef {(<T extends string, P extends Record<string, unknown>>(type: T, props: P, value: string) => {type: T, value: string} & P)} BuildLiteralWithProps
-	 * @typedef {(<T extends string, P extends Record<string, unknown>>(type: T, props: P) => {type: T} & P)} BuildVoidWithProps
-	 * @typedef {(<T extends string, C extends Node[]>(type: T, children: C) => {type: T, children: C})} BuildParent
-	 * @typedef {(<T extends string>(type: T, value: string) => {type: T, value: string})} BuildLiteral
-	 * @typedef {(<T extends string>(type: T) => {type: T})} BuildVoid
-	 */
 
-	var u = /**
-	 * @type {BuildVoid & BuildVoidWithProps & BuildLiteral & BuildLiteralWithProps & BuildParent & BuildParentWithProps}
-	 */ (
-	  /**
-	   * @param {string} type Type of node
-	   * @param {Props|ChildrenOrValue} [props] Additional properties for node (or `children` or `value`)
-	   * @param {ChildrenOrValue} [value] `children` or `value` of node
-	   * @returns {Node}
-	   */
+	var u =
+ (
 	  function (type, props, value) {
-	    /** @type {Node} */
 	    var node = {type: String(type)};
 
 	    if (
@@ -17027,73 +16018,28 @@
 	  }
 	);
 
-	/**
-	 * @typedef {import('xast').Root} Root
-	 * @typedef {import('xast').Element} Element
-	 * @typedef {Root['children'][number]} Child
-	 * @typedef {Child|Root} Node
-	 * @typedef {Root|Element} XResult
-	 * @typedef {string|number|boolean|null|undefined} XValue
-	 * @typedef {{[attribute: string]: XValue}} XAttributes Attributes to support JS primitive types
-	 *
-	 * @typedef {string|number|null|undefined} XPrimitiveChild
-	 * @typedef {Array.<Node|XPrimitiveChild>} XArrayChild
-	 * @typedef {Node|XPrimitiveChild|XArrayChild} XChild
-	 * @typedef {import('./jsx-classic').Element} x.JSX.Element
-	 * @typedef {import('./jsx-classic').IntrinsicAttributes} x.JSX.IntrinsicAttributes
-	 * @typedef {import('./jsx-classic').IntrinsicElements} x.JSX.IntrinsicElements
-	 * @typedef {import('./jsx-classic').ElementChildrenAttribute} x.JSX.ElementChildrenAttribute
-	 */
 
-	/**
-	 * Create XML trees in xast.
-	 *
-	 * @param name Qualified name. Case sensitive and can contain a namespace prefix (such as `rdf:RDF`). Pass `null|undefined` to build a root.
-	 * @param attributes Map of attributes. Nullish (null or undefined) or NaN values are ignored, other values (strings, booleans) are cast to strings.
-	 * @param children (Lists of) child nodes. When strings are encountered, they are mapped to Text nodes.
-	 */
 	const x =
-	  /**
-	   * @type {{
-	   *   (): Root
-	   *   (name: null|undefined, ...children: XChild[]): Root
-	   *   (name: string, attributes: XAttributes, ...children: XChild[]): Element
-	   *   (name: string, ...children: XChild[]): Element
-	   * }}
-	   */
 	  (
-	    /**
-	     * Hyperscript compatible DSL for creating virtual xast trees.
-	     *
-	     * @param {string|null} [name]
-	     * @param {XAttributes|XChild} [attributes]
-	     * @param {XChild[]} children
-	     * @returns {XResult}
-	     */
 	    function (name, attributes, ...children) {
 	      var index = -1;
-	      /** @type {XResult} */
 	      var node;
-	      /** @type {string} */
 	      var key;
 
 	      if (name === undefined || name === null) {
 	        node = {type: 'root', children: []};
-	        // @ts-ignore Root builder doesn’t accept attributes.
 	        children.unshift(attributes);
 	      } else if (typeof name === 'string') {
 	        node = {type: 'element', name, attributes: {}, children: []};
 
 	        if (isAttributes(attributes)) {
 	          for (key in attributes) {
-	            // Ignore nullish and NaN values.
 	            if (
 	              attributes[key] !== undefined &&
 	              attributes[key] !== null &&
 	              (typeof attributes[key] !== 'number' ||
 	                !Number.isNaN(attributes[key]))
 	            ) {
-	              // @ts-ignore Pretty sure we just set it.
 	              node.attributes[key] = String(attributes[key]);
 	            }
 	          }
@@ -17104,7 +16050,6 @@
 	        throw new TypeError('Expected element name, got `' + name + '`')
 	      }
 
-	      // Handle children.
 	      while (++index < children.length) {
 	        addChild(node.children, children[index]);
 	      }
@@ -17113,10 +16058,6 @@
 	    }
 	  );
 
-	/**
-	 * @param {Array.<Child>} nodes
-	 * @param {XChild} value
-	 */
 	function addChild(nodes, value) {
 	  var index = -1;
 
@@ -17137,10 +16078,6 @@
 	  }
 	}
 
-	/**
-	 * @param {XAttributes|XChild} value
-	 * @returns {value is XAttributes}
-	 */
 	function isAttributes(value) {
 	  if (
 	    value === null ||
@@ -17154,25 +16091,10 @@
 	  return true
 	}
 
-	/**
-	 * @typedef {import('./index.js').Parent} Parent
-	 * @typedef {import('./index.js').Context} Context
-	 * @typedef {import('./index.js').Child} Child
-	 */
 
-	/**
-	 * Serialize all children of `parent`.
-	 *
-	 * @param {Parent} parent
-	 * @param {Context} ctx
-	 * @returns {string}
-	 *
-	 */
 	function all(parent, ctx) {
-	  /** @type {Array.<Child>} */
 	  var children = (parent && parent.children) || [];
 	  var index = -1;
-	  /** @type {Array.<string>} */
 	  var results = [];
 
 	  while (++index < children.length) {
@@ -17182,28 +16104,7 @@
 	  return results.join('')
 	}
 
-	/**
-	 * @typedef {Object} CoreOptions
-	 * @property {string[]} [subset=[]]
-	 *   Whether to only escape the given subset of characters.
-	 * @property {boolean} [escapeOnly=false]
-	 *   Whether to only escape possibly dangerous characters.
-	 *   Those characters are `"`, `&`, `'`, `<`, `>`, and `` ` ``.
-	 *
-	 * @typedef {Object} FormatOptions
-	 * @property {(code: number, next: number, options: CoreWithFormatOptions) => string} format
-	 *   Format strategy.
-	 *
-	 * @typedef {CoreOptions & FormatOptions & import('./util/format-smart.js').FormatSmartOptions} CoreWithFormatOptions
-	 */
 
-	/**
-	 * Encode certain characters in `value`.
-	 *
-	 * @param {string} value
-	 * @param {CoreWithFormatOptions} options
-	 * @returns {string}
-	 */
 	function core(value, options) {
 	  value = value.replace(
 	    options.subset ? charactersToExpression(options.subset) : /["&'<>`]/g,
@@ -17216,22 +16117,13 @@
 
 	  return (
 	    value
-	      // Surrogate pairs.
 	      .replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, surrogate)
-	      // BMP control characters (C0 except for LF, CR, SP; DEL; and some more
-	      // non-ASCII ones).
 	      .replace(
-	        // eslint-disable-next-line no-control-regex, unicorn/no-hex-escape
 	        /[\x01-\t\v\f\x0E-\x1F\x7F\x81\x8D\x8F\x90\x9D\xA0-\uFFFF]/g,
 	        basic
 	      )
 	  )
 
-	  /**
-	   * @param {string} pair
-	   * @param {number} index
-	   * @param {string} all
-	   */
 	  function surrogate(pair, index, all) {
 	    return options.format(
 	      (pair.charCodeAt(0) - 0xd800) * 0x400 +
@@ -17243,11 +16135,6 @@
 	    )
 	  }
 
-	  /**
-	   * @param {string} character
-	   * @param {number} index
-	   * @param {string} all
-	   */
 	  function basic(character, index, all) {
 	    return options.format(
 	      character.charCodeAt(0),
@@ -17257,12 +16144,7 @@
 	  }
 	}
 
-	/**
-	 * @param {string[]} subset
-	 * @returns {RegExp}
-	 */
 	function charactersToExpression(subset) {
-	  /** @type {string[]} */
 	  const groups = [];
 	  let index = -1;
 
@@ -17273,89 +16155,37 @@
 	  return new RegExp('(?:' + groups.join('|') + ')', 'g')
 	}
 
-	/**
-	 * The smallest way to encode a character.
-	 *
-	 * @param {number} code
-	 * @returns {string}
-	 */
 	function formatBasic(code) {
 	  return '&#x' + code.toString(16).toUpperCase() + ';'
 	}
 
-	/**
-	 * @typedef {import('./core.js').CoreOptions & import('./util/format-smart.js').FormatSmartOptions} Options
-	 * @typedef {import('./core.js').CoreOptions} LightOptions
-	 */
 
-	/**
-	 * Encode special characters in `value` as hexadecimals.
-	 *
-	 * @param {string} value
-	 *   Value to encode.
-	 * @param {LightOptions} [options]
-	 *   Configuration.
-	 * @returns {string}
-	 *   Encoded value.
-	 */
 	function stringifyEntitiesLight(value, options) {
 	  return core(value, Object.assign({format: formatBasic}, options))
 	}
 
 	var noncharacter = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
 
-	/**
-	 * Escape a string.
-	 *
-	 * @param {string} value
-	 * @param {Array.<string>} subset
-	 * @param {RegExp} [unsafe]
-	 * @returns {string}
-	 */
 	function escape(value, subset, unsafe) {
 	  var result = clean(value);
 
 	  return unsafe ? result.replace(unsafe, encode) : encode(result)
 
-	  /**
-	   * @param {string} $0
-	   * @returns {string}
-	   */
 	  function encode($0) {
 	    return stringifyEntitiesLight($0, {subset})
 	  }
 	}
 
-	/**
-	 * @param {string} value
-	 * @returns {string}
-	 */
 	function clean(value) {
 	  return String(value || '').replace(noncharacter, '')
 	}
 
 	var subset$3 = ['\t', '\n', ' ', '"', '&', "'", '/', '<', '=', '>'];
 
-	/**
-	 * Serialize a node name.
-	 *
-	 * @param {string} value
-	 * @returns {string}
-	 */
 	function name(value) {
 	  return escape(value, subset$3)
 	}
 
-	/**
-	 * Count how often a character (or substring) is used in a string.
-	 *
-	 * @param {string} value
-	 *   Value to search in.
-	 * @param {string} character
-	 *   Character (or substring) to look for.
-	 * @return {number}
-	 *   Number of times `character` occurred in `value`.
-	 */
 	function ccount(value, character) {
 	  const source = String(value);
 
@@ -17374,17 +16204,7 @@
 	  return count
 	}
 
-	/**
-	 * @typedef {import('./index.js').Context} Context
-	 */
 
-	/**
-	 * Serialize an attribute value.
-	 *
-	 * @param {string} value
-	 * @param {Context} ctx
-	 * @returns {string}
-	 */
 	function value(value, ctx) {
 	  var primary = ctx.quote;
 	  var secondary = ctx.alternative;
@@ -17397,31 +16217,16 @@
 	  return quote + escape(result, ['<', '&', quote]) + quote
 	}
 
-	/**
-	 * @typedef {import('./index.js').Handle} Handle
-	 * @typedef {import('./index.js').Element} Element
-	 * @typedef {import('./index.js').Attributes} Attributes
-	 */
 
 	var own$1 = {}.hasOwnProperty;
 
-	/**
-	 * Serialize an element.
-	 *
-	 * @type {Handle}
-	 * @param {Element} node
-	 */
 	function element(node, ctx) {
 	  var nodeName = name(node.name);
 	  var content = all(node, ctx);
-	  /** @type {Attributes} */
 	  var attributes = node.attributes || {};
 	  var close = content ? false : ctx.close;
-	  /** @type {Array.<string>} */
 	  var attrs = [];
-	  /** @type {string} */
 	  var key;
-	  /** @type {Attributes[keyof Attributes]} */
 	  var result;
 
 	  for (key in attributes) {
@@ -17445,49 +16250,19 @@
 	  )
 	}
 
-	/**
-	 * @typedef {import('./index.js').Handle} Handle
-	 * @typedef {import('./index.js').Text} Text
-	 */
 
 	var subset$2 = ['&', '<'];
 
-	/**
-	 * Serialize a text.
-	 *
-	 * @type {Handle}
-	 * @param {Text} node
-	 */
 	function text(node) {
 	  return escape(node.value, subset$2)
 	}
 
-	/**
-	 * @typedef {import('./index.js').Handle} Handle
-	 * @typedef {import('./index.js').Comment} Comment
-	 */
 
-	/**
-	 * Serialize a comment.
-	 *
-	 * @type {Handle}
-	 * @param {Comment} node
-	 */
 	function comment(node) {
 	  return '<!--' + escape(node.value, ['-']) + '-->'
 	}
 
-	/**
-	 * @typedef {import('./index.js').Handle} Handle
-	 * @typedef {import('./index.js').Doctype} Doctype
-	 */
 
-	/**
-	 * Serialize a doctype.
-	 *
-	 * @type {Handle}
-	 * @param {Doctype} node
-	 */
 	function doctype(node, ctx) {
 	  var nodeName = name(node.name);
 	  var pub = node.public;
@@ -17511,63 +16286,29 @@
 	  return result + '>'
 	}
 
-	/**
-	 * @typedef {import('./index.js').Handle} Handle
-	 * @typedef {import('./index.js').Instruction} Instruction
-	 */
 
 	var unsafe$1 = /\?>/g;
 	var subset$1 = ['>'];
 
-	/**
-	 * Serialize an instruction.
-	 *
-	 * @type {Handle}
-	 * @param {Instruction} node
-	 */
 	function instruction(node) {
 	  var nodeName = name(node.name) || 'x';
 	  var result = escape(node.value, subset$1, unsafe$1);
 	  return '<?' + nodeName + (result ? ' ' + result : '') + '?>'
 	}
 
-	/**
-	 * @typedef {import('./index.js').Handle} Handle
-	 * @typedef {import('./index.js').Cdata} Cdata
-	 */
 
 	var unsafe = /]]>/g;
 	var subset = ['>'];
 
-	/**
-	 * Serialize a CDATA section.
-	 *
-	 * @type {Handle}
-	 * @param {Cdata} node
-	 */
 	function cdata(node) {
 	  return '<![CDATA[' + escape(node.value, subset, unsafe) + ']]>'
 	}
 
-	/**
-	 * @typedef {import('./index.js').Handle} Handle
-	 * @typedef {import('./index.js').Raw} Raw
-	 */
 
-	/**
-	 * Serialize a (non-standard) raw.
-	 *
-	 * @type {Handle}
-	 * @param {Raw} node
-	 */
 	function raw(node, ctx) {
-	  // @ts-ignore Looks like a text.
 	  return ctx.dangerous ? node.value : text(node)
 	}
 
-	/**
-	 * @typedef {import('./index.js').Handle} Handle
-	 */
 
 	var own = {}.hasOwnProperty;
 
@@ -17582,11 +16323,6 @@
 	  raw
 	};
 
-	/**
-	 * Serialize a node.
-	 *
-	 * @type {Handle}
-	 */
 	function one(node, ctx) {
 	  var type = node && node.type;
 
@@ -17598,67 +16334,14 @@
 	    throw new Error('Cannot compile unknown node `' + type + '`')
 	  }
 
-	  // @ts-ignore Hush, it works.
 	  return handlers[type](node, ctx)
 	}
 
-	/**
-	 * @typedef {import('xast').Root} Root
-	 * @typedef {import('xast').Element} Element
-	 * @typedef {import('xast').Cdata} Cdata
-	 * @typedef {import('xast').Comment} Comment
-	 * @typedef {import('xast').Doctype} Doctype
-	 * @typedef {import('xast').Instruction} Instruction
-	 * @typedef {import('xast').Text} Text
-	 * @typedef {import('xast').Literal & {type: 'raw'}} Raw
-	 * @typedef {Root|Element} Parent
-	 * @typedef {import('xast').Attributes} Attributes
-	 * @typedef {Root['children'][number]} Child
-	 * @typedef {Child|Root} Node
-	 *
-	 * @typedef {'"'|"'"} Quote
-	 *
-	 * @typedef Options
-	 * @property {Quote} [quote='"'] Preferred quote to use
-	 * @property {boolean} [quoteSmart=false] Use the other quote if that results in
-	 *   less bytes
-	 * @property {boolean} [closeEmptyElements=false] Close elements without any
-	 *   content with slash (/) on the opening tag instead of an end tag:
-	 *   `<circle />` instead of `<circle></circle>`.
-	 *   See `tightClose` to control whether a space is used before the slash.
-	 * @property {boolean} [tightClose=false] Do not use an extra space when closing
-	 *    self-closing elements: `<circle/>` instead of `<circle />`.
-	 * @property {boolean} [allowDangerousXml=false] Allow `raw` nodes and insert
-	 *   them as raw XML. When falsey, encodes `raw` nodes.
-	 *   Only set this if you completely trust the content!
-	 *
-	 * @typedef Context
-	 * @property {Quote} quote
-	 * @property {Quote} alternative
-	 * @property {boolean} close
-	 * @property {boolean} tight
-	 * @property {boolean} dangerous
-	 *
-	 * @callback Handle
-	 * @param {Node} node
-	 * @param {Context} context
-	 * @returns {string}
-	 */
 
-	/**
-	 * Serialize the given xast tree (or list of nodes).
-	 *
-	 * @param {Node|Array.<Node>} node
-	 * @param {Options} [options]
-	 * @returns {string}
-	 */
 	function toXml(node, options = {}) {
 	  var quote = options.quote || '"';
-	  /** @type {Quote} */
 	  var alternative = quote === '"' ? "'" : '"';
 	  var smart = options.quoteSmart;
-	  /** @type {Node} */
-	  // @ts-ignore Assume no `root` in `node`.
 	  var value = Array.isArray(node) ? {type: 'root', children: node} : node;
 
 	  if (quote !== '"' && quote !== "'") {
@@ -17676,21 +16359,11 @@
 
 	const BR = u('text', '\n');
 	const TAB = u('text', '  ');
-	/**
-	 * Convert nested folder structure to KML. This expects
-	 * input that follows the same patterns as [toGeoJSON](https://github.com/placemark/togeojson)'s
-	 * kmlWithFolders method: a tree of folders and features,
-	 * starting with a root element.
-	 */
 	function foldersToKML(root) {
 	    return toXml(u('root', [
 	        x('kml', { xmlns: 'http://www.opengis.net/kml/2.2' }, x('Document', root.children.flatMap((child) => convertChild(child)))),
 	    ]));
 	}
-	/**
-	 * Convert a GeoJSON FeatureCollection to a string of
-	 * KML data.
-	 */
 	function toKML(featureCollection) {
 	    return toXml(u('root', [
 	        x('kml', { xmlns: 'http://www.opengis.net/kml/2.2' }, x('Document', featureCollection.features.flatMap((feature) => convertFeature(feature)))),
@@ -17888,16 +16561,10 @@
 	function $ns(element, tagName, ns) {
 	    return Array.from(element.getElementsByTagNameNS(ns, tagName));
 	}
-	/**
-	 * get the content of a text node, if any
-	 */
 	function nodeVal(node) {
 	    node?.normalize();
 	    return (node && node.textContent) || "";
 	}
-	/**
-	 * Get one Y child of X, if any, otherwise null
-	 */
 	function get1(node, tagName, callback) {
 	    const n = node.getElementsByTagName(tagName);
 	    const result = n.length ? n[0] : null;
@@ -17958,7 +16625,6 @@
 	        }), $num(lineStyle, "opacity", (opacity) => {
 	            return { "stroke-opacity": opacity };
 	        }), $num(lineStyle, "width", (width) => {
-	            // GPX width is in mm, convert to px with 96 px per inch
 	            return { "stroke-width": (width * 96) / 25.4 };
 	        }));
 	        return val;
@@ -17974,11 +16640,9 @@
 	            continue;
 	        const name = abbreviateName(child.nodeName);
 	        if (name === "gpxtpx:TrackPointExtension") {
-	            // loop again for nested garmin extensions (eg. "gpxtpx:hr")
 	            values = values.concat(getExtensions(child));
 	        }
 	        else {
-	            // push custom extension (eg. "power")
 	            const val = nodeVal(child);
 	            values.push([name, parseNumeric(val)]);
 	        }
@@ -18034,9 +16698,6 @@
 	    return properties;
 	}
 
-	/**
-	 * Extract points from a trkseg or rte element.
-	 */
 	function getPoints$1(node, pointname) {
 	    const pts = $(node, pointname);
 	    const line = [];
@@ -18059,17 +16720,13 @@
 	        }
 	    }
 	    if (line.length < 2)
-	        return; // Invalid line in GeoJSON
+	        return;
 	    return {
 	        line: line,
 	        times: times,
 	        extendedValues: extendedValues,
 	    };
 	}
-	/**
-	 * Extract a LineString geometry from a rte
-	 * element.
-	 */
 	function getRoute(node) {
 	    const line = getPoints$1(node, "rtept");
 	    if (!line)
@@ -18140,10 +16797,6 @@
 	            },
 	    };
 	}
-	/**
-	 * Extract a point, if possible, from a given node,
-	 * which is usually a wpt or trkpt
-	 */
 	function getPoint(node) {
 	    const properties = Object.assign(extractProperties(node), getMulti(node, ["sym"]));
 	    const pair = coordPair$1(node);
@@ -18158,11 +16811,6 @@
 	        },
 	    };
 	}
-	/**
-	 * Convert GPX to GeoJSON incrementally, returning
-	 * a [Generator](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Iterators_and_Generators)
-	 * that yields output feature by feature.
-	 */
 	function* gpxGen(node) {
 	    for (const track of $(node, "trk")) {
 	        const feature = getTrack(track);
@@ -18180,17 +16828,6 @@
 	            yield point;
 	    }
 	}
-	/**
-	 *
-	 * Convert a GPX document to GeoJSON. The first argument, `doc`, must be a GPX
-	 * document as an XML DOM - not as a string. You can get this using jQuery's default
-	 * `.ajax` function or using a bare XMLHttpRequest with the `.response` property
-	 * holding an XML DOM.
-	 *
-	 * The output is a JavaScript object of GeoJSON data, same as `.kml` outputs, with the
-	 * addition of a `_gpxType` property on each `LineString` feature that indicates whether
-	 * the feature was encoded as a route (`rte`) or track (`trk`) in the GPX document.
-	 */
 	function gpx(node) {
 	    return {
 	        type: "FeatureCollection",
@@ -18202,7 +16839,6 @@
 	const TRACKPOINT_ATTRIBUTES = [
 	    ["heartRate", "heartRates"],
 	    ["Cadence", "cadences"],
-	    // Extended Trackpoint attributes
 	    ["Speed", "speeds"],
 	    ["Watts", "watts"],
 	];
@@ -18212,7 +16848,6 @@
 	    ["MaximumSpeed", "maxSpeed"],
 	    ["AverageHeartRateBpm", "avgHeartRate"],
 	    ["MaximumHeartRateBpm", "maxHeartRate"],
-	    // Extended Lap attributes
 	    ["AvgSpeed", "avgSpeed"],
 	    ["AvgWatts", "avgWatts"],
 	    ["MaxWatts", "maxWatts"],
@@ -18263,7 +16898,7 @@
 	    const times = [];
 	    const heartRates = [];
 	    if (pts.length < 2)
-	        return null; // Invalid line in GeoJSON
+	        return null;
 	    const extendedProperties = {};
 	    const result = { extendedProperties };
 	    for (let i = 0; i < pts.length; i++) {
@@ -18355,11 +16990,6 @@
 	            },
 	    };
 	}
-	/**
-	 * Incrementally convert a TCX document to GeoJSON. The
-	 * first argument, `doc`, must be a TCX
-	 * document as an XML DOM - not as a string.
-	 */
 	function* tcxGen(node) {
 	    for (const lap of $(node, "Lap")) {
 	        const feature = getLap(lap);
@@ -18372,10 +17002,6 @@
 	            yield feature;
 	    }
 	}
-	/**
-	 * Convert a TCX document to GeoJSON. The first argument, `doc`, must be a TCX
-	 * document as an XML DOM - not as a string.
-	 */
 	function tcx(node) {
 	    return {
 	        type: "FeatureCollection",
@@ -18518,8 +17144,6 @@
 	        if (styleMap[styleUrl]) {
 	            return Object.assign({ styleUrl }, styleMap[styleUrl]);
 	        }
-	        // For backward-compatibility. Should we still include
-	        // styleUrl even if it's not resolved?
 	        return { styleUrl };
 	    });
 	}
@@ -18527,9 +17151,6 @@
 	const removeSpace = /\s*/g;
 	const trimSpace = /^\s*|\s*$/g;
 	const splitSpace = /\s+/;
-	/**
-	 * Get one coordinate from a coordinate array, if any
-	 */
 	function coord1(value) {
 	    return value
 	        .replace(removeSpace, "")
@@ -18538,9 +17159,6 @@
 	        .filter((num) => !isNaN(num))
 	        .slice(0, 3);
 	}
-	/**
-	 * Get all coordinates from a coordinate array as [[],[]]
-	 */
 	function coord(value) {
 	    return value
 	        .replace(trimSpace, "")
@@ -18751,7 +17369,7 @@
 	                    [east, north],
 	                    [east, south],
 	                    [west, south],
-	                    [west, north], // top left (again)
+	                    [west, north],
 	                ],
 	            ];
 	            if (typeof rotation === "number") {
@@ -18771,10 +17389,6 @@
 	        type: "Feature",
 	        geometry,
 	        properties: Object.assign(
-	        /**
-	         * Related to
-	         * https://gist.github.com/tmcw/037a1cb6660d74a392e9da7446540f46
-	         */
 	        { "@geometry-type": "groundoverlay" }, getMulti(node, [
 	            "name",
 	            "address",
@@ -18850,46 +17464,6 @@
 	        children: [],
 	    };
 	}
-	/**
-	 * Yield a nested tree with KML folder structure
-	 *
-	 * This generates a tree with the given structure:
-	 *
-	 * ```js
-	 * {
-	 *   "type": "root",
-	 *   "children": [
-	 *     {
-	 *       "type": "folder",
-	 *       "meta": {
-	 *         "name": "Test"
-	 *       },
-	 *       "children": [
-	 *          // ...features and folders
-	 *       ]
-	 *     }
-	 *     // ...features
-	 *   ]
-	 * }
-	 * ```
-	 *
-	 * ### GroundOverlay
-	 *
-	 * GroundOverlay elements are converted into
-	 * `Feature` objects with `Polygon` geometries,
-	 * a property like:
-	 *
-	 * ```json
-	 * {
-	 *   "@geometry-type": "groundoverlay"
-	 * }
-	 * ```
-	 *
-	 * And the ground overlay's image URL in the `href`
-	 * property. Ground overlays will need to be displayed
-	 * with a separate method to other features, depending
-	 * on which map framework you're using.
-	 */
 	function kmlWithFolders(node) {
 	    const styleMap = buildStyleMap(node);
 	    const schema = buildSchema(node);
@@ -18928,11 +17502,6 @@
 	    traverse(node, tree);
 	    return tree;
 	}
-	/**
-	 * Convert KML to GeoJSON incrementally, returning
-	 * a [Generator](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Iterators_and_Generators)
-	 * that yields output feature by feature.
-	 */
 	function* kmlGen(node) {
 	    const styleMap = buildStyleMap(node);
 	    const schema = buildSchema(node);
@@ -18947,16 +17516,6 @@
 	            yield feature;
 	    }
 	}
-	/**
-	 * Convert a KML document to GeoJSON. The first argument, `doc`, must be a KML
-	 * document as an XML DOM - not as a string. You can get this using jQuery's default
-	 * `.ajax` function or using a bare XMLHttpRequest with the `.response` property
-	 * holding an XML DOM.
-	 *
-	 * The output is a JavaScript object of GeoJSON data. You can convert it to a string
-	 * with [JSON.stringify](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/stringify)
-	 * or use it directly in libraries.
-	 */
 	function kml(node) {
 	    return {
 	        type: "FeatureCollection",
@@ -18975,8 +17534,6 @@
 		tcxGen: tcxGen
 	});
 
-	// add math.h functions to library scope
-	// (to make porting projection functions simpler)
 	var fabs = Math.abs,
 	    floor = Math.floor,
 	    sin = Math.sin,
@@ -18996,108 +17553,98 @@
 	    MIN = Math.min,
 	    MAX = Math.max;
 
-	// constants from math.h
 	var HUGE_VAL = Infinity,
 	    M_PI = Math.PI;
 
-	// from proj_api.h
 	var RAD_TO_DEG = 57.295779513082321,
 	    DEG_TO_RAD = 0.017453292519943296;
 
-	// from pj_transform.c
 	var SRS_WGS84_SEMIMAJOR = 6378137;
 	var SRS_WGS84_ESQUARED = 0.0066943799901413165;
 
-	// math constants from project.h
 	var M_FORTPI = M_PI / 4,
 	    M_HALFPI = M_PI / 2,
 	    M_PI_HALFPI = 1.5 * M_PI,
 	    M_TWOPI = 2 * M_PI,
 	    M_TWO_D_PI = 2 / M_PI;
 
-	// datum types
 	var PJD_UNKNOWN = 0,
 	    PJD_3PARAM = 1,
 	    PJD_7PARAM = 2,
 	    PJD_GRIDSHIFT = 3,
 	    PJD_WGS84 = 4;
 
-	// named errors
 	var PJD_ERR_GEOCENTRIC = -45,
 	    PJD_ERR_AXIS = -47;
 
-	// common
 	var EPS10 = 1e-10;
 
 
 	var PJ_LOG_NONE = 0;
 
-	// context of currently running projection function
-	// (Unlike Proj.4, we use a single ctx object)
 	var ctx = {
 	  last_errno: 0,
 	  debug_level:  PJ_LOG_NONE,
-	  logger: null // TODO: implement
+	  logger: null
 	};
 
 
 
 	var pj_err_list = [
-	  "no arguments in initialization list",  /*  -1 */
-	  "no options found in 'init' file",    /*  -2 */
-	  "invalid init= string",   /*  -3 */ // Proj.4 text: "no colon in init= string",
-	  "projection not named",       /*  -4 */
-	  "unknown projection id",      /*  -5 */
-	  "effective eccentricity = 1",      /*  -6 */
-	  "unknown unit conversion id",     /*  -7 */
-	  "invalid boolean param argument",   /*  -8 */
-	  "unknown elliptical parameter name",          /*  -9 */
-	  "reciprocal flattening (1/f) = 0",    /* -10 */
-	  "|radius reference latitude| > 90",   /* -11 */
-	  "squared eccentricity < 0",     /* -12 */
-	  "major axis or radius = 0 or not given",  /* -13 */
-	  "latitude or longitude exceeded limits",  /* -14 */
-	  "invalid x or y",       /* -15 */
-	  "improperly formed DMS value",      /* -16 */
-	  "non-convergent inverse meridional dist", /* -17 */
-	  "non-convergent inverse phi2",      /* -18 */
-	  "acos/asin: |arg| >1+1e-14",     /* -19 */
-	  "tolerance condition error",      /* -20 */
-	  "conic lat_1 = -lat_2",       /* -21 */
-	  "lat_1 >= 90",          /* -22 */
-	  "lat_1 = 0",          /* -23 */
-	  "lat_ts >= 90",         /* -24 */
-	  "no distance between control points",   /* -25 */
-	  "projection not selected to be rotated",  /* -26 */
-	  "W <= 0 or M <= 0",       /* -27 */
-	  "lsat not in 1-5 range",      /* -28 */
-	  "path not in range",        /* -29 */
-	  "h <= 0",         /* -30 */
-	  "k <= 0",         /* -31 */
-	  "lat_0 = 0 or 90 or alpha = 90",    /* -32 */
-	  "lat_1=lat_2 or lat_1=0 or lat_2=90",   /* -33 */
-	  "elliptical usage required",      /* -34 */
-	  "invalid UTM zone number",      /* -35 */
-	  "arg(s) out of range for Tcheby eval",    /* -36 */
-	  "failed to find projection to be rotated",  /* -37 */
-	  "failed to load datum shift file",            /* -38 */
-	  "both n & m must be spec'd and > 0",    /* -39 */
-	  "n <= 0, n > 1 or not specified",   /* -40 */
-	  "lat_1 or lat_2 not specified",     /* -41 */
-	  "|lat_1| == |lat_2|",       /* -42 */
-	  "lat_0 is pi/2 from mean lat",      /* -43 */
-	  "unparseable coordinate system definition", /* -44 */
-	  "geocentric transformation missing z or ellps", /* -45 */
-	  "unknown prime meridian conversion id",   /* -46 */
-	  "illegal axis orientation combination",   /* -47 */
-	  "point not within available datum shift grids", /* -48 */
+	  "no arguments in initialization list", 
+	  "no options found in 'init' file", 
+	  "invalid init= string", 
+	  "projection not named", 
+	  "unknown projection id", 
+	  "effective eccentricity = 1", 
+	  "unknown unit conversion id", 
+	  "invalid boolean param argument", 
+	  "unknown elliptical parameter name", 
+	  "reciprocal flattening (1/f) = 0", 
+	  "|radius reference latitude| > 90", 
+	  "squared eccentricity < 0", 
+	  "major axis or radius = 0 or not given", 
+	  "latitude or longitude exceeded limits", 
+	  "invalid x or y", 
+	  "improperly formed DMS value", 
+	  "non-convergent inverse meridional dist", 
+	  "non-convergent inverse phi2", 
+	  "acos/asin: |arg| >1+1e-14", 
+	  "tolerance condition error", 
+	  "conic lat_1 = -lat_2", 
+	  "lat_1 >= 90", 
+	  "lat_1 = 0", 
+	  "lat_ts >= 90", 
+	  "no distance between control points", 
+	  "projection not selected to be rotated", 
+	  "W <= 0 or M <= 0", 
+	  "lsat not in 1-5 range", 
+	  "path not in range", 
+	  "h <= 0", 
+	  "k <= 0", 
+	  "lat_0 = 0 or 90 or alpha = 90", 
+	  "lat_1=lat_2 or lat_1=0 or lat_2=90", 
+	  "elliptical usage required", 
+	  "invalid UTM zone number", 
+	  "arg(s) out of range for Tcheby eval", 
+	  "failed to find projection to be rotated", 
+	  "failed to load datum shift file", 
+	  "both n & m must be spec'd and > 0", 
+	  "n <= 0, n > 1 or not specified", 
+	  "lat_1 or lat_2 not specified", 
+	  "|lat_1| == |lat_2|", 
+	  "lat_0 is pi/2 from mean lat", 
+	  "unparseable coordinate system definition", 
+	  "geocentric transformation missing z or ellps", 
+	  "unknown prime meridian conversion id", 
+	  "illegal axis orientation combination", 
+	  "point not within available datum shift grids", 
 	  "invalid sweep axis, choose x or y",
-	  "invalid value for h", // -50
-	  "point outside of projection domain" // -51 taken from Proj v9
+	  "invalid value for h",
+	  "point outside of projection domain"
 	];
 
 
-	// see pj_transform.c CHECK_RETURN()
 	function check_fatal_error() {
 	  var code = ctx.last_errno;
 	  if (!code) return;
@@ -19128,13 +17675,10 @@
 	  return pj_err_list[~code] || "unknown error";
 	}
 
-	// alias for e_error()
 	function error(code) {
 	  e_error(code);
 	}
 
-	// a fatal error
-	// see projects.h E_ERROR macro
 	function e_error(code) {
 	  pj_ctx_set_errno(code);
 	  fatal();
@@ -19144,7 +17688,6 @@
 	  if (!o) o = {};
 	  if (!o.code) o.code = ctx.last_errno || 0;
 	  if (!msg) msg = error_msg(o.code);
-	  // reset error code, so processing can continue after this error is handled
 	  ctx.last_errno = 0;
 	  throw new ProjError(msg, o);
 	}
@@ -19163,8 +17706,6 @@
 	  return dmstod(str) * DEG_TO_RAD;
 	}
 
-	// Parse a formatted value in DMS DM or D to a numeric value
-	// Delimiters: D|d (degrees), ' (minutes), " (seconds)
 	function dmstod(str) {
 	  var match = /(-?[0-9.]+)d?([0-9.]*)'?([0-9.]*)"?([nsew]?)$/i.exec(str);
 	  var d = NaN;
@@ -19179,12 +17720,7 @@
 	    }
 	  }
 	  if (isNaN(d)) {
-	    // throw an exception instead of just setting an error code
-	    // (assumes this function is called by pj_init() or a cli program,
-	    // where an exception is more appropriate)
 	    e_error(-16);
-	    // pj_ctx_set_errno(-16);
-	    // d = HUGE_VAL;
 	  }
 	  return d;
 	}
@@ -19200,18 +17736,8 @@
 	}
 
 
-	/* types
-	  t  test for presence
-	  i  integer
-	  d  simple real
-	  r  dms or decimal degrees
-	  s  string
-	  b  boolean
-	*/
 
 
-	// see pj_param.c
-	// this implementation is slightly different
 	function pj_param(params, code) {
 	  var type = code[0],
 	      name = code.substr(1),
@@ -19227,8 +17753,6 @@
 	    if (type == 'i') {
 	      val = parseInt(param);
 	    } else if (type == 'd') {
-	      // Proj.4 handles locale-specific decimal mark
-	      // TODO: what to do about NaNs
 	      val = pj_atof(param);
 	    } else if (type == 'r') {
 	      val = dmstor(param);
@@ -19245,7 +17769,6 @@
 	      }
 	    }
 	  } else {
-	    // value is not set; use default
 	    val = {
 	      i: 0,
 	      b: false,
@@ -19260,8 +17783,6 @@
 	  return val;
 	}
 
-	// convert arguments in a proj4 definition string into object properties
-	// (not in Proj.4)
 	function pj_get_params(args) {
 	  var rxp = /\+([a-z][a-z0-9_]*(?:=[^\s]*)?)/gi;
 	  var params = {};
@@ -19272,7 +17793,6 @@
 	  return params;
 	}
 
-	// different from Proj.4
 	function pj_mkparam(params, token) {
 	  var parts = token.split('=');
 	  var name, val;
@@ -19299,7 +17819,6 @@
 	}
 
 
-	/* @pj_param */
 
 	function pj_is_latlong(P) {
 	  return !P || P.is_latlong;
@@ -19312,7 +17831,6 @@
 	    got_datum = true;
 	    defn += get_param(P, 'datum');
 	  } else if ('R' in P.params) {
-	    // moving R above other params, to match sequence in pj_ell_set.js
 	    defn += get_param(P, 'R');
 	  } else if ('ellps' in P.params) {
 	    defn += get_param(P, 'ellps');
@@ -19334,7 +17852,6 @@
 	    defn += get_param(P, 'towgs84');
 	    defn += get_param(P, 'nadgrids');
 	  }
-	  // defn += get_param(P, 'R'); // moved to above ellps
 	  defn += get_param(P, 'R_A');
 	  defn += get_param(P, 'R_V');
 	  defn += get_param(P, 'R_a');
@@ -19344,9 +17861,7 @@
 	  return defn;
 	}
 
-	// Convert an initialized proj object back to a Proj.4 string
 	function get_proj_defn(P) {
-	  // skip geodetic params and some initialization-related params
 	  var skip = 'datum,ellps,a,b,es,rf,f,towgs84,nadgrids,R,R_A,R_V,R_a,R_lat_a,R_lat_g,pm,init,no_defs'.split(',');
 	  var defn = '';
 	  Object.keys(P.params).forEach(function(name) {
@@ -19354,14 +17869,10 @@
 	      defn += get_param(P, name);
 	    }
 	  });
-	  // add geodetic params
 	  defn += get_geod_defn(P);
 	  return defn.trim();
 	}
 
-	// Convert an initialized proj object to a stable Proj.4 string for comparing
-	// coordinate transforms. This omits no-op/default params and canonicalizes
-	// equivalent WGS84 ellipsoid definitions to +datum=WGS84.
 	function get_normalized_proj_defn(P) {
 	  var parts = get_normalized_param_names(P).map(function(name) {
 	    return {name: name, param: get_param(P, name).trim()};
@@ -19443,11 +17954,9 @@
 
 
 	var pj_datums = [
-	  /* id defn ellipse_id comments */
-	  ["WGS84", "towgs84=0,0,0", "WGS84", "WGS_1984"], // added comment for wkt creation
+	  ["WGS84", "towgs84=0,0,0", "WGS84", "WGS_1984"],
 	  ["GGRS87", "towgs84=-199.87,74.79,246.62", "GRS80", "Greek_Geodetic_Reference_System_1987"],
 	  ["NAD83", "towgs84=0,0,0", "GRS80", "North_American_Datum_1983"],
-	  // nadgrids not supported; NAD27 will trigger an error
 	  ["NAD27", "nadgrids=@conus,@alaska,@ntv2_0.gsb,@ntv1_can.dat", "clrk66", "North_American_Datum_1927"],
 	  ["potsdam", "towgs84=598.1,73.7,418.2,0.202,0.045,-2.455,6.7", "bessel", "Potsdam Rauenberg 1950 DHDN"],
 	  ["carthage","towgs84=-263.0,6.0,431.0", "clrk80ign", "Carthage 1934 Tunisia"],
@@ -19460,7 +17969,6 @@
 
 
 	var pj_prime_meridians = [
-	  // id definition
 	  ["greenwich", "0dE"],
 	  ["lisbon",    "9d07'54.862\"W"],
 	  ["paris",     "2d20'14.025\"E"],
@@ -19531,8 +18039,6 @@
 	      params[6] =  params[6] / 1e6 + 1;
 	    } else {
 	      P.datum_type = PJD_3PARAM;
-	      /* Note that pj_init() will later switch datum_type to
-	         PJD_WGS84 if shifts are all zero, and ellipsoid is WGS84 or GRS80 */
 	    }
 	  }
 	}
@@ -19540,7 +18046,6 @@
 
 
 	var pj_ellps = [
-	  // id major ell name
 	  ["MERIT", "a=6378137.0", "rf=298.257", "MERIT 1983"],
 	  ["SGS85", "a=6378136.0", "rf=298.257", "Soviet Geodetic System 85"],
 	  ["GRS80", "a=6378137.0", "rf=298.257222101", "GRS 1980(IUGG, 1980)"],
@@ -19571,7 +18076,7 @@
 	  ["helmert", "a=6378200", "rf=298.3", "Helmert 1906"],
 	  ["hough", "a=6378270.0", "rf=297", "Hough"],
 	  ["intl", "a=6378388.0", "rf=297", "International 1909 (Hayford)"],
-	  ["krass", "a=6378245.0", "rf=298.3", "Krasovsky 1940"], // Proj.4 has "Krassovsky, 1942"
+	  ["krass", "a=6378245.0", "rf=298.3", "Krasovsky 1940"],
 	  ["kaula", "a=6378163", "rf=298.24", "Kaula 1961"],
 	  ["lerch", "a=6378139", "rf=298.257", "Lerch 1979"],
 	  ["mprts", "a=6397300", "rf=191", "Maupertius 1738"],
@@ -19596,11 +18101,11 @@
 
 
 	function pj_ell_set(P) {
-	  var SIXTH = 0.1666666666666666667, /* 1/6 */
-	      RA4 = 0.04722222222222222222, /* 17/360 */
-	      RA6 = 0.02215608465608465608, /* 67/3024 */
-	      RV4 = 0.06944444444444444444, /* 5/72 */
-	      RV6 = 0.04243827160493827160; /* 55/1296 */
+	  var SIXTH = 0.1666666666666666667, 
+	      RA4 = 0.04722222222222222222, 
+	      RA6 = 0.02215608465608465608, 
+	      RV4 = 0.06944444444444444444, 
+	      RV6 = 0.04243827160493827160; 
 	  var params = P.params;
 	  var a = 0;
 	  var es = 0;
@@ -19677,7 +18182,6 @@
 
 
 	var pj_units = [
-	  // id to_meter name
 	  ["km", "1000", "Kilometer"],
 	  ["m", "1", "Meter"],
 	  ["dm", "1/10", "Decimeter"],
@@ -19722,12 +18226,9 @@
 	}
 
 
-	// Replacement functions for Proj.4 pj_open_lib() (see pj_open_lib.c)
-	// and get_opt() (see pj_init.c)
 
 	var libcache = {};
 
-	// add a definition library without reading from a file (for use by web app)
 	function mproj_insert_libcache(libId, contents) {
 	  libcache[libId] = contents;
 	}
@@ -19739,7 +18240,6 @@
 	function mproj_read_lib_anycase(libFile) {
 	  var fs = require('fs'),
 	      path = require('path'),
-	      // path to library assumes mproj script is in the dist/ directory
 	      dir = path.join(path.dirname(__filename), '../nad'),
 	      pathUC = path.join(dir, libFile.toUpperCase()),
 	      pathLC = path.join(dir, libFile.toLowerCase()),
@@ -19749,13 +18249,11 @@
 	  } else if (fs.existsSync(pathLC)) {
 	    contents = fs.readFileSync(pathLC, 'utf8');
 	  } else {
-	    fatal('unable to read from \'init\' file named ' + libFile); // not in Proj.4
+	    fatal('unable to read from \'init\' file named ' + libFile);
 	  }
 	  return contents;
 	}
 
-	// Return opts from a section of a config file,
-	//   or null if not found or unable to read file
 	function pj_read_init_opts(initStr) {
 	  var parts = initStr.split(':'),
 	      libId = parts[0],
@@ -19764,7 +18262,7 @@
 	  if (!crsId || !libId) {
 	    error(-3);
 	  }
-	  libId = libId.toLowerCase(); // not in Proj.4
+	  libId = libId.toLowerCase();
 	  libStr = mproj_search_libcache(libId);
 	  if (!libStr) {
 	    libStr = mproj_read_lib_anycase(libId);
@@ -19773,14 +18271,11 @@
 	  return libStr ? pj_find_opts(libStr, crsId) : null;
 	}
 
-	// Find params in contents of an init file
 	function pj_find_opts(contents, id) {
 	  var opts = '', comment = '',
 	      idx, idx2;
-	  // get requested parameters
 	  idx = contents.indexOf('<' + id + '>');
 	  if (idx > -1) {
-	    // get comment text
 	    idx2 = contents.lastIndexOf('#', idx);
 	    if (idx2 > -1) {
 	      comment = contents.substring(idx2 + 1, idx).trim();
@@ -19788,16 +18283,11 @@
 	        comment = '';
 	      }
 	    }
-	    // get projection params
 	    opts = contents.substr(idx + id.length + 2);
 	    opts = opts.substr(0, opts.indexOf('<'));
-	    // remove comments
 	    opts = opts.replace(/#.*/g, '');
-	    // convert all whitespace to single <sp>
 	    opts = opts.replace(/[\s]+/g, ' ');
 
-	    // if '+' is missing from args, add it
-	    // kludge: protect spaces in +title= opts
 	    opts = opts.replace(/\+title=[^+]*[^ +]/g, function(match) {
 	      return match.replace(/ /g, '\t');
 	    });
@@ -19809,8 +18299,6 @@
 	}
 
 
-	// Returns an initialized projection object
-	// @args a proj4 string
 	function pj_init(args) {
 	  var params = pj_get_params(args);
 	  var P = {
@@ -19869,15 +18357,12 @@
 	  P.over = pj_param(params, 'bover');
 	  P.has_geoid_vgrids = pj_param(params, 'tgeoidgrids');
 	  if (P.has_geoid_vgrids) {
-	    pj_param(params, "sgeoidgrids"); // mark as used
+	    pj_param(params, "sgeoidgrids");
 	  }
 
 	  P.is_long_wrap_set = pj_param(params, 'tlon_wrap');
 	  if (P.is_long_wrap_set) {
 	    P.long_wrap_center = pj_param(params, 'rlon_wrap');
-	    // Don't accept excessive values otherwise we might perform badly
-	    // when correcting longitudes around it
-	    // The test is written this way to error on long_wrap_center "=" NaN
 	    if (fabs(P.long_wrap_center) < 10 * M_TWOPI === false) {
 	      error(-14);
 	    }
@@ -19909,11 +18394,6 @@
 	  return P;
 	}
 
-	// Merge default params
-	// NOTE: Proj.4 loads defaults from the file nad/proj_def.dat
-	// This function applies the default ellipsoid from proj_def.dat but
-	//   ignores the other defaults, which could be considered undesirable
-	//   (see e.g. https://github.com/OSGeo/proj.4/issues/201)
 	function get_defaults(params, name) {
 	  get_opt(params, '+ellps=WGS84');
 	}
@@ -19927,21 +18407,16 @@
 	  if (!defn) {
 	    error(-2);
 	  }
-	  // merge init params
 	  get_opt(params, defn.opts);
 	}
 
-	// Merge params from a proj4 string
-	// (Slightly different interface from Proj.4 get_opts())
 	function get_opt(params, args) {
 	  var newParams = pj_get_params(args);
 	  var geoIsSet = ['datum', 'ellps', 'a', 'b', 'rf', 'f'].reduce(function(memo, key) {
 	    return memo || key in params;
 	  }, false);
 	  Object.keys(newParams).forEach(function(key) {
-	    // don't override existing params
 	    if (key in params) return;
-	    // don't set ellps if earth model info is set
 	    if (key == 'ellps' && geoIsSet) return;
 	    params[key] = newParams[key];
 	  });
@@ -19980,7 +18455,6 @@
 	    P.to_meter = P.fr_meter = 1;
 	  }
 
-	  // vertical units
 	  s = null;
 	  if (name = pj_param(params, 'svunits')) {
 	    units = find_units(name);
@@ -20029,15 +18503,12 @@
 
 
 
-	// TODO: remove error codes (Proj.4 doesn't do anything with them)
 	var GEOCENT_NO_ERROR = 0x0000,
 	    GEOCENT_LAT_ERROR = 0x0001,
 	    GEOCENT_A_ERROR = 0x0004,
 	    GEOCENT_B_ERROR = 0x0008,
 	    GEOCENT_A_LESS_B_ERROR = 0x0010;
 
-	// a: Semi-major axis, in meters.
-	// b: Semi-minor axis, in meters.
 	function pj_Set_Geocentric_Parameters(a, b) {
 	  var err = GEOCENT_NO_ERROR,
 	      a2 = a * a,
@@ -20136,9 +18607,6 @@
 
 
 
-	// A convenience function for transforming a single point (not in Proj.4)
-	// @p an array containing [x, y] or [x, y, z] coordinates
-	//     latlong coordinates are assumed to be in decimal degrees
 	function pj_transform_point(srcdefn, dstdefn, p) {
 	  var z = p.length > 2,
 	      xx = [p[0]],
@@ -20151,7 +18619,6 @@
 	  ctx.last_errno = 0;
 	  pj_transform(srcdefn, dstdefn, xx, yy, zz);
 	  if (ctx.last_errno || xx[0] == HUGE_VAL) {
-	    // throw error if translation fails
 	    fatal(null, {point: p});
 	  }
 	  if (dstdefn.is_latlong) {
@@ -20163,9 +18630,6 @@
 	  if (z) p[2] = zz[0];
 	}
 
-	// Transform arrays of coordinates; latlong coords are in radians
-	// @xx, @yy[, @zz] coordinate arrays
-	//
 	function pj_transform(srcdefn, dstdefn, xx, yy, zz) {
 	  var point_count = xx.length;
 	  var lp = {};
@@ -20181,7 +18645,6 @@
 	      zz[i] *= srcdefn.vto_meter;
 	  }
 
-	  // convert to lat/lng, if needed
 	  if (srcdefn.is_geocent) {
 	    if (!zz) {
 	      error(PJD_ERR_GEOCENTRIC);
@@ -20198,7 +18661,6 @@
 
 	  } else if (!srcdefn.is_latlong) {
 	    if (!srcdefn.inv3d && !srcdefn.inv) {
-	      // Proj.4 returns error code -17 (a bug?)
 	      fatal("source projection not invertible");
 	    }
 	    if (srcdefn.inv3d) {
@@ -20210,7 +18672,7 @@
 	        tmp = pj_inv(xy, srcdefn);
 	        xx[i] = tmp.lam;
 	        yy[i] = tmp.phi;
-	        check_fatal_error(); // Proj.4 is a bit different
+	        check_fatal_error();
 	      }
 	    }
 	  }
@@ -20265,7 +18727,7 @@
 	        tmp = pj_fwd(lp, dstdefn);
 	        xx[i] = tmp.x;
 	        yy[i] = tmp.y;
-	        check_fatal_error(); // Proj.4 is a bit different
+	        check_fatal_error();
 	      }
 	    }
 	  } else if (dstdefn.is_latlong && dstdefn.is_long_wrap_set) {
@@ -20301,7 +18763,7 @@
 	    for (i = 0; i < point_count; i++) {
 	      x_in = xx[i];
 	      y_in = yy[i];
-	      if (x_in == HUGE_VAL) continue; // not in Proj.4
+	      if (x_in == HUGE_VAL) continue;
 	      if (zz)
 	        z_in = zz[i];
 
@@ -20329,15 +18791,15 @@
 	          default:
 	            error(PJD_ERR_AXIS);
 	        }
-	      } /* i_axis */
-	    } /* i (point) */
+	      } 
+	    } 
 	  }
 
-	  else {/* denormalize */
+	  else { 
 	    for (i = 0; i < point_count; i++) {
 	      x_in = xx[i];
 	      y_in = yy[i];
-	      if (x_in == HUGE_VAL) continue; // not in Proj.4
+	      if (x_in == HUGE_VAL) continue;
 	      if (zz)
 	        z_in = zz[i];
 	      for (i_axis = 0; i_axis < 3; i_axis++) {
@@ -20365,23 +18827,18 @@
 	          default:
 	            error(PJD_ERR_AXIS);
 	        }
-	      } /* i_axis */
-	    } /* i (point) */
+	      } 
+	    } 
 	  }
 	}
 
 	function pj_datum_transform(srcdefn, dstdefn, xx, yy, zz) {
 	  var point_count = xx.length;
 	  var src_a, src_es, dst_a, dst_es;
-	  /*      We cannot do any meaningful datum transformation if either      */
-	  /*      the source or destination are of an unknown datum type          */
-	  /*      (ie. only a +ellps declaration, no +datum).  This is new        */
-	  /*      behavior for PROJ 4.6.0                                        */
 	  if (srcdefn.datum_type == PJD_UNKNOWN || dstdefn.datum_type == PJD_UNKNOWN) {
 	    return;
 	  }
 
-	  /*      Short cut if the datums are identical.                          */
 	  if (pj_compare_datums(srcdefn, dstdefn)) {
 	    return;
 	  }
@@ -20389,14 +18846,12 @@
 	  src_es = srcdefn.es_orig;
 	  dst_a = dstdefn.a_orig;
 	  dst_es = dstdefn.es_orig;
-	  /*      Create a temporary Z array if one is not provided.              */
 	  if (!zz) {
 	    zz = new Float64Array(point_count);
 	  }
 
 	  if (srcdefn.datum_type == PJD_GRIDSHIFT) {
 	    fatal("gridshift not implemented");
-	    // pj_apply_gridshift_2()
 	    src_a = SRS_WGS84_SEMIMAJOR;
 	    src_es = SRS_WGS84_ESQUARED;
 	  }
@@ -20406,7 +18861,6 @@
 	    dst_es = SRS_WGS84_ESQUARED;
 	  }
 
-	  /*      Do we need to go through geocentric coordinates?                */
 	  if (src_es != dst_es || src_a != dst_a ||
 	      srcdefn.datum_type == PJD_3PARAM || srcdefn.datum_type == PJD_7PARAM ||
 	      dstdefn.datum_type == PJD_3PARAM || dstdefn.datum_type == PJD_7PARAM) {
@@ -20421,22 +18875,18 @@
 	      pj_geocentric_from_wgs84(dstdefn, xx, yy, zz);
 	    }
 
-	    /*      Convert back to geodetic coordinates.                           */
 	    pj_geocentric_to_geodetic(dst_a, dst_es, xx, yy, zz);
 
-	    /*      Apply grid shift to destination if required.                    */
 	    if (dstdefn.datum_type == PJD_GRIDSHIFT) {
 	      pj_apply_gridshift_2(dstdefn, 1, xx, yy, zz);
 	    }
 	  }
 	}
 
-	// returns true if datums are equivalent
 	function pj_compare_datums(srcdefn, dstdefn) {
 	  if (srcdefn.datum_type != dstdefn.datum_type) return false;
 	  if (srcdefn.a_orig != dstdefn.a_orig ||
 	    Math.abs(srcdefn.es_orig - dstdefn.es_orig) > 0.000000000050) {
-	    /* the tolerance for es is to ensure that GRS80 and WGS84 are considered identical */
 	    return false;
 	  }
 	  if (srcdefn.datum_type == PJD_3PARAM) {
@@ -20573,9 +19023,9 @@
 	      ONEPI = 3.14159265358979323846;
 
 	  if (fabs(lon) > SPI) {
-	    lon += ONEPI;  /* adjust to 0.0.2pi rad */
-	    lon -= TWOPI * floor(lon / TWOPI); /* remove integral # of 'revolutions'*/
-	    lon -= ONEPI;  /* adjust back to -pi..pi rad */
+	    lon += ONEPI; 
+	    lon -= TWOPI * floor(lon / TWOPI); 
+	    lon -= ONEPI; 
 	  }
 	  return lon;
 	}
@@ -20591,11 +19041,10 @@
 	  var EPS = 1e-12;
 	  var t = fabs(lp.phi) - M_HALFPI;
 
-	  // if (t > EPS || fabs(lp.lam) > 10) {
-	  if (!(t <= EPS && fabs(lp.lam) <= 10)) { // catch NaNs
+	  if (!(t <= EPS && fabs(lp.lam) <= 10)) {
 	    pj_ctx_set_errno(-14);
 	  } else {
-	    ctx.last_errno = 0; // clear a previous error
+	    ctx.last_errno = 0;
 	    if (fabs(t) <= EPS) {
 	      lp.phi = lp.phi < 0 ? -M_HALFPI : M_HALFPI;
 	    } else if (P.geoc) {
@@ -20614,7 +19063,6 @@
 	    }
 	  }
 	  if (ctx.last_errno || !isFinite(xy.x) || !isFinite(xy.y)) {
-	    // isFinite() catches NaN and +/- Infinity but not null
 	    xy.x = xy.y = HUGE_VAL;
 	  }
 	  return xy;
@@ -20633,8 +19081,7 @@
 	  var EPS = 1e-12;
 	  var lp = {lam: 0, phi: 0};
 
-	  // if (xy.x == HUGE_VAL || xy.y == HUGE_VAL) {
-	  if (!(xy.x < HUGE_VAL && xy.y < HUGE_VAL)) { // catch NaNs
+	  if (!(xy.x < HUGE_VAL && xy.y < HUGE_VAL)) {
 	    pj_ctx_set_errno(-15);
 	  } else {
 	    ctx.last_errno = 0;
@@ -20654,7 +19101,6 @@
 	    }
 	  }
 	  if (ctx.last_errno || !isFinite(lp.lam) || !isFinite(lp.phi)) {
-	    // isFinite() catches NaN and +/- Infinity but not null
 	    lp.lam = lp.phi = HUGE_VAL;
 	  }
 	  return lp;
@@ -20668,10 +19114,6 @@
 	  };
 	}
 
-	// returns function for formatting as DMS
-	// See Proj.4 rtodms.c
-	// @pos: 'N' or 'E'
-	// @neg: 'S' or 'W'
 	function get_dtodms(decimals, fixedWidth, pos, neg) {
 	  var RES, CONV, i;
 	  if (decimals < 0 || decimals >= 9) {
@@ -20721,17 +19163,13 @@
 	}
 
 
-	// Support for the proj4js api:
-	//    proj4(fromProjection[, toProjection, coordinates])
 
 	function proj4js(arg1, arg2, arg3) {
 	  var p, fromStr, toStr, P1, P2, transform;
 	  if (typeof arg1 != 'string') {
-	    // E.g. Webpack's require function tries to initialize mproj by calling
-	    // the module function.
 	    return api;
 	  } else if (typeof arg2 != 'string') {
-	    fromStr = '+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs'; // '+datum=WGS84 +proj=lonlat';
+	    fromStr = '+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs';
 	    toStr = arg1;
 	    p = arg2;
 	  } else {
@@ -20749,9 +19187,8 @@
 	  }
 	}
 
-	proj4js.WGS84 = '+proj=longlat +datum=WGS84'; // for compatibility with proj4js tests
+	proj4js.WGS84 = '+proj=longlat +datum=WGS84';
 
-	// for compatibility with proj4js tests
 	proj4js.toPoint = function(array) {
 	  var out = {
 	    x: array[0],
@@ -20780,12 +19217,8 @@
 
 
 
-	// Fallback WKT definitions include a Proj.4 string in an EXTENSION property.
-	// They should be readable by QGIS and gdal/ogr, but will not work
-	// with most other GIS software.
 
 	function get_fallback_wkt_maker(P) {
-	  // TODO: validate P?
 	  return make_fallback_wkt;
 	}
 
@@ -20793,7 +19226,6 @@
 	  var projName = P.proj in pj_list ? pj_list[P.proj].name : '';
 	  var proj4 = get_proj_defn(P);
 	  var geogcs = wkt_make_geogcs(P);
-	  // GDAL seems to use "unnamed" all the time
 	  var name = projName ? geogcs.NAME + ' / ' + projName : 'unnamed';
 	  return {PROJCS: {
 	    NAME: name,
@@ -20807,7 +19239,6 @@
 
 	function get_fallback_wkt_parser(projcs) {
 	  var proj4 = get_proj4_from_extension(projcs);
-	  // TODO: try parsing proj4 string to validate?
 	  return proj4 ? get_proj4_from_extension : null;
 	}
 
@@ -20820,12 +19251,9 @@
 	}
 
 
-	// Global collections of WKT parsers and makers
-	// arr[0] is test function; arr[1] is conversion function
 	var wkt_makers = [];
 	var wkt_parsers = [];
 
-	// TODO: use utility library
 	function wkt_is_object(val) {
 	  return !!val && typeof val == 'object' && !Array.isArray(val);
 	}
@@ -20896,8 +19324,6 @@
 	}
 
 	function wkt_warn(msg) {
-	  // TODO: consider option to inhibit logging
-	  //       consider strict mode to throw error
 	  console.error('[wkt] ' + msg);
 	}
 
@@ -20905,7 +19331,6 @@
 
 
 	function wkt_get_unit_defn(projcs) {
-	  // TODO: consider using unit names
 	  return {
 	    to_meter: projcs.UNIT[1]
 	  };
@@ -20924,14 +19349,6 @@
 	  return ['Meter', P.to_meter || 1];
 	}
 
-	/*
-	// OLD -- merge into wkt_make_unit()
-	function wkt_get_unit(P) {
-	  var defn = pj_find_units_by_value(P.to_meter);
-	  var name = defn ? defn.name : 'Unknown';
-	  return ['UNIT', name, P.to_meter];
-	}
-	*/
 
 
 	function wkt_convert_geogcs(geogcs, opts) {
@@ -20946,8 +19363,6 @@
 
 	  wkt_check_units(geogcs.UNIT, 'degree');
 	  if (aux_sphere) {
-	    // TODO: in addition to semimajor, ESRI supports spheres based on
-	    //   semiminor and authalic radii; could support these
 	    str = '+a=' + spheroid[1];
 	  } else if (datumId) {
 	    str = '+datum=' + datumId;
@@ -20965,13 +19380,12 @@
 
 	  pm = geogcs.PRIMEM ? geogcs.PRIMEM[1] : 0;
 	  if (pm > 0 || pm < 0) {
-	    str += ' +pm=' + pm; // assuming degrees
+	    str += ' +pm=' + pm;
 	  }
 	  return str;
 	}
 
 	function wkt_find_ellps_id(spheroid) {
-	  // TODO: match on ellipsoid parameters rather than name
 	  var aliases = {
 	    international1924: "intl"
 	  };
@@ -20981,12 +19395,9 @@
 	    return aliases[key];
 	  }
 	  if (/^grs1980/.test(key)) {
-	    // handle cases like "GRS 1980(IUGG, 1980)")
 	    return 'GRS80';
 	  }
 	  if (key == 'sphere') {
-	    // not a well defined ellipsoid
-	    // TODO: if we check ellipsoid params, this test can go away
 	    return null;
 	  }
 	  for (var i=0; i<pj_ellps.length; i++) {
@@ -21000,7 +19411,7 @@
 	}
 
 	function wkt_find_datum_id(datum) {
-	  var aliases = { // ESRI aliases
+	  var aliases = {
 	    northamerican1983: 'NAD83',
 	    newzealand1949: 'nzgd49'
 	  };
@@ -21030,8 +19441,6 @@
 	}
 
 
-	// Converts a PROJCS WKT in object format to a Proj.4 string
-	// Throws an Error if unable to convert
 	function wkt_convert_projcs(projcs) {
 	  return find_wkt_parser(projcs)(projcs);
 	}
@@ -21058,14 +19467,13 @@
 	}
 
 
-	// Functions for exporting a wkt GEOGCS definition
 
 	function wkt_make_geogcs(P) {
 	  var geogcs = {
 	    NAME: wkt_get_geogcs_name(P),
 	    DATUM: wkt_make_datum(P),
-	    PRIMEM: ['Greenwich', 0], // TODO: don't assume greenwich
-	    UNIT: ['degree', 0.017453292519943295] // TODO: support other units
+	    PRIMEM: ['Greenwich', 0],
+	    UNIT: ['degree', 0.017453292519943295]
 	  };
 	  return geogcs;
 	}
@@ -21076,7 +19484,7 @@
 	    SPHEROID: wkt_make_spheroid(P)
 	  };
 	  var towgs84 = pj_param(P.params, 'stowgs84');
-	  if (/[1-9]/.test(towgs84)) { // only adding TOWGS84 if transformation is non-zero
+	  if (/[1-9]/.test(towgs84)) {
 	    datum.TOWGS84 = towgs84;
 	  }
 	  return datum;
@@ -21137,7 +19545,6 @@
 	}
 
 
-	// Converts a Proj object to a WKT in object format
 	function wkt_make_projcs(P) {
 	  return find_wkt_maker(P)(P);
 	}
@@ -21152,19 +19559,16 @@
 	function wkt_projcs_maker(o) {
 	  return function(P) {
 	    var projcs = {
-	      // if o.NAME GEOGCS exists and returns falsy value, use default function
 	      GEOGCS: o.GEOGCS && o.GEOGCS(P) || wkt_make_geogcs(P),
 	      PROJECTION: wkt_is_string(o.PROJECTION) ? o.PROJECTION : o.PROJECTION(P),
 	      PARAMETER: o.PARAMETER(P),
 	      UNIT: wkt_make_unit(P)
 	    };
-	    // if o.NAME function exists and returns falsy value, use default name
 	    projcs.NAME = o.NAME && o.NAME(P, projcs) || wkt_make_default_projcs_name(P, projcs);
 	    return {PROJCS: projcs};
 	  };
 	}
 
-	// Get CS name from comment in +init source (if +init param is present)
 	function wkt_get_init_name(P) {
 	  var o;
 	  if (pj_param(P.params, 'tinit')) {
@@ -21188,14 +19592,13 @@
 	function add_simple_wkt_maker(projId, wktProjection, params) {
 	  var is_match = get_simple_maker_test(projId);
 	  var make = wkt_simple_projcs_maker(wktProjection, params);
-	  // add_wkt_maker(is_match, wkt_make_projcs);
 	  add_wkt_maker(is_match, make);
 	}
 
 	function get_simple_parser_test(wktNames) {
 	  var slugs = wkt_split_names(wktNames).map(wkt_name_to_slug);
 	  return function(obj) {
-	    var wktName = obj.PROJECTION[0]; // TODO: handle unexpected structure
+	    var wktName = obj.PROJECTION[0];
 	    return slugs.indexOf(wkt_name_to_slug(wktName)) > -1;
 	  };
 	}
@@ -21288,9 +19691,6 @@
 	}
 
 	function wkt_make_utm_params(P) {
-	  // Recover the zone index that pj_utm_zone() encoded into P.lam0 and derive
-	  // the central meridian from it. Converting P.lam0 straight back to degrees
-	  // leaves rounding debris (zone 15 gives -92.99999999999999).
 	  var zone = Math.round((P.lam0 + M_PI) * 30 / M_PI - 0.5);
 	  var lon0 = (zone + 0.5) * 6 - 180;
 	  return [
@@ -21313,10 +19713,6 @@
 	}
 
 
-	// Mercator_2SP references:
-	//    http://geotiff.maptools.org/proj_list/mercator_2sp.html
-	//    http://www.remotesensing.org/geotiff/proj_list/mercator_2sp.html
-	//    https://trac.osgeo.org/gdal/ticket/4861
 
 	add_wkt_parser(get_simple_parser_test('Mercator_2SP,Mercator_1SP,Mercator,Mercator_Auxiliary_Sphere'),
 	  wkt_projcs_converter({
@@ -21338,8 +19734,6 @@
 	}
 
 	function wkt_make_merc_geogcs(P) {
-	  // PROBLEM: no clear way to get geographic cs from proj4 string
-	  // ... so assuming WGS 84 (consider using spherical datum instead)
 	  if (wkt_proj4_is_webmercator(P)) {
 	    return wkt_make_geogcs(pj_init('+proj=longlat +datum=WGS84'));
 	  }
@@ -21356,9 +19750,6 @@
 	}
 
 	function wkt_convert_merc_params(projcs) {
-	  // TODO: handle (esri) standard_parallel_1 in 1sp version
-	  // 1sp version accepts latitude_of_origin (ogc) or standard_parallel_1 (esri)
-	  // var rules = wkt_projcs_is_merc_2sp(projcs) ? 'lat_ts,lat_0b' : 'lat_tsb,lat_ts';
 	  var rules = wkt_projcs_is_merc_2sp(projcs) ? 'lat_ts,lat_0b' : 'lat_tsb,lat_ts';
 	  return wkt_parameter_converter(rules)(projcs);
 	}
@@ -21381,7 +19772,6 @@
 	  return /(Web_Mercator|Pseudo_Mercator)/i.test(wkt_name_to_slug(projcs.NAME));
 	}
 
-	// TODO: support other spheroids (web mercator may be used for other planets)
 	function wkt_proj4_is_webmercator(P) {
 	  return P.es === 0 && P.a == 6378137;
 	}
@@ -21389,8 +19779,6 @@
 
 
 
-	// Reference:
-	// http://proj4.org/parameters.html
 
 	var wkt_common_params = [
 	  ['x_0', 'false_easting', 'm'],
@@ -21402,25 +19790,23 @@
 
 	var wkt_param_table = {
 	  lat_0b:  ['lat_0', 'latitude_of_origin'],
-	  lat_0c:  ['lat_0', null], // lcc 1sp, stere
-	  lat_0d:  ['lat_0', 'standard_parallel_1'],  // stere (esri), merc (esri)
+	  lat_0c:  ['lat_0', null],
+	  lat_0d:  ['lat_0', 'standard_parallel_1'],
 	  lat_1:   ['lat_1', 'standard_parallel_1'],
-	  lat_1b:  ['lat_1', 'latitude_of_point_1'],  // omerc,tpeqd
-	  lat_1c:  ['lat_1', 'latitude_of_origin'],   // lcc
+	  lat_1b:  ['lat_1', 'latitude_of_point_1'],
+	  lat_1c:  ['lat_1', 'latitude_of_origin'],
 	  lat_2:   ['lat_2', 'standard_parallel_2'],
-	  lat_2b:  ['lat_2', 'latitude_of_point_2'],  // omerc,tpeqd
-	  lat_ts:  ['lat_ts', 'standard_parallel_1'], // cea,eqc,merc,stere,wag3,wink1
-	  lat_tsb: ['lat_ts', 'latitude_of_origin'],  // merc
-	  lonc:    ['lonc', 'central_meridian'],      // omerc,ocea
-	  lon_1:   ['lon_1', 'longitude_of_point_1'], // omerc,tpeqd
-	  lon_2:   ['lon_2', 'longitude_of_point_2'], // omerc,tpeqd
-	  alpha:   ['alpha', 'azimuth'],              // omerc,ocea
-	  gamma:   ['gamma', 'rectified_grid_angle'], // omerc
-	  h:       ['h', 'height', 'f'] // nsper
+	  lat_2b:  ['lat_2', 'latitude_of_point_2'],
+	  lat_ts:  ['lat_ts', 'standard_parallel_1'],
+	  lat_tsb: ['lat_ts', 'latitude_of_origin'],
+	  lonc:    ['lonc', 'central_meridian'],
+	  lon_1:   ['lon_1', 'longitude_of_point_1'],
+	  lon_2:   ['lon_2', 'longitude_of_point_2'],
+	  alpha:   ['alpha', 'azimuth'],
+	  gamma:   ['gamma', 'rectified_grid_angle'],
+	  h:       ['h', 'height', 'f']
 	};
 
-	// non-standard name -> standard name
-	// TODO: consider accepting standard_parallel_1 as (esri) alias for latitude_of_center / latitude_of_origin
 	var wkt_param_aliases = {
 	  longitude_of_center: 'central_meridian',
 	  latitude_of_origin: 'latitude_of_center',
@@ -21429,14 +19815,12 @@
 	  longitude_of_2nd_point: 'longitude_of_point_2',
 	  latitude_of_1st_point: 'latitude_of_point_1',
 	  latitude_of_2nd_point: 'latitude_of_point_2',
-	  // proj4
 	  k: 'k_0'
 	};
 
 
 	function wkt_find_defn(name, idx, arr) {
 	  for (var i=0; i<arr.length; i++) {
-	    // returns first match (additional matches -- aliases -- may be present)
 	    if (arr[i][idx] === name) return arr[i];
 	  }
 	  return null;
@@ -21475,7 +19859,7 @@
 	  } else if (type == 'f') {
 	    val = parseFloat(strVal);
 	  } else {
-	    val = dmstod(strVal); // default is decimal degrees or DMS
+	    val = dmstod(strVal);
 	  }
 	  return [defn[1], val];
 	}
@@ -21510,7 +19894,7 @@
 	    var parts = [];
 	    var rules = wkt_get_parameter_rules(extraRules);
 	    var unitDefn = wkt_get_unit_defn(projcs);
-	    (projcs.PARAMETER || []).forEach(function(param) { // handle no params
+	    (projcs.PARAMETER || []).forEach(function(param) {
 	      var defn = wkt_find_parameter_defn(param[0], 1, rules);
 	      var proj4;
 	      if (!defn) {
@@ -21528,12 +19912,10 @@
 	  return function(P) {
 	    var params = [];
 	    var rules = wkt_get_parameter_rules(extraRules);
-	    // TODO: think about how to add default params omitted from proj4 defn
-	    // TODO: think about detecting unused params in proj4 defn
 	    Object.keys(P.params).forEach(function(key) {
 	      var defn = wkt_find_parameter_defn(key, 0, rules);
 	      var sval;
-	      if (defn && defn[1]) { // handle dummy rules with null wkt param name (see wkt_lcc.js)
+	      if (defn && defn[1]) {
 	        sval = pj_param(P.params, 's' + key);
 	        params.push(wkt_make_parameter(defn, sval, P.to_meter));
 	      }
@@ -21579,7 +19961,6 @@
 	}
 
 
-	// Type A
 	add_wkt_parser(
 	  get_simple_parser_test('Hotine_Oblique_Mercator,Hotine_Oblique_Mercator_Azimuth_Natural_Origin'),
 	  wkt_projcs_converter({
@@ -21589,11 +19970,9 @@
 	);
 	add_wkt_maker(wkt_proj4_is_omerc_A, wkt_simple_projcs_maker('Hotine_Oblique_Mercator', 'alpha,gamma,lonc'));
 
-	// Type B
 	add_simple_wkt_parser('omerc', 'Oblique_Mercator,Hotine_Oblique_Mercator_Azimuth_Center', 'alpha,gamma,lonc');
 	add_wkt_maker(wkt_proj4_is_omerc_B, wkt_simple_projcs_maker('Oblique_Mercator', 'alpha,gamma,lonc'));
 
-	// Two-point version
 	add_simple_wkt_parser('omerc', 'Hotine_Oblique_Mercator_Two_Point_Natural_Origin', 'lat_1b,lat_2b,lon_1,lon_2');
 	add_wkt_maker(
 	  wkt_proj4_is_omerc_2pt,
@@ -21617,14 +19996,7 @@
 	}
 
 
-	// add_simple_wkt_parser('stere', ['Stereographic', 'Polar_Stereographic', 'Stereographic_North_Pole', 'Stereographic_South_Pole']);
 
-	/*
-	  Stereographic vs. Polar Stereographic from geotiff
-	  http://geotiff.maptools.org/proj_list/polar_stereographic.html
-	  http://geotiff.maptools.org/proj_list/stereographic.html
-	  http://geotiff.maptools.org/proj_list/random_issues.html#stereographic
-	*/
 
 	add_wkt_parser(get_simple_parser_test('Stereographic,Polar_Stereographic,Stereographic_North_Pole,Stereographic_South_Pole'),
 	  wkt_projcs_converter({
@@ -21639,26 +20011,22 @@
 	  }));
 
 	function wkt_convert_stere_params(projcs) {
-	  // assuming not oblique; TOOD: verify not oblique
 	  var params = wkt_parameter_converter('lat_ts,lat_tsb')(projcs);
 	  var match = /lat_ts=([^ ]+)/.exec(params);
 	  if (match && params.indexOf('lat_0=') == -1) {
-	    // Add +lat_0=90 or +lat_0=-90
 	    params = '+lat_0=' + (parseFloat(match[1]) < 0 ? -90 : 90) + ' ' + params;
 	  }
 	  return params;
 	}
 
 	function wkt_make_stere_projection(P) {
-	  // switching to stere -> Stereographic, to match ogr2ogr output
-	  // return wkt_proj4_is_stere_polar(P) ? 'Polar_Stereographic' : 'Oblique_Stereographic';
 	  return wkt_proj4_is_stere_polar(P) ? 'Polar_Stereographic' : 'Stereographic';
 	}
 
 	function wkt_make_stere_params(P) {
 	  return wkt_proj4_is_stere_polar(P) ?
-	    wkt_parameter_maker('lat_tsb,lat_0c')(P) : // lat_ts -> latitude_of_origin, lat_0 -> null
-	    wkt_parameter_maker('lat_0b')(P);      // lat_0 -> latitude_of_origin
+	    wkt_parameter_maker('lat_tsb,lat_0c')(P) :
+	    wkt_parameter_maker('lat_0b')(P);
 	}
 
 	function wkt_proj4_is_stere_polar(P) {
@@ -21680,32 +20048,7 @@
 	);
 
 
-	/*
-	// projections still missing WKT conversion
-	[
-	  ['airy', ''],
-	  ['boggs', ''],
-	  ['crast', 'Craster_Parabolic'],
-	  ['gn_sinu', ''],
-	  ['gstmerc', 'Gauss_Schreiber_Transverse_Mercator'], // https://trac.osgeo.org/gdal/ticket/2663
-	  ['geos', 'Geostationary_Satellite'],
-	  ['goode', 'Goode_Homolosine'],
-	  ['igh', 'Interrupted_Goode_Homolosine'],
-	  ['imw_p', 'International_Map_of_the_World_Polyconic'],
-	  ['kav7', ''],
-	  ['krovak', 'Krovak'],
-	  ['laborde', 'Laborde_Oblique_Mercator'],
-	  ['mbtfps', ''],
-	  ['nell_h', ''],
-	  ['ocea', ''], // see OneNote notes
-	  ['qua_aut', 'Quartic_Authalic'],
-	  ['', 'Swiss_Oblique_Cylindrical'], // http://www.remotesensing.org/geotiff/proj_list/swiss_oblique_cylindrical.html
-	  ['', 'Transverse_Mercator_South_Orientated'], // http://www.remotesensing.org/geotiff/proj_list/transverse_mercator_south_oriented.html
-	]
-	*/
 
-	// Add simple conversion functions
-	// optional third field gives alternate parameters (defined in wkt_parameters.js)
 	[
 	  ['aitoff', 'Aitoff', 'lat1'],
 	  ['aea', 'Albers_Conic_Equal_Area,Albers', 'lat_1,lat_2'],
@@ -21733,10 +20076,9 @@
 	  ['poly', 'Polyconic'],
 	  ['robin', 'Robinson'],
 	  ['sinu', 'Sinusoidal'],
-	  ['sterea', 'Oblique_Stereographic,Double_Stereographic'], // http://geotiff.maptools.org/proj_list/oblique_stereographic.html
+	  ['sterea', 'Oblique_Stereographic,Double_Stereographic'],
 	  ['tmerc', 'Transverse_Mercator,Gauss_Kruger', 'lat_0b'],
 	  ['tpeqd', 'Two_Point_Equidistant', 'lat_1b,lat_2b,lon_1,lon_2'],
-	  // ['vandg', 'VanDerGrinten,Van_der_Grinten_I'], // slight complication, see wkt_vandg.js
 	  ['wag1', 'Wagner_I'],
 	  ['wag2', 'Wagner_II'],
 	  ['wag3', 'Wagner_III', 'lat_ts'],
@@ -21757,15 +20099,12 @@
 
 	function wkt_stringify(o) {
 	  var str = JSON.stringify(wkt_stringify_reorder(o));
-	  str = str.replace(/\["([A-Z0-9]+)",/g, '$1['); // convert JSON arrays to WKT
-	  // remove quotes from AXIS values (not supported: UP|DOWN|OTHER etc.)
-	  // see (http://www.geoapi.org/apidocs/org/opengis/referencing/doc-files/WKT.html)
+	  str = str.replace(/\["([A-Z0-9]+)",/g, '$1[');
 	  str = str.replace(/"(EAST|NORTH|SOUTH|WEST)"/g, '$1');
 	  return str;
 	}
 
 	function wkt_sort_order(key) {
-	  // supported WKT names in sorted order
 	  var names = 'NAME,PROJCS,GEOGCS,GEOCCS,DATUM,SPHEROID,PRIMEM,PROJECTION,PARAMETER,UNIT,AXIS';
 	  return names.indexOf(key) + 1 || 999;
 	}
@@ -21777,8 +20116,6 @@
 	  });
 	}
 
-	// Rearrange a generated WKT object for easier string conversion
-	// inverse of wkt_parse_reorder()
 	function wkt_stringify_reorder(o, depth) {
 	  var arr = [], e;
 	  depth = depth || 0;
@@ -21803,7 +20140,7 @@
 	    }
 	  });
 	  if (depth === 0 && arr.length == 1) {
-	    arr = arr[0]; // kludge to remove top-level array
+	    arr = arr[0];
 	  }
 	  return arr;
 	}
@@ -21819,27 +20156,15 @@
 	  return obj;
 	}
 
-	// Convert WKT string to a JS object
-	// WKT format: http://docs.opengeospatial.org/is/12-063r5/12-063r5.html#11
 	function wkt_unpack(str) {
 	  var obj;
-	  // Convert WKT escaped quotes to JSON escaped quotes
-	  // str = str.replace(/""/g, '\\"'); // BUGGY
 	  str = convert_wkt_quotes(str);
 
-	  // Convert WKT entities to JSON arrays
-	  // str = str.replace(/([A-Z0-9]+)\[/g, '["$1",');
-	  // Changed to ignore some names that look like entities, like "GCS_TWD97[2020]"
-	  // allow only [ or , character before the next quote (i.e. block close quotes)
 	  str = str.replace(/([A-Z0-9]+)\[(?![^"]*[^\[,"]")/g, '["$1",');
 
-	  // Enclose axis keywords in quotes to create valid JSON strings
 	  str = str.replace(/, *([a-zA-Z]+) *(?=[,\]])/g, ',"$1"');
 
-	  // str = str.replace(/[^\]]*$/, ''); // esri .prj string may have extra stuff appended
 
-	  // WKT may have a "VERTCS" section after "PROJCS" section; enclosing contents
-	  //   in brackets to create valid JSON array.
 	  str = '[' + str + ']';
 
 	  try {
@@ -21850,15 +20175,12 @@
 	  return obj;
 	}
 
-	// Convert WKT escaped quotes to JSON escaped quotes ("" -> \")
 	function convert_wkt_quotes(str) {
 	  var c = 0;
 	  return str.replace(/"+/g, function(s) {
 	    var even = c % 2 == 0;
 	    c += s.length;
-	    // ordinary, unescaped quotes
 	    if (s == '"' || s == '""' && even) return s;
-	    // WKT-escaped quotes
 	    if (even) {
 	      return '"' + s.substring(1).replace(/""/g, '\\"');
 	    } else {
@@ -21867,13 +20189,8 @@
 	  });
 	}
 
-	// Rearrange a subarray of a parsed WKT file for easier traversal
-	// E.g.
-	//   ["WGS84", ...]  to  {NAME: "WGS84"}
-	//   ["PROJECTION", "Mercator"]  to  {PROJECTION: "Mercator"}
-	//   ["PARAMETER", <param1>], ...  to  {PARAMETER: [<param1>, ...]}
 	function wkt_parse_reorder(arr, obj) {
-	  var name = arr[0], // TODO: handle alternate OGC names
+	  var name = arr[0],
 	      i;
 	  if (name == 'GEOGCS' || name == 'GEOCCS' || name == 'PROJCS' || name == 'DATUM' || name == 'VERTCS') {
 	    obj[name] = {
@@ -21899,26 +20216,7 @@
 	}
 
 
-	// PROTOTYPE: Build a WKT2 tree (same nested-array shape wkt2_parse produces)
-	// from a pj_init() projection struct. The shape lets wkt2_stringify render
-	// it as text without knowing anything about conversion semantics.
-	//
-	// The WKT2 tree emitted here targets WKT2:2019 but is intentionally
-	// conservative: keywords that are shared with WKT2:2015 are preferred
-	// (PROJCRS, BASEGEOGCRS, DATUM, ELLIPSOID, PRIMEM, CS, AXIS, LENGTHUNIT,
-	// ANGLEUNIT, SCALEUNIT, CONVERSION, METHOD, PARAMETER, ID).
-	//
-	// `ID[EPSG, N]` is emitted on METHOD, PARAMETER, and the three geodetic
-	// elements (ELLIPSOID, PRIMEM, BASEGEOGCRS) where the mapping is stable
-	// via small static tables. It is NOT emitted on the top-level PROJCRS/
-	// GEOGCRS or on DATUM, where a correct reverse lookup would require the
-	// full EPSG database.
 
-	// --- Method emission table -------------------------------------------------
-	//
-	// Keyed on the WKT1 PROJECTION name that wkt_make_projcs produces. Each
-	// entry lists the parameter shortcut keys (see wkt2_make_param_defs) in
-	// the order expected by the EPSG method definition.
 
 	var wkt2_make_method_defs = {
 	  Transverse_Mercator: {
@@ -22014,8 +20312,6 @@
 	             'krovak_k', 'tm_fe', 'tm_fn']
 	  },
 
-	  // Simple projections -- `epsg` is set only for methods that have a
-	  // stable EPSG code. Others emit METHOD["name"] without an ID.
 	  Azimuthal_Equidistant:       {name: 'Modified Azimuthal Equidistant', epsg: 9832,
 	                                params: ['tm_lat_0', 'tm_lon_0', 'tm_fe', 'tm_fn']},
 	  Cassini_Soldner:             {name: 'Cassini-Soldner', epsg: 9806,
@@ -22093,11 +20389,6 @@
 	                                params: ['tm_lat_0', 'tm_lon_0', 'tm_k', 'tm_fe', 'tm_fn']}
 	};
 
-	// --- Parameter definitions -------------------------------------------------
-	//
-	// `unit`: 'angle' | 'length' | 'scale'
-	// `default`: value used when the WKT1 object omits this parameter
-	// `wkt1`:    parameter name in the WKT1 maker output
 
 	var wkt2_make_param_defs = {
 	  tm_lat_0:  {wkt1: 'latitude_of_origin',  wkt2: 'Latitude of natural origin',     epsg: 8801, unit: 'angle',  default: 0,
@@ -22115,15 +20406,11 @@
 	  lcc2_fe:   {wkt1: 'false_easting',       wkt2: 'Easting at false origin',        epsg: 8826, unit: 'length', default: 0},
 	  lcc2_fn:   {wkt1: 'false_northing',      wkt2: 'Northing at false origin',       epsg: 8827, unit: 'length', default: 0},
 
-	  // LAEA uses "Latitude of natural origin" in EPSG (8801); WKT1 names it
-	  // latitude_of_center (thanks to wkt_parameter_aliases).
 	  laea_lat_0:{wkt1: 'latitude_of_center',  wkt2: 'Latitude of natural origin',     epsg: 8801, unit: 'angle',  default: 0,
 	              wkt1_fallback: 'latitude_of_origin'},
 	  laea_lon_0:{wkt1: 'longitude_of_center', wkt2: 'Longitude of natural origin',    epsg: 8802, unit: 'angle',  default: 0,
 	              wkt1_fallback: 'central_meridian'},
 
-	  // Albers uses "Latitude of false origin" (8821); WKT1 names it
-	  // latitude_of_center.
 	  aea_lat_f: {wkt1: 'latitude_of_center',  wkt2: 'Latitude of false origin',       epsg: 8821, unit: 'angle',  default: 0,
 	              wkt1_fallback: 'latitude_of_origin'},
 	  aea_lon_f: {wkt1: 'central_meridian',    wkt2: 'Longitude of false origin',      epsg: 8822, unit: 'angle',  default: 0,
@@ -22157,11 +20444,7 @@
 	  krovak_k:    {wkt1: 'scale_factor',      wkt2: 'Scale factor on pseudo standard parallel', epsg: 8819, unit: 'scale', default: 1}
 	};
 
-	// --- Geodetic emission tables ----------------------------------------------
 
-	// Realizations of the EPSG:6326 datum ensemble. A datum ensemble is only
-	// meaningful with two or more members, and PROJ rejects a definition that
-	// names fewer ("ensemble should have at least 2 datums").
 	var WKT2_WGS84_ENSEMBLE_MEMBERS = [
 	  'World Geodetic System 1984 (Transit)',
 	  'World Geodetic System 1984 (G730)',
@@ -22173,8 +20456,6 @@
 	  'World Geodetic System 1984 (G2296)'
 	];
 
-	// Proj4 datum id -> WKT2 emitter metadata. When the datum is not in this
-	// table we fall back to DATUM[<wkt1Name-with-spaces>] with no ID.
 	var wkt2_datum_emitters = {
 	  WGS84: {
 	    baseGeogCrsId: 4326,
@@ -22232,7 +20513,6 @@
 	  }
 	};
 
-	// Proj4 ellps id -> canonical WKT2 name + EPSG code
 	var wkt2_ellps_info = {
 	  WGS84:     {epsg: 7030, name: 'WGS 84'},
 	  GRS80:     {epsg: 7019, name: 'GRS 1980'},
@@ -22254,7 +20534,6 @@
 	  engelis:   {epsg: 7054, name: 'Engelis 1985'}
 	};
 
-	// Proj4 prime meridian id -> WKT2 info + EPSG code + canonical longitude
 	var wkt2_pm_info = {
 	  greenwich: {epsg: 8901, name: 'Greenwich', longitude: 0},
 	  lisbon:    {epsg: 8902, name: 'Lisbon',    longitude: -9.0754862},
@@ -22277,7 +20556,6 @@
 	var WKT2_SCALEUNIT = ['SCALEUNIT', 'unity', 1];
 	var WKT2_SCALEUNIT_PPM = ['SCALEUNIT', 'parts per million', 1e-06];
 
-	// --- Top-level entry -------------------------------------------------------
 
 	function wkt2_make(P) {
 	  var core = pj_is_latlong(P) ? wkt2_make_geogcrs(P) : wkt2_make_projcrs(P);
@@ -22291,7 +20569,6 @@
 	  if (!str) return null;
 	  var parts = String(str).split(',').map(function(s) { return parseFloat(s); });
 	  while (parts.length < 7) parts.push(0);
-	  // Only include if any non-zero
 	  if (!parts.some(function(v) { return v !== 0; })) return null;
 	  return parts;
 	}
@@ -22326,7 +20603,6 @@
 	    abridged];
 	}
 
-	// --- GEOGCRS / BASEGEOGCRS -------------------------------------------------
 
 	function wkt2_make_geogcrs(P) {
 	  return wkt2_make_geogcrs_node(P, 'GEOGCRS', true);
@@ -22367,7 +20643,6 @@
 
 	function wkt2_make_datum_node(P, emitter, ellipsoidNode) {
 	  if (emitter && emitter.ensemble) {
-	    // WKT2:2019 ENSEMBLE form (WGS 84 and a handful of others)
 	    var ens = ['ENSEMBLE', emitter.ensembleName];
 	    (emitter.ensembleMembers || [emitter.datumName]).forEach(function(member) {
 	      ens.push(['MEMBER', member]);
@@ -22384,9 +20659,6 @@
 	    (datumId ? (find_datum(datumId) || {}).name || 'Unknown' : 'Unknown');
 	  datumName = datumName.replace(/_/g, ' ');
 	  var out = ['DATUM', datumName, ellipsoidNode];
-	  // Include TOWGS84 as a BOUNDCRS wrapper? Kept here as a non-standard
-	  // "extension" — skipped for spec compliance. A caller can wrap the
-	  // output in BOUNDCRS if they need datum transformations.
 	  return out;
 	}
 
@@ -22423,8 +20695,6 @@
 	    if (wkt2_pm_info[pmId]) {
 	      info = wkt2_pm_info[pmId];
 	    } else {
-	      // Numeric longitude - reverse-match against the table to recover the
-	      // named PM where possible, otherwise emit "Reference meridian".
 	      var lon = parseFloat(pmId);
 	      if (isFinite(lon)) {
 	        Object.keys(wkt2_pm_info).forEach(function(k) {
@@ -22443,11 +20713,8 @@
 	  return node;
 	}
 
-	// --- PROJCRS ---------------------------------------------------------------
 
 	function wkt2_make_projcrs(P) {
-	  // Handle projections WKT1 makers don't support, by building the WKT2
-	  // tree directly from the Proj4 parameters.
 	  var projId = pj_param(P.params, 'sproj');
 	  if (projId === 'somerc') return wkt2_make_somerc(P);
 	  if (projId === 'krovak') return wkt2_make_krovak(P);
@@ -22482,7 +20749,6 @@
 	}
 
 	function wkt2_make_somerc(P) {
-	  // Swiss Oblique Mercator -> EPSG 9815 Hotine Oblique Mercator (variant B)
 	  var lat0 = pj_param(P.params, 'dlat_0') || 0;
 	  var lon0 = pj_param(P.params, 'dlon_0') || 0;
 	  var k = pj_param(P.params, 'dk_0') || pj_param(P.params, 'dk') || 1;
@@ -22524,7 +20790,6 @@
 	  if (!unitArr) return WKT2_LENGTHUNIT_M;
 	  var name = String(unitArr[0] || 'metre');
 	  var factor = unitArr[1] == null ? 1 : unitArr[1];
-	  // Normalise WKT1's "Meter" -> WKT2 "metre"
 	  if (/^meter$/i.test(name)) name = 'metre';
 	  return ['LENGTHUNIT', name, factor];
 	}
@@ -22563,23 +20828,11 @@
 	}
 
 
-	// WKT2 tree -> text serializer. The input must be the same nested-array
-	// shape that wkt2_parse emits (e.g. ["PROJCRS", "name", [...], ...]).
-	//
-	// Options:
-	//   opts.pretty   - if truthy, indent the output
-	//   opts.indent   - string to use per indent level (default "  ")
-	//
-	// A small set of string values are emitted as bare identifiers per the
-	// WKT2 grammar (CS types, AXIS directions, RANGEMEANING enums). Everything
-	// else is double-quoted with `""` escaping.
 
 	var WKT2_BARE_IDENTS = {
-	  // CS types
 	  'Cartesian': 1, 'ellipsoidal': 1, 'spherical': 1, 'vertical': 1,
 	  'polar': 1, 'cylindrical': 1, 'linear': 1, 'parametric': 1,
 	  'affine': 1, 'temporal': 1,
-	  // axis directions
 	  'east': 1, 'north': 1, 'south': 1, 'west': 1,
 	  'up': 1, 'down': 1,
 	  'geocentricX': 1, 'geocentricY': 1, 'geocentricZ': 1,
@@ -22590,9 +20843,7 @@
 	  'forward': 1, 'aft': 1, 'port': 1, 'starboard': 1,
 	  'future': 1, 'past': 1,
 	  'awayFrom': 1, 'towards': 1, 'unspecified': 1,
-	  // range meaning
 	  'exact': 1, 'wraparound': 1,
-	  // pixel-in-cell (for engineering CRS)
 	  'cellCenter': 1, 'cellCorner': 1
 	};
 
@@ -22621,8 +20872,6 @@
 	  }
 	  repeat(indent, level);
 	  var childPad = repeat(indent, level + 1);
-	  // Put leading scalar args (non-array) on the opening line with the keyword,
-	  // then each child node on its own line.
 	  var lead = [];
 	  var trail = [];
 	  var seenChild = false;
@@ -22655,9 +20904,6 @@
 
 	function wkt2_render_number(n) {
 	  if (!isFinite(n)) wkt_error('wkt2_stringify: non-finite number');
-	  // Avoid exponent notation for typical geographic magnitudes; fall back to
-	  // the default toString() otherwise. Node's default already produces
-	  // compact output (e.g. 0.9996, 6378137), which is what we want.
 	  return String(n);
 	}
 
@@ -22668,26 +20914,6 @@
 	}
 
 
-	// PROTOTYPE: WKT2 (ISO 19162 / OGC 18-010) string parser.
-	//
-	// Produces a nested-array intermediate representation identical in spirit to
-	// the one wkt_unpack/wkt_parse_reorder produces for WKT1, but without the
-	// JSON-roundtrip hack. The parser is recursive-descent over a small tokenizer.
-	//
-	// Output shape:
-	//   ["PROJCRS", "WGS 84 / UTM zone 18N",
-	//     ["BASEGEOGCRS", "WGS 84", ...],
-	//     ["CONVERSION", "UTM zone 18N",
-	//       ["METHOD", "Transverse Mercator", ["ID", "EPSG", 9807]],
-	//       ["PARAMETER", "Latitude of natural origin", 0,
-	//         ["ANGLEUNIT", "degree", 0.0174...],
-	//         ["ID", "EPSG", 8801]],
-	//       ...],
-	//     ...]
-	//
-	// Strings are unescaped. Numbers are JS numbers. Bare identifiers
-	// (Cartesian, east, north, up, unity, grad, ellipsoidal, ...) are kept as
-	// strings.
 
 	function wkt2_parse(str) {
 	  var tokens = wkt2_tokenize(str);
@@ -22699,14 +20925,13 @@
 	  return node;
 	}
 
-	// --- Tokenizer -------------------------------------------------------------
 
 	var WKT2_TOK = {
 	  STRING: 'STRING',
 	  NUMBER: 'NUMBER',
 	  IDENT: 'IDENT',
-	  OPEN: 'OPEN',    // [ or (
-	  CLOSE: 'CLOSE',  // ] or )
+	  OPEN: 'OPEN',
+	  CLOSE: 'CLOSE',
 	  COMMA: 'COMMA'
 	};
 
@@ -22729,10 +20954,9 @@
 	      tokens.push({type: WKT2_TOK.COMMA, value: c, pos: i});
 	      i++;
 	    } else if (c === '"') {
-	      // quoted string; "" is an escaped quote
 	      var start = i;
 	      var buf = '';
-	      i++; // skip opening quote
+	      i++;
 	      while (i < n) {
 	        c = str.charAt(i);
 	        if (c === '"') {
@@ -22740,7 +20964,7 @@
 	            buf += '"';
 	            i += 2;
 	          } else {
-	            i++; // closing quote
+	            i++;
 	            break;
 	          }
 	        } else {
@@ -22750,9 +20974,7 @@
 	      }
 	      tokens.push({type: WKT2_TOK.STRING, value: buf, pos: start});
 	    } else if (c === '-' || c === '+' || c === '.' || (c >= '0' && c <= '9')) {
-	      // number; start matches signed decimal / exponent
 	      var nstart = i;
-	      // signed or optionally leading '+' (rare but valid)
 	      if (c === '-' || c === '+') i++;
 	      while (i < n && (str.charAt(i) >= '0' && str.charAt(i) <= '9')) i++;
 	      if (i < n && str.charAt(i) === '.') {
@@ -22803,14 +21025,11 @@
 	  return t;
 	}
 
-	// Read KEYWORD[ arg, arg, ... ]
 	function wkt2_read_entity(tokens, pos) {
 	  var t = wkt2_consume(tokens, pos, WKT2_TOK.IDENT);
-	  // WKT2 spec says keywords are case-insensitive; upper-case them for matching
 	  var keyword = t.value.toUpperCase();
 	  var node = [keyword];
 	  wkt2_consume(tokens, pos, WKT2_TOK.OPEN);
-	  // first arg is always required for a non-empty entity, but tolerate empty
 	  if (wkt2_peek(tokens, pos) && wkt2_peek(tokens, pos).type !== WKT2_TOK.CLOSE) {
 	    node.push(wkt2_read_arg(tokens, pos));
 	    while (wkt2_peek(tokens, pos) && wkt2_peek(tokens, pos).type === WKT2_TOK.COMMA) {
@@ -22833,7 +21052,6 @@
 	      pos.i++;
 	      return t.value;
 	    case WKT2_TOK.IDENT:
-	      // look ahead: if followed by OPEN, it's an entity; else it's a bare ident
 	      var next = tokens[pos.i + 1];
 	      if (next && next.type === WKT2_TOK.OPEN) {
 	        return wkt2_read_entity(tokens, pos);
@@ -22847,10 +21065,7 @@
 	  }
 	}
 
-	// --- Tree traversal helpers ------------------------------------------------
 
-	// Return the first child-array whose first element equals the given keyword,
-	// or null. Searches only the immediate children of `node`, not recursively.
 	function wkt2_find(node, keyword) {
 	  if (!Array.isArray(node)) return null;
 	  keyword = keyword.toUpperCase();
@@ -22862,7 +21077,6 @@
 	  return null;
 	}
 
-	// Return all immediate child-arrays whose first element equals the given keyword.
 	function wkt2_find_all(node, keyword) {
 	  var out = [];
 	  if (!Array.isArray(node)) return out;
@@ -22875,8 +21089,6 @@
 	  return out;
 	}
 
-	// Return the first non-keyword (string or number) child of `node` — i.e.
-	// its "name" for named entities. For PROJCRS["foo", ...] returns "foo".
 	function wkt2_name_of(node) {
 	  if (!Array.isArray(node)) return null;
 	  for (var i = 1; i < node.length; i++) {
@@ -22887,13 +21099,9 @@
 	  return null;
 	}
 
-	// Extract the integer code from an ID entity, if present on node.
-	// Returns null otherwise. Handles both ID["EPSG", 9807] (number) and
-	// ID["EPSG", "9807"] (string) forms.
 	function wkt2_id_code(node) {
 	  var id = wkt2_find(node, 'ID');
 	  if (!id) return null;
-	  // id == ["ID", authority, code, (optional version, ...)]
 	  var code = id[2];
 	  if (typeof code === 'number') return code;
 	  if (typeof code === 'string') {
@@ -22910,73 +21118,42 @@
 	}
 
 
-	// PROTOTYPE: EPSG code lookup tables for WKT2 conversion.
-	//
-	// Keyed on EPSG method and parameter codes (stable across WKT2:2015 and
-	// :2019). When a WKT2 document provides ID["EPSG", N] on a METHOD or
-	// PARAMETER element, these tables are the primary dispatch.
-	//
-	// Name-based fallbacks (for WKT2 documents missing IDs) live in
-	// wkt2_method_name_map / wkt2_parameter_name_map below.
 
-	// --- Method code -> target WKT1 projection name -----------------------------
-	//
-	// Most methods normalize into the WKT1 object shape that the existing
-	// src/wkt/projections/ adapters match on. A few (sphere, somerc, krovak)
-	// need special handling during normalize; see `special` flag.
 
 	var wkt2_method_table = {
-	  // Transverse Mercator family
 	  9807: {wkt1: 'Transverse_Mercator'},
-	  9808: {wkt1: 'Transverse_Mercator_South_Orientated'}, // unsupported downstream today
-	  // Mercator family
-	  9804: {wkt1: 'Mercator_1SP'},         // variant A: scale factor at equator
-	  9805: {wkt1: 'Mercator_2SP'},         // variant B: standard parallel
+	  9808: {wkt1: 'Transverse_Mercator_South_Orientated'},
+	  9804: {wkt1: 'Mercator_1SP'},
+	  9805: {wkt1: 'Mercator_2SP'},
 	  1024: {wkt1: 'Mercator_Auxiliary_Sphere', special: 'aux_sphere'},
-	                                        // "Popular Visualisation Pseudo Mercator"
-	  1026: {wkt1: 'Mercator_1SP'},         // Spherical Mercator
-	  // Lambert Conic Conformal family
+	  1026: {wkt1: 'Mercator_1SP'},
 	  9801: {wkt1: 'Lambert_Conformal_Conic_1SP'},
 	  9802: {wkt1: 'Lambert_Conformal_Conic_2SP'},
-	  9803: {wkt1: 'Lambert_Conformal_Conic_2SP'}, // 2SP Belgium; treated same here
-	  // Albers
+	  9803: {wkt1: 'Lambert_Conformal_Conic_2SP'},
 	  9822: {wkt1: 'Albers_Conic_Equal_Area'},
-	  // LAEA
 	  9820: {wkt1: 'Lambert_Azimuthal_Equal_Area'},
-	  1027: {wkt1: 'Lambert_Azimuthal_Equal_Area'}, // Spherical LAEA
-	  // Stereographic
+	  1027: {wkt1: 'Lambert_Azimuthal_Equal_Area'},
 	  9809: {wkt1: 'Oblique_Stereographic'},
-	  9810: {wkt1: 'Polar_Stereographic'},  // variant A
-	  9829: {wkt1: 'Polar_Stereographic'},  // variant B
-	  9830: {wkt1: 'Polar_Stereographic'},  // variant C
-	  // Other conformal
+	  9810: {wkt1: 'Polar_Stereographic'},
+	  9829: {wkt1: 'Polar_Stereographic'},
+	  9830: {wkt1: 'Polar_Stereographic'},
 	  9819: {wkt1: 'Krovak', special: 'krovak'},
 	  1041: {wkt1: 'Krovak', special: 'krovak_north'},
-	  // Oblique Mercator -- Hotine / Swiss
 	  9812: {wkt1: 'Hotine_Oblique_Mercator'},
-	  9815: {special: 'somerc'}, // Hotine Oblique Mercator variant B; PROJ uses +proj=somerc
-	  // Van der Grinten (no standard EPSG code, uses generic)
-	  // Equirectangular / Plate Carree
-	  9825: {wkt1: 'Plate_Carree'}, // Pseudo Plate Carree -- approximate
+	  9815: {special: 'somerc'},
+	  9825: {wkt1: 'Plate_Carree'},
 	  1028: {wkt1: 'Equidistant_Cylindrical'},
-	  1029: {wkt1: 'Equidistant_Cylindrical'}, // spherical
-	  // Cylindrical Equal Area
+	  1029: {wkt1: 'Equidistant_Cylindrical'},
 	  9834: {wkt1: 'Cylindrical_Equal_Area'},
-	  9835: {wkt1: 'Cylindrical_Equal_Area'}, // ellipsoidal
-	  // Equidistant Conic
-	  1119: {wkt1: 'Equidistant_Conic'}, // EPSG uses a different code in some releases
-	  // Azimuthal Equidistant
-	  1125: {wkt1: 'Azimuthal_Equidistant'}, // spherical; ellipsoidal uses 9832
-	  9832: {wkt1: 'Azimuthal_Equidistant'}, // Modified Azimuthal Equidistant
-	  // Vertical Near Side Perspective
+	  9835: {wkt1: 'Cylindrical_Equal_Area'},
+	  1119: {wkt1: 'Equidistant_Conic'},
+	  1125: {wkt1: 'Azimuthal_Equidistant'},
+	  9832: {wkt1: 'Azimuthal_Equidistant'},
 	  9838: {wkt1: 'Vertical_Near_Side_Perspective'},
-	  9839: {wkt1: 'Vertical_Near_Side_Perspective'}, // true spherical
-	  // New Zealand Map Grid
+	  9839: {wkt1: 'Vertical_Near_Side_Perspective'},
 	  9811: {wkt1: 'New_Zealand_Map_Grid'}
 	};
 
-	// Fallback: when no EPSG method ID is present, match on the method name.
-	// Normalization is lowercase + strip non-alphanumerics.
 	var wkt2_method_name_map = {
 	  'transversemercator':               'Transverse_Mercator',
 	  'mercator1sp':                      'Mercator_1SP',
@@ -23002,7 +21179,6 @@
 	  'krovaknorthorientated':            'Krovak',
 	  'newzealandmapgrid':                'New_Zealand_Map_Grid',
 
-	  // Simple projections. Each name is in lowercase-alphanumeric form.
 	  'cassinisoldner':                   'Cassini_Soldner',
 	  'cassini':                          'Cassini_Soldner',
 	  'equidistantconic':                 'Equidistant_Conic',
@@ -23044,59 +21220,41 @@
 	  'verticalnearsideperspective':      'Vertical_Near_Side_Perspective'
 	};
 
-	// --- Parameter code -> WKT1 (OGC) parameter name ---------------------------
-	//
-	// These names are the strings the existing projection adapters in
-	// src/wkt/projections/ match on via wkt_parameter_converter rules.
-	//
-	// A few codes are used in multiple contexts (e.g. 8806 = False easting, used
-	// for natural-origin *and* projection-centre projections). The meaning is
-	// always "false easting", so a single mapping works.
 
 	var wkt2_parameter_table = {
-	  // Natural origin (TM, Mercator variant A, 1SP LCC, etc.)
-	  8801: 'latitude_of_origin',        // Latitude of natural origin
-	  8802: 'central_meridian',          // Longitude of natural origin
-	  8805: 'scale_factor',              // Scale factor at natural origin
-	  8806: 'false_easting',             // False easting
-	  8807: 'false_northing',            // False northing
+	  8801: 'latitude_of_origin',
+	  8802: 'central_meridian',
+	  8805: 'scale_factor',
+	  8806: 'false_easting',
+	  8807: 'false_northing',
 
-	  // False origin (LCC 2SP, Albers)
-	  8821: 'latitude_of_origin',        // Latitude of false origin
-	  8822: 'central_meridian',          // Longitude of false origin
-	  8823: 'standard_parallel_1',       // Latitude of 1st standard parallel
-	  8824: 'standard_parallel_2',       // Latitude of 2nd standard parallel
-	  8826: 'false_easting',             // Easting at false origin
-	  8827: 'false_northing',            // Northing at false origin
+	  8821: 'latitude_of_origin',
+	  8822: 'central_meridian',
+	  8823: 'standard_parallel_1',
+	  8824: 'standard_parallel_2',
+	  8826: 'false_easting',
+	  8827: 'false_northing',
 
-	  // Projection centre (Hotine Oblique Mercator, Krovak, LAEA variant)
-	  8811: 'latitude_of_center',        // Latitude of projection centre
-	  8812: 'longitude_of_center',       // Longitude of projection centre
-	  8813: 'azimuth',                   // Azimuth at projection centre
-	  8814: 'rectified_grid_angle',      // Angle from Rectified to Skew Grid
-	  8815: 'scale_factor',              // Scale factor at projection centre
-	  8816: 'false_easting',             // Easting at projection centre
-	  8817: 'false_northing',            // Northing at projection centre
-	  8818: 'pseudo_standard_parallel_1',// Latitude of pseudo standard parallel
-	  8819: 'scale_factor',              // Scale factor on pseudo standard parallel
+	  8811: 'latitude_of_center',
+	  8812: 'longitude_of_center',
+	  8813: 'azimuth',
+	  8814: 'rectified_grid_angle',
+	  8815: 'scale_factor',
+	  8816: 'false_easting',
+	  8817: 'false_northing',
+	  8818: 'pseudo_standard_parallel_1',
+	  8819: 'scale_factor',
 
-	  // Polar Stereographic variant B
-	  8832: 'standard_parallel_1',       // Latitude of standard parallel
-	  8833: 'central_meridian',          // Longitude of origin
+	  8832: 'standard_parallel_1',
+	  8833: 'central_meridian',
 
-	  // Mercator variant B
-	  // 8823 above doubles for "Latitude of 1st standard parallel" here
 
-	  // Krovak-specific
-	  1036: 'azimuth',                   // Co-latitude of cone axis
-	  1051: 'azimuth',                   // Co-latitude, 2nd EPSG code
+	  1036: 'azimuth',
+	  1051: 'azimuth',
 
-	  // Vertical near-side perspective
-	  8840: 'height'                     // Viewpoint height
+	  8840: 'height'
 	};
 
-	// Fallback parameter name map for IDless input. Normalized to lowercase
-	// alphanumerics-only, same as method names.
 	var wkt2_parameter_name_map = {
 	  'latitudeofnaturalorigin':           'latitude_of_origin',
 	  'longitudeofnaturalorigin':          'central_meridian',
@@ -23133,8 +21291,6 @@
 	  return (s || '').replace(/[^A-Za-z0-9]/g, '').toLowerCase();
 	}
 
-	// Given a METHOD or PARAMETER node, return the WKT1-equivalent name (or
-	// null if unknown).
 	function wkt2_lookup_method(methodNode) {
 	  if (!methodNode) return null;
 	  var codeAuthority = wkt2_id_authority(methodNode);
@@ -23165,17 +21321,6 @@
 	}
 
 
-	// PROTOTYPE: Convert a parsed WKT2 tree into the object shape that
-	// wkt_convert_projcs / wkt_convert_geogcs already understand. Heavy lifting
-	// is delegated to the existing WKT1 layer.
-	//
-	// Returned shape (same as wkt_parse_reorder output):
-	//   { PROJCS: {NAME, GEOGCS, PROJECTION, PARAMETER, UNIT} }  --or--
-	//   { GEOGCS: {NAME, DATUM, PRIMEM, UNIT} }
-	//
-	// For a few cases (Krovak, Swiss Oblique Mercator) we bypass the WKT1
-	// converter and produce the Proj4 string directly via an optional
-	// `_direct_proj4` key that wkt2_to_proj4 checks for.
 
 	function wkt2_normalize(node) {
 	  if (!Array.isArray(node)) wkt_error('WKT2 normalize error: not a parsed node');
@@ -23190,9 +21335,6 @@
 	    case 'GEOGRAPHICCRS':
 	      return {GEOGCS: wkt2_normalize_geogcs(node)};
 	    case 'BOUNDCRS':
-	      // Unwrap: use the SOURCECRS as the effective CRS. The transformation
-	      // may contribute a TOWGS84 to the datum, but for the prototype we
-	      // just drop it with a warning.
 	      var src = wkt2_find(node, 'SOURCECRS');
 	      if (!src) wkt_error('BOUNDCRS missing SOURCECRS');
 	      var inner = null;
@@ -23224,9 +21366,6 @@
 	}
 
 	function wkt2_extract_horizontal_crs(compoundNode) {
-	  // COMPOUNDCRS["name", <horizontal-crs>, <vertical-crs>, ...]
-	  // Keep behavior pragmatic: select the first horizontal component and ignore
-	  // vertical/temporal components for Proj4 conversion.
 	  var horizontalTypes = {
 	    PROJCRS: 1,
 	    PROJECTEDCRS: 1,
@@ -23236,15 +21375,12 @@
 	    GEOGRAPHICCRS: 1,
 	    BOUNDCRS: 1
 	  };
-	  // Fast path: direct children first, preserving declared component order.
 	  for (var i = 1; i < compoundNode.length; i++) {
 	    var child = compoundNode[i];
 	    if (Array.isArray(child) && horizontalTypes[child[0]]) {
 	      return child;
 	    }
 	  }
-	  // Defensive path: some producers may wrap components in extra entities
-	  // (e.g., COMPONENT["horizontal", PROJCRS[...]]). Search descendants.
 	  for (var j = 1; j < compoundNode.length; j++) {
 	    var nested = wkt2_find_horizontal_descendant(compoundNode[j], horizontalTypes);
 	    if (nested) return nested;
@@ -23263,10 +21399,7 @@
 	  return null;
 	}
 
-	// --- GEOGCRS / BASEGEOGCRS --------------------------------------------------
 
-	// @isTopLevel True if the node is a top-level GEOGCRS (has CS, AXIS); false
-	// if it's a BASEGEOGCRS wrapped inside a PROJCRS (no CS/AXIS).
 	function wkt2_normalize_geogcs(node, isTopLevel) {
 	  var name = wkt2_name_of(node);
 	  var datum = wkt2_find(node, 'DATUM') ||
@@ -23283,10 +21416,6 @@
 	  return geogcs;
 	}
 
-	// Map from harmonized WKT2 datum/ensemble name to a canonical name that
-	// wkt_find_datum_id will recognise via pj_datums. Only the common cases
-	// where the WKT2 form differs meaningfully from the WKT1 form need entries
-	// here; the existing ESRI aliases in wkt_find_datum_id cover the rest.
 	var wkt2_datum_name_aliases = {
 	  'worldgeodeticsystem1984': 'WGS_1984',
 	  'worldgeodeticsystem1984ensemble': 'WGS_1984'
@@ -23295,8 +21424,6 @@
 	function wkt2_normalize_datum(datumNode) {
 	  if (!datumNode) wkt_error('WKT2 normalize: missing DATUM');
 	  var name = wkt2_name_of(datumNode);
-	  // ENSEMBLE keeps the ensemble name as the datum name; strip trailing
-	  // " ensemble" for a cleaner WKT1-style name.
 	  if (datumNode[0] === 'ENSEMBLE' && /\s+ensemble$/i.test(name)) {
 	    name = name.replace(/\s+ensemble$/i, '');
 	  }
@@ -23312,22 +21439,16 @@
 	    NAME: name || 'Unknown',
 	    SPHEROID: spheroid
 	  };
-	  // TOWGS84 is not part of WKT2 DATUM; BOUNDCRS handling adds it later if
-	  // applicable.
 	  return out;
 	}
 
-	// WKT2 ellipsoid name -> Proj4 `+ellps=` id. Only for names that don't
-	// already match pj_ellps through wkt_find_ellps_id (which is sensitive to
-	// punctuation, e.g. "Clarke 1880 (IGN)" vs "Clarke 1880 (IGN).").
 	var wkt2_ellipsoid_name_aliases = {
-	  'clarke1880ign': 'Clarke 1880 (IGN).',  // match pj_ellps entry verbatim
+	  'clarke1880ign': 'Clarke 1880 (IGN).',
 	  'clarke1858': 'Clarke 1858',
-	  'krassowsky1940': 'Krasovsky 1940'      // pj_ellps uses "Krasovsky" spelling
+	  'krassowsky1940': 'Krasovsky 1940'
 	};
 
 	function wkt2_normalize_ellipsoid(ellipsoidNode) {
-	  // ELLIPSOID["name", a, rf, LENGTHUNIT[...]]
 	  var name = wkt2_name_of(ellipsoidNode);
 	  var harmonized = wkt2_normalize_name(name);
 	  if (wkt2_ellipsoid_name_aliases[harmonized]) {
@@ -23358,13 +21479,10 @@
 	  for (var i = 1; i < primemNode.length; i++) {
 	    if (typeof primemNode[i] === 'number') { longitude = primemNode[i]; break; }
 	  }
-	  // Convert to degrees if ANGLEUNIT is not degrees
 	  var au = wkt2_find(primemNode, 'ANGLEUNIT') || wkt2_find(primemNode, 'UNIT');
 	  if (au) {
-	    var factor = wkt2_unit_factor(au); // radians per unit
+	    var factor = wkt2_unit_factor(au);
 	    if (factor) {
-	      // 0.0174532925199433 radians == 1 degree. If factor matches that,
-	      // value is already in degrees; otherwise convert.
 	      var degreeFactor = 0.0174532925199433;
 	      if (Math.abs(factor - degreeFactor) > 1e-15) {
 	        longitude = longitude * factor / degreeFactor;
@@ -23374,7 +21492,6 @@
 	  return [name || 'Greenwich', longitude];
 	}
 
-	// --- PROJCRS ---------------------------------------------------------------
 
 	function wkt2_normalize_projcs(node) {
 	  var name = wkt2_name_of(node);
@@ -23395,7 +21512,6 @@
 	  var axes = wkt2_find_all(node, 'AXIS');
 	  var csUnit = wkt2_projcs_length_unit(node, axes);
 
-	  // Collect parameters into WKT1 [[name, value], ...] form
 	  var paramNodes = wkt2_find_all(conv, 'PARAMETER');
 	  var params = [];
 	  for (var i = 0; i < paramNodes.length; i++) {
@@ -23406,21 +21522,15 @@
 	  var projcs = {
 	    NAME: name,
 	    GEOGCS: wkt2_normalize_geogcs(base),
-	    // wkt_parse_reorder stores PROJECTION as a single-element array, so the
-	    // adapter tests (get_simple_parser_test) expect projcs.PROJECTION[0].
 	    PROJECTION: [method.wkt1 || 'Unknown'],
 	    PARAMETER: params,
 	    UNIT: csUnit
 	  };
 
-	  // Mercator variant A (EPSG 9804) defines "Latitude of natural origin" but
-	  // for a Mercator it is always 0. The WKT1 Mercator adapter's 1SP rule
-	  // would otherwise emit "+lat_ts=0", which is noise. Drop latitude_of_origin
-	  // if it's zero on this method.
 	  if (methodNode) {
 	    var mcode = wkt2_id_code(methodNode);
 	    if (mcode === 9804 || mcode === 1026) {
-	      projcs = projcs; // (no-op, keep linter happy below)
+	      projcs = projcs;
 	      for (var pi = params.length - 1; pi >= 0; pi--) {
 	        if (params[pi][0] === 'latitude_of_origin' && params[pi][1] === 0) {
 	          params.splice(pi, 1);
@@ -23429,8 +21539,6 @@
 	    }
 	  }
 
-	  // Special cases: return a direct Proj4 string instead of going through
-	  // the WKT1 adapter chain.
 	  if (method.special === 'aux_sphere') {
 	    projcs._direct_proj4 = wkt2_build_popular_visualisation_proj4(projcs);
 	  } else if (method.special === 'somerc') {
@@ -23439,11 +21547,8 @@
 	    projcs._direct_proj4 = wkt2_build_krovak_proj4(projcs, method.special === 'krovak_north');
 	  }
 
-	  // Attach AXIS so downstream formatting knows about non-standard order, even
-	  // though we don't emit +axis today.
 	  if (axes.length > 0) {
 	    projcs.AXIS = axes.map(function(a) {
-	      // Strip nested entities for the WKT1-shape converter; keep [name, dir]
 	      return [wkt2_name_of(a), wkt2_axis_direction(a)];
 	    });
 	  }
@@ -23462,25 +21567,18 @@
 	  }
 	  if (value == null) wkt_error('WKT2: parameter missing numeric value: ' + name);
 
-	  // Convert value to the parameter's "natural" unit:
-	  //  - Angular parameters: convert to degrees
-	  //  - Linear parameters: keep in the CS unit (wkt_convert_parameter applies
-	  //    the top-level UNIT to_meter later).
 	  var au = wkt2_find(paramNode, 'ANGLEUNIT');
 	  if (au) {
-	    var factor = wkt2_unit_factor(au); // radians per unit
+	    var factor = wkt2_unit_factor(au);
 	    var degreeFactor = 0.0174532925199433;
 	    if (factor && Math.abs(factor - degreeFactor) > 1e-15) {
 	      value = value * factor / degreeFactor;
 	    }
 	  }
-	  // LENGTHUNIT on parameter is treated as CS-matching for linear params; no
-	  // conversion needed assuming it matches the projected CS UNIT.
 	  return [name, value];
 	}
 
 	function wkt2_axis_direction(axisNode) {
-	  // AXIS["name", direction, ...]; direction is a bare ident.
 	  for (var i = 2; i < axisNode.length; i++) {
 	    if (typeof axisNode[i] === 'string') return axisNode[i];
 	  }
@@ -23488,8 +21586,6 @@
 	}
 
 	function wkt2_projcs_length_unit(projcrsNode, axes) {
-	  // Prefer an explicit top-level LENGTHUNIT, else use the AXIS LENGTHUNIT,
-	  // else default to metres.
 	  var lu = wkt2_find(projcrsNode, 'LENGTHUNIT');
 	  if (!lu && axes.length > 0) {
 	    lu = wkt2_find(axes[0], 'LENGTHUNIT');
@@ -23500,18 +21596,13 @@
 	}
 
 	function wkt2_unit_factor(unitNode) {
-	  // {LENGTH|ANGLE|SCALE}UNIT["name", factor, ...]
 	  for (var i = 1; i < unitNode.length; i++) {
 	    if (typeof unitNode[i] === 'number') return unitNode[i];
 	  }
 	  return null;
 	}
 
-	// --- BOUNDCRS/ABRIDGEDTRANSFORMATION ---------------------------------------
 
-	// Apply a simple abridged transformation onto the normalized datum.
-	// Supports only Position Vector / Coordinate Frame seven-param Helmert and
-	// the three-param shift. Longitude rotation is applied to PRIMEM.
 	function wkt2_apply_abridged_transformation(normalized, abridged) {
 	  var methodNode = wkt2_find(abridged, 'METHOD');
 	  wkt2_lookup_method(methodNode);
@@ -23520,15 +21611,8 @@
 	  if (!geogcs) return;
 	  var code = wkt2_id_code(methodNode);
 	  if (code === 9601) {
-	    // Longitude rotation (EPSG 9601) describes SOURCE -> Greenwich. Because
-	    // we're unwrapping BOUNDCRS into SOURCECRS-as-is (and keeping the
-	    // source's own PRIMEM, e.g. +pm=paris), the offset is already implied
-	    // by the prime meridian. No datum mutation needed.
 	    return;
 	  }
-	  // Position Vector Transformation (9606) / Coordinate Frame (9607) etc.
-	  // Collect seven params in order: dX, dY, dZ, rX, rY, rZ, dS (or three: dX,dY,dZ)
-	  // EPSG codes: 8605, 8606, 8607, 8608, 8609, 8610, 8611
 	  var map = {};
 	  for (var i = 0; i < params.length; i++) {
 	    var pcode = wkt2_id_code(params[i]);
@@ -23546,17 +21630,13 @@
 	    else arr.push(0);
 	  }
 	  if (have >= 3) {
-	    // Per EPSG "abridged" convention, scale is expressed as 1+dS*1e-6 minus 1;
-	    // ratio is ~ppm. Proj4 +towgs84 uses ppm too.
 	    if (code === 9607) {
-	      // Coordinate Frame -> Position Vector: negate rotations
 	      arr[3] = -arr[3]; arr[4] = -arr[4]; arr[5] = -arr[5];
 	    }
 	    geogcs.DATUM.TOWGS84 = arr;
 	  }
 	}
 
-	// --- Special-case direct Proj4 builders ------------------------------------
 
 	function wkt2_find_param_by_name(projcs, wkt1Name) {
 	  for (var i = 0; i < projcs.PARAMETER.length; i++) {
@@ -23570,7 +21650,6 @@
 	}
 
 	function wkt2_build_popular_visualisation_proj4(projcs) {
-	  // EPSG method 1024. Treat ellipsoid as sphere of radius 6378137.
 	  var lon_0 = wkt2_find_param_by_name(projcs, 'central_meridian');
 	  var x_0 = wkt2_find_param_by_name(projcs, 'false_easting');
 	  var y_0 = wkt2_find_param_by_name(projcs, 'false_northing');
@@ -23584,7 +21663,6 @@
 	}
 
 	function wkt2_build_somerc_proj4(projcs) {
-	  // EPSG 9815 Hotine Oblique Mercator variant B as used by Swiss LV95.
 	  var parts = ['+proj=somerc'];
 	  var lat_0 = wkt2_find_param_by_name(projcs, 'latitude_of_center');
 	  var lon_0 = wkt2_find_param_by_name(projcs, 'longitude_of_center');
@@ -23622,15 +21700,6 @@
 	}
 
 
-	// Public WKT2 <-> Proj4 entry points.
-	//
-	//   wkt2_to_proj4(str)        - parse WKT2 string, emit Proj4 string
-	//   wkt2_from_proj4(P, opts)  - take a Proj4 string or pj_init() struct,
-	//                               emit a WKT2:2019-flavoured string
-	//   projjson_to_proj4(json)   - parse PROJJSON string/object, emit Proj4
-	//   projjson_from_proj4(P)    - Proj4 string/pj_init() -> PROJJSON
-	//
-	// opts.pretty  (boolean): indent the output
 
 	function wkt2_to_proj4(str) {
 	  var tree = wkt2_parse(str);
@@ -23666,11 +21735,6 @@
 	  return wkt2_stringify(tree, opts);
 	}
 
-	// --- PROJJSON bridge --------------------------------------------------------
-	//
-	// Implemented as:
-	//   PROJJSON -> WKT2 tree -> WKT2 string -> Proj4
-	//   Proj4 -> WKT2 string -> WKT2 tree -> PROJJSON
 
 	function projjson_to_proj4(json) {
 	  var obj = typeof json === 'string' || json instanceof String ?
@@ -23824,7 +21888,6 @@
 	    else if (param.unit.type === 'LinearUnit') unitKind = 'length';
 	    else if (param.unit.type === 'ScaleUnit') unitKind = 'scale';
 	  } else {
-	    // If the unit is omitted, default to scale unit; this keeps output valid.
 	    unitKind = 'scale';
 	  }
 	  var unit = projjson_unit_to_wkt2(param.unit, unitKind);
@@ -24058,8 +22121,6 @@
 	  return out;
 	}
 
-	// WKT2 CS keywords are case-insensitive, but the PROJJSON schema enumerates
-	// exact spellings -- notably "Cartesian" with a capital C.
 	var wkt2_cs_subtypes = {
 	  affine: 'affine',
 	  cartesian: 'Cartesian',
@@ -24076,9 +22137,6 @@
 	  temporalmeasure: 'TemporalMeasure'
 	};
 
-	// WKT2 packs an axis abbreviation into the name -- "geodetic latitude (Lat)",
-	// or just "(E)" when there is no long name. PROJJSON requires the two to be
-	// separate members.
 	var wkt2_axis_names_by_abbrev = {
 	  E: 'Easting',
 	  N: 'Northing',
@@ -24128,8 +22186,6 @@
 	  return {name: name || abbrev, abbreviation: abbrev};
 	}
 
-	// WKT2 omits CS[] from BASEGEOGCRS, but PROJJSON requires a coordinate_system
-	// on every CRS object, including the base of a ProjectedCRS.
 	function wkt2_default_ellipsoidal_cs() {
 	  return {
 	    subtype: 'ellipsoidal',
@@ -24156,7 +22212,6 @@
 	      };
 	      var unit = wkt2_unit_to_projjson(wkt2_find(a, 'ANGLEUNIT') || wkt2_find(a, 'LENGTHUNIT') || wkt2_find(a, 'SCALEUNIT'));
 	      if (unit) {
-	        // PROJJSON accepts both string unit and object; keep compact for common units.
 	        if (unit.name === 'degree' && unit.conversion_factor === 0.0174532925199433) ax.unit = 'degree';
 	        else if (unit.name === 'metre' && unit.conversion_factor === 1) ax.unit = 'metre';
 	        else if (unit.name === 'unity' && unit.conversion_factor === 1) ax.unit = 'unity';
@@ -24193,7 +22248,7 @@
 
 	function wkt_from_proj4(P) {
 	  var obj;
-	  if (P.length) P = pj_init(P); // convert proj4 string
+	  if (P.length) P = pj_init(P);
 	  if (pj_is_latlong(P)) {
 	    obj = {GEOGCS: wkt_make_geogcs(P)};
 	  } else {
@@ -24202,7 +22257,6 @@
 	  return wkt_stringify(obj);
 	}
 
-	// @str A WKT CRS definition string (e.g. contents of a .prj file)
 	function wkt_to_proj4(str) {
 	  var o = wkt_parse(str);
 	  var proj4;
@@ -24227,71 +22281,22 @@
 	GeographicLib$1.Accumulator = {};
 
 	(function(
-	  /**
-	   * @exports GeographicLib/Constants
-	   * @description Define constants defining the version and WGS84 parameters.
-	   */
 	  c) {
 
-	  /**
-	   * @constant
-	   * @summary WGS84 parameters.
-	   * @property {number} a the equatorial radius (meters).
-	   * @property {number} f the flattening.
-	   */
 	  c.WGS84 = { a: 6378137, f: 1/298.257223563 };
-	  /**
-	   * @constant
-	   * @summary an array of version numbers.
-	   * @property {number} major the major version number.
-	   * @property {number} minor the minor version number.
-	   * @property {number} patch the patch number.
-	   */
 	  c.version = { major: 1, minor: 48, patch: 0 };
-	  /**
-	   * @constant
-	   * @summary version string
-	   */
 	  c.version_string = "1.48";
 	})(GeographicLib$1.Constants);
 
 	(function(
-	  /**
-	   * @exports GeographicLib/Math
-	   * @description Some useful mathematical constants and functions (mainly for
-	   *   internal use).
-	   */
 	  m) {
 
-	  /**
-	   * @summary The number of digits of precision in floating-point numbers.
-	   * @constant {number}
-	   */
 	  m.digits = 53;
-	  /**
-	   * @summary The machine epsilon.
-	   * @constant {number}
-	   */
 	  m.epsilon = Math.pow(0.5, m.digits - 1);
-	  /**
-	   * @summary The factor to convert degrees to radians.
-	   * @constant {number}
-	   */
 	  m.degree = Math.PI/180;
 
-	  /**
-	   * @summary Square a number.
-	   * @param {number} x the number.
-	   * @returns {number} the square.
-	   */
 	  m.sq = function(x) { return x * x; };
 
-	  /**
-	   * @summary The hypotenuse function.
-	   * @param {number} x the first side.
-	   * @param {number} y the second side.
-	   * @returns {number} the hypotenuse.
-	   */
 	  m.hypot = function(x, y) {
 	    var a, b;
 	    x = Math.abs(x);
@@ -24300,59 +22305,27 @@
 	    return a * Math.sqrt(1 + b * b);
 	  };
 
-	  /**
-	   * @summary Cube root function.
-	   * @param {number} x the argument.
-	   * @returns {number} the real cube root.
-	   */
 	  m.cbrt = function(x) {
 	    var y = Math.pow(Math.abs(x), 1/3);
 	    return x < 0 ? -y : y;
 	  };
 
-	  /**
-	   * @summary The log1p function.
-	   * @param {number} x the argument.
-	   * @returns {number} log(1 + x).
-	   */
 	  m.log1p = function(x) {
 	    var y = 1 + x,
 	        z = y - 1;
-	    // Here's the explanation for this magic: y = 1 + z, exactly, and z
-	    // approx x, thus log(y)/z (which is nearly constant near z = 0) returns
-	    // a good approximation to the true log(1 + x)/x.  The multiplication x *
-	    // (log(y)/z) introduces little additional error.
 	    return z === 0 ? x : x * Math.log(y) / z;
 	  };
 
-	  /**
-	   * @summary Inverse hyperbolic tangent.
-	   * @param {number} x the argument.
-	   * @returns {number} tanh<sup>&minus;1</sup> x.
-	   */
 	  m.atanh = function(x) {
-	    var y = Math.abs(x);          // Enforce odd parity
+	    var y = Math.abs(x);
 	    y = m.log1p(2 * y/(1 - y))/2;
 	    return x < 0 ? -y : y;
 	  };
 
-	  /**
-	   * @summary Copy the sign.
-	   * @param {number} x gives the magitude of the result.
-	   * @param {number} y gives the sign of the result.
-	   * @returns {number} value with the magnitude of x and with the sign of y.
-	   */
 	  m.copysign = function(x, y) {
 	    return Math.abs(x) * (y < 0 || (y === 0 && 1/y < 0) ? -1 : 1);
 	  };
 
-	  /**
-	   * @summary An error-free sum.
-	   * @param {number} u
-	   * @param {number} v
-	   * @returns {object} sum with sum.s = round(u + v) and sum.t is u + v &minus;
-	   *   round(u + v)
-	   */
 	  m.sum = function(u, v) {
 	    var s = u + v,
 	        up = s - v,
@@ -24361,138 +22334,62 @@
 	    up -= u;
 	    vpp -= v;
 	    t = -(up + vpp);
-	    // u + v =       s      + t
-	    //       = round(u + v) + t
 	    return {s: s, t: t};
 	  };
 
-	  /**
-	   * @summary Evaluate a polynomial.
-	   * @param {integer} N the order of the polynomial.
-	   * @param {array} p the coefficient array (of size N + 1) (leading
-	   *   order coefficient first)
-	   * @param {number} x the variable.
-	   * @returns {number} the value of the polynomial.
-	   */
 	  m.polyval = function(N, p, s, x) {
 	    var y = N < 0 ? 0 : p[s++];
 	    while (--N >= 0) y = y * x + p[s++];
 	    return y;
 	  };
 
-	  /**
-	   * @summary Coarsen a value close to zero.
-	   * @param {number} x
-	   * @returns {number} the coarsened value.
-	   */
 	  m.AngRound = function(x) {
-	    // The makes the smallest gap in x = 1/16 - nextafter(1/16, 0) = 1/2^57 for
-	    // reals = 0.7 pm on the earth if x is an angle in degrees.  (This is about
-	    // 1000 times more resolution than we get with angles around 90 degrees.)
-	    // We use this to avoid having to deal with near singular cases when x is
-	    // non-zero but tiny (e.g., 1.0e-200).  This converts -0 to +0; however
-	    // tiny negative numbers get converted to -0.
 	    if (x === 0) return x;
 	    var z = 1/16,
 	        y = Math.abs(x);
-	    // The compiler mustn't "simplify" z - (z - y) to y
 	    y = y < z ? z - (z - y) : y;
 	    return x < 0 ? -y : y;
 	  };
 
-	  /**
-	   * @summary Normalize an angle.
-	   * @param {number} x the angle in degrees.
-	   * @returns {number} the angle reduced to the range (&minus;180&deg;,
-	   *   180&deg;].
-	   */
 	  m.AngNormalize = function(x) {
-	    // Place angle in [-180, 180).
 	    x = x % 360;
 	    return x <= -180 ? x + 360 : (x <= 180 ? x : x - 360);
 	  };
 
-	  /**
-	   * @summary Normalize a latitude.
-	   * @param {number} x the angle in degrees.
-	   * @returns {number} x if it is in the range [&minus;90&deg;, 90&deg;],
-	   *   otherwise return NaN.
-	   */
 	  m.LatFix = function(x) {
-	    // Replace angle with NaN if outside [-90, 90].
 	    return Math.abs(x) > 90 ? Number.NaN : x;
 	  };
 
-	  /**
-	   * @summary The exact difference of two angles reduced to (&minus;180&deg;,
-	   *   180&deg;]
-	   * @param {number} x the first angle in degrees.
-	   * @param {number} y the second angle in degrees.
-	   * @return {object} diff the exact difference, y &minus; x.
-	   *
-	   * This computes z = y &minus; x exactly, reduced to (&minus;180&deg;,
-	   * 180&deg;]; and then sets diff.s = d = round(z) and diff.t = e = z &minus;
-	   * round(z).  If d = &minus;180, then e &gt; 0; If d = 180, then e &le; 0.
-	   */
 	  m.AngDiff = function(x, y) {
-	    // Compute y - x and reduce to [-180,180] accurately.
 	    var r = m.sum(m.AngNormalize(-x), m.AngNormalize(y)),
 	        d = m.AngNormalize(r.s),
 	        t = r.t;
 	    return m.sum(d === 180 && t > 0 ? -180 : d, t);
 	  };
 
-	  /**
-	   * @summary Evaluate the sine and cosine function with the argument in
-	   *   degrees
-	   * @param {number} x in degrees.
-	   * @returns {object} r with r.s = sin(x) and r.c = cos(x).
-	   */
 	  m.sincosd = function(x) {
-	    // In order to minimize round-off errors, this function exactly reduces
-	    // the argument to the range [-45, 45] before converting it to radians.
 	    var r, q, s, c, sinx, cosx;
 	    r = x % 360;
 	    q = Math.floor(r / 90 + 0.5);
 	    r -= 90 * q;
-	    // now abs(r) <= 45
 	    r *= this.degree;
-	    // Possibly could call the gnu extension sincos
 	    s = Math.sin(r); c = Math.cos(r);
 	    switch (q & 3) {
 	      case 0:  sinx =  s; cosx =  c; break;
 	      case 1:  sinx =  c; cosx = -s; break;
 	      case 2:  sinx = -s; cosx = -c; break;
-	      default: sinx = -c; cosx =  s; break; // case 3
+	      default: sinx = -c; cosx =  s; break;
 	    }
 	    if (x) { sinx += 0; cosx += 0; }
 	    return {s: sinx, c: cosx};
 	  };
 
-	  /**
-	   * @summary Evaluate the atan2 function with the result in degrees
-	   * @param {number} y
-	   * @param {number} x
-	   * @returns atan2(y, x) in degrees, in the range (&minus;180&deg;
-	   *   180&deg;].
-	   */
 	  m.atan2d = function(y, x) {
-	    // In order to minimize round-off errors, this function rearranges the
-	    // arguments so that result of atan2 is in the range [-pi/4, pi/4] before
-	    // converting it to degrees and mapping the result to the correct
-	    // quadrant.
 	    var q = 0, t, ang;
 	    if (Math.abs(y) > Math.abs(x)) { t = x; x = y; y = t; q = 2; }
 	    if (x < 0) { x = -x; ++q; }
-	    // here x >= 0 and x >= abs(y), so angle is in [-pi/4, pi/4]
 	    ang = Math.atan2(y, x) / this.degree;
 	    switch (q) {
-	      // Note that atan2d(-0.0, 1.0) will return -0.  However, we expect that
-	      // atan2d will not be called with y = -0.  If need be, include
-	      //
-	      //   case 0: ang = 0 + ang; break;
-	      //
-	      // and handle mpfr as in AngRound.
 	      case 1: ang = (y >= 0 ? 180 : -180) - ang; break;
 	      case 2: ang =  90 - ang; break;
 	      case 3: ang = -90 + ang; break;
@@ -24502,30 +22399,12 @@
 	})(GeographicLib$1.Math);
 
 	(function(
-	  /**
-	   * @exports GeographicLib/Accumulator
-	   * @description Accurate summation via the
-	   *   {@link module:GeographicLib/Accumulator.Accumulator Accumulator} class
-	   *   (mainly for internal use).
-	   */
 	  a, m) {
 
-	  /**
-	   * @class
-	   * @summary Accurate summation of many numbers.
-	   * @classdesc This allows many numbers to be added together with twice the
-	   *   normal precision.  In the documentation of the member functions, sum
-	   *   stands for the value currently held in the accumulator.
-	   * @param {number | Accumulator} [y = 0]  set sum = y.
-	   */
 	  a.Accumulator = function(y) {
 	    this.Set(y);
 	  };
 
-	  /**
-	   * @summary Set the accumulator to a number.
-	   * @param {number | Accumulator} [y = 0] set sum = y.
-	   */
 	  a.Accumulator.prototype.Set = function(y) {
 	    if (!y) y = 0;
 	    if (y.constructor === a.Accumulator) {
@@ -24537,58 +22416,18 @@
 	    }
 	  };
 
-	  /**
-	   * @summary Add a number to the accumulator.
-	   * @param {number} [y = 0] set sum += y.
-	   */
 	  a.Accumulator.prototype.Add = function(y) {
-	    // Here's Shewchuk's solution...
-	    // Accumulate starting at least significant end
 	    var u = m.sum(y, this._t),
 	        v = m.sum(u.s, this._s);
 	    u = u.t;
 	    this._s = v.s;
 	    this._t = v.t;
-	    // Start is _s, _t decreasing and non-adjacent.  Sum is now (s + t + u)
-	    // exactly with s, t, u non-adjacent and in decreasing order (except
-	    // for possible zeros).  The following code tries to normalize the
-	    // result.  Ideally, we want _s = round(s+t+u) and _u = round(s+t+u -
-	    // _s).  The follow does an approximate job (and maintains the
-	    // decreasing non-adjacent property).  Here are two "failures" using
-	    // 3-bit floats:
-	    //
-	    // Case 1: _s is not equal to round(s+t+u) -- off by 1 ulp
-	    // [12, -1] - 8 -> [4, 0, -1] -> [4, -1] = 3 should be [3, 0] = 3
-	    //
-	    // Case 2: _s+_t is not as close to s+t+u as it shold be
-	    // [64, 5] + 4 -> [64, 8, 1] -> [64,  8] = 72 (off by 1)
-	    //                    should be [80, -7] = 73 (exact)
-	    //
-	    // "Fixing" these problems is probably not worth the expense.  The
-	    // representation inevitably leads to small errors in the accumulated
-	    // values.  The additional errors illustrated here amount to 1 ulp of
-	    // the less significant word during each addition to the Accumulator
-	    // and an additional possible error of 1 ulp in the reported sum.
-	    //
-	    // Incidentally, the "ideal" representation described above is not
-	    // canonical, because _s = round(_s + _t) may not be true.  For
-	    // example, with 3-bit floats:
-	    //
-	    // [128, 16] + 1 -> [160, -16] -- 160 = round(145).
-	    // But [160, 0] - 16 -> [128, 16] -- 128 = round(144).
-	    //
-	    if (this._s === 0)          // This implies t == 0,
-	      this._s = u;              // so result is u
+	    if (this._s === 0)
+	      this._s = u;
 	    else
-	      this._t += u;             // otherwise just accumulate u to t.
+	      this._t += u;
 	  };
 
-	  /**
-	   * @summary Return the result of adding a number to sum (but
-	   *   don't change sum).
-	   * @param {number} [y = 0] the number to be added to the sum.
-	   * @return sum + y.
-	   */
 	  a.Accumulator.prototype.Sum = function(y) {
 	    var b;
 	    if (!y)
@@ -24600,9 +22439,6 @@
 	    }
 	  };
 
-	  /**
-	   * @summary Set sum = &minus;sum.
-	   */
 	  a.Accumulator.prototype.Negate = function() {
 	    this._s *= -1;
 	    this._t *= -1;
@@ -24629,18 +22465,12 @@
 	 * https://geographiclib.sourceforge.io/
 	 */
 
-	// Load AFTER Math.js
 
 	GeographicLib$1.Geodesic = {};
 	GeographicLib$1.GeodesicLine = {};
 	GeographicLib$1.PolygonArea = {};
 
 	(function(
-	  /**
-	   * @exports GeographicLib/Geodesic
-	   * @description Solve geodesic problems via the
-	   *   {@link module:GeographicLib/Geodesic.Geodesic Geodesic} class.
-	   */
 	  g, l, p, m, c) {
 
 	  var GEOGRAPHICLIB_GEODESIC_ORDER = 6,
@@ -24694,84 +22524,54 @@
 	  g.OUT_MASK      = OUT_ALL| g.LONG_UNROLL;
 
 	  g.SinCosSeries = function(sinp, sinx, cosx, c) {
-	    // Evaluate
-	    // y = sinp ? sum(c[i] * sin( 2*i    * x), i, 1, n) :
-	    //            sum(c[i] * cos((2*i+1) * x), i, 0, n-1)
-	    // using Clenshaw summation.  N.B. c[0] is unused for sin series
-	    // Approx operation count = (n + 5) mult and (2 * n + 2) add
-	    var k = c.length,           // Point to one beyond last element
+	    var k = c.length,
 	        n = k - (sinp ? 1 : 0),
-	        ar = 2 * (cosx - sinx) * (cosx + sinx), // 2 * cos(2 * x)
-	        y0 = n & 1 ? c[--k] : 0, y1 = 0;        // accumulators for sum
-	    // Now n is even
+	        ar = 2 * (cosx - sinx) * (cosx + sinx),
+	        y0 = n & 1 ? c[--k] : 0, y1 = 0;
 	    n = Math.floor(n/2);
 	    while (n--) {
-	      // Unroll loop x 2, so accumulators return to their original role
 	      y1 = ar * y0 - y1 + c[--k];
 	      y0 = ar * y1 - y0 + c[--k];
 	    }
-	    return (sinp ? 2 * sinx * cosx * y0 : // sin(2 * x) * y0
-	            cosx * (y0 - y1));            // cos(x) * (y0 - y1)
+	    return (sinp ? 2 * sinx * cosx * y0 :
+	            cosx * (y0 - y1));
 	  };
 
 	  astroid = function(x, y) {
-	    // Solve k^4+2*k^3-(x^2+y^2-1)*k^2-2*y^2*k-y^2 = 0 for positive
-	    // root k.  This solution is adapted from Geocentric::Reverse.
 	    var k,
 	        p = m.sq(x),
 	        q = m.sq(y),
 	        r = (p + q - 1) / 6,
 	        S, r2, r3, disc, u, T3, T, ang, v, uv, w;
 	    if ( !(q === 0 && r <= 0) ) {
-	      // Avoid possible division by zero when r = 0 by multiplying
-	      // equations for s and t by r^3 and r, resp.
-	      S = p * q / 4;            // S = r^3 * s
+	      S = p * q / 4;
 	      r2 = m.sq(r);
 	      r3 = r * r2;
-	      // The discriminant of the quadratic equation for T3.  This is
-	      // zero on the evolute curve p^(1/3)+q^(1/3) = 1
 	      disc = S * (S + 2 * r3);
 	      u = r;
 	      if (disc >= 0) {
 	        T3 = S + r3;
-	        // Pick the sign on the sqrt to maximize abs(T3).  This
-	        // minimizes loss of precision due to cancellation.  The
-	        // result is unchanged because of the way the T is used
-	        // in definition of u.
-	        T3 += T3 < 0 ? -Math.sqrt(disc) : Math.sqrt(disc);    // T3 = (r * t)^3
-	        // N.B. cbrt always returns the real root.  cbrt(-8) = -2.
-	        T = m.cbrt(T3);     // T = r * t
-	        // T can be zero; but then r2 / T -> 0.
+	        T3 += T3 < 0 ? -Math.sqrt(disc) : Math.sqrt(disc);
+	        T = m.cbrt(T3);
 	        u += T + (T !== 0 ? r2 / T : 0);
 	      } else {
-	        // T is complex, but the way u is defined the result is real.
 	        ang = Math.atan2(Math.sqrt(-disc), -(S + r3));
-	        // There are three possible cube roots.  We choose the
-	        // root which avoids cancellation.  Note that disc < 0
-	        // implies that r < 0.
 	        u += 2 * r * Math.cos(ang / 3);
 	      }
-	      v = Math.sqrt(m.sq(u) + q);       // guaranteed positive
-	      // Avoid loss of accuracy when u < 0.
-	      uv = u < 0 ? q / (v - u) : u + v; // u+v, guaranteed positive
-	      w = (uv - q) / (2 * v);           // positive?
-	      // Rearrange expression for k to avoid loss of accuracy due to
-	      // subtraction.  Division by 0 not possible because uv > 0, w >= 0.
-	      k = uv / (Math.sqrt(uv + m.sq(w)) + w); // guaranteed positive
-	    } else {                                  // q == 0 && r <= 0
-	      // y = 0 with |x| <= 1.  Handle this case directly.
-	      // for y small, positive root is k = abs(y)/sqrt(1-x^2)
+	      v = Math.sqrt(m.sq(u) + q);
+	      uv = u < 0 ? q / (v - u) : u + v;
+	      w = (uv - q) / (2 * v);
+	      k = uv / (Math.sqrt(uv + m.sq(w)) + w);
+	    } else {
 	      k = 0;
 	    }
 	    return k;
 	  };
 
 	  A1m1f_coeff = [
-	    // (1-eps)*A1-1, polynomial in eps2 of order 3
 	      1, 4, 64, 0, 256
 	  ];
 
-	  // The scale factor A1-1 = mean value of (d/dsigma)I1 - 1
 	  g.A1m1f = function(eps) {
 	    var p = Math.floor(nA1_/2),
 	        t = m.polyval(p, A1m1f_coeff, 0, m.sq(eps)) / A1m1f_coeff[p + 1];
@@ -24779,28 +22579,21 @@
 	  };
 
 	  C1f_coeff = [
-	    // C1[1]/eps^1, polynomial in eps2 of order 2
 	      -1, 6, -16, 32,
-	    // C1[2]/eps^2, polynomial in eps2 of order 2
 	      -9, 64, -128, 2048,
-	    // C1[3]/eps^3, polynomial in eps2 of order 1
 	      9, -16, 768,
-	    // C1[4]/eps^4, polynomial in eps2 of order 1
 	      3, -5, 512,
-	    // C1[5]/eps^5, polynomial in eps2 of order 0
 	      -7, 1280,
-	    // C1[6]/eps^6, polynomial in eps2 of order 0
 	      -7, 2048
 	  ];
 
-	  // The coefficients C1[l] in the Fourier expansion of B1
 	  g.C1f = function(eps, c) {
 	    var eps2 = m.sq(eps),
 	        d = eps,
 	        o = 0,
 	        l, p;
-	    for (l = 1; l <= g.nC1_; ++l) {     // l is index of C1p[l]
-	      p = Math.floor((g.nC1_ - l) / 2); // order of polynomial in eps^2
+	    for (l = 1; l <= g.nC1_; ++l) {
+	      p = Math.floor((g.nC1_ - l) / 2);
 	      c[l] = d * m.polyval(p, C1f_coeff, o, eps2) / C1f_coeff[o + p + 1];
 	      o += p + 2;
 	      d *= eps;
@@ -24808,28 +22601,21 @@
 	  };
 
 	  C1pf_coeff = [
-	    // C1p[1]/eps^1, polynomial in eps2 of order 2
 	      205, -432, 768, 1536,
-	    // C1p[2]/eps^2, polynomial in eps2 of order 2
 	      4005, -4736, 3840, 12288,
-	    // C1p[3]/eps^3, polynomial in eps2 of order 1
 	      -225, 116, 384,
-	    // C1p[4]/eps^4, polynomial in eps2 of order 1
 	      -7173, 2695, 7680,
-	    // C1p[5]/eps^5, polynomial in eps2 of order 0
 	      3467, 7680,
-	    // C1p[6]/eps^6, polynomial in eps2 of order 0
 	      38081, 61440
 	  ];
 
-	  // The coefficients C1p[l] in the Fourier expansion of B1p
 	  g.C1pf = function(eps, c) {
 	    var eps2 = m.sq(eps),
 	        d = eps,
 	        o = 0,
 	        l, p;
-	    for (l = 1; l <= g.nC1p_; ++l) {     // l is index of C1p[l]
-	      p = Math.floor((g.nC1p_ - l) / 2); // order of polynomial in eps^2
+	    for (l = 1; l <= g.nC1p_; ++l) {
+	      p = Math.floor((g.nC1p_ - l) / 2);
 	      c[l] = d * m.polyval(p, C1pf_coeff, o, eps2) / C1pf_coeff[o + p + 1];
 	      o += p + 2;
 	      d *= eps;
@@ -24837,11 +22623,9 @@
 	  };
 
 	  A2m1f_coeff = [
-	    // (eps+1)*A2-1, polynomial in eps2 of order 3
 	      -11, -28, -192, 0, 256
 	  ];
 
-	  // The scale factor A2-1 = mean value of (d/dsigma)I2 - 1
 	  g.A2m1f = function(eps) {
 	    var p = Math.floor(nA2_/2),
 	        t = m.polyval(p, A2m1f_coeff, 0, m.sq(eps)) / A2m1f_coeff[p + 1];
@@ -24849,81 +22633,40 @@
 	  };
 
 	  C2f_coeff = [
-	    // C2[1]/eps^1, polynomial in eps2 of order 2
 	      1, 2, 16, 32,
-	    // C2[2]/eps^2, polynomial in eps2 of order 2
 	      35, 64, 384, 2048,
-	    // C2[3]/eps^3, polynomial in eps2 of order 1
 	      15, 80, 768,
-	    // C2[4]/eps^4, polynomial in eps2 of order 1
 	      7, 35, 512,
-	    // C2[5]/eps^5, polynomial in eps2 of order 0
 	      63, 1280,
-	    // C2[6]/eps^6, polynomial in eps2 of order 0
 	      77, 2048
 	  ];
 
-	  // The coefficients C2[l] in the Fourier expansion of B2
 	  g.C2f = function(eps, c) {
 	    var eps2 = m.sq(eps),
 	        d = eps,
 	        o = 0,
 	        l, p;
-	    for (l = 1; l <= g.nC2_; ++l) {     // l is index of C2[l]
-	      p = Math.floor((g.nC2_ - l) / 2); // order of polynomial in eps^2
+	    for (l = 1; l <= g.nC2_; ++l) {
+	      p = Math.floor((g.nC2_ - l) / 2);
 	      c[l] = d * m.polyval(p, C2f_coeff, o, eps2) / C2f_coeff[o + p + 1];
 	      o += p + 2;
 	      d *= eps;
 	    }
 	  };
 
-	  /**
-	   * @class
-	   * @property {number} a the equatorial radius (meters).
-	   * @property {number} f the flattening.
-	   * @summary Initialize a Geodesic object for a specific ellipsoid.
-	   * @classdesc Performs geodesic calculations on an ellipsoid of revolution.
-	   *   The routines for solving the direct and inverse problems return an
-	   *   object with some of the following fields set: lat1, lon1, azi1, lat2,
-	   *   lon2, azi2, s12, a12, m12, M12, M21, S12.  See {@tutorial 2-interface},
-	   *   "The results".
-	   * @example
-	   * var GeographicLib = require("geographiclib"),
-	   *     geod = GeographicLib.Geodesic.WGS84;
-	   * var inv = geod.Inverse(1,2,3,4);
-	   * console.log("lat1 = " + inv.lat1 + ", lon1 = " + inv.lon1 +
-	   *             ", lat2 = " + inv.lat2 + ", lon2 = " + inv.lon2 +
-	   *             ",\nazi1 = " + inv.azi1 + ", azi2 = " + inv.azi2 +
-	   *             ", s12 = " + inv.s12);
-	   * @param {number} a the equatorial radius of the ellipsoid (meters).
-	   * @param {number} f the flattening of the ellipsoid.  Setting f = 0 gives
-	   *   a sphere (on which geodesics are great circles).  Negative f gives a
-	   *   prolate ellipsoid.
-	   * @throws an error if the parameters are illegal.
-	   */
 	  g.Geodesic = function(a, f) {
 	    this.a = a;
 	    this.f = f;
 	    this._f1 = 1 - this.f;
 	    this._e2 = this.f * (2 - this.f);
-	    this._ep2 = this._e2 / m.sq(this._f1); // e2 / (1 - e2)
+	    this._ep2 = this._e2 / m.sq(this._f1);
 	    this._n = this.f / ( 2 - this.f);
 	    this._b = this.a * this._f1;
-	    // authalic radius squared
 	    this._c2 = (m.sq(this.a) + m.sq(this._b) *
 	                (this._e2 === 0 ? 1 :
 	                 (this._e2 > 0 ? m.atanh(Math.sqrt(this._e2)) :
 	                  Math.atan(Math.sqrt(-this._e2))) /
 	                 Math.sqrt(Math.abs(this._e2))))/2;
-	    // The sig12 threshold for "really short".  Using the auxiliary sphere
-	    // solution with dnm computed at (bet1 + bet2) / 2, the relative error in
-	    // the azimuth consistency check is sig12^2 * abs(f) * min(1, 1-f/2) / 2.
-	    // (Error measured for 1/100 < b/a < 100 and abs(f) >= 1/1000.  For a given
-	    // f and sig12, the max error occurs for lines near the pole.  If the old
-	    // rule for computing dnm = (dn1 + dn2)/2 is used, then the error increases
-	    // by a factor of 2.)  Setting this equal to epsilon gives sig12 = etol2.
-	    // Here 0.1 is a safety factor (error decreased by 100) and max(0.001,
-	    // abs(f)) stops etol2 getting too large in the nearly spherical case.
 	    this._etol2 = 0.1 * tol2_ /
 	      Math.sqrt( Math.max(0.001, Math.abs(this.f)) *
 	                 Math.min(1.0, 1 - this.f/2) / 2 );
@@ -24940,26 +22683,19 @@
 	  };
 
 	  A3_coeff = [
-	    // A3, coeff of eps^5, polynomial in n of order 0
 	      -3, 128,
-	    // A3, coeff of eps^4, polynomial in n of order 1
 	      -2, -3, 64,
-	    // A3, coeff of eps^3, polynomial in n of order 2
 	      -1, -3, -1, 16,
-	    // A3, coeff of eps^2, polynomial in n of order 2
 	      3, -1, -2, 8,
-	    // A3, coeff of eps^1, polynomial in n of order 1
 	      1, -1, 2,
-	    // A3, coeff of eps^0, polynomial in n of order 0
 	      1, 1
 	  ];
 
-	  // The scale factor A3 = mean value of (d/dsigma)I3
 	  g.Geodesic.prototype.A3coeff = function() {
 	    var o = 0, k = 0,
 	        j, p;
-	    for (j = nA3_ - 1; j >= 0; --j) { // coeff of eps^j
-	      p = Math.min(nA3_ - j - 1, j);  // order of polynomial in n
+	    for (j = nA3_ - 1; j >= 0; --j) {
+	      p = Math.min(nA3_ - j - 1, j);
 	      this._A3x[k++] = m.polyval(p, A3_coeff, o, this._n) /
 	        A3_coeff[o + p + 1];
 	      o += p + 2;
@@ -24967,45 +22703,29 @@
 	  };
 
 	  C3_coeff = [
-	    // C3[1], coeff of eps^5, polynomial in n of order 0
 	      3, 128,
-	    // C3[1], coeff of eps^4, polynomial in n of order 1
 	      2, 5, 128,
-	    // C3[1], coeff of eps^3, polynomial in n of order 2
 	      -1, 3, 3, 64,
-	    // C3[1], coeff of eps^2, polynomial in n of order 2
 	      -1, 0, 1, 8,
-	    // C3[1], coeff of eps^1, polynomial in n of order 1
 	      -1, 1, 4,
-	    // C3[2], coeff of eps^5, polynomial in n of order 0
 	      5, 256,
-	    // C3[2], coeff of eps^4, polynomial in n of order 1
 	      1, 3, 128,
-	    // C3[2], coeff of eps^3, polynomial in n of order 2
 	      -3, -2, 3, 64,
-	    // C3[2], coeff of eps^2, polynomial in n of order 2
 	      1, -3, 2, 32,
-	    // C3[3], coeff of eps^5, polynomial in n of order 0
 	      7, 512,
-	    // C3[3], coeff of eps^4, polynomial in n of order 1
 	      -10, 9, 384,
-	    // C3[3], coeff of eps^3, polynomial in n of order 2
 	      5, -9, 5, 192,
-	    // C3[4], coeff of eps^5, polynomial in n of order 0
 	      7, 512,
-	    // C3[4], coeff of eps^4, polynomial in n of order 1
 	      -14, 7, 512,
-	    // C3[5], coeff of eps^5, polynomial in n of order 0
 	      21, 2560
 	  ];
 
-	  // The coefficients C3[l] in the Fourier expansion of B3
 	  g.Geodesic.prototype.C3coeff = function() {
 	    var o = 0, k = 0,
 	        l, j, p;
-	    for (l = 1; l < g.nC3_; ++l) {        // l is index of C3[l]
-	      for (j = g.nC3_ - 1; j >= l; --j) { // coeff of eps^j
-	        p = Math.min(g.nC3_ - j - 1, j);  // order of polynomial in n
+	    for (l = 1; l < g.nC3_; ++l) {
+	      for (j = g.nC3_ - 1; j >= l; --j) {
+	        p = Math.min(g.nC3_ - j - 1, j);
 	        this._C3x[k++] = m.polyval(p, C3_coeff, o, this._n) /
 	          C3_coeff[o + p + 1];
 	        o += p + 2;
@@ -25014,56 +22734,35 @@
 	  };
 
 	  C4_coeff = [
-	    // C4[0], coeff of eps^5, polynomial in n of order 0
 	      97, 15015,
-	    // C4[0], coeff of eps^4, polynomial in n of order 1
 	      1088, 156, 45045,
-	    // C4[0], coeff of eps^3, polynomial in n of order 2
 	      -224, -4784, 1573, 45045,
-	    // C4[0], coeff of eps^2, polynomial in n of order 3
 	      -10656, 14144, -4576, -858, 45045,
-	    // C4[0], coeff of eps^1, polynomial in n of order 4
 	      64, 624, -4576, 6864, -3003, 15015,
-	    // C4[0], coeff of eps^0, polynomial in n of order 5
 	      100, 208, 572, 3432, -12012, 30030, 45045,
-	    // C4[1], coeff of eps^5, polynomial in n of order 0
 	      1, 9009,
-	    // C4[1], coeff of eps^4, polynomial in n of order 1
 	      -2944, 468, 135135,
-	    // C4[1], coeff of eps^3, polynomial in n of order 2
 	      5792, 1040, -1287, 135135,
-	    // C4[1], coeff of eps^2, polynomial in n of order 3
 	      5952, -11648, 9152, -2574, 135135,
-	    // C4[1], coeff of eps^1, polynomial in n of order 4
 	      -64, -624, 4576, -6864, 3003, 135135,
-	    // C4[2], coeff of eps^5, polynomial in n of order 0
 	      8, 10725,
-	    // C4[2], coeff of eps^4, polynomial in n of order 1
 	      1856, -936, 225225,
-	    // C4[2], coeff of eps^3, polynomial in n of order 2
 	      -8448, 4992, -1144, 225225,
-	    // C4[2], coeff of eps^2, polynomial in n of order 3
 	      -1440, 4160, -4576, 1716, 225225,
-	    // C4[3], coeff of eps^5, polynomial in n of order 0
 	      -136, 63063,
-	    // C4[3], coeff of eps^4, polynomial in n of order 1
 	      1024, -208, 105105,
-	    // C4[3], coeff of eps^3, polynomial in n of order 2
 	      3584, -3328, 1144, 315315,
-	    // C4[4], coeff of eps^5, polynomial in n of order 0
 	      -128, 135135,
-	    // C4[4], coeff of eps^4, polynomial in n of order 1
 	      -2560, 832, 405405,
-	    // C4[5], coeff of eps^5, polynomial in n of order 0
 	      128, 99099
 	  ];
 
 	  g.Geodesic.prototype.C4coeff = function() {
 	    var o = 0, k = 0,
 	        l, j, p;
-	    for (l = 0; l < g.nC4_; ++l) {        // l is index of C4[l]
-	      for (j = g.nC4_ - 1; j >= l; --j) { // coeff of eps^j
-	        p = g.nC4_ - j - 1;               // order of polynomial in n
+	    for (l = 0; l < g.nC4_; ++l) {
+	      for (j = g.nC4_ - 1; j >= l; --j) {
+	        p = g.nC4_ - j - 1;
 	        this._C4x[k++] = m.polyval(p, C4_coeff, o, this._n) /
 	          C4_coeff[o + p + 1];
 	        o += p + 2;
@@ -25072,18 +22771,15 @@
 	  };
 
 	  g.Geodesic.prototype.A3f = function(eps) {
-	    // Evaluate A3
 	    return m.polyval(nA3x_ - 1, this._A3x, 0, eps);
 	  };
 
 	  g.Geodesic.prototype.C3f = function(eps, c) {
-	    // Evaluate C3 coeffs
-	    // Elements c[1] thru c[nC3_ - 1] are set
 	    var mult = 1,
 	        o = 0,
 	        l, p;
-	    for (l = 1; l < g.nC3_; ++l) { // l is index of C3[l]
-	      p = g.nC3_ - l - 1;          // order of polynomial in eps
+	    for (l = 1; l < g.nC3_; ++l) {
+	      p = g.nC3_ - l - 1;
 	      mult *= eps;
 	      c[l] = mult * m.polyval(p, this._C3x, o, eps);
 	      o += p + 1;
@@ -25091,27 +22787,21 @@
 	  };
 
 	  g.Geodesic.prototype.C4f = function(eps, c) {
-	    // Evaluate C4 coeffs
-	    // Elements c[0] thru c[g.nC4_ - 1] are set
 	    var mult = 1,
 	        o = 0,
 	        l, p;
-	    for (l = 0; l < g.nC4_; ++l) { // l is index of C4[l]
-	      p = g.nC4_ - l - 1;          // order of polynomial in eps
+	    for (l = 0; l < g.nC4_; ++l) {
+	      p = g.nC4_ - l - 1;
 	      c[l] = mult * m.polyval(p, this._C4x, o, eps);
 	      o += p + 1;
 	      mult *= eps;
 	    }
 	  };
 
-	  // return s12b, m12b, m0, M12, M21
 	  g.Geodesic.prototype.Lengths = function(eps, sig12,
 	                                          ssig1, csig1, dn1, ssig2, csig2, dn2,
 	                                          cbet1, cbet2, outmask,
 	                                          C1a, C2a) {
-	    // Return m12b = (reduced length)/_b; also calculate s12b =
-	    // distance/_b, and m0 = coefficient of secular term in
-	    // expression for reduced length.
 	    outmask &= g.OUT_MASK;
 	    var vals = {},
 	        m0x = 0, J12 = 0, A1 = 0, A2 = 0,
@@ -25130,7 +22820,6 @@
 	    if (outmask & g.DISTANCE) {
 	      B1 = g.SinCosSeries(true, ssig2, csig2, C1a) -
 	        g.SinCosSeries(true, ssig1, csig1, C1a);
-	      // Missing a factor of _b
 	      vals.s12b = A1 * (sig12 + B1);
 	      if (outmask & (g.REDUCEDLENGTH | g.GEODESICSCALE)) {
 	        B2 = g.SinCosSeries(true, ssig2, csig2, C2a) -
@@ -25138,7 +22827,6 @@
 	        J12 = m0x * sig12 + (A1 * B1 - A2 * B2);
 	      }
 	    } else if (outmask & (g.REDUCEDLENGTH | g.GEODESICSCALE)) {
-	      // Assume here that nC1_ >= nC2_
 	      for (l = 1; l <= g.nC2_; ++l)
 	        C2a[l] = A1 * C1a[l] - A2 * C2a[l];
 	      J12 = m0x * sig12 + (g.SinCosSeries(true, ssig2, csig2, C2a) -
@@ -25146,9 +22834,6 @@
 	    }
 	    if (outmask & g.REDUCEDLENGTH) {
 	      vals.m0 = m0x;
-	      // Missing a factor of _b.
-	      // Add parens around (csig1 * ssig2) and (ssig1 * csig2) to ensure
-	      // accurate cancellation in the case of coincident points.
 	      vals.m12b = dn2 * (csig1 * ssig2) - dn1 * (ssig1 * csig2) -
 	        csig1 * csig2 * J12;
 	    }
@@ -25161,36 +22846,23 @@
 	    return vals;
 	  };
 
-	  // return sig12, salp1, calp1, salp2, calp2, dnm
 	  g.Geodesic.prototype.InverseStart = function(sbet1, cbet1, dn1,
 	                                               sbet2, cbet2, dn2,
 	                                               lam12, slam12, clam12,
 	                                               C1a, C2a) {
-	    // Return a starting point for Newton's method in salp1 and calp1
-	    // (function value is -1).  If Newton's method doesn't need to be
-	    // used, return also salp2 and calp2 and function value is sig12.
-	    // salp2, calp2 only updated if return val >= 0.
 	    var vals = {},
-	        // bet12 = bet2 - bet1 in [0, pi); bet12a = bet2 + bet1 in (-pi, 0]
 	        sbet12 = sbet2 * cbet1 - cbet2 * sbet1,
 	        cbet12 = cbet2 * cbet1 + sbet2 * sbet1,
 	        sbet12a, shortline, omg12, sbetm2, somg12, comg12, t, ssig12, csig12,
 	        x, y, lamscale, betscale, k2, eps, cbet12a, bet12a, m12b, m0, nvals,
 	        k, omg12a, lam12x;
-	    vals.sig12 = -1;        // Return value
-	    // Volatile declaration needed to fix inverse cases
-	    // 88.202499451857 0 -88.202499451857 179.981022032992859592
-	    // 89.262080389218 0 -89.262080389218 179.992207982775375662
-	    // 89.333123580033 0 -89.333123580032997687 179.99295812360148422
-	    // which otherwise fail with g++ 4.4.4 x86 -O3
+	    vals.sig12 = -1;
 	    sbet12a = sbet2 * cbet1;
 	    sbet12a += cbet2 * sbet1;
 
 	    shortline = cbet12 >= 0 && sbet12 < 0.5 && cbet2 * lam12 < 0.5;
 	    if (shortline) {
 	      sbetm2 = m.sq(sbet1 + sbet2);
-	      // sin((bet1+bet2)/2)^2
-	      // =  (sbet1 + sbet2)^2 / ((sbet1 + sbet2)^2 + (cbet1 + cbet2)^2)
 	      sbetm2 /= sbetm2 + m.sq(cbet1 + cbet2);
 	      vals.dnm = Math.sqrt(1 + this._ep2 * sbetm2);
 	      omg12 = lam12 / (this._f1 * vals.dnm);
@@ -25207,22 +22879,16 @@
 	    ssig12 = m.hypot(vals.salp1, vals.calp1);
 	    csig12 = sbet1 * sbet2 + cbet1 * cbet2 * comg12;
 	    if (shortline && ssig12 < this._etol2) {
-	      // really short lines
 	      vals.salp2 = cbet1 * somg12;
 	      vals.calp2 = sbet12 - cbet1 * sbet2 *
 	        (comg12 >= 0 ? m.sq(somg12) / (1 + comg12) : 1 - comg12);
-	      // norm(vals.salp2, vals.calp2);
 	      t = m.hypot(vals.salp2, vals.calp2); vals.salp2 /= t; vals.calp2 /= t;
-	      // Set return value
 	      vals.sig12 = Math.atan2(ssig12, csig12);
-	    } else if (Math.abs(this._n) > 0.1 || // Skip astroid calc if too eccentric
+	    } else if (Math.abs(this._n) > 0.1 ||
 	               csig12 >= 0 ||
 	               ssig12 >= 6 * Math.abs(this._n) * Math.PI * m.sq(cbet1)) ; else {
-	      // Scale lam12 and bet2 to x, y coordinate system where antipodal
-	      // point is at origin and singular point is at y = 0, x = -1.
-	      lam12x = Math.atan2(-slam12, -clam12); // lam12 - pi
-	      if (this.f >= 0) {       // In fact f == 0 does not get here
-	        // x = dlong, y = dlat
+	      lam12x = Math.atan2(-slam12, -clam12);
+	      if (this.f >= 0) {
 	        k2 = m.sq(sbet1) * this._ep2;
 	        eps = k2 / (2 * (1 + Math.sqrt(1 + k2)) + k2);
 	        lamscale = this.f * cbet1 * this.A3f(eps) * Math.PI;
@@ -25230,12 +22896,9 @@
 
 	        x = lam12x / lamscale;
 	        y = sbet12a / betscale;
-	      } else {                  // f < 0
-	        // x = dlat, y = dlong
+	      } else {
 	        cbet12a = cbet2 * cbet1 - sbet2 * sbet1;
 	        bet12a = Math.atan2(sbet12a, cbet12a);
-	        // In the case of lon12 = 180, this repeats a calculation made
-	        // in Inverse.
 	        nvals = this.Lengths(this._n, Math.PI + bet12a,
 	                             sbet1, -cbet1, dn1, sbet2, cbet2, dn2,
 	                             cbet1, cbet2, g.REDUCEDLENGTH, C1a, C2a);
@@ -25248,7 +22911,6 @@
 	      }
 
 	      if (y > -tol1_ && x > -1 - xthresh_) {
-	        // strip near cut
 	        if (this.f >= 0) {
 	          vals.salp1 = Math.min(1, -x);
 	          vals.calp1 = -Math.sqrt(1 - m.sq(vals.salp1));
@@ -25257,53 +22919,15 @@
 	          vals.salp1 = Math.sqrt(1 - m.sq(vals.calp1));
 	        }
 	      } else {
-	        // Estimate alp1, by solving the astroid problem.
-	        //
-	        // Could estimate alpha1 = theta + pi/2, directly, i.e.,
-	        //   calp1 = y/k; salp1 = -x/(1+k);  for f >= 0
-	        //   calp1 = x/(1+k); salp1 = -y/k;  for f < 0 (need to check)
-	        //
-	        // However, it's better to estimate omg12 from astroid and use
-	        // spherical formula to compute alp1.  This reduces the mean number of
-	        // Newton iterations for astroid cases from 2.24 (min 0, max 6) to 2.12
-	        // (min 0 max 5).  The changes in the number of iterations are as
-	        // follows:
-	        //
-	        // change percent
-	        //    1       5
-	        //    0      78
-	        //   -1      16
-	        //   -2       0.6
-	        //   -3       0.04
-	        //   -4       0.002
-	        //
-	        // The histogram of iterations is (m = number of iterations estimating
-	        // alp1 directly, n = number of iterations estimating via omg12, total
-	        // number of trials = 148605):
-	        //
-	        //  iter    m      n
-	        //    0   148    186
-	        //    1 13046  13845
-	        //    2 93315 102225
-	        //    3 36189  32341
-	        //    4  5396      7
-	        //    5   455      1
-	        //    6    56      0
-	        //
-	        // Because omg12 is near pi, estimate work with omg12a = pi - omg12
 	        k = astroid(x, y);
 	        omg12a = lamscale * ( this.f >= 0 ? -x * k/(1 + k) : -y * (1 + k)/k );
 	        somg12 = Math.sin(omg12a); comg12 = -Math.cos(omg12a);
-	        // Update spherical estimate of alp1 using omg12 instead of
-	        // lam12
 	        vals.salp1 = cbet2 * somg12;
 	        vals.calp1 = sbet12a -
 	          cbet2 * sbet1 * m.sq(somg12) / (1 - comg12);
 	      }
 	    }
-	    // Sanity check on starting guess.  Backwards check allows NaN through.
 	    if (!(vals.salp1 <= 0.0)) {
-	      // norm(vals.salp1, vals.calp1);
 	      t = m.hypot(vals.salp1, vals.calp1); vals.salp1 /= t; vals.calp1 /= t;
 	    } else {
 	      vals.salp1 = 1; vals.calp1 = 0;
@@ -25311,8 +22935,6 @@
 	    return vals;
 	  };
 
-	  // return lam12, salp2, calp2, sig12, ssig1, csig1, ssig2, csig2, eps,
-	  // domg12, dlam12,
 	  g.Geodesic.prototype.Lambda12 = function(sbet1, cbet1, dn1, sbet2, cbet2, dn2,
 	                                           salp1, calp1, slam120, clam120,
 	                                           diffp, C1a, C2a, C3a) {
@@ -25320,54 +22942,32 @@
 	        t, salp0, calp0,
 	        somg1, comg1, somg2, comg2, somg12, comg12, B312, eta, k2, nvals;
 	    if (sbet1 === 0 && calp1 === 0)
-	      // Break degeneracy of equatorial line.  This case has already been
-	      // handled.
 	      calp1 = -g.tiny_;
 
-	    // sin(alp1) * cos(bet1) = sin(alp0)
 	    salp0 = salp1 * cbet1;
-	    calp0 = m.hypot(calp1, salp1 * sbet1); // calp0 > 0
+	    calp0 = m.hypot(calp1, salp1 * sbet1);
 
-	    // tan(bet1) = tan(sig1) * cos(alp1)
-	    // tan(omg1) = sin(alp0) * tan(sig1) = tan(omg1)=tan(alp1)*sin(bet1)
 	    vals.ssig1 = sbet1; somg1 = salp0 * sbet1;
 	    vals.csig1 = comg1 = calp1 * cbet1;
-	    // norm(vals.ssig1, vals.csig1);
 	    t = m.hypot(vals.ssig1, vals.csig1); vals.ssig1 /= t; vals.csig1 /= t;
-	    // norm(somg1, comg1); -- don't need to normalize!
 
-	    // Enforce symmetries in the case abs(bet2) = -bet1.  Need to be careful
-	    // about this case, since this can yield singularities in the Newton
-	    // iteration.
-	    // sin(alp2) * cos(bet2) = sin(alp0)
 	    vals.salp2 = cbet2 !== cbet1 ? salp0 / cbet2 : salp1;
-	    // calp2 = sqrt(1 - sq(salp2))
-	    //       = sqrt(sq(calp0) - sq(sbet2)) / cbet2
-	    // and subst for calp0 and rearrange to give (choose positive sqrt
-	    // to give alp2 in [0, pi/2]).
 	    vals.calp2 = cbet2 !== cbet1 || Math.abs(sbet2) !== -sbet1 ?
 	      Math.sqrt(m.sq(calp1 * cbet1) + (cbet1 < -sbet1 ?
 	                                       (cbet2 - cbet1) * (cbet1 + cbet2) :
 	                                       (sbet1 - sbet2) * (sbet1 + sbet2))) /
 	      cbet2 : Math.abs(calp1);
-	    // tan(bet2) = tan(sig2) * cos(alp2)
-	    // tan(omg2) = sin(alp0) * tan(sig2).
 	    vals.ssig2 = sbet2; somg2 = salp0 * sbet2;
 	    vals.csig2 = comg2 = vals.calp2 * cbet2;
-	    // norm(vals.ssig2, vals.csig2);
 	    t = m.hypot(vals.ssig2, vals.csig2); vals.ssig2 /= t; vals.csig2 /= t;
-	    // norm(somg2, comg2); -- don't need to normalize!
 
-	    // sig12 = sig2 - sig1, limit to [0, pi]
 	    vals.sig12 = Math.atan2(Math.max(0, vals.csig1 * vals.ssig2 -
 	                                        vals.ssig1 * vals.csig2),
 	                                        vals.csig1 * vals.csig2 +
 	                                        vals.ssig1 * vals.ssig2);
 
-	    // omg12 = omg2 - omg1, limit to [0, pi]
 	    somg12 = Math.max(0, comg1 * somg2 - somg1 * comg2);
 	    comg12 =             comg1 * comg2 + somg1 * somg2;
-	    // eta = omg12 - lam120
 	    eta = Math.atan2(somg12 * clam120 - comg12 * slam120,
 	                     comg12 * clam120 + somg12 * slam120);
 	    k2 = m.sq(calp0) * this._ep2;
@@ -25392,18 +22992,6 @@
 	    return vals;
 	  };
 
-	  /**
-	   * @summary Solve the inverse geodesic problem.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} lat2 the latitude of the second point in degrees.
-	   * @param {number} lon2 the longitude of the second point in degrees.
-	   * @param {bitmask} [outmask = STANDARD] which results to include.
-	   * @returns {object} the requested results
-	   * @description The lat1, lon1, lat2, lon2, and a12 fields of the result are
-	   *   always set.  For details on the outmask parameter, see {@tutorial
-	   *   2-interface}, "The outmask and caps parameters".
-	   */
 	  g.Geodesic.prototype.Inverse = function(lat1, lon1, lat2, lon2, outmask) {
 	    var r, vals;
 	    if (!outmask) outmask = g.STANDARD;
@@ -25429,11 +23017,7 @@
 	        tripn, tripb, v, dv, dalp1, sdalp1, cdalp1, nsalp1,
 	        lengthmask, salp0, calp0, alp12, k2, A4, C4a, B41, B42,
 	        somg12, comg12, domg12, dbet1, dbet2, salp12, calp12, sdomg12, cdomg12;
-	    // Compute longitude difference (AngDiff does this carefully).  Result is
-	    // in [-180, 180] but -180 is only for west-going geodesics.  180 is for
-	    // east-going and meridional geodesics.
 	    vals.lat1 = lat1 = m.LatFix(lat1); vals.lat2 = lat2 = m.LatFix(lat2);
-	    // If really close to the equator, treat as on equator.
 	    lat1 = m.AngRound(lat1);
 	    lat2 = m.AngRound(lat2);
 	    lon12 = m.AngDiff(lon1, lon2); lon12s = lon12.t; lon12 = lon12.s;
@@ -25442,60 +23026,32 @@
 	    } else {
 	      vals.lon1 = m.AngNormalize(lon1); vals.lon2 = m.AngNormalize(lon2);
 	    }
-	    // Make longitude difference positive.
 	    lonsign = lon12 >= 0 ? 1 : -1;
-	    // If very close to being on the same half-meridian, then make it so.
 	    lon12 = lonsign * m.AngRound(lon12);
 	    lon12s = m.AngRound((180 - lon12) - lonsign * lon12s);
 	    lam12 = lon12 * m.degree;
 	    t = m.sincosd(lon12 > 90 ? lon12s : lon12);
 	    slam12 = t.s; clam12 = (lon12 > 90 ? -1 : 1) * t.c;
 
-	    // Swap points so that point with higher (abs) latitude is point 1
-	    // If one latitude is a nan, then it becomes lat1.
 	    swapp = Math.abs(lat1) < Math.abs(lat2) ? -1 : 1;
 	    if (swapp < 0) {
 	      lonsign *= -1;
 	      t = lat1;
 	      lat1 = lat2;
 	      lat2 = t;
-	      // swap(lat1, lat2);
 	    }
-	    // Make lat1 <= 0
 	    latsign = lat1 < 0 ? 1 : -1;
 	    lat1 *= latsign;
 	    lat2 *= latsign;
-	    // Now we have
-	    //
-	    //     0 <= lon12 <= 180
-	    //     -90 <= lat1 <= 0
-	    //     lat1 <= lat2 <= -lat1
-	    //
-	    // longsign, swapp, latsign register the transformation to bring the
-	    // coordinates to this canonical form.  In all cases, 1 means no change was
-	    // made.  We make these transformations so that there are few cases to
-	    // check, e.g., on verifying quadrants in atan2.  In addition, this
-	    // enforces some symmetries in the results returned.
 
 	    t = m.sincosd(lat1); sbet1 = this._f1 * t.s; cbet1 = t.c;
-	    // norm(sbet1, cbet1);
 	    t = m.hypot(sbet1, cbet1); sbet1 /= t; cbet1 /= t;
-	    // Ensure cbet1 = +epsilon at poles
 	    cbet1 = Math.max(g.tiny_, cbet1);
 
 	    t = m.sincosd(lat2); sbet2 = this._f1 * t.s; cbet2 = t.c;
-	    // norm(sbet2, cbet2);
 	    t = m.hypot(sbet2, cbet2); sbet2 /= t; cbet2 /= t;
-	    // Ensure cbet2 = +epsilon at poles
 	    cbet2 = Math.max(g.tiny_, cbet2);
 
-	    // If cbet1 < -sbet1, then cbet2 - cbet1 is a sensitive measure of the
-	    // |bet1| - |bet2|.  Alternatively (cbet1 >= -sbet1), abs(sbet2) + sbet1 is
-	    // a better measure.  This logic is used in assigning calp2 in Lambda12.
-	    // Sometimes these quantities vanish and in that case we force bet2 = +/-
-	    // bet1 exactly.  An example where is is necessary is the inverse problem
-	    // 48.522876735459 0 -48.52287673545898293 179.599720456223079643
-	    // which failed with Visual Studio 10 (Release and Debug)
 
 	    if (cbet1 < -sbet1) {
 	      if (cbet2 === cbet1)
@@ -25508,7 +23064,6 @@
 	    dn1 = Math.sqrt(1 + this._ep2 * m.sq(sbet1));
 	    dn2 = Math.sqrt(1 + this._ep2 * m.sq(sbet2));
 
-	    // index zero elements of these arrays are unused
 	    C1a = new Array(g.nC1_ + 1);
 	    C2a = new Array(g.nC2_ + 1);
 	    C3a = new Array(g.nC3_);
@@ -25516,17 +23071,13 @@
 	    meridian = lat1 === -90 || slam12 === 0;
 	    if (meridian) {
 
-	      // Endpoints are on a single full meridian, so the geodesic might
-	      // lie on a meridian.
 
-	      calp1 = clam12; salp1 = slam12; // Head to the target longitude
-	      calp2 = 1; salp2 = 0;           // At the target we're heading north
+	      calp1 = clam12; salp1 = slam12;
+	      calp2 = 1; salp2 = 0;
 
-	      // tan(bet) = tan(sig) * cos(alp)
 	      ssig1 = sbet1; csig1 = calp1 * cbet1;
 	      ssig2 = sbet2; csig2 = calp2 * cbet2;
 
-	      // sig12 = sig2 - sig1
 	      sig12 = Math.atan2(Math.max(0, csig1 * ssig2 - ssig1 * csig2),
 	                                     csig1 * csig2 + ssig1 * ssig2);
 	      nvals = this.Lengths(this._n, sig12,
@@ -25535,36 +23086,25 @@
 	                           C1a, C2a);
 	      s12x = nvals.s12b;
 	      m12x = nvals.m12b;
-	      // Ignore m0
 	      if ((outmask & g.GEODESICSCALE) !== 0) {
 	        vals.M12 = nvals.M12;
 	        vals.M21 = nvals.M21;
 	      }
-	      // Add the check for sig12 since zero length geodesics might yield
-	      // m12 < 0.  Test case was
-	      //
-	      //    echo 20.001 0 20.001 0 | GeodSolve -i
-	      //
-	      // In fact, we will have sig12 > pi/2 for meridional geodesic
-	      // which is not a shortest path.
 	      if (sig12 < 1 || m12x >= 0) {
-	        // Need at least 2, to handle 90 0 90 180
 	        if (sig12 < 3 * g.tiny_)
 	          sig12 = m12x = s12x = 0;
 	        m12x *= this._b;
 	        s12x *= this._b;
 	        vals.a12 = sig12 / m.degree;
 	      } else
-	        // m12 < 0, i.e., prolate and too close to anti-podal
 	        meridian = false;
 	    }
 
 	    somg12 = 2;
 	    if (!meridian &&
-	        sbet1 === 0 &&           // and sbet2 == 0
+	        sbet1 === 0 &&
 	        (this.f <= 0 || lon12s >= this.f * 180)) {
 
-	      // Geodesic runs along equator
 	      calp1 = calp2 = 0; salp1 = salp2 = 1;
 	      s12x = this.a * lam12;
 	      sig12 = omg12 = lam12 / this._f1;
@@ -25575,10 +23115,7 @@
 
 	    } else if (!meridian) {
 
-	      // Now point1 and point2 belong within a hemisphere bounded by a
-	      // meridian and geodesic is neither meridional or equatorial.
 
-	      // Figure a starting point for Newton's method
 	      nvals = this.InverseStart(sbet1, cbet1, dn1, sbet2, cbet2, dn2,
 	                                lam12, slam12, clam12, C1a, C2a);
 	      sig12 = nvals.sig12;
@@ -25588,7 +23125,6 @@
 	      if (sig12 >= 0) {
 	        salp2 = nvals.salp2;
 	        calp2 = nvals.calp2;
-	        // Short lines (InverseStart sets salp2, calp2, dnm)
 
 	        dnm = nvals.dnm;
 	        s12x = sig12 * this._b * dnm;
@@ -25599,23 +23135,9 @@
 	        omg12 = lam12 / (this._f1 * dnm);
 	      } else {
 
-	        // Newton's method.  This is a straightforward solution of f(alp1) =
-	        // lambda12(alp1) - lam12 = 0 with one wrinkle.  f(alp) has exactly one
-	        // root in the interval (0, pi) and its derivative is positive at the
-	        // root.  Thus f(alp) is positive for alp > alp1 and negative for alp <
-	        // alp1.  During the course of the iteration, a range (alp1a, alp1b) is
-	        // maintained which brackets the root and with each evaluation of
-	        // f(alp) the range is shrunk if possible.  Newton's method is
-	        // restarted whenever the derivative of f is negative (because the new
-	        // value of alp1 is then further from the solution) or if the new
-	        // estimate of alp1 lies outside (0,pi); in this case, the new starting
-	        // guess is taken to be (alp1a + alp1b) / 2.
 	        numit = 0;
-	        // Bracketing range
 	        salp1a = g.tiny_; calp1a = 1; salp1b = g.tiny_; calp1b = -1;
 	        for (tripn = false, tripb = false; numit < maxit2_; ++numit) {
-	          // the WGS84 test set: mean = 1.47, sd = 1.25, max = 16
-	          // WGS84 and random input: mean = 2.85, sd = 0.60
 	          nvals = this.Lambda12(sbet1, cbet1, dn1, sbet2, cbet2, dn2,
 	                                salp1, calp1, slam12, clam12, numit < maxit1_,
 	                                C1a, C2a, C3a);
@@ -25631,11 +23153,8 @@
 	          domg12 = nvals.domg12;
 	          dv = nvals.dlam12;
 
-	          // 2 * tol0 is approximately 1 ulp for a number in [0, pi].
-	          // Reversed test to allow escape with NaNs
 	          if (tripb || !(Math.abs(v) >= (tripn ? 8 : 1) * tol0_))
 	            break;
-	          // Update bracketing values
 	          if (v > 0 && (numit < maxit1_ || calp1/salp1 > calp1b/salp1b)) {
 	            salp1b = salp1; calp1b = calp1;
 	          } else if (v < 0 &&
@@ -25649,26 +23168,13 @@
 	            if (nsalp1 > 0 && Math.abs(dalp1) < Math.PI) {
 	              calp1 = calp1 * cdalp1 - salp1 * sdalp1;
 	              salp1 = nsalp1;
-	              // norm(salp1, calp1);
 	              t = m.hypot(salp1, calp1); salp1 /= t; calp1 /= t;
-	              // In some regimes we don't get quadratic convergence because
-	              // slope -> 0.  So use convergence conditions based on epsilon
-	              // instead of sqrt(epsilon).
 	              tripn = Math.abs(v) <= 16 * tol0_;
 	              continue;
 	            }
 	          }
-	          // Either dv was not positive or updated value was outside legal
-	          // range.  Use the midpoint of the bracket as the next estimate.
-	          // This mechanism is not needed for the WGS84 ellipsoid, but it does
-	          // catch problems with more eccentric ellipsoids.  Its efficacy is
-	          // such for the WGS84 test set with the starting guess set to alp1 =
-	          // 90deg:
-	          // the WGS84 test set: mean = 5.21, sd = 3.93, max = 24
-	          // WGS84 and random input: mean = 4.74, sd = 0.99
 	          salp1 = (salp1a + salp1b)/2;
 	          calp1 = (calp1a + calp1b)/2;
-	          // norm(salp1, calp1);
 	          t = m.hypot(salp1, calp1); salp1 /= t; calp1 /= t;
 	          tripn = false;
 	          tripb = (Math.abs(salp1a - salp1) + (calp1a - calp1) < tolb_ ||
@@ -25682,7 +23188,6 @@
 	                             lengthmask, C1a, C2a);
 	        s12x = nvals.s12b;
 	        m12x = nvals.m12b;
-	        // Ignore m0
 	        if ((outmask & g.GEODESICSCALE) !== 0) {
 	          vals.M12 = nvals.M12;
 	          vals.M21 = nvals.M21;
@@ -25691,7 +23196,6 @@
 	        s12x *= this._b;
 	        vals.a12 = sig12 / m.degree;
 	        if (outmask & g.AREA) {
-	          // omg12 = lam12 - domg12
 	          sdomg12 = Math.sin(domg12); cdomg12 = Math.cos(domg12);
 	          somg12 = slam12 * cdomg12 - clam12 * sdomg12;
 	          comg12 = clam12 * cdomg12 + slam12 * sdomg12;
@@ -25700,26 +23204,21 @@
 	    }
 
 	    if (outmask & g.DISTANCE)
-	      vals.s12 = 0 + s12x;      // Convert -0 to 0
+	      vals.s12 = 0 + s12x;
 
 	    if (outmask & g.REDUCEDLENGTH)
-	      vals.m12 = 0 + m12x;      // Convert -0 to 0
+	      vals.m12 = 0 + m12x;
 
 	    if (outmask & g.AREA) {
-	      // From Lambda12: sin(alp1) * cos(bet1) = sin(alp0)
 	      salp0 = salp1 * cbet1;
-	      calp0 = m.hypot(calp1, salp1 * sbet1); // calp0 > 0
+	      calp0 = m.hypot(calp1, salp1 * sbet1);
 	      if (calp0 !== 0 && salp0 !== 0) {
-	        // From Lambda12: tan(bet) = tan(sig) * cos(alp)
 	        ssig1 = sbet1; csig1 = calp1 * cbet1;
 	        ssig2 = sbet2; csig2 = calp2 * cbet2;
 	        k2 = m.sq(calp0) * this._ep2;
 	        eps = k2 / (2 * (1 + Math.sqrt(1 + k2)) + k2);
-	        // Multiplier = a^2 * e^2 * cos(alpha0) * sin(alpha0).
 	        A4 = m.sq(this.a) * calp0 * salp0 * this._e2;
-	        // norm(ssig1, csig1);
 	        t = m.hypot(ssig1, csig1); ssig1 /= t; csig1 /= t;
-	        // norm(ssig2, csig2);
 	        t = m.hypot(ssig2, csig2); ssig2 /= t; csig2 /= t;
 	        C4a = new Array(g.nC4_);
 	        this.C4f(eps, C4a);
@@ -25727,28 +23226,19 @@
 	        B42 = g.SinCosSeries(false, ssig2, csig2, C4a);
 	        vals.S12 = A4 * (B42 - B41);
 	      } else
-	        // Avoid problems with indeterminate sig1, sig2 on equator
 	        vals.S12 = 0;
 	      if (!meridian && somg12 > 1) {
 	        somg12 = Math.sin(omg12); comg12 = Math.cos(omg12);
 	      }
 	      if (!meridian &&
-	          comg12 > -0.7071 &&      // Long difference not too big
-	          sbet2 - sbet1 < 1.75) { // Lat difference not too big
-	        // Use tan(Gamma/2) = tan(omg12/2)
-	        // * (tan(bet1/2)+tan(bet2/2))/(1+tan(bet1/2)*tan(bet2/2))
-	        // with tan(x/2) = sin(x)/(1+cos(x))
+	          comg12 > -0.7071 &&
+	          sbet2 - sbet1 < 1.75) {
 	        domg12 = 1 + comg12; dbet1 = 1 + cbet1; dbet2 = 1 + cbet2;
 	        alp12 = 2 * Math.atan2( somg12 * (sbet1*dbet2 + sbet2*dbet1),
 	                                domg12 * (sbet1*sbet2 + dbet1*dbet2) );
 	      } else {
-	        // alp12 = alp2 - alp1, used in atan2 so no need to normalize
 	        salp12 = salp2 * calp1 - calp2 * salp1;
 	        calp12 = calp2 * calp1 + salp2 * salp1;
-	        // The right thing appears to happen if alp1 = +/-180 and alp2 = 0, viz
-	        // salp12 = -0 and alp12 = -180.  However this depends on the sign
-	        // being attached to 0 correctly.  The following ensures the correct
-	        // behavior.
 	        if (salp12 === 0 && calp12 < 0) {
 	          salp12 = g.tiny_ * calp1;
 	          calp12 = -1;
@@ -25757,25 +23247,20 @@
 	      }
 	      vals.S12 += this._c2 * alp12;
 	      vals.S12 *= swapp * lonsign * latsign;
-	      // Convert -0 to 0
 	      vals.S12 += 0;
 	    }
 
-	    // Convert calp, salp to azimuth accounting for lonsign, swapp, latsign.
 	    if (swapp < 0) {
 	      t = salp1;
 	      salp1 = salp2;
 	      salp2 = t;
-	      // swap(salp1, salp2);
 	      t = calp1;
 	      calp1 = calp2;
 	      calp2 = t;
-	      // swap(calp1, calp2);
 	      if (outmask & g.GEODESICSCALE) {
 	        t = vals.M12;
 	        vals.M12 = vals.M21;
 	        vals.M21 = t;
-	        // swap(vals.M12, vals.M21);
 	      }
 	    }
 
@@ -25787,214 +23272,61 @@
 	            salp2: salp2, calp2: calp2};
 	  };
 
-	  /**
-	   * @summary Solve the general direct geodesic problem.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} azi1 the azimuth at the first point in degrees.
-	   * @param {bool} arcmode is the next parameter an arc length?
-	   * @param {number} s12_a12 the (arcmode ? arc length : distance) from the
-	   *   first point to the second in (arcmode ? degrees : meters).
-	   * @param {bitmask} [outmask = STANDARD] which results to include.
-	   * @returns {object} the requested results.
-	   * @description The lat1, lon1, azi1, and a12 fields of the result are always
-	   *   set; s12 is included if arcmode is false.  For details on the outmask
-	   *   parameter, see {@tutorial 2-interface}, "The outmask and caps
-	   *   parameters".
-	   */
 	  g.Geodesic.prototype.GenDirect = function(lat1, lon1, azi1,
 	                                            arcmode, s12_a12, outmask) {
 	    var line;
 	    if (!outmask) outmask = g.STANDARD;
 	    else if (outmask === g.LONG_UNROLL) outmask |= g.STANDARD;
-	    // Automatically supply DISTANCE_IN if necessary
 	    if (!arcmode) outmask |= g.DISTANCE_IN;
 	    line = new l.GeodesicLine(this, lat1, lon1, azi1, outmask);
 	    return line.GenPosition(arcmode, s12_a12, outmask);
 	  };
 
-	  /**
-	   * @summary Solve the direct geodesic problem.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} azi1 the azimuth at the first point in degrees.
-	   * @param {number} s12 the distance from the first point to the second in
-	   *   meters.
-	   * @param {bitmask} [outmask = STANDARD] which results to include.
-	   * @returns {object} the requested results.
-	   * @description The lat1, lon1, azi1, s12, and a12 fields of the result are
-	   *   always set.  For details on the outmask parameter, see {@tutorial
-	   *   2-interface}, "The outmask and caps parameters".
-	   */
 	  g.Geodesic.prototype.Direct = function(lat1, lon1, azi1, s12, outmask) {
 	    return this.GenDirect(lat1, lon1, azi1, false, s12, outmask);
 	  };
 
-	  /**
-	   * @summary Solve the direct geodesic problem with arc length.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} azi1 the azimuth at the first point in degrees.
-	   * @param {number} a12 the arc length from the first point to the second in
-	   *   degrees.
-	   * @param {bitmask} [outmask = STANDARD] which results to include.
-	   * @returns {object} the requested results.
-	   * @description The lat1, lon1, azi1, and a12 fields of the result are
-	   *   always set.  For details on the outmask parameter, see {@tutorial
-	   *   2-interface}, "The outmask and caps parameters".
-	   */
 	  g.Geodesic.prototype.ArcDirect = function(lat1, lon1, azi1, a12, outmask) {
 	    return this.GenDirect(lat1, lon1, azi1, true, a12, outmask);
 	  };
 
-	  /**
-	   * @summary Create a {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} object.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} azi1 the azimuth at the first point in degrees.
-	   *   degrees.
-	   * @param {bitmask} [caps = STANDARD | DISTANCE_IN] which capabilities to
-	   *   include.
-	   * @returns {object} the
-	   *   {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} object
-	   * @description For details on the caps parameter, see {@tutorial
-	   *   2-interface}, "The outmask and caps parameters".
-	   */
 	  g.Geodesic.prototype.Line = function(lat1, lon1, azi1, caps) {
 	    return new l.GeodesicLine(this, lat1, lon1, azi1, caps);
 	  };
 
-	  /**
-	   * @summary Define a {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} in terms of the direct geodesic problem specified in terms
-	   *   of distance.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} azi1 the azimuth at the first point in degrees.
-	   *   degrees.
-	   * @param {number} s12 the distance between point 1 and point 2 (meters); it
-	   *   can be negative.
-	   * @param {bitmask} [caps = STANDARD | DISTANCE_IN] which capabilities to
-	   *   include.
-	   * @returns {object} the
-	   *   {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} object
-	   * @description This function sets point 3 of the GeodesicLine to correspond
-	   *   to point 2 of the direct geodesic problem.  For details on the caps
-	   *   parameter, see {@tutorial 2-interface}, "The outmask and caps
-	   *   parameters".
-	   */
 	  g.Geodesic.prototype.DirectLine = function(lat1, lon1, azi1, s12, caps) {
 	    return this.GenDirectLine(lat1, lon1, azi1, false, s12, caps);
 	  };
 
-	  /**
-	   * @summary Define a {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} in terms of the direct geodesic problem specified in terms
-	   *   of arc length.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} azi1 the azimuth at the first point in degrees.
-	   *   degrees.
-	   * @param {number} a12 the arc length between point 1 and point 2 (degrees);
-	   *   it can be negative.
-	   * @param {bitmask} [caps = STANDARD | DISTANCE_IN] which capabilities to
-	   *   include.
-	   * @returns {object} the
-	   *   {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} object
-	   * @description This function sets point 3 of the GeodesicLine to correspond
-	   *   to point 2 of the direct geodesic problem.  For details on the caps
-	   *   parameter, see {@tutorial 2-interface}, "The outmask and caps
-	   *   parameters".
-	   */
 	  g.Geodesic.prototype.ArcDirectLine = function(lat1, lon1, azi1, a12, caps) {
 	    return this.GenDirectLine(lat1, lon1, azi1, true, a12, caps);
 	  };
 
-	  /**
-	   * @summary Define a {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} in terms of the direct geodesic problem specified in terms
-	   *   of either distance or arc length.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} azi1 the azimuth at the first point in degrees.
-	   *   degrees.
-	   * @param {bool} arcmode boolean flag determining the meaning of the
-	   *   s12_a12.
-	   * @param {number} s12_a12 if arcmode is false, this is the distance between
-	   *   point 1 and point 2 (meters); otherwise it is the arc length between
-	   *   point 1 and point 2 (degrees); it can be negative.
-	   * @param {bitmask} [caps = STANDARD | DISTANCE_IN] which capabilities to
-	   *   include.
-	   * @returns {object} the
-	   *   {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} object
-	   * @description This function sets point 3 of the GeodesicLine to correspond
-	   *   to point 2 of the direct geodesic problem.  For details on the caps
-	   *   parameter, see {@tutorial 2-interface}, "The outmask and caps
-	   *   parameters".
-	   */
 	  g.Geodesic.prototype.GenDirectLine = function(lat1, lon1, azi1,
 	                                                arcmode, s12_a12, caps) {
 	    var t;
 	    if (!caps) caps = g.STANDARD | g.DISTANCE_IN;
-	    // Automatically supply DISTANCE_IN if necessary
 	    if (!arcmode) caps |= g.DISTANCE_IN;
 	    t = new l.GeodesicLine(this, lat1, lon1, azi1, caps);
 	    t.GenSetDistance(arcmode, s12_a12);
 	    return t;
 	  };
 
-	  /**
-	   * @summary Define a {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} in terms of the inverse geodesic problem.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} lat2 the latitude of the second point in degrees.
-	   * @param {number} lon2 the longitude of the second point in degrees.
-	   * @param {bitmask} [caps = STANDARD | DISTANCE_IN] which capabilities to
-	   *   include.
-	   * @returns {object} the
-	   *   {@link module:GeographicLib/GeodesicLine.GeodesicLine
-	   *   GeodesicLine} object
-	   * @description This function sets point 3 of the GeodesicLine to correspond
-	   *   to point 2 of the inverse geodesic problem.  For details on the caps
-	   *   parameter, see {@tutorial 2-interface}, "The outmask and caps
-	   *   parameters".
-	   */
 	  g.Geodesic.prototype.InverseLine = function(lat1, lon1, lat2, lon2, caps) {
 	    var r, t, azi1;
 	    if (!caps) caps = g.STANDARD | g.DISTANCE_IN;
 	    r = this.InverseInt(lat1, lon1, lat2, lon2, g.ARC);
 	    azi1 = m.atan2d(r.salp1, r.calp1);
-	    // Ensure that a12 can be converted to a distance
 	    if (caps & (g.OUT_MASK & g.DISTANCE_IN)) caps |= g.DISTANCE;
 	    t = new l.GeodesicLine(this, lat1, lon1, azi1, caps, r.salp1, r.calp1);
 	    t.SetArc(r.vals.a12);
 	    return t;
 	  };
 
-	  /**
-	   * @summary Create a {@link module:GeographicLib/PolygonArea.PolygonArea
-	   *   PolygonArea} object.
-	   * @param {bool} [polyline = false] if true the new PolygonArea object
-	   *   describes a polyline instead of a polygon.
-	   * @returns {object} the
-	   *   {@link module:GeographicLib/PolygonArea.PolygonArea
-	   *   PolygonArea} object
-	   */
 	  g.Geodesic.prototype.Polygon = function(polyline) {
 	    return new p.PolygonArea(this, polyline);
 	  };
 
-	  /**
-	   * @summary a {@link module:GeographicLib/Geodesic.Geodesic Geodesic} object
-	   *   initialized for the WGS84 ellipsoid.
-	   * @constant {object}
-	   */
 	  g.WGS84 = new g.Geodesic(c.WGS84.a, c.WGS84.f);
 	})(GeographicLib$1.Geodesic, GeographicLib$1.GeodesicLine,
 	   GeographicLib$1.PolygonArea, GeographicLib$1.Math, GeographicLib$1.Constants);
@@ -26019,50 +23351,11 @@
 	 * https://geographiclib.sourceforge.io/
 	 */
 
-	// Load AFTER GeographicLib/Math.js, GeographicLib/Geodesic.js
 
 	(function(
 	  g,
-	  /**
-	   * @exports GeographicLib/GeodesicLine
-	   * @description Solve geodesic problems on a single geodesic line via the
-	   *   {@link module:GeographicLib/GeodesicLine.GeodesicLine GeodesicLine}
-	   *   class.
-	   */
 	  l, m) {
 
-	  /**
-	   * @class
-	   * @property {number} a the equatorial radius (meters).
-	   * @property {number} f the flattening.
-	   * @property {number} lat1 the initial latitude (degrees).
-	   * @property {number} lon1 the initial longitude (degrees).
-	   * @property {number} azi1 the initial azimuth (degrees).
-	   * @property {number} salp1 the sine of the azimuth at the first point.
-	   * @property {number} calp1 the cosine the azimuth at the first point.
-	   * @property {number} s13 the distance to point 3 (meters).
-	   * @property {number} a13 the arc length to point 3 (degrees).
-	   * @property {bitmask} caps the capabilities of the object.
-	   * @summary Initialize a GeodesicLine object.  For details on the caps
-	   *   parameter, see {@tutorial 2-interface}, "The outmask and caps
-	   *   parameters".
-	   * @classdesc Performs geodesic calculations along a given geodesic line.
-	   *   This object is usually instantiated by
-	   *   {@link module:GeographicLib/Geodesic.Geodesic#Line Geodesic.Line}.
-	   *   The methods
-	   *   {@link module:GeographicLib/Geodesic.Geodesic#DirectLine
-	   *   Geodesic.DirectLine} and
-	   *   {@link module:GeographicLib/Geodesic.Geodesic#InverseLine
-	   *   Geodesic.InverseLine} set in addition the position of a reference point
-	   *   3.
-	   * @param {object} geod a {@link module:GeographicLib/Geodesic.Geodesic
-	   *   Geodesic} object.
-	   * @param {number} lat1 the latitude of the first point in degrees.
-	   * @param {number} lon1 the longitude of the first point in degrees.
-	   * @param {number} azi1 the azimuth at the first point in degrees.
-	   * @param {bitmask} [caps = STANDARD | DISTANCE_IN] which capabilities to
-	   *   include; LATITUDE | AZIMUTH are always included.
-	   */
 	  l.GeodesicLine = function(geod, lat1, lon1, azi1, caps, salp1, calp1) {
 	    var t, cbet1, sbet1, eps, s, c;
 	    if (!caps) caps = g.STANDARD | g.DISTANCE_IN;
@@ -26083,33 +23376,17 @@
 	      this.azi1 = azi1; this.salp1 = salp1; this.calp1 = calp1;
 	    }
 	    t = m.sincosd(m.AngRound(this.lat1)); sbet1 = this._f1 * t.s; cbet1 = t.c;
-	    // norm(sbet1, cbet1);
 	    t = m.hypot(sbet1, cbet1); sbet1 /= t; cbet1 /= t;
-	    // Ensure cbet1 = +epsilon at poles
 	    cbet1 = Math.max(g.tiny_, cbet1);
 	    this._dn1 = Math.sqrt(1 + geod._ep2 * m.sq(sbet1));
 
-	    // Evaluate alp0 from sin(alp1) * cos(bet1) = sin(alp0),
-	    this._salp0 = this.salp1 * cbet1; // alp0 in [0, pi/2 - |bet1|]
-	    // Alt: calp0 = hypot(sbet1, calp1 * cbet1).  The following
-	    // is slightly better (consider the case salp1 = 0).
+	    this._salp0 = this.salp1 * cbet1;
 	    this._calp0 = m.hypot(this.calp1, this.salp1 * sbet1);
-	    // Evaluate sig with tan(bet1) = tan(sig1) * cos(alp1).
-	    // sig = 0 is nearest northward crossing of equator.
-	    // With bet1 = 0, alp1 = pi/2, we have sig1 = 0 (equatorial line).
-	    // With bet1 =  pi/2, alp1 = -pi, sig1 =  pi/2
-	    // With bet1 = -pi/2, alp1 =  0 , sig1 = -pi/2
-	    // Evaluate omg1 with tan(omg1) = sin(alp0) * tan(sig1).
-	    // With alp0 in (0, pi/2], quadrants for sig and omg coincide.
-	    // No atan2(0,0) ambiguity at poles since cbet1 = +epsilon.
-	    // With alp0 = 0, omg1 = 0 for alp1 = 0, omg1 = pi for alp1 = pi.
 	    this._ssig1 = sbet1; this._somg1 = this._salp0 * sbet1;
 	    this._csig1 = this._comg1 =
 	      sbet1 !== 0 || this.calp1 !== 0 ? cbet1 * this.calp1 : 1;
-	    // norm(this._ssig1, this._csig1); // sig1 in (-pi, pi]
 	    t = m.hypot(this._ssig1, this._csig1);
 	    this._ssig1 /= t; this._csig1 /= t;
-	    // norm(this._somg1, this._comg1); -- don't need to normalize!
 
 	    this._k2 = m.sq(this._calp0) * geod._ep2;
 	    eps = this._k2 / (2 * (1 + Math.sqrt(1 + this._k2)) + this._k2);
@@ -26120,11 +23397,8 @@
 	      g.C1f(eps, this._C1a);
 	      this._B11 = g.SinCosSeries(true, this._ssig1, this._csig1, this._C1a);
 	      s = Math.sin(this._B11); c = Math.cos(this._B11);
-	      // tau1 = sig1 + B11
 	      this._stau1 = this._ssig1 * c + this._csig1 * s;
 	      this._ctau1 = this._csig1 * c - this._ssig1 * s;
-	      // Not necessary because C1pa reverts C1a
-	      //    _B11 = -SinCosSeries(true, _stau1, _ctau1, _C1pa);
 	    }
 
 	    if (this.caps & g.CAP_C1p) {
@@ -26147,9 +23421,8 @@
 	    }
 
 	    if (this.caps & g.CAP_C4) {
-	      this._C4a = new Array(g.nC4_); // all the elements of _C4a are used
+	      this._C4a = new Array(g.nC4_);
 	      geod.C4f(eps, this._C4a);
-	      // Multiplier = a^2 * e^2 * cos(alpha0) * sin(alpha0)
 	      this._A4 = m.sq(this.a) * this._calp0 * this._salp0 * geod._e2;
 	      this._B41 = g.SinCosSeries(false, this._ssig1, this._csig1, this._C4a);
 	    }
@@ -26157,19 +23430,6 @@
 	    this.a13 = this.s13 = Number.NaN;
 	  };
 
-	  /**
-	   * @summary Find the position on the line (general case).
-	   * @param {bool} arcmode is the next parameter an arc length?
-	   * @param {number} s12_a12 the (arcmode ? arc length : distance) from the
-	   *   first point to the second in (arcmode ? degrees : meters).
-	   * @param {bitmask} [outmask = STANDARD] which results to include; this is
-	   *   subject to the capabilities of the object.
-	   * @returns {object} the requested results.
-	   * @description The lat1, lon1, azi1, and a12 fields of the result are
-	   *   always set; s12 is included if arcmode is false.  For details on the
-	   *   outmask parameter, see {@tutorial 2-interface}, "The outmask and caps
-	   *   parameters".
-	   */
 	  l.GeodesicLine.prototype.GenPosition = function(arcmode, s12_a12,
 	                                                  outmask) {
 	    var vals = {},
@@ -26187,23 +23447,18 @@
 	    else
 	      vals.s12 = s12_a12;
 	    if (!( arcmode || (this.caps & g.DISTANCE_IN & g.OUT_MASK) )) {
-	      // Uninitialized or impossible distance calculation requested
 	      vals.a12 = Number.NaN;
 	      return vals;
 	    }
 
-	    // Avoid warning about uninitialized B12.
 	    B12 = 0; AB1 = 0;
 	    if (arcmode) {
-	      // Interpret s12_a12 as spherical arc length
 	      sig12 = s12_a12 * m.degree;
 	      t = m.sincosd(s12_a12); ssig12 = t.s; csig12 = t.c;
 	    } else {
-	      // Interpret s12_a12 as distance
 	      tau12 = s12_a12 / (this._b * (1 + this._A1m1));
 	      s = Math.sin(tau12);
 	      c = Math.cos(tau12);
-	      // tau2 = tau1 + tau12
 	      B12 = -g.SinCosSeries(true,
 	                            this._stau1 * c + this._ctau1 * s,
 	                            this._ctau1 * c - this._stau1 * s,
@@ -26211,27 +23466,6 @@
 	      sig12 = tau12 - (B12 - this._B11);
 	      ssig12 = Math.sin(sig12); csig12 = Math.cos(sig12);
 	      if (Math.abs(this.f) > 0.01) {
-	        // Reverted distance series is inaccurate for |f| > 1/100, so correct
-	        // sig12 with 1 Newton iteration.  The following table shows the
-	        // approximate maximum error for a = WGS_a() and various f relative to
-	        // GeodesicExact.
-	        //     erri = the error in the inverse solution (nm)
-	        //     errd = the error in the direct solution (series only) (nm)
-	        //     errda = the error in the direct solution (series + 1 Newton) (nm)
-	        //
-	        //       f     erri  errd errda
-	        //     -1/5    12e6 1.2e9  69e6
-	        //     -1/10  123e3  12e6 765e3
-	        //     -1/20   1110 108e3  7155
-	        //     -1/50  18.63 200.9 27.12
-	        //     -1/100 18.63 23.78 23.37
-	        //     -1/150 18.63 21.05 20.26
-	        //      1/150 22.35 24.73 25.83
-	        //      1/100 22.35 25.03 25.31
-	        //      1/50  29.80 231.9 30.44
-	        //      1/20   5376 146e3  10e3
-	        //      1/10  829e3  22e6 1.5e6
-	        //      1/5   157e6 3.8e9 280e6
 	        ssig2 = this._ssig1 * csig12 + this._csig1 * ssig12;
 	        csig2 = this._csig1 * csig12 - this._ssig1 * ssig12;
 	        B12 = g.SinCosSeries(true, ssig2, csig2, this._C1a);
@@ -26239,11 +23473,9 @@
 	          s12_a12 / this._b;
 	        sig12 = sig12 - serr / Math.sqrt(1 + this._k2 * m.sq(ssig2));
 	        ssig12 = Math.sin(sig12); csig12 = Math.cos(sig12);
-	        // Update B12 below
 	      }
 	    }
 
-	    // sig2 = sig1 + sig12
 	    ssig2 = this._ssig1 * csig12 + this._csig1 * ssig12;
 	    csig2 = this._csig1 * csig12 - this._ssig1 * ssig12;
 	    dn2 = Math.sqrt(1 + this._k2 * m.sq(ssig2));
@@ -26252,24 +23484,18 @@
 	        B12 = g.SinCosSeries(true, ssig2, csig2, this._C1a);
 	      AB1 = (1 + this._A1m1) * (B12 - this._B11);
 	    }
-	    // sin(bet2) = cos(alp0) * sin(sig2)
 	    sbet2 = this._calp0 * ssig2;
-	    // Alt: cbet2 = hypot(csig2, salp0 * ssig2);
 	    cbet2 = m.hypot(this._salp0, this._calp0 * csig2);
 	    if (cbet2 === 0)
-	      // I.e., salp0 = 0, csig2 = 0.  Break the degeneracy in this case
 	      cbet2 = csig2 = g.tiny_;
-	    // tan(alp0) = cos(sig2)*tan(alp2)
-	    salp2 = this._salp0; calp2 = this._calp0 * csig2; // No need to normalize
+	    salp2 = this._salp0; calp2 = this._calp0 * csig2;
 
 	    if (arcmode && (outmask & g.DISTANCE))
 	      vals.s12 = this._b * ((1 + this._A1m1) * sig12 + AB1);
 
 	    if (outmask & g.LONGITUDE) {
-	      // tan(omg2) = sin(alp0) * tan(sig2)
-	      somg2 = this._salp0 * ssig2; comg2 = csig2; // No need to normalize
+	      somg2 = this._salp0 * ssig2; comg2 = csig2;
 	      E = m.copysign(1, this._salp0);
-	      // omg12 = omg2 - omg1
 	      omg12 = outmask & g.LONG_UNROLL ?
 	        E * (sig12 -
 	             (Math.atan2(ssig2, csig2) -
@@ -26297,8 +23523,6 @@
 	      AB2 = (1 + this._A2m1) * (B22 - this._B21);
 	      J12 = (this._A1m1 - this._A2m1) * sig12 + (AB1 - AB2);
 	      if (outmask & g.REDUCEDLENGTH)
-	        // Add parens around (_csig1 * ssig2) and (_ssig1 * csig2) to ensure
-	        // accurate cancellation in the case of coincident points.
 	        vals.m12 = this._b * ((      dn2 * (this._csig1 * ssig2) -
 	                               this._dn1 * (this._ssig1 * csig2)) -
 	                              this._csig1 * csig2 * J12);
@@ -26313,18 +23537,9 @@
 	    if (outmask & g.AREA) {
 	      B42 = g.SinCosSeries(false, ssig2, csig2, this._C4a);
 	      if (this._calp0 === 0 || this._salp0 === 0) {
-	        // alp12 = alp2 - alp1, used in atan2 so no need to normalize
 	        salp12 = salp2 * this.calp1 - calp2 * this.salp1;
 	        calp12 = calp2 * this.calp1 + salp2 * this.salp1;
 	      } else {
-	        // tan(alp) = tan(alp0) * sec(sig)
-	        // tan(alp2-alp1) = (tan(alp2) -tan(alp1)) / (tan(alp2)*tan(alp1)+1)
-	        // = calp0 * salp0 * (csig1-csig2) / (salp0^2 + calp0^2 * csig1*csig2)
-	        // If csig12 > 0, write
-	        //   csig1 - csig2 = ssig12 * (csig1 * ssig12 / (1 + csig12) + ssig1)
-	        // else
-	        //   csig1 - csig2 = csig1 * (1 - csig12) + ssig12 * ssig1
-	        // No need to normalize
 	        salp12 = this._calp0 * this._salp0 *
 	          (csig12 <= 0 ? this._csig1 * (1 - csig12) + ssig12 * this._ssig1 :
 	           ssig12 * (this._csig1 * ssig12 / (1 + csig12) + this._ssig1));
@@ -26339,47 +23554,14 @@
 	    return vals;
 	  };
 
-	  /**
-	   * @summary Find the position on the line given s12.
-	   * @param {number} s12 the distance from the first point to the second in
-	   *   meters.
-	   * @param {bitmask} [outmask = STANDARD] which results to include; this is
-	   *   subject to the capabilities of the object.
-	   * @returns {object} the requested results.
-	   * @description The lat1, lon1, azi1, s12, and a12 fields of the result are
-	   *   always set; s12 is included if arcmode is false.  For details on the
-	   *   outmask parameter, see {@tutorial 2-interface}, "The outmask and caps
-	   *   parameters".
-	   */
 	  l.GeodesicLine.prototype.Position = function(s12, outmask) {
 	    return this.GenPosition(false, s12, outmask);
 	  };
 
-	  /**
-	   * @summary Find the position on the line given a12.
-	   * @param {number} a12 the arc length from the first point to the second in
-	   *   degrees.
-	   * @param {bitmask} [outmask = STANDARD] which results to include; this is
-	   *   subject to the capabilities of the object.
-	   * @returns {object} the requested results.
-	   * @description The lat1, lon1, azi1, and a12 fields of the result are
-	   *   always set.  For details on the outmask parameter, see {@tutorial
-	   *   2-interface}, "The outmask and caps parameters".
-	   */
 	  l.GeodesicLine.prototype.ArcPosition = function(a12, outmask) {
 	    return this.GenPosition(true, a12, outmask);
 	  };
 
-	  /**
-	   * @summary Specify position of point 3 in terms of either distance or arc
-	   *   length.
-	   * @param {bool} arcmode boolean flag determining the meaning of the second
-	   *   parameter; if arcmode is false, then the GeodesicLine object must have
-	   *   been constructed with caps |= DISTANCE_IN.
-	   * @param {number} s13_a13 if arcmode is false, this is the distance from
-	   *   point 1 to point 3 (meters); otherwise it is the arc length from
-	   *   point 1 to point 3 (degrees); it can be negative.
-	   **********************************************************************/
 	  l.GeodesicLine.prototype.GenSetDistance = function(arcmode, s13_a13) {
 	    if (arcmode)
 	      this.SetArc(s13_a13);
@@ -26387,28 +23569,18 @@
 	      this.SetDistance(s13_a13);
 	  };
 
-	  /**
-	   * @summary Specify position of point 3 in terms distance.
-	   * @param {number} s13 the distance from point 1 to point 3 (meters); it
-	   *   can be negative.
-	   **********************************************************************/
 	  l.GeodesicLine.prototype.SetDistance = function(s13) {
 	    var r;
 	    this.s13 = s13;
 	    r = this.GenPosition(false, this.s13, g.ARC);
-	    this.a13 = 0 + r.a12;       // the 0+ converts undefined into NaN
+	    this.a13 = 0 + r.a12;
 	  };
 
-	  /**
-	   * @summary Specify position of point 3 in terms of arc length.
-	   * @param {number} a13 the arc length from point 1 to point 3 (degrees);
-	   *   it can be negative.
-	   **********************************************************************/
 	  l.GeodesicLine.prototype.SetArc = function(a13) {
 	    var r;
 	    this.a13 = a13;
 	    r = this.GenPosition(true, this.a13, g.DISTANCE);
-	    this.s13 = 0 + r.s12;       // the 0+ converts undefined into NaN
+	    this.s13 = 0 + r.s12;
 	  };
 
 	})(GeographicLib$1.Geodesic, GeographicLib$1.GeodesicLine, GeographicLib$1.Math);
@@ -26433,23 +23605,13 @@
 	 * https://geographiclib.sourceforge.io/
 	 */
 
-	// Load AFTER GeographicLib/Math.js and GeographicLib/Geodesic.js
 
 	(function(
-	  /**
-	   * @exports GeographicLib/PolygonArea
-	   * @description Compute the area of geodesic polygons via the
-	   *   {@link module:GeographicLib/PolygonArea.PolygonArea PolygonArea}
-	   *   class.
-	   */
 	  p, g, m, a) {
 
 	  var transit, transitdirect;
 	  transit = function(lon1, lon2) {
-	    // Return 1 or -1 if crossing prime meridian in east or west direction.
-	    // Otherwise return zero.
 	    var lon12, cross;
-	    // Compute lon12 the same way as Geodesic::Inverse.
 	    lon1 = m.AngNormalize(lon1);
 	    lon2 = m.AngNormalize(lon2);
 	    lon12 = m.AngDiff(lon1, lon2).s;
@@ -26458,36 +23620,12 @@
 	    return cross;
 	  };
 
-	  // an alternate version of transit to deal with longitudes in the direct
-	  // problem.
 	  transitdirect = function(lon1, lon2) {
-	    // We want to compute exactly
-	    //   int(floor(lon2 / 360)) - int(floor(lon1 / 360))
-	    // Since we only need the parity of the result we can use std::remquo but
-	    // this is buggy with g++ 4.8.3 and requires C++11.  So instead we do
 	    lon1 = lon1 % 720.0; lon2 = lon2 % 720.0;
 	    return ( ((lon2 >= 0 && lon2 < 360) || lon2 < -360 ? 0 : 1) -
 	             ((lon1 >= 0 && lon1 < 360) || lon1 < -360 ? 0 : 1) );
 	  };
 
-	  /**
-	   * @class
-	   * @property {number} a the equatorial radius (meters).
-	   * @property {number} f the flattening.
-	   * @property {bool} polyline whether the PolygonArea object describes a
-	   *   polyline or a polygon.
-	   * @property {number} num the number of vertices so far.
-	   * @property {number} lat the current latitude (degrees).
-	   * @property {number} lon the current longitude (degrees).
-	   * @summary Initialize a PolygonArea object.
-	   * @classdesc Computes the area and perimeter of a geodesic polygon.
-	   *   This object is usually instantiated by
-	   *   {@link module:GeographicLib/Geodesic.Geodesic#Polygon Geodesic.Polygon}.
-	   * @param {object} geod a {@link module:GeographicLib/Geodesic.Geodesic
-	   *   Geodesic} object.
-	   * @param {bool} [polyline = false] if true the new PolygonArea object
-	   *   describes a polyline instead of a polygon.
-	   */
 	  p.PolygonArea = function(geod, polyline) {
 	    this._geod = geod;
 	    this.a = this._geod.a;
@@ -26502,10 +23640,6 @@
 	    this.Clear();
 	  };
 
-	  /**
-	   * @summary Clear the PolygonArea object, setting the number of vertices to
-	   *   0.
-	   */
 	  p.PolygonArea.prototype.Clear = function() {
 	    this.num = 0;
 	    this._crossings = 0;
@@ -26515,12 +23649,6 @@
 	    this._lat0 = this._lon0 = this.lat = this.lon = Number.NaN;
 	  };
 
-	  /**
-	   * @summary Add the next vertex to the polygon.
-	   * @param {number} lat the latitude of the point (degrees).
-	   * @param {number} lon the longitude of the point (degrees).
-	   * @description This adds an edge from the current vertex to the new vertex.
-	   */
 	  p.PolygonArea.prototype.AddPoint = function(lat, lon) {
 	    var t;
 	    if (this.num === 0) {
@@ -26539,13 +23667,6 @@
 	    ++this.num;
 	  };
 
-	  /**
-	   * @summary Add the next edge to the polygon.
-	   * @param {number} azi the azimuth at the current the point (degrees).
-	   * @param {number} s the length of the edge (meters).
-	   * @description This specifies the new vertex in terms of the edge from the
-	   *   current vertex.
-	   */
 	  p.PolygonArea.prototype.AddEdge = function(azi, s) {
 	    var t;
 	    if (this.num) {
@@ -26561,21 +23682,6 @@
 	    ++this.num;
 	  };
 
-	  /**
-	   * @summary Compute the perimeter and area of the polygon.
-	   * @param {bool} reverse if true then clockwise (instead of
-	   *   counter-clockwise) traversal counts as a positive area.
-	   * @param {bool} sign if true then return a signed result for the area if the
-	   *   polygon is traversed in the "wrong" direction instead of returning the
-	   *   area for the rest of the earth.
-	   * @returns {object} r where r.number is the number of vertices, r.perimeter
-	   *   is the perimeter (meters), and r.area (only returned if polyline is
-	   *   false) is the area (meters<sup>2</sup>).
-	   * @description If the object is a polygon (and not a polygon), the perimeter
-	   *   includes the length of a final edge connecting the current point to the
-	   *   initial point.  If the object is a polyline, then area is nan.  More
-	   *   points can be added to the polygon after this call.
-	   */
 	  p.PolygonArea.prototype.Compute = function(reverse, sign) {
 	    var vals = {number: this.num}, t, tempsum, crossings;
 	    if (this.num < 2) {
@@ -26596,11 +23702,8 @@
 	    crossings = this._crossings + transit(this.lon, this._lon0);
 	    if (crossings & 1)
 	      tempsum.Add( (tempsum.Sum() < 0 ? 1 : -1) * this._area0/2 );
-	    // area is with the clockwise sense.  If !reverse convert to
-	    // counter-clockwise convention.
 	    if (!reverse)
 	      tempsum.Negate();
-	    // If sign put area in (-area0/2, area0/2], else put area in [0, area0)
 	    if (sign) {
 	      if (tempsum.Sum() > this._area0/2)
 	        tempsum.Add( -this._area0 );
@@ -26616,20 +23719,6 @@
 	    return vals;
 	  };
 
-	  /**
-	   * @summary Compute the perimeter and area of the polygon with a tentative
-	   *   new vertex.
-	   * @param {number} lat the latitude of the point (degrees).
-	   * @param {number} lon the longitude of the point (degrees).
-	   * @param {bool} reverse if true then clockwise (instead of
-	   *   counter-clockwise) traversal counts as a positive area.
-	   * @param {bool} sign if true then return a signed result for the area if the
-	   *   polygon is traversed in the "wrong" direction instead of returning the
-	   * @returns {object} r where r.number is the number of vertices, r.perimeter
-	   *   is the perimeter (meters), and r.area (only returned if polyline is
-	   *   false) is the area (meters<sup>2</sup>).
-	   * @description A new vertex is *not* added to the polygon.
-	   */
 	  p.PolygonArea.prototype.TestPoint = function(lat, lon, reverse, sign) {
 	    var vals = {number: this.num + 1}, t, tempsum, crossings, i;
 	    if (this.num === 0) {
@@ -26659,11 +23748,8 @@
 
 	    if (crossings & 1)
 	      tempsum += (tempsum < 0 ? 1 : -1) * this._area0/2;
-	    // area is with the clockwise sense.  If !reverse convert to
-	    // counter-clockwise convention.
 	    if (!reverse)
 	      tempsum *= -1;
-	    // If sign put area in (-area0/2, area0/2], else put area in [0, area0)
 	    if (sign) {
 	      if (tempsum > this._area0/2)
 	        tempsum -= this._area0;
@@ -26679,20 +23765,6 @@
 	    return vals;
 	  };
 
-	  /**
-	   * @summary Compute the perimeter and area of the polygon with a tentative
-	   *   new edge.
-	   * @param {number} azi the azimuth of the edge (degrees).
-	   * @param {number} s the length of the edge (meters).
-	   * @param {bool} reverse if true then clockwise (instead of
-	   *   counter-clockwise) traversal counts as a positive area.
-	   * @param {bool} sign if true then return a signed result for the area if the
-	   *   polygon is traversed in the "wrong" direction instead of returning the
-	   * @returns {object} r where r.number is the number of vertices, r.perimeter
-	   *   is the perimeter (meters), and r.area (only returned if polyline is
-	   *   false) is the area (meters<sup>2</sup>).
-	   * @description A new vertex is *not* added to the polygon.
-	   */
 	  p.PolygonArea.prototype.TestEdge = function(azi, s, reverse, sign) {
 	    var vals = {number: this.num ? this.num + 1 : 0}, t, tempsum, crossings;
 	    if (this.num === 0)
@@ -26713,11 +23785,8 @@
 
 	    if (crossings & 1)
 	      tempsum += (tempsum < 0 ? 1 : -1) * this._area0/2;
-	    // area is with the clockwise sense.  If !reverse convert to
-	    // counter-clockwise convention.
 	    if (!reverse)
 	      tempsum *= -1;
-	    // If sign put area in (-area0/2, area0/2], else put area in [0, area0)
 	    if (sign) {
 	      if (tempsum > this._area0/2)
 	        tempsum -= this._area0;
@@ -26742,8 +23811,6 @@
 	  var con;
 	  if (e >= EPS) {
 	    con = e * sinphi;
-	    // Proj.4 check for div0 and returns HUGE_VAL
-	    // this returns +/- Infinity; effect should be same
 	    return (one_es * (sinphi / (1 - con * con) -
 	       (0.5 / e) * log ((1 - con) / (1 + con))));
 	  } else
@@ -26786,12 +23853,11 @@
 	    pj_enfn(P.es);
 	    m1 = pj_msfn(sinphi, cosphi, P.es);
 	    ml1 = pj_qsfn(sinphi, P.e, P.one_es);
-	    if (secant) { /* secant cone */
+	    if (secant) { 
 	      sinphi = sin(phi2);
 	      cosphi = cos(phi2);
 	      m2 = pj_msfn(sinphi, cosphi, P.es);
 	      ml2 = pj_qsfn(sinphi, P.e, P.one_es);
-	      // Ignoring Proj.4 div0 check (above checks should prevent this)
 	      n = (m1 * m1 - m2 * m2) / (ml2 - ml1);
 	    }
 	    ec = 1 - 0.5 * P.one_es * log((1 - P.e) / (1 + P.e)) / P.e;
@@ -26846,7 +23912,6 @@
 	    }
 	  }
 
-	  /* determine latitude angle phi-1 */
 	  function phi1_(qs, Te, Tone_es) {
 	    var N_ITER = 15,
 	        EPSILON = 1e-7,
@@ -26907,7 +23972,7 @@
 	      s, t, phi;
 
 	  phi = arg;
-	  for (var i = MAX_ITER; i>0; --i) { /* rarely goes over 2 iterations */
+	  for (var i = MAX_ITER; i>0; --i) { 
 	    s = sin(phi);
 	    t = 1 - es * s * s;
 	    phi -= t = (pj_mlfn(phi, s, cos(phi), en) - arg) * (t * sqrt(t)) * k;
@@ -27017,7 +24082,6 @@
 	    switch (mode) {
 	      case N_POLE:
 	        coslam = - coslam;
-	        /* falls through */
 	      case S_POLE:
 	        xy.x = (rho = fabs(Mp - pj_mlfn(lp.phi, sinphi, cosphi, en))) *
 	            sin(lp.lam);
@@ -27031,7 +24095,7 @@
 	        }
 	        phi1 = P.phi0 / DEG_TO_RAD; lam1 = P.lam0 / DEG_TO_RAD;
 	        phi2 = lp.phi / DEG_TO_RAD;  lam2 = (lp.lam+P.lam0) / DEG_TO_RAD;
-	        vars = g.Inverse(phi1, lam1, phi2, lam2, g.AZIMUTH); // , &s12, &azi1, &azi2);
+	        vars = g.Inverse(phi1, lam1, phi2, lam2, g.AZIMUTH);
 	        azi1 = vars.azi1 * DEG_TO_RAD;
 	        s12 = vars.s12;
 	        xy.x = s12 * sin(azi1) / P.a;
@@ -27055,11 +24119,11 @@
 	      lon1 = P.lam0 / DEG_TO_RAD;
 	      azi1 = atan2(x2, y2) / DEG_TO_RAD;
 	      s12 = sqrt(x2 * x2 + y2 * y2);
-	      vars = g.Direct(lat1, lon1, azi1, s12, g.STANDARD); // , &lat2, &lon2, &azi2);
+	      vars = g.Direct(lat1, lon1, azi1, s12, g.STANDARD);
 	      lp.phi = vars.lat2 * DEG_TO_RAD;
 	      lp.lam = vars.lon2 * DEG_TO_RAD;
 	      lp.lam -= P.lam0;
-	    } else { /* Polar */
+	    } else { 
 	      lp.phi = pj_inv_mlfn(mode == N_POLE ? Mp - c : Mp + c,
 	          P.es, en);
 	      lp.lam = atan2(xy.x, mode == N_POLE ? -xy.y : xy.y);
@@ -27093,7 +24157,6 @@
 	      case N_POLE:
 	        lp.phi = -lp.phi;
 	        coslam = -coslam;
-	        /* falls through */
 	      case S_POLE:
 	        if (fabs(lp.phi - M_HALFPI) < EPS10) f_error();
 	        xy.x = (xy.y = (M_HALFPI + lp.phi)) * sin(lp.lam);
@@ -27253,7 +24316,7 @@
 	    if ((Q.cosphi1 = cos(pj_param(P.params, "rlat_1"))) === 0) {
 	      e_error(-22);
 	    }
-	  } else { /* 50d28' or acos(2/pi) */
+	  } else { 
 	    Q.cosphi1 = 0.636619772367581343;
 	  }
 	  pj_aitoff(P);
@@ -27268,12 +24331,12 @@
 
 	  function s_fwd(lp, xy) {
 	    var c, d;
-	    if((d = acos(cos(lp.phi) * cos(c = 0.5 * lp.lam)))) {/* basic Aitoff */
+	    if((d = acos(cos(lp.phi) * cos(c = 0.5 * lp.lam)))) { 
 	      xy.x = 2 * d * cos(lp.phi) * sin(c) * (xy.y = 1 / sin(d));
 	      xy.y *= d * sin(lp.phi);
 	    } else
 	      xy.x = xy.y = 0;
-	    if (Q.mode) { /* Winkel Tripel */
+	    if (Q.mode) { 
 	      xy.x = (xy.x + lp.lam * Q.cosphi1) * 0.5;
 	      xy.y = (xy.y + lp.phi) * 0.5;
 	    }
@@ -27293,7 +24356,6 @@
 	      return;
 	    }
 
-	    /* intial values for Newton-Raphson method */
 	    lp.phi = xy.y; lp.lam = xy.x;
 	    do {
 	      iter = 0;
@@ -27314,7 +24376,7 @@
 	        f1l = cp * cp * sl * sl / C + D * cp * cl * sp * sp;
 	        f2p = sp * sp * cl / C + D * sl * sl * cp;
 	        f2l = 0.5 * (sp * cp * sl / C - D * sp * cp * cp * sl * cl);
-	        if (Q.mode) { /* Winkel Tripel */
+	        if (Q.mode) { 
 	          f1 = 0.5 * (f1 + lp.lam * Q.cosphi1);
 	          f2 = 0.5 * (f2 + lp.phi);
 	          f1p *= 0.5;
@@ -27330,24 +24392,22 @@
 	        }
 	        dl = (f2 * f1p - f1 * f2p) / determinant;
 	        dp = (f1 * f2l - f2 * f1l) / determinant;
-	        dl %= M_PI; /* set to interval [-M_PI, M_PI] */
+	        dl %= M_PI; 
 	        lp.phi -= dp; lp.lam -= dl;
 	      } while ((fabs(dp) > EPSILON || fabs(dl) > EPSILON) && (iter++ < MAXITER));
-	      if (lp.phi > M_HALFPI) lp.phi -= 2*(lp.phi-M_HALFPI); /* correct if symmetrical solution for Aitoff */
-	      if (lp.phi < -M_HALFPI) lp.phi -= 2*(lp.phi+M_HALFPI); /* correct if symmetrical solution for Aitoff */
-	      if ((fabs(fabs(lp.phi) - M_HALFPI) < EPSILON) && (!Q.mode)) lp.lam = 0; /* if pole in Aitoff, return longitude of 0 */
+	      if (lp.phi > M_HALFPI) lp.phi -= 2*(lp.phi-M_HALFPI); 
+	      if (lp.phi < -M_HALFPI) lp.phi -= 2*(lp.phi+M_HALFPI); 
+	      if ((fabs(fabs(lp.phi) - M_HALFPI) < EPSILON) && (!Q.mode)) lp.lam = 0; 
 
-	      /* calculate x,y coordinates with solution obtained */
-	      if((D = acos(cos(lp.phi) * cos(C = 0.5 * lp.lam)))) {/* Aitoff */
+	      if((D = acos(cos(lp.phi) * cos(C = 0.5 * lp.lam)))) { 
 	        x = 2 * D * cos(lp.phi) * sin(C) * (y = 1 / sin(D));
 	        y *= D * sin(lp.phi);
 	      } else
 	        x = y = 0;
-	      if (Q.mode) { /* Winkel Tripel */
+	      if (Q.mode) { 
 	        x = (x + lp.lam * Q.cosphi1) * 0.5;
 	        y = (y + lp.phi) * 0.5;
 	      }
-	    /* if too far from given values of x,y, repeat with better approximation of phi,lam */
 	    } while (((fabs(xy.x-x) > EPSILON) || (fabs(xy.y-y) > EPSILON)) && (round++ < MAXROUND));
 	  }
 	}
@@ -27395,7 +24455,7 @@
 	  P.fwd = s_fwd;
 
 	  function s_fwd(lp, xy) {
-	    var HLFPI2 = 2.46740110027233965467; /* (pi/2)^2 */
+	    var HLFPI2 = 2.46740110027233965467; 
 	    var EPS = 1e-10;
 	    var ax, f;
 	    xy.y = bacn ? M_HALFPI * sin(lp.phi) : lp.phi;
@@ -27414,16 +24474,6 @@
 
 
 
-	/*
-	  Created by Jacques Bertin in 1953, this projection was the go-to choice
-	  of the French cartographic school when they wished to represent phenomena
-	  on a global scale.
-
-	  Formula designed by Philippe Rivière, 2017.
-	  https://visionscarto.net/bertin-projection-1953
-	  Port to PROJ by Philippe Rivière, 21 September 2018
-	  Port to JavaScript by Matthew Bloch October 2018
-	*/
 	pj_add(pj_bertin1953, 'bertin1953', 'Bertin 1953', 'Misc., Sph., NoInv.');
 
 	function pj_bertin1953(P) {
@@ -27441,7 +24491,6 @@
 
 	  function s_fwd(lp, xy) {
 	    var fu = 1.4, k = 12, w = 1.68, d;
-	    /* Rotate */
 	    var cosphi, x, y, z, z0;
 	    lp.lam += DEG_TO_RAD * -16.5;
 	    cosphi = cos(lp.phi);
@@ -27455,20 +24504,17 @@
 	    lp.phi = asin(z0);
 	    lp.lam = adjlon(lp.lam);
 
-	    /* Adjust pre-projection */
 	    if (lp.lam + lp.phi < -fu) {
 	      d = (lp.lam - lp.phi + 1.6) * (lp.lam + lp.phi + fu) / 8;
 	      lp.lam += d;
 	      lp.phi -= 0.8 * d * sin(lp.phi + M_PI / 2);
 	    }
 
-	    /* Project with Hammer (1.68,2) */
 	    cosphi = cos(lp.phi);
 	    d = sqrt(2/(1 + cosphi * cos(lp.lam / 2)));
 	    xy.x = w * d * cosphi * sin(lp.lam / 2);
 	    xy.y = d * sin(lp.phi);
 
-	    /* Adjust post-projection */
 	    d = (1 - cos(lp.lam * lp.phi)) / k;
 	    if (xy.y < 0) {
 	      xy.x *= 1 + d;
@@ -27642,12 +24688,12 @@
 
 
 	function pj_authset(es) {
-	  var P00 = 0.33333333333333333333 /*   1 /     3 */,
-	      P01 = 0.17222222222222222222 /*  31 /   180 */,
-	      P02 = 0.10257936507936507937 /* 517 /  5040 */,
-	      P10 = 0.06388888888888888888 /*  23 /   360 */,
-	      P11 = 0.06640211640211640212 /* 251 /  3780 */,
-	      P20 = 0.01677689594356261023 /* 761 / 45360 */,
+	  var P00 = 0.33333333333333333333 ,
+	      P01 = 0.17222222222222222222 ,
+	      P02 = 0.10257936507936507937 ,
+	      P10 = 0.06388888888888888888 ,
+	      P11 = 0.06640211640211640212 ,
+	      P20 = 0.01677689594356261023 ,
 	      APA = [];
 	  var t;
 
@@ -27729,7 +24775,7 @@
 	      x0, y0,
 	      beta_0, beta_1, beta_2, i, j;
 
-	  for (i = 0; i < 3; ++i) { /* get control point locations */
+	  for (i = 0; i < 3; ++i) { 
 	    c[i] = {p: {}};
 	    c[i].phi = pj_param(P.params, 'rlat_' + (i+1));
 	    c[i].lam = pj_param(P.params, 'rlon_' + (i+1));
@@ -27737,13 +24783,12 @@
 	    c[i].cosphi = cos(c[i].phi);
 	    c[i].sinphi = sin(c[i].phi);
 	  }
-	  for (i = 0; i < 3; ++i) { /* inter ctl pt. distances and azimuths */
+	  for (i = 0; i < 3; ++i) { 
 	    j = i == 2 ? 0 : i + 1;
 	    c[i].v = vect(c[j].phi - c[i].phi, c[i].cosphi, c[i].sinphi,
 	        c[j].cosphi, c[j].sinphi, c[j].lam - c[i].lam);
 
 	    if (!c[i].v.r) e_error(-25);
-	    /* co-linearity problem ignored for now */
 	  }
 	  beta_0 = lc(c[0].v.r, c[2].v.r, c[1].v.r);
 	  beta_1 = lc(c[0].v.r, c[1].v.r, c[2].v.r);
@@ -27761,17 +24806,17 @@
 	    var v = [];
 	    sinphi = sin(lp.phi);
 	    cosphi = cos(lp.phi);
-	    for (i = 0; i < 3; ++i) { /* dist/azimiths from control */
+	    for (i = 0; i < 3; ++i) { 
 	      v[i] = vect(lp.phi - c[i].phi, c[i].cosphi, c[i].sinphi,
 	          cosphi, sinphi, lp.lam - c[i].lam);
 	      if (!v[i].r)
 	          break;
 	      v[i].Az = adjlon(v[i].Az - c[i].v.Az);
 	    }
-	    if (i < 3) { /* current point at control point */
+	    if (i < 3) { 
 	      x = c[i].p.x;
 	      y = c[i].p.y;
-	    } else { /* point mean of intercepts */
+	    } else { 
 	      x = x0;
 	      y = y0;
 	      for (i = 0; i < 3; ++i) {
@@ -27779,7 +24824,7 @@
 	        a = lc(c[i].v.r, v[i].r, v[j].r);
 	        if (v[i].Az < 0)
 	          a = -a;
-	        if (! i) { /* coord comp unique to each arc */
+	        if (! i) { 
 	          x += v[i].r * cos(a);
 	          y -= v[i].r * sin(a);
 	        } else if (i == 1) {
@@ -27792,7 +24837,7 @@
 	          y += v[i].r * sin(a);
 	        }
 	      }
-	      x *= THIRD; /* mean of arc intercepts */
+	      x *= THIRD; 
 	      y *= THIRD;
 	    }
 	    xy.x = x;
@@ -27805,7 +24850,7 @@
 	    cdl = cos(dlam);
 	    if (fabs(dphi) > 1 || fabs(dlam) > 1)
 	      v.r = aacos(cs1 * s2 + c1 * c2 * cdl);
-	    else { /* more accurate for smaller distances */
+	    else { 
 	      dp = sin(0.5 * dphi);
 	      dl = sin(0.5 * dlam);
 	      v.r = 2 * aasin(sqrt(dp * dp + c1 * c2 * dl * dl));
@@ -27817,7 +24862,6 @@
 	    return v;
 	  }
 
-	  /* law of cosines */
 	  function lc(b, c, a) {
 	    return aacos(0.5 * (b * b + c * c - a * a) / (b * c));
 	  }
@@ -27851,23 +24895,19 @@
 
 	pj_add(pj_cupola, 'cupola', 'Cupola', 'PCyl., Sph., NoInv.');
 
-	// Source: https://www.tandfonline.com/eprint/EE7Y8RK4GXA4ITWUTQPY/full?target=10.1080/23729333.2020.1862962
-	// See also: http://www.at-a-lanta.nl/weia/cupola.html
 
 	function pj_cupola(P) {
-	  var de = 0.5253;  // part of the equator on intermediate sphere, default = 1
-	  var dp = 0.7264;  // sin of angle of polar line, default = 1
+	  var de = 0.5253;
+	  var dp = 0.7264;
 	  var ri = 1 / Math.sqrt(de * dp);
-	  var he = 0.4188; // height of equator (can be negative, default = 0)
-	  var se = 0.9701; // stretch in plane, default = 1
-	  var phi0 = 22 * DEG_TO_RAD; // phi of projection center
-	  // center of projection on intermediate sphere
+	  var he = 0.4188;
+	  var se = 0.9701;
+	  var phi0 = 22 * DEG_TO_RAD;
 	  var pc = calcP(phi0);
 	  var qc = calcQ(0);
 	  var spc = sin(pc);
 	  var cpc = cos(pc);
 
-	  // apply default central meridian
 	  if (!pj_param(P.params, 'tlon_0')) {
 	    P.lam0 = 11.023 * DEG_TO_RAD;
 	  }
@@ -28130,7 +25170,7 @@
 	  if ((ellips = (P.es > 0)) ) {
 	    m1 = pj_msfn(sinphi, cosphi, P.es);
 	    ml1 = pj_mlfn(phi1, sinphi, cosphi, en);
-	    if (secant) { /* secant cone */
+	    if (secant) { 
 	      sinphi = sin(phi2);
 	      cosphi = cos(phi2);
 	      n = (m1 - pj_msfn(sinphi, cosphi, P.es)) /
@@ -28264,25 +25304,17 @@
 	      gtu = [],
 	      Qn, Zb, f, n, np, Z;
 	  if (P.es <= 0) e_error(-34);
-	  /* flattening */
-	  f = P.es / (1 + sqrt(1 - P.es)); /* Replaces: f = 1 - sqrt(1-P.es); */
-	  /* third flattening */
+	  f = P.es / (1 + sqrt(1 - P.es)); 
 	  np = n = f/(2 - f);
-	  /* COEF. OF TRIG SERIES GEO <-> GAUSS */
-	  /* cgb := Gaussian -> Geodetic, KW p190 - 191 (61) - (62) */
-	  /* cbg := Geodetic -> Gaussian, KW p186 - 187 (51) - (52) */
-	  /* PROJ_ETMERC_ORDER = 6th degree : Engsager and Poder: ICC2007 */
 	  cgb[0] = n*(2 + n*(-2/3 + n * (-2 + n*(116/45 + n * (26/45 + n*(-2854/675 ))))));
 	  cbg[0] = n*(-2 + n*( 2/3 + n*( 4/3 + n*(-82/45 + n*(32/45 + n*(4642/4725))))));
 	  np *= n;
 	  cgb[1] = np*(7/3 + n*(-8/5 + n*(-227/45 + n*(2704/315 + n*(2323/945)))));
 	  cbg[1] = np*(5/3 + n*(-16/15 + n*( -13/9 + n*(904/315 + n*(-1522/945)))));
 	  np *= n;
-	  /* n^5 coeff corrected from 1262/105 -> -1262/105 */
 	  cgb[2] = np*(56/15 + n*(-136/35 + n*(-1262/105 + n*(73814/2835))));
 	  cbg[2] = np*(-26/15 + n*(34/21 + n*(8/5 + n*(-12686/2835))));
 	  np *= n;
-	  /* n^5 coeff corrected from 322/35 -> 332/35 */
 	  cgb[3] = np*(4279/630 + n*(-332/35 + n*(-399572/14175)));
 	  cbg[3] = np*(1237/630 + n*(-12/5 + n*( -24832/14175)));
 	  np *= n;
@@ -28292,14 +25324,8 @@
 	  cgb[5] = np*(601676/22275);
 	  cbg[5] = np*(444337/155925);
 
-	  /* Constants of the projections */
-	  /* Transverse Mercator (UTM, ITM, etc) */
 	  np = n*n;
-	  /* Norm. mer. quad, K&W p.50 (96), p.19 (38b), p.5 (2) */
 	  Qn = P.k0/(1 + n) * (1 + np*(1/4 + np*(1/64 + np/256)));
-	  /* coef of trig series */
-	  /* utg := ell. N, E -> sph. N, E,  KW p194 (65) */
-	  /* gtu := sph. N, E -> ell. N, E,  KW p196 (69) */
 	  utg[0] = n*(-0.5 + n*( 2/3 + n*(-37/96 + n*( 1/360 + n*(81/512 + n*(-96199/604800))))));
 	  gtu[0] = n*(0.5 + n*(-2/3 + n*(5/16 + n*(41/180 + n*(-127/288 + n*(7891/37800))))));
 	  utg[1] = np*(-1/48 + n*(-1/15 + n*(437/1440 + n*(-46/105 + n*(1118711/3870720)))));
@@ -28317,11 +25343,8 @@
 	  utg[5] = np*(-20648693/638668800);
 	  gtu[5] = np*(212378941/319334400);
 
-	   /* Gaussian latitude value of the origin latitude */
 	  Z = gatg(cbg, P.phi0);
 
-	  /* Origin northing minus true northing at the origin latitude */
-	  /* i.e. true northing = N - P.Zb  */
 	  Zb = -Qn*(Z + clens(gtu, 2*Z));
 	  P.fwd = e_fwd;
 	  P.inv = e_inv;
@@ -28330,23 +25353,20 @@
 	    var sin_Cn, cos_Cn, cos_Ce, sin_Ce, tmp;
 	    var Cn = lp.phi, Ce = lp.lam;
 
-	    /* ell. LAT, LNG -> Gaussian LAT, LNG */
 	    Cn = gatg(cbg, Cn);
-	    /* Gaussian LAT, LNG -> compl. sph. LAT */
 	    sin_Cn = sin(Cn);
 	    cos_Cn = cos(Cn);
 	    sin_Ce = sin(Ce);
 	    cos_Ce = cos(Ce);
 	    Cn = atan2(sin_Cn, cos_Ce*cos_Cn);
 	    Ce = atan2(sin_Ce*cos_Cn, hypot(sin_Cn, cos_Cn*cos_Ce));
-	    /* compl. sph. N, E -> ell. norm. N, E */
 	    Ce = asinhy(tan(Ce));
 	    tmp = clenS(gtu, 2*Cn, 2*Ce);
 	    Cn += tmp[0];
 	    Ce += tmp[1];
 	    if (fabs (Ce) <= 2.623395162778) {
-	        xy.y  = Qn * Cn + Zb;  /* Northing */
-	        xy.x  = Qn * Ce;       /* Easting  */
+	        xy.y  = Qn * Cn + Zb; 
+	        xy.x  = Qn * Ce; 
 	    } else {
 	      xy.x = xy.y = HUGE_VAL;
 	    }
@@ -28355,23 +25375,19 @@
 	  function e_inv(xy, lp) {
 	    var sin_Cn, cos_Cn, cos_Ce, sin_Ce, tmp;
 	    var Cn = xy.y, Ce = xy.x;
-	    /* normalize N, E */
 	    Cn = (Cn - Zb)/Qn;
 	    Ce = Ce/Qn;
-	    if (fabs(Ce) <= 2.623395162778) { /* 150 degrees */
-	      /* norm. N, E -> compl. sph. LAT, LNG */
+	    if (fabs(Ce) <= 2.623395162778) { 
 	      tmp = clenS(utg, 2*Cn, 2*Ce);
 	      Cn += tmp[0];
 	      Ce += tmp[1];
-	      Ce = atan(sinh(Ce)); /* Replaces: Ce = 2*(atan(exp(Ce)) - M_FORTPI); */
-	      /* compl. sph. LAT -> Gaussian LAT, LNG */
+	      Ce = atan(sinh(Ce)); 
 	      sin_Cn = sin(Cn);
 	      cos_Cn = cos(Cn);
 	      sin_Ce = sin(Ce);
 	      cos_Ce = cos(Ce);
 	      Ce = atan2(sin_Ce, cos_Ce*cos_Cn);
 	      Cn = atan2(sin_Cn*cos_Ce, hypot(sin_Ce, cos_Ce*cos_Cn));
-	      /* Gaussian LAT, LNG -> ell. LAT, LNG */
 	      lp.phi = gatg (cgb, Cn);
 	      lp.lam = Ce;
 	    }
@@ -28531,7 +25547,6 @@
 	    var Vx = cos(lp.lam) * tmp;
 	    var Vy = sin(lp.lam) * tmp;
 	    var Vz = sin(lp.phi);
-	    /* Calculation based on view angles from satellite.*/
 	    tmp = radius_g - Vx;
 
 	    if (flip_axis) {
@@ -28546,7 +25561,6 @@
 	  function s_inv(xy, lp) {
 	    var Vx, Vy, Vz, a, b, k;
 
-	    /* Setting three components of vector from satellite to position.*/
 	    Vx = -1;
 	    if (flip_axis) {
 	      Vz = tan(xy.y / radius_g_1);
@@ -28556,7 +25570,6 @@
 	      Vz = tan(xy.y / radius_g_1) * sqrt(1 + Vy * Vy);
 	    }
 
-	    /* Calculation of terms in cubic equation and determinant.*/
 	    a = Vy * Vy + Vz * Vz + Vx * Vx;
 	    b = 2 * radius_g * Vx;
 	    var det = (b * b) - 4 * a * C;
@@ -28564,13 +25577,11 @@
 	      e_error(-51);
 	    }
 
-	    /* Calculation of three components of vector from satellite to position.*/
 	    k = (-b - sqrt(det)) / (2 * a);
 	    Vx = radius_g + k * Vx;
 	    Vy *= k;
 	    Vz *= k;
 
-	    /* Calculation of longitude and latitude.*/
 	    lp.lam = atan2(Vy, Vx);
 	    lp.phi = atan(Vz * cos(lp.lam) / Vx);
 	  }
@@ -28578,22 +25589,17 @@
 	  function e_fwd(lp, xy) {
 	    var r, Vx, Vy, Vz, tmp;
 
-	    /* Calculation of geocentric latitude. */
 	    lp.phi = atan(radius_p2 * tan(lp.phi));
 
-	    /* Calculation of the three components of the vector from satellite to
-	    ** position on earth surface (long,lat).*/
 	    r = (radius_p) / hypot(radius_p * cos(lp.phi), sin(lp.phi));
 	    Vx = r * cos(lp.lam) * cos(lp.phi);
 	    Vy = r * sin(lp.lam) * cos(lp.phi);
 	    Vz = r * sin(lp.phi);
 
-	    /* Check visibility. */
 	    if (((radius_g - Vx) * Vx - Vy * Vy - Vz * Vz * radius_p_inv2) < 0.) {
 	      e_error(-51);
 	    }
 
-	    /* Calculation based on view angles from satellite. */
 	    tmp = radius_g - Vx;
 	    if (flip_axis) {
 	      xy.x = radius_g_1 * atan(Vy / hypot(Vz, tmp));
@@ -28607,7 +25613,6 @@
 	  function e_inv(xy, lp) {
 	    var Vx, Vy, Vz, a, b, k;
 
-	    /* Setting three components of vector from satellite to position.*/
 	    Vx = -1;
 
 	    if (flip_axis) {
@@ -28618,7 +25623,6 @@
 	      Vz = tan(xy.y / radius_g_1) * hypot(1, Vy);
 	    }
 
-	    /* Calculation of terms in cubic equation and determinant.*/
 	    a = Vz / radius_p;
 	    a = Vy * Vy + a * a + Vx * Vx;
 	    b = 2 * radius_g * Vx;
@@ -28627,13 +25631,11 @@
 	      e_error(-51);
 	    }
 
-	    /* Calculation of three components of vector from satellite to position.*/
 	    k = (-b - sqrt(det)) / (2 * a);
 	    Vx = radius_g + k * Vx;
 	    Vy *= k;
 	    Vz *= k;
 
-	    /* Calculation of longitude and latitude.*/
 	    lp.lam = atan2(Vy, Vx);
 	    lp.phi = atan(Vz * cos(lp.lam) / Vx);
 	    lp.phi = atan(radius_p_inv2 * tan(lp.phi));
@@ -28641,7 +25643,6 @@
 	}
 
 
-	// from
 
 	pj_add(pj_gilbert, 'gilbert', 'Gilbert Two World Perspective', 'PCyl., Sph., NoInv.\nlat_1=');
 
@@ -28836,7 +25837,6 @@
 	            break;
 	        case N_POLE:
 	            coslam = - coslam;
-	            /* falls through */
 	        case S_POLE:
 	            xy.y *= cosphi * coslam;
 	            break;
@@ -28844,7 +25844,7 @@
 	  }
 
 	  function s_inv(xy, lp) {
-	    var x = xy.x, y = xy.y; // modified below
+	    var x = xy.x, y = xy.y;
 	    var rh, cosz, sinz;
 	    rh = hypot(x, y);
 	    sinz = sin(lp.phi = atan(rh));
@@ -28946,8 +25946,7 @@
 	  function s_inv(xy, lp) {
 	    lp.phi = aasin(xy.y / Q.C_y);
 	    lp.lam = xy.x / (Q.C_x * cos(lp.phi));
-	    // if (fabs(lp.lam) < M_PI) { // from Proj.4; fails for edge coordinates
-	    if (fabs(lp.lam) - M_PI < EPS10) { // allows inv projection of world layer
+	    if (fabs(lp.lam) - M_PI < EPS10) {
 	      lp.phi += lp.phi;
 	      lp.phi = aasin((lp.phi + sin(lp.phi)) / Q.C_p);
 	    } else {
@@ -29128,7 +26127,6 @@
 	    north_square = pj_param(P.params, "inorth_square");
 	    south_square = pj_param(P.params, "isouth_square");
 
-	    /* Check for valid north_square and south_square inputs. */
 	    if (north_square < 0 || north_square > 3) {
 	      e_error(-47);
 	    }
@@ -29151,9 +26149,9 @@
 	    ];
 
 	    if (P.es != 0.0) {
-	      apa = pj_authset(P.es); /* For auth_lat(). */
-	      qp = pj_qsfn(1.0, P.e, P.one_es); /* For auth_lat(). */
-	      P.a = P.a * sqrt(0.5 * qp); /* Set P.a to authalic radius. */
+	      apa = pj_authset(P.es); 
+	      qp = pj_qsfn(1.0, P.e, P.one_es); 
+	      P.a = P.a * sqrt(0.5 * qp); 
 	      P.ra = 1.0 / P.a;
 	      P.fwd = e_rhealpix_forward;
 	      P.inv = e_rhealpix_inverse;
@@ -29162,7 +26160,7 @@
 	      P.inv = s_rhealpix_inverse;
 	    }
 
-	  } else { // healpix
+	  } else {
 	    vertsJit = [
 	      [-M_PI - EPS, M_FORTPI],
 	      [-3 * M_FORTPI, M_HALFPI + EPS],
@@ -29185,9 +26183,9 @@
 	    ];
 
 	    if (P.es != 0.0) {
-	      apa = pj_authset(P.es); /* For auth_lat(). */
-	      qp = pj_qsfn(1.0, P.e, P.one_es); /* For auth_lat(). */
-	      P.a = P.a * sqrt(0.5 * qp); /* Set P.a to authalic radius. */
+	      apa = pj_authset(P.es); 
+	      qp = pj_qsfn(1.0, P.e, P.one_es); 
+	      P.a = P.a * sqrt(0.5 * qp); 
 	      P.ra = 1.0 / P.a;
 	      P.fwd = e_healpix_forward;
 	      P.inv = e_healpix_inverse;
@@ -29266,7 +26264,6 @@
 	    var phi = lp.phi;
 	    var phi0 = asin(2.0 / 3.0);
 
-	    /* equatorial region */
 	    if (fabs(phi) <= phi0) {
 	      xy.x = lam;
 	      xy.y = 3 * M_PI / 8 * sin(phi);
@@ -29288,7 +26285,6 @@
 	    var y = xy.y;
 	    var y0 = M_FORTPI;
 
-	    /* Equatorial region. */
 	    if (fabs(y) <= y0) {
 	      lp.lam = x;
 	      lp.phi = asin(8 * y / (3 * M_PI));
@@ -29312,10 +26308,6 @@
 	    return v > 0 ? 1 : (v < 0 ? -1 : 0);
 	  }
 
-	  /**
-	   * Return the index of the matrix in ROT.
-	   * @param index ranges from -3 to 3.
-	   */
 	  function get_rotate_index(index) {
 	    switch (index) {
 	      case 0:
@@ -29336,13 +26328,6 @@
 	    return 0;
 	  }
 
-	  /**
-	   * Return true if point (testx, testy) lies in the interior of the polygon
-	   * determined by the vertices in vert, and return false otherwise.
-	   * See http://paulbourke.net/geometry/polygonmesh/ for more details.
-	   * @param nvert the number of vertices in the polygon.
-	   * @param vert the (x, y)-coordinates of the polygon's vertices
-	   **/
 	  function pnpoly(vert, testx, testy) {
 	    var counter = 0;
 	    var nvert = vert.length;
@@ -29350,7 +26335,6 @@
 	    var xinters;
 	    var i;
 
-	    /* Check for boundary cases */
 	    for (i = 0; i < nvert; i++) {
 	      if (testx == vert[i][0] && testy == vert[i][1]) {
 	        return true;
@@ -29381,24 +26365,16 @@
 	    return pnpoly(vertsJit, x, y);
 	  }
 
-	  /**
-	   * Return the authalic latitude of latitude alpha (if inverse=0) or
-	   * return the approximate latitude of authalic latitude alpha (if inverse=1).
-	   * P contains the relevant ellipsoid parameters.
-	   **/
 	  function auth_lat(P, alpha, inverse) {
 	    if (!inverse) {
-	      /* Authalic latitude. */
 	      var q = pj_qsfn(sin(alpha), P.e, 1.0 - P.es);
 	      var ratio = q / qp;
 
 	      if (fabs(ratio) > 1) {
-	        /* Rounding error. */
 	        ratio = pj_sign(ratio);
 	      }
 	      return asin(ratio);
 	    } else {
-	      /* Approximation to inverse authalic latitude. */
 	      return pj_authlat(alpha, apa);
 	    }
 	  }
@@ -29422,14 +26398,6 @@
 	    return ret;
 	  }
 
-	  /**
-	   * Return the number of the polar cap, the pole point coordinates, and
-	   * the region that (x, y) lies in.
-	   * If inverse=0, then assume (x,y) lies in the image of the HEALPix
-	   * projection of the unit sphere.
-	   * If inverse=1, then assume (x,y) lies in the image of the
-	   * (north_square, south_square)-rHEALPix projection of the unit sphere.
-	   **/
 	  function get_cap(x, y, north_square, south_square, inverse) {
 	    var capmap = {};
 	    var c;
@@ -29447,7 +26415,6 @@
 	        capmap.cn = 0;
 	        return capmap;
 	      }
-	      /* polar region */
 	      if (x < -M_HALFPI) {
 	        capmap.cn = 0;
 	        capmap.x = (-3 * M_FORTPI);
@@ -29481,8 +26448,6 @@
 	        capmap.cn = 0;
 	        return capmap;
 	      }
-	      /* Polar Region, find the HEALPix polar cap number that
-	         x, y moves to when rHEALPix polar square is disassembled. */
 	      if (capmap.region == 'north') {
 	        if (y >= -x - M_FORTPI - EPS && y < x + 5 * M_FORTPI - EPS) {
 	          capmap.cn = (north_square + 1) % 4;
@@ -29508,15 +26473,6 @@
 	    return capmap;
 	  }
 
-	  /**
-	   * Rearrange point (x, y) in the HEALPix projection by
-	   * combining the polar caps into two polar squares.
-	   * Put the north polar square in position north_square and
-	   * the south polar square in position south_square.
-	   * If inverse=1, then uncombine the polar caps.
-	   * @param north_square integer between 0 and 3.
-	   * @param south_square integer between 0 and 3.
-	   **/
 	  function combine_caps(xy, north_square, south_square, inverse) {
 	    var v, c, vector, v_min_c, ret_dot, tmpRot, a;
 	    var pole = 0;
@@ -29530,8 +26486,6 @@
 	    c = [capmap.x, capmap.y];
 
 	    if (!inverse) {
-	      /* Rotate (x, y) about its polar cap tip and then translate it to
-	         north_square or south_square. */
 
 	      if (capmap.region == 'north') {
 	        pole = north_square;
@@ -29541,10 +26495,7 @@
 	        tmpRot = rot[get_rotate_index(-1 * (capmap.cn - pole))];
 	      }
 	    } else {
-	      /* Inverse function.
-	       Unrotate (x, y) and then translate it back. */
 
-	      /* disassemble */
 	      if (capmap.region == 'north') {
 	        pole = north_square;
 	        tmpRot = rot[get_rotate_index(-1 * (capmap.cn - pole))];
@@ -29569,7 +26520,7 @@
 	// License: https://github.com/d3/d3-geo-projection/blob/master/LICENSE
 
 	function pj_hill(P) {
-	  var K = 1, // TODO: expose as parameter
+	  var K = 1,
 	      L = 1 + K,
 	      sinBt = sin(1 / L),
 	      Bt = asin(sinBt),
@@ -29625,10 +26576,6 @@
 
 	pj_add(pj_igh, 'igh', 'Interrupted Goode Homolosine', 'PCyl, Sph., no inv.');
 
-	// Forward-only implementation of the standard land-emphasis layout.
-	// Projection regions and source-geometry cutting are separate concerns:
-	// mproj routes points; clients such as Mapshaper must split paths at the
-	// interruption meridians before projecting them.
 	function pj_igh(P) {
 	  var D2R = M_PI / 180,
 	      PHI_LIM = (40 + 44 / 60 + 11.8 / 3600) * D2R,
@@ -29853,33 +26800,26 @@
 	  var alpha, k, n, rho0, ad, czech;
 	  var EPS = 1e-15;
 	  var MAX_ITER = 100;
-	  var S45 = 0.785398163397448; /* 45 deg */
-	  var S90 = 1.570796326794896; /* 90 deg */
-	  var UQ = 1.04216856380474;   /* DU(2, 59, 42, 42.69689) */
-	  var S0 = 1.37008346281555;   /* Latitude of pseudo standard parallel 78deg 30'00" N */
+	  var S45 = 0.785398163397448; 
+	  var S90 = 1.570796326794896; 
+	  var UQ = 1.04216856380474; 
+	  var S0 = 1.37008346281555; 
 
-	  /* we want Bessel as fixed ellipsoid */
 	  P.a = 6377397.155;
 	  P.e = sqrt(P.es = 0.006674372230614);
 
-	  /* if latitude of projection center is not set, use 49d30'N */
 	  if (!pj_param(P.params, "tlat_0"))
 	    P.phi0 = 0.863937979737193;
 
-	  /* if center long is not set use 42d30'E of Ferro - 17d40' for Ferro */
-	  /* that will correspond to using longitudes relative to greenwich    */
-	  /* as input and output, instead of lat/long relative to Ferro */
 	  if (!pj_param(P.params, "tlon_0"))
 	          P.lam0 = 0.7417649320975901 - 0.308341501185665;
 
-	  /* if scale not set default to 0.9999 */
 	  if (!pj_param(P.params, "tk"))
 	          P.k0 = 0.9999;
 	  czech = 1;
 	  if (!pj_param(P.params, "tczech"))
 	    czech = -1;
 
-	  /* Set up shared parameters between forward and inverse */
 	  alpha = sqrt(1 + (P.es * pow(cos(P.phi0), 4)) / (1 - P.es));
 	  u0 = asin(sin(P.phi0) / alpha);
 	  g = pow((1 + P.e * sin(P.phi0)) / (1 - P.e * sin(P.phi0)), alpha * P.e / 2);
@@ -29930,7 +26870,6 @@
 	    deltav = asin(cos(s) * sin(d) / cos(u));
 	    lp.lam = P.lam0 - deltav / alpha;
 
-	    /* ITERATION FOR lp.phi */
 	    fi1 = u;
 	    for (i = MAX_ITER; i; --i) {
 	      lp.phi = 2 * (atan(pow( k, -1 / alpha) * pow( tan(u / 2 + S45), 1 / alpha) *
@@ -30083,7 +27022,6 @@
 	        break;
 	      case N_POLE:
 	        xy.y = -xy.y;
-	        /* falls through */
 	      case S_POLE:
 	        q = (xy.x * xy.x + xy.y * xy.y);
 	        if (!q) {
@@ -30122,7 +27060,6 @@
 	        break;
 	      case N_POLE:
 	        coslam = -coslam;
-	        /* falls through */
 	      case S_POLE:
 	        if (fabs(lp.phi + P.phi0) < EPS10) f_error();
 	        xy.y = M_FORTPI - lp.phi * 0.5;
@@ -30194,7 +27131,6 @@
 
 	function pj_tsfn(phi, sinphi, e) {
 		sinphi *= e;
-	  // Proj.4 returns HUGE_VAL on div0; this returns +/- Infinity; effect should be same
 		return (tan(0.5 * (M_HALFPI - phi)) /
 		  pow((1 - sinphi) / (1 + sinphi), 0.5 * e));
 	}
@@ -30226,7 +27162,7 @@
 	    P.e = sqrt(P.es);
 	    m1 = pj_msfn(sinphi, cosphi, P.es);
 	    ml1 = pj_tsfn(phi1, sinphi, P.e);
-	    if (secant) { /* secant cone */
+	    if (secant) { 
 	      sinphi = sin(phi2);
 	      n = log(m1 / pj_msfn(sinphi, cos(phi2), P.es));
 	      n /= log(ml1 / pj_tsfn(phi2, sinphi, P.e));
@@ -30502,7 +27438,7 @@
 	    }
 	  }
 
-	  if (P.es) { // ellipsoid
+	  if (P.es) {
 	    if (is_phits) {
 	      P.k0 = pj_msfn(sin(phits), cos(phits), P.es);
 	    }
@@ -30584,15 +27520,7 @@
 	}
 
 
-	/* evaluate complex polynomial */
 
-	/* note: coefficients are always from C_1 to C_n
-	**  i.e. C_0 == (0., 0)
-	**  n should always be >= 1 though no checks are made
-	*/
-	// z: Complex number (object with r and i properties)
-	// C: Array of complex numbers
-	// returns: complex number
 	function pj_zpoly1(z, C) {
 	  var t, r, i;
 	  var n = C.length - 1;
@@ -30609,7 +27537,6 @@
 	  };
 	}
 
-	/* evaluate complex polynomial and derivative */
 	function pj_zpolyd1(z, C, der) {
 	  var ai, ar, bi, br, t;
 	  var first = true;
@@ -30681,7 +27608,7 @@
 	}
 
 	function pj_alsk(P) {
-	  var ABe = [ /* Alaska ellipsoid */
+	  var ABe = [ 
 	    [ 0.9945303, 0],
 	    [ 0.0052083, -27404e-7],
 	    [ 0.0072721,  0.0048181],
@@ -30689,7 +27616,7 @@
 	    [ 0.0642675, -0.1381226],
 	    [ 0.3582802, -0.2884586],
 	  ];
-	  var ABs = [ /* Alaska sphere */
+	  var ABs = [ 
 	    [ 0.9972523,  0],
 	    [ 0.0052513, -41175e-7],
 	    [ 0.0074606,  0.0048125],
@@ -30700,7 +27627,7 @@
 	  var AB;
 	  P.lam0 = DEG_TO_RAD * -152;
 	  P.phi0 = DEG_TO_RAD * 64;
-	  if (P.es != 0.0) { /* fixed ellipsoid/sphere */
+	  if (P.es != 0.0) { 
 	    AB = ABe;
 	    P.a = 6378206.4;
 	    P.e = sqrt(P.es = 0.00676866);
@@ -30739,7 +27666,7 @@
 	  var AB;
 	  P.lam0 = DEG_TO_RAD * -120;
 	  P.phi0 = DEG_TO_RAD * 45;
-	  if (P.es != 0.0) { /* fixed ellipsoid/sphere */
+	  if (P.es != 0.0) { 
 	    AB = ABe;
 	    P.a = 6378206.4;
 	    P.e = sqrt(P.es = 0.00676866);
@@ -30786,7 +27713,7 @@
 
 	  function e_inv(xy, lp) {
 	    var nn;
-	    var p = {}, fxy, fpxy = {}, dp = {}; // complex numbers
+	    var p = {}, fxy, fpxy = {}, dp = {};
 	    var den, rh = 0.0, z, sinz = 0.0, cosz = 0.0, chi, phi = 0.0, esphi;
 	    var dphi;
 
@@ -30811,9 +27738,6 @@
 	      cosz = cos(z);
 	      lp.lam = P.lam0;
 	      if (fabs(rh) <= EPSLN) {
-	        /* if we end up here input coordinates were (0,0).
-	         * pj_inv() adds P.lam0 to lp.lam, this way we are
-	         * sure to get the correct offset */
 	        lp.lam = 0.0;
 	        lp.phi = P.phi0;
 	        return;
@@ -30883,7 +27807,7 @@
 	    }
 
 	    yc = y;
-	    for (i = MAX_ITER; i; --i) { /* Newton-Raphson */
+	    for (i = MAX_ITER; i; --i) { 
 	      y2 = yc * yc;
 	      y4 = y2 * y2;
 	      f = (yc * (B0 + y2 * (B1 + y4 * (B2 + B3 * y2 + B4 * y4)))) - y;
@@ -30944,7 +27868,7 @@
 	      y = -MAX_Y;
 	    }
 	    yc = y;
-	    for (i = MAX_ITER; i; --i) { /* Newton-Raphson */
+	    for (i = MAX_ITER; i; --i) { 
 	      y2 = yc * yc;
 	      y4 = y2 * y2;
 	      f = (yc * (B0 + y4 * y4 * (B1 + B2 * y2 + B3 * y4))) - y;
@@ -31107,7 +28031,7 @@
 	    sinph0 = sin(P.phi0);
 	    cosph0 = cos(P.phi0);
 	  }
-	  pn1 = height / P.a; /* normalize by radius */
+	  pn1 = height / P.a; 
 	  p = 1 + pn1;
 	  rp = 1 / p;
 	  h = 1 / pn1;
@@ -31150,7 +28074,6 @@
 	        break;
 	      case N_POLE:
 	        coslam = - coslam;
-	        /* falls through */
 	      case S_POLE:
 	        xy.y *= cosphi * coslam;
 	        break;
@@ -31226,7 +28149,6 @@
 	  var tpsi = [0.6399175073, -0.1358797613, 0.063294409, -0.02526853, 0.0117879,
 	    -55161e-7, 0.0026906, -1333e-6, 0.00067, -34e-5];
 
-	  /* force to International major axis */
 	  P.ra = 1 / (P.a = 6378388.0);
 	  P.lam0 = DEG_TO_RAD * 173;
 	  P.phi0 = DEG_TO_RAD * -41;
@@ -31293,16 +28215,12 @@
 	  if (!name) e_error(-26);
 	  if (!defn || name == 'ob_tran') e_error(-37);
 	  P.es = 0;
-	  // copy params to second object
 	  P2 = {};
 	  Object.keys(P).forEach(function(key) {
-	    // TODO: remove o_ params?
 	    P2[key] = P[key];
 	  });
 	  defn.init(P2);
 
-	  // NOT in Proj.4
-	  // fix output units when doing latlong transform (see pj_transform.js)
 	  if (P2.is_latlong && P.to_meter == 1) {
 	    P.to_meter = DEG_TO_RAD;
 	    P.fr_meter = RAD_TO_DEG;
@@ -31317,11 +28235,11 @@
 	    lamp = lamc + aatan2(-cos(alpha), -sin(alpha) * sin(phic));
 	    phip = aasin(cos(phic) * sin(alpha));
 
-	  } else if (pj_param(P.params, 'to_lat_p')) { /* specified new pole */
+	  } else if (pj_param(P.params, 'to_lat_p')) { 
 	    lamp = pj_param(P.params, 'ro_lon_p');
 	    phip = pj_param(P.params, 'ro_lat_p');
 
-	  } else { /* specified new 'equator' points */
+	  } else { 
 
 	    lam1 = pj_param(P.params, 'ro_lon_1');
 	    phi1 = pj_param(P.params, 'ro_lat_1');
@@ -31337,12 +28255,12 @@
 	        cos(phi1) * sin(phi2) * sin(lam1));
 	    phip = atan(-cos(lamp - lam1) / tan(phi1));
 	  }
-	  if (fabs(phip) > TOL) { /* oblique */
+	  if (fabs(phip) > TOL) { 
 	    cphip = cos(phip);
 	    sphip = sin(phip);
 	    P.fwd = o_fwd;
 	    P.inv = P2.inv ? o_inv : null;
-	  } else { /* transverse */
+	  } else { 
 	    P.fwd = t_fwd;
 	    P.inv = P2.inv ? t_inv : null;
 	  }
@@ -31401,33 +28319,24 @@
 	      rok, rtk, sinphi, cosphi, singam;
 	  rok = 1 / P.k0;
 	  rtk = P.k0;
-	  /*If the keyword "alpha" is found in the sentence then use 1point+1azimuth*/
 	  if (pj_param(P.params, "talpha")) {
-	    /*Define Pole of oblique transformation from 1 point & 1 azimuth*/
 	    alpha   = pj_param(P.params, "ralpha");
 	    lonz = pj_param(P.params, "rlonc");
-	    /*Equation 9-8 page 80 (http://pubs.usgs.gov/pp/1395/report.pdf)*/
 	    singam = atan(-cos(alpha)/(-sin(phi_0) * sin(alpha))) + lonz;
-	    /*Equation 9-7 page 80 (http://pubs.usgs.gov/pp/1395/report.pdf)*/
 	    sinphi = asin(cos(phi_0) * sin(alpha));
-	  /*If the keyword "alpha" is NOT found in the sentence then use 2points*/
 	  } else {
-	    /*Define Pole of oblique transformation from 2 points*/
 	    phi_1 = pj_param(P.params, "rlat_1");
 	    phi_2 = pj_param(P.params, "rlat_2");
 	    lam_1 = pj_param(P.params, "rlon_1");
 	    lam_2 = pj_param(P.params, "rlon_2");
-	    /*Equation 9-1 page 80 (http://pubs.usgs.gov/pp/1395/report.pdf)*/
 	    singam = atan2(cos(phi_1) * sin(phi_2) * cos(lam_1) -
 	      sin(phi_1) * cos(phi_2) * cos(lam_2),
 	      sin(phi_1) * cos(phi_2) * sin(lam_2) -
 	      cos(phi_1) * sin(phi_2) * sin(lam_1) );
 
-	    /* take care of P->lam0 wrap-around when +lam_1=-90*/
 	    if (lam_1 == -M_HALFPI)
 	      singam = -singam;
 
-	    /*Equation 9-2 page 80 (http://pubs.usgs.gov/pp/1395/report.pdf)*/
 	    sinphi = atan(-cos(singam - lam_1) / tan(phi_1));
 	  }
 	  P.lam0 = singam + M_HALFPI;
@@ -31481,10 +28390,8 @@
 	  if (alp || gam) {
 	    lamc = pj_param(P.params, "rlonc");
 	    no_off =
-	      /* For libproj4 compatibility ... for backward compatibility */
 	      pj_param(P.params, "tno_off") || pj_param(P.params, "tno_uoff");
 	    if (no_off) {
-	      /* Mark the parameter as used, so that the pj_get_def() return them */
 	      pj_param(P.params, "sno_uoff");
 	      pj_param(P.params, "sno_off");
 	    }
@@ -31661,7 +28568,6 @@
 	      break;
 	    case N_POLE:
 	      coslam = -coslam;
-	      /* falls through */
 	    case S_POLE:
 	      if (fabs(lp.phi - P.phi0) - EPS10 > M_HALFPI) f_error();
 	      xy.y = cosphi * coslam;
@@ -31677,7 +28583,7 @@
 	        if ((sinc - 1) > EPS10) i_error();
 	        sinc = 1;
 	    }
-	    cosc = sqrt(1 - sinc * sinc); /* in this range OK */
+	    cosc = sqrt(1 - sinc * sinc); 
 	    if (fabs(rh) <= EPS10) {
 	        lp.phi = P.phi0;
 	        lp.lam = 0.0;
@@ -31745,14 +28651,13 @@
 
 	    yc = xy.y;
 
-	    /* make sure y is inside valid range */
 	    if (xy.y > MAX_Y) {
 	      xy.y = MAX_Y;
 	    } else if (xy.y < -MAX_Y) {
 	      xy.y = -MAX_Y;
 	    }
 
-	    for (i = MAX_ITER; i ; --i) { /* Newton-Raphson */
+	    for (i = MAX_ITER; i ; --i) { 
 	      y2 = yc * yc;
 	      f = (yc * (K1 + y2 * y2 * (K2 + y2 * (K3 + K4 * y2)))) - xy.y;
 	      fder = C1 + y2 * y2 * (C2 + y2 * (C3 + C4 * y2));
@@ -31761,11 +28666,8 @@
 	        break;
 	      }
 	    }
-	    // other projections don't error if non-convergent
-	    // if (i === 0) error(PJD_ERR_NON_CONVERGENT);
 	    lp.phi = yc;
 
-	    /* longitude */
 	    lp.lam = xy.x;
 	  }
 	}
@@ -32066,7 +28968,6 @@
 	function pj_qsc(P) {
 	  var EPS10 = 1.e-10;
 
-	  /* The six cube faces. */
 	  var FACE_FRONT = 0;
 	  var FACE_RIGHT = 1;
 	  var FACE_BACK = 2;
@@ -32074,8 +28975,6 @@
 	  var FACE_TOP = 4;
 	  var FACE_BOTTOM = 5;
 
-	  /* The four areas on a cube face. AREA_0 is the area of definition,
-	   * the other three areas are counted counterclockwise. */
 	  var AREA_0 = 0;
 	  var AREA_1 = 1;
 	  var AREA_2 = 2;
@@ -32085,7 +28984,6 @@
 	  var one_minus_f;
 	  var one_minus_f_squared;
 
-	  /* Determine the cube face from the center of projection. */
 	  if (P.phi0 >= M_HALFPI - M_FORTPI / 2.0) {
 	    face = FACE_TOP;
 	  } else if (P.phi0 <= -(M_HALFPI - M_FORTPI / 2.0)) {
@@ -32097,8 +28995,6 @@
 	  } else {
 	    face = FACE_BACK;
 	  }
-	  /* Fill in useful values for the ellipsoid <-> sphere shift
-	   * described in [LK12]. */
 	  if (P.es !== 0.0) {
 	    P.a * P.a;
 	    b = P.a * sqrt(1.0 - P.es);
@@ -32112,27 +29008,19 @@
 	  function e_fwd(lp, xy) {
 	    var lat, lon;
 	    var theta, phi;
-	    var t, mu; /* nu; */
+	    var t, mu; 
 	    var area;
 	    var q, r, s;
 	    var sinlat, coslat;
 	    var sinlon, coslon;
 	    var tmp;
 
-	    /* Convert the geodetic latitude to a geocentric latitude.
-	     * This corresponds to the shift from the ellipsoid to the sphere
-	     * described in [LK12]. */
 	    if (P.es !== 0.0) {
 	      lat = atan(one_minus_f_squared * tan(lp.phi));
 	    } else {
 	      lat = lp.phi;
 	    }
 
-	    /* Convert the input lat, lon into theta, phi as used by QSC.
-	     * This depends on the cube face and the area on it.
-	     * For the top and bottom face, we can compute theta and phi
-	     * directly from phi, lam. For the other faces, we must use
-	     * unit sphere cartesian coordinates as an intermediate step. */
 	    lon = lp.lam;
 	    if (face == FACE_TOP) {
 	      phi = M_HALFPI - lat;
@@ -32193,7 +29081,6 @@
 	        phi = acos(-r);
 	        tmp = qsc_fwd_equat_face_theta(phi, s, q);
 	      } else {
-	        /* Impossible */
 	        phi = 0.0;
 	        tmp = {
 	          area: AREA_0,
@@ -32204,14 +29091,9 @@
 	      area = tmp.area;
 	    }
 
-	    /* Compute mu and nu for the area of definition.
-	     * For mu, see Eq. (3-21) in [OL76], but note the typos:
-	     * compare with Eq. (3-14). For nu, see Eq. (3-38). */
 	    mu = atan((12.0 / M_PI) * (theta + acos(sin(theta) * cos(M_FORTPI)) - M_HALFPI));
 	    t = sqrt((1.0 - cos(phi)) / (cos(mu) * cos(mu)) / (1.0 - cos(atan(1.0 / cos(theta)))));
-	    /* nu = atan(t);        We don't really need nu, just t, see below. */
 
-	    /* Apply the result to the real area. */
 	    if (area == AREA_1) {
 	      mu += M_HALFPI;
 	    } else if (area == AREA_2) {
@@ -32220,8 +29102,6 @@
 	      mu += M_PI_HALFPI;
 	    }
 
-	    /* Now compute x, y from mu and nu */
-	    /* t = tan(nu); */
 	    xy.x = t * cos(mu);
 	    xy.y = t * sin(mu);
 	  }
@@ -32232,8 +29112,6 @@
 	    var t;
 	    var area;
 
-	    /* Convert the input x, y to the mu and nu angles as used by QSC.
-	     * This depends on the area of the cube face. */
 	    nu = atan(sqrt(xy.x * xy.x + xy.y * xy.y));
 	    mu = atan2(xy.y, xy.x);
 	    if (xy.x >= 0.0 && xy.x >= fabs(xy.y)) {
@@ -32249,11 +29127,6 @@
 	      mu += M_HALFPI;
 	    }
 
-	    /* Compute phi and theta for the area of definition.
-	     * The inverse projection is not described in the original paper, but some
-	     * good hints can be found here (as of 2011-12-14):
-	     * http://fits.gsfc.nasa.gov/fitsbits/saf.93/saf.9302
-	     * (search for "Message-Id: <9302181759.AA25477 at fits.cv.nrao.edu>") */
 	    t = (M_PI / 12.0) * tan(mu);
 	    tantheta = sin(t) / (cos(t) - (1.0 / sqrt(2.0)));
 	    theta = atan(tantheta);
@@ -32266,10 +29139,6 @@
 	      cosphi = 1;
 	    }
 
-	    /* Apply the result to the real area on the cube face.
-	     * For the top and bottom face, we can compute phi and lam directly.
-	     * For the other faces, we must use unit sphere cartesian coordinates
-	     * as an intermediate step. */
 	    if (face == FACE_TOP) {
 	      phi = acos(cosphi);
 	      lp.phi = M_HALFPI - phi;
@@ -32279,7 +29148,7 @@
 	        lp.lam = (theta < 0.0 ? theta + M_PI : theta - M_PI);
 	      } else if (area == AREA_2) {
 	        lp.lam = theta - M_HALFPI;
-	      } else /* area == AREA_3 */ {
+	      } else  {
 	        lp.lam = theta;
 	      }
 	    } else if (face == FACE_BOTTOM) {
@@ -32291,11 +29160,10 @@
 	        lp.lam = -theta;
 	      } else if (area == AREA_2) {
 	        lp.lam = -theta - M_HALFPI;
-	      } else /* area == AREA_3 */ {
+	      } else  {
 	        lp.lam = (theta < 0.0 ? -theta - M_PI : -theta + M_PI);
 	      }
 	    } else {
-	      /* Compute phi and lam via cartesian unit sphere coordinates. */
 	      var q, r, s;
 	      q = cosphi;
 	      t = q * q;
@@ -32310,7 +29178,6 @@
 	      } else {
 	        r = sqrt(1.0 - t);
 	      }
-	      /* Rotate q,r,s into the correct area. */
 	      if (area == AREA_1) {
 	        t = r;
 	        r = -s;
@@ -32323,7 +29190,6 @@
 	        r = s;
 	        s = -t;
 	      }
-	      /* Rotate q,r,s into the correct cube face. */
 	      if (face == FACE_RIGHT) {
 	        t = q;
 	        q = -r;
@@ -32336,7 +29202,6 @@
 	        q = r;
 	        r = -t;
 	      }
-	      /* Now compute phi and lam from the unit sphere coordinates. */
 	      lp.phi = acos(-s) - M_HALFPI;
 	      lp.lam = atan2(r, q);
 	      if (face == FACE_RIGHT) {
@@ -32348,8 +29213,6 @@
 	      }
 	    }
 
-	    /* Apply the shift from the sphere to the ellipsoid as described
-	     * in [LK12]. */
 	    if (P.es !== 0) {
 	      var invert_sign;
 	      var tanphi, xa;
@@ -32363,8 +29226,6 @@
 	    }
 	  }
 
-	  /* Helper function for forward projection: compute the theta angle
-	   * and determine the area number. */
 	  function qsc_fwd_equat_face_theta(phi, y, x) {
 	    var area, theta;
 	    if (phi < EPS10) {
@@ -32391,7 +29252,6 @@
 	    };
 	  }
 
-	  /* Helper function: shift the longitude. */
 	  function qsc_shift_lon_origin(lon, offset) {
 	    var slon = lon + offset;
 	    if (slon < -M_PI) {
@@ -32480,14 +29340,13 @@
 	    var t, t1, T, i, iterations;
 	    lp.lam = xy.x / FXC;
 	    lp.phi = fabs(xy.y / FYC);
-	    if (lp.phi >= 1) { /* simple pathologic cases */
+	    if (lp.phi >= 1) { 
 	      if (lp.phi > ONEEPS) i_error();
 	      else {
 	        lp.phi = xy.y < 0 ? -M_HALFPI : M_HALFPI;
 	        lp.lam /= X[NODES][0];
 	      }
-	    } else { /* general problem */
-	      /* in Y space, reduce to table interval */
+	    } else { 
 	      i = floor(lp.phi * NODES);
 	      if (i < 0 || i >= NODES) {
 	        return i_error();
@@ -32497,12 +29356,10 @@
 	        else if (Y[i+1][0] <= lp.phi) ++i;
 	        else break;
 	      }
-	      T = new Float32Array(Y[i]); // copy row to avoid mutating constants
-	      /* first guess, linear interp */
+	      T = new Float32Array(Y[i]);
 	      t = 5 * (lp.phi - T[0])/(Y[i+1][0] - T[0]);
-	      /* make into root */
 	      T[0] -= lp.phi;
-	      for (iterations = MAX_ITER; iterations; --iterations) { /* Newton-Raphson reduction */
+	      for (iterations = MAX_ITER; iterations; --iterations) { 
 	        t -= t1 = V(T,t) / DV(T,t);
 	        if (fabs(t1) < EPS) break;
 	      }
@@ -32531,8 +29388,6 @@
 	    return C[1] + z * (C[2] + C[2] + z * 3 * C[3]);
 	  }
 
-	  // convert constants to single-precision floats, for compatibility with
-	  // Proj.4 tests (PJ_robin.c uses floats instead of doubles)
 	  function to_float(rows) {
 	    return rows.map(function(row) {
 	      return new Float32Array(row);
@@ -32801,7 +29656,6 @@
 	      case OBLIQ:
 	        sinph0 = sin(P.phi0);
 	        cosph0 = cos(P.phi0);
-	        /* falls through */
 	      case EQUIT:
 	        akm1 = 2 * P.k0;
 	        break;
@@ -32833,7 +29687,6 @@
 	        xy.x = A * cosX;
 	        break;
 	      case EQUIT:
-	        /* zero division is handled in pj_fwd */
 	        A = akm1 / (1 + cosX * coslam);
 	        xy.y = A * sinX;
 	        xy.x = A * cosX;
@@ -32842,7 +29695,6 @@
 	        lp.phi = -lp.phi;
 	        coslam = -coslam;
 	        sinphi = -sinphi;
-	        /* falls through */
 	      case N_POLE:
 	        xy.x = akm1 * pj_tsfn (lp.phi, sinphi, P.e);
 	        xy.y = - xy.x * coslam;
@@ -32874,7 +29726,6 @@
 	    case N_POLE:
 	      coslam = - coslam;
 	      phi = - phi;
-	      /* falls through */
 	    case S_POLE:
 	      if (fabs(phi - M_HALFPI) < TOL) f_error();
 	      xy.x = sinlam * (xy.y = akm1 * tan (M_FORTPI + 0.5 * phi));
@@ -32907,7 +29758,6 @@
 	        break;
 	      case N_POLE:
 	        xy.y = -xy.y;
-	        /* falls through */
 	      case S_POLE:
 	        phi_l = M_HALFPI - 2 * atan (tp = - rho / akm1);
 	        halfpi = -M_HALFPI;
@@ -32953,7 +29803,6 @@
 	        break;
 	      case N_POLE:
 	        xy.y = -xy.y;
-	        /* falls through */
 	      case S_POLE:
 	        if (fabs (rh) <= EPS10)
 	            lp.phi = P.phi0;
@@ -32984,7 +29833,6 @@
 	      cphi = cos(phi0),
 	      rc = sqrt(1 - es) / (1 - es * sphi * sphi),
 	      C = sqrt(1 + es * cphi * cphi * cphi * cphi / (1 - es)),
-	      // ignoring Proj.4 div0 check (seems unneccessary)
 	      chi = asin(sphi / C),
 	      ratexp = 0.5 * C * e,
 	      K = tan(0.5 * chi + M_FORTPI) / (pow(tan(0.5 * phi0 + M_FORTPI), C) *
@@ -33012,7 +29860,7 @@
 	    if (fabs(phi - lp.phi) < DEL_TOL) break;
 	    lp.phi = phi;
 	  }
-	  if (!i) pj_ctx_set_errno(-17); /* convergence failed */
+	  if (!i) pj_ctx_set_errno(-17); 
 	}
 
 
@@ -33172,7 +30020,7 @@
 	      --zone;
 	    else
 	      e_error(-35);
-	  } else { /* nearest central meridian input */
+	  } else { 
 	    zone = floor((adjlon(P.lam0) + M_PI) * 30 / M_PI);
 	    if (zone < 0)
 	      zone = 0;
@@ -33186,7 +30034,6 @@
 	}
 
 	function pj_tmerc(P) {
-	  // TODO: support +algo option
 	  if (pj_param(P.params, "bapprox")) {
 	    pj_tmerc_approx(P);
 	  } else {
@@ -33211,7 +30058,6 @@
 	  };
 
 	  P.inv = function(xy, lp) {
-	    // See https://github.com/OSGeo/PROJ/blob/master/src/projections/tmerc.cpp
 	    if (fabs(xy.x) > 0.053 - 0.022 * xy.y * xy.y) etinv(xy, lp);
 	    else inv(xy, lp);
 	  };
@@ -33230,7 +30076,7 @@
 	  var esp, ml0, en;
 
 	  if (P.es) {
-	    if (!(en = pj_enfn(P.es))) // in pj_mlfn.js
+	    if (!(en = pj_enfn(P.es)))
 	        e_error_0();
 	    ml0 = pj_mlfn(P.phi0, sin(P.phi0), cos(P.phi0), en);
 	    esp = P.es / (1 - P.es);
@@ -33273,13 +30119,6 @@
 
 	  function s_fwd(lp, xy) {
 	    var b, cosphi;
-	    /*
-	     * Fail if our longitude is more than 90 degrees from the
-	     * central meridian since the results are essentially garbage.
-	     * Is error -20 really an appropriate return value?
-	     *
-	     *  http://trac.osgeo.org/proj/ticket/5
-	     */
 	    if( lp.lam < -M_HALFPI || lp.lam > M_HALFPI ) {
 	        pj_ctx_set_errno(-14);
 	        return;
@@ -33338,7 +30177,6 @@
 	    var g = 0.5 * (h - 1 / h);
 	    h = cos (P.phi0 + xy.y / esp);
 	    lp.phi = asin(sqrt((1 - h * h) / (1 + g * g)));
-	    /* Make sure that phi is on the correct hemisphere when false northing is used */
 	    if (xy.y < 0 && -lp.phi + P.phi0 < 0) lp.phi = -lp.phi;
 	    lp.lam = (g || h) ? atan2(g, h) : 0;
 	  }
@@ -33352,7 +30190,6 @@
 	  var hz0, thz0, rhshz0, ca, sa, lamp, lamc;
 	  var lam_1, lam_2, phi_1, phi_2, A12, pp;
 
-	  /* get control point locations */
 	  phi_1 = pj_param(P.params, "rlat_1");
 	  lam_1 = pj_param(P.params, "rlon_1");
 	  phi_2 = pj_param(P.params, "rlat_2");
@@ -33412,7 +30249,6 @@
 	    lp.phi = aacos(hypot(thz0 * s, d) * rhshz0);
 	    if ( xy.y < 0 )
 	      lp.phi = - lp.phi;
-	    /* lam--phi now in system relative to P1--P2 base equator */
 	    sp = sin(lp.phi);
 	    cp = cos(lp.phi);
 	    lp.phi = aasin(sa * sp + ca * cp * (s = cos(lp.lam -= lamp)));
@@ -33753,23 +30589,19 @@
 	}
 
 
-	// Projections are inserted here by the build script
 
-	var api = proj4js; // (partial) support for proj4js api
+	var api = proj4js;
 
-	// Add Proj.4-style api
 	api.pj_init = pj_init;
 	api.pj_fwd = pj_fwd;
 	api.pj_inv = pj_inv;
 	api.pj_transform = pj_transform;
 	api.pj_add = pj_add;
 
-	// Convenience functions not in Proj.4
 	api.pj_fwd_deg = pj_fwd_deg;
 	api.pj_inv_deg = pj_inv_deg;
 	api.pj_transform_point = pj_transform_point;
 
-	// Export some functions for testing
 	api.internal = {
 	  dmstod: dmstod,
 	  dmstor: dmstor,
@@ -33806,7 +30638,6 @@
 	  GeographicLib: GeographicLib$1
 	};
 
-	// TODO: move to better file
 	function pj_latlong_from_proj(P) {
 	  var defn = '+proj=latlong' + get_geod_defn(P);
 	  return pj_init(defn);

@@ -63,8 +63,6 @@
 	  typeof self !== "undefined" ? self :
 	  typeof window !== "undefined" ? window : {});
 
-	// shim for using process in browser
-	// based off https://github.com/defunctzombie/node-process/blob/master/browser.js
 
 	function defaultSetTimout() {
 	    throw new Error('setTimeout has not been defined');
@@ -83,23 +81,18 @@
 
 	function runTimeout(fun) {
 	    if (cachedSetTimeout === setTimeout) {
-	        //normal enviroments in sane situations
 	        return setTimeout(fun, 0);
 	    }
-	    // if setTimeout wasn't available but was latter defined
 	    if ((cachedSetTimeout === defaultSetTimout || !cachedSetTimeout) && setTimeout) {
 	        cachedSetTimeout = setTimeout;
 	        return setTimeout(fun, 0);
 	    }
 	    try {
-	        // when when somebody has screwed with setTimeout but no I.E. maddness
 	        return cachedSetTimeout(fun, 0);
 	    } catch(e){
 	        try {
-	            // When we are in I.E. but the script has been evaled so I.E. doesn't trust the global object when called normally
 	            return cachedSetTimeout.call(null, fun, 0);
 	        } catch(e){
-	            // same as above but when it's a version of I.E. that must have the global object for 'this', hopfully our context correct otherwise it will throw a global error
 	            return cachedSetTimeout.call(this, fun, 0);
 	        }
 	    }
@@ -108,24 +101,18 @@
 	}
 	function runClearTimeout(marker) {
 	    if (cachedClearTimeout === clearTimeout) {
-	        //normal enviroments in sane situations
 	        return clearTimeout(marker);
 	    }
-	    // if clearTimeout wasn't available but was latter defined
 	    if ((cachedClearTimeout === defaultClearTimeout || !cachedClearTimeout) && clearTimeout) {
 	        cachedClearTimeout = clearTimeout;
 	        return clearTimeout(marker);
 	    }
 	    try {
-	        // when when somebody has screwed with setTimeout but no I.E. maddness
 	        return cachedClearTimeout(marker);
 	    } catch (e){
 	        try {
-	            // When we are in I.E. but the script has been evaled so I.E. doesn't  trust the global object when called normally
 	            return cachedClearTimeout.call(null, marker);
 	        } catch (e){
-	            // same as above but when it's a version of I.E. that must have the global object for 'this', hopfully our context correct otherwise it will throw a global error.
-	            // Some versions of I.E. have different rules for clearTimeout vs setTimeout
 	            return cachedClearTimeout.call(this, marker);
 	        }
 	    }
@@ -188,7 +175,6 @@
 	        runTimeout(drainQueue);
 	    }
 	}
-	// v8 likes predictible objects
 	function Item(fun, array) {
 	    this.fun = fun;
 	    this.array = array;
@@ -201,7 +187,7 @@
 	var browser = true;
 	var env = {};
 	var argv = [];
-	var version = ''; // empty string to avoid regexp issues
+	var version = '';
 	var versions = {};
 	var release = {};
 	var config = {};
@@ -225,7 +211,6 @@
 	    throw new Error('process.chdir is not supported');
 	}function umask() { return 0; }
 
-	// from https://github.com/kumavis/browser-process-hrtime/blob/master/index.js
 	var performance$1 = global$1.performance || {};
 	var performanceNow =
 	  performance$1.now        ||
@@ -235,8 +220,6 @@
 	  performance$1.webkitNow  ||
 	  function(){ return (new Date()).getTime() };
 
-	// generate timestamp or delta
-	// see http://nodejs.org/api/process.html#process_process_hrtime
 	function hrtime(previousTimestamp){
 	  var clocktime = performanceNow.call(performance$1)*1e-3;
 	  var seconds = Math.floor(clocktime);
@@ -314,17 +297,10 @@
 	    throw new Error('Invalid string. Length must be a multiple of 4')
 	  }
 
-	  // the number of equal signs (place holders)
-	  // if there are two placeholders, than the two characters before it
-	  // represent one byte
-	  // if there is only one, then the three characters before it represent 2 bytes
-	  // this is just a cheap hack to not do indexOf twice
 	  placeHolders = b64[len - 2] === '=' ? 2 : b64[len - 1] === '=' ? 1 : 0;
 
-	  // base64 is 4/3 + up to two characters of the original data
 	  arr = new Arr(len * 3 / 4 - placeHolders);
 
-	  // if there are placeholders, only get up to the last complete 4 chars
 	  l = placeHolders > 0 ? len - 4 : len;
 
 	  var L = 0;
@@ -368,17 +344,15 @@
 	  }
 	  var tmp;
 	  var len = uint8.length;
-	  var extraBytes = len % 3; // if we have 1 byte left, pad 2 bytes
+	  var extraBytes = len % 3;
 	  var output = '';
 	  var parts = [];
-	  var maxChunkLength = 16383; // must be multiple of 3
+	  var maxChunkLength = 16383;
 
-	  // go through the array every three bytes, we'll deal with trailing stuff later
 	  for (var i = 0, len2 = len - extraBytes; i < len2; i += maxChunkLength) {
 	    parts.push(encodeChunk(uint8, i, (i + maxChunkLength) > len2 ? len2 : (i + maxChunkLength)));
 	  }
 
-	  // pad the end with zeros, but make sure to not forget the extra bytes
 	  if (extraBytes === 1) {
 	    tmp = uint8[len - 1];
 	    output += lookup[tmp >> 2];
@@ -494,42 +468,14 @@
 	 * @author   Feross Aboukhadijeh <feross@feross.org> <http://feross.org>
 	 * @license  MIT
 	 */
-	/* eslint-disable no-proto */
 
 
 	var INSPECT_MAX_BYTES = 50;
 
-	/**
-	 * If `Buffer.TYPED_ARRAY_SUPPORT`:
-	 *   === true    Use Uint8Array implementation (fastest)
-	 *   === false   Use Object implementation (most compatible, even IE6)
-	 *
-	 * Browsers that support typed arrays are IE 10+, Firefox 4+, Chrome 7+, Safari 5.1+,
-	 * Opera 11.6+, iOS 4.2+.
-	 *
-	 * Due to various browser bugs, sometimes the Object implementation will be used even
-	 * when the browser supports typed arrays.
-	 *
-	 * Note:
-	 *
-	 *   - Firefox 4-29 lacks support for adding new properties to `Uint8Array` instances,
-	 *     See: https://bugzilla.mozilla.org/show_bug.cgi?id=695438.
-	 *
-	 *   - Chrome 9-10 is missing the `TypedArray.prototype.subarray` function.
-	 *
-	 *   - IE10 has a broken `TypedArray.prototype.subarray` function which returns arrays of
-	 *     incorrect length in some situations.
-
-	 * We detect these buggy browsers and set `Buffer.TYPED_ARRAY_SUPPORT` to `false` so they
-	 * get the Object implementation, which is slower but behaves correctly.
-	 */
 	Buffer.TYPED_ARRAY_SUPPORT = global$1.TYPED_ARRAY_SUPPORT !== undefined
 	  ? global$1.TYPED_ARRAY_SUPPORT
 	  : true;
 
-	/*
-	 * Export kMaxLength after typed array support is determined.
-	 */
 	var _kMaxLength = kMaxLength();
 
 	function kMaxLength () {
@@ -543,11 +489,9 @@
 	    throw new RangeError('Invalid typed array length')
 	  }
 	  if (Buffer.TYPED_ARRAY_SUPPORT) {
-	    // Return an augmented `Uint8Array` instance, for best performance
 	    that = new Uint8Array(length);
 	    that.__proto__ = Buffer.prototype;
 	  } else {
-	    // Fallback: Return an object instance of the Buffer class
 	    if (that === null) {
 	      that = new Buffer(length);
 	    }
@@ -557,22 +501,12 @@
 	  return that
 	}
 
-	/**
-	 * The Buffer constructor returns instances of `Uint8Array` that have their
-	 * prototype changed to `Buffer.prototype`. Furthermore, `Buffer` is a subclass of
-	 * `Uint8Array`, so the returned instances will have all the node `Buffer` methods
-	 * and the `Uint8Array` methods. Square bracket notation works as expected -- it
-	 * returns a single octet.
-	 *
-	 * The `Uint8Array` prototype remains unmodified.
-	 */
 
 	function Buffer (arg, encodingOrOffset, length) {
 	  if (!Buffer.TYPED_ARRAY_SUPPORT && !(this instanceof Buffer)) {
 	    return new Buffer(arg, encodingOrOffset, length)
 	  }
 
-	  // Common case.
 	  if (typeof arg === 'number') {
 	    if (typeof encodingOrOffset === 'string') {
 	      throw new Error(
@@ -584,9 +518,8 @@
 	  return from(this, arg, encodingOrOffset, length)
 	}
 
-	Buffer.poolSize = 8192; // not used by this implementation
+	Buffer.poolSize = 8192;
 
-	// TODO: Legacy, not needed anymore. Remove in next major version.
 	Buffer._augment = function (arr) {
 	  arr.__proto__ = Buffer.prototype;
 	  return arr
@@ -608,14 +541,6 @@
 	  return fromObject(that, value)
 	}
 
-	/**
-	 * Functionally equivalent to Buffer(arg, encoding) but throws a TypeError
-	 * if value is a number.
-	 * Buffer.from(str[, encoding])
-	 * Buffer.from(array)
-	 * Buffer.from(buffer)
-	 * Buffer.from(arrayBuffer[, byteOffset[, length]])
-	 **/
 	Buffer.from = function (value, encodingOrOffset, length) {
 	  return from(null, value, encodingOrOffset, length)
 	};
@@ -641,9 +566,6 @@
 	    return createBuffer(that, size)
 	  }
 	  if (fill !== undefined) {
-	    // Only pay attention to encoding if it's a string. This
-	    // prevents accidentally sending in a number that would
-	    // be interpretted as a start offset.
 	    return typeof encoding === 'string'
 	      ? createBuffer(that, size).fill(fill, encoding)
 	      : createBuffer(that, size).fill(fill)
@@ -651,10 +573,6 @@
 	  return createBuffer(that, size)
 	}
 
-	/**
-	 * Creates a new filled Buffer instance.
-	 * alloc(size[, fill[, encoding]])
-	 **/
 	Buffer.alloc = function (size, fill, encoding) {
 	  return alloc(null, size, fill, encoding)
 	};
@@ -670,15 +588,9 @@
 	  return that
 	}
 
-	/**
-	 * Equivalent to Buffer(num), by default creates a non-zero-filled Buffer instance.
-	 * */
 	Buffer.allocUnsafe = function (size) {
 	  return allocUnsafe(null, size)
 	};
-	/**
-	 * Equivalent to SlowBuffer(num), by default creates a non-zero-filled Buffer instance.
-	 */
 	Buffer.allocUnsafeSlow = function (size) {
 	  return allocUnsafe(null, size)
 	};
@@ -698,9 +610,6 @@
 	  var actual = that.write(string, encoding);
 
 	  if (actual !== length) {
-	    // Writing a hex string, for example, that contains invalid characters will
-	    // cause everything after the first invalid character to be ignored. (e.g.
-	    // 'abxxcd' will be treated as 'ab')
 	    that = that.slice(0, actual);
 	  }
 
@@ -717,7 +626,7 @@
 	}
 
 	function fromArrayBuffer (that, array, byteOffset, length) {
-	  array.byteLength; // this throws if `array` is not a valid ArrayBuffer
+	  array.byteLength;
 
 	  if (byteOffset < 0 || array.byteLength < byteOffset) {
 	    throw new RangeError('\'offset\' is out of bounds')
@@ -736,11 +645,9 @@
 	  }
 
 	  if (Buffer.TYPED_ARRAY_SUPPORT) {
-	    // Return an augmented `Uint8Array` instance, for best performance
 	    that = array;
 	    that.__proto__ = Buffer.prototype;
 	  } else {
-	    // Fallback: Return an object instance of the Buffer class
 	    that = fromArrayLike(that, array);
 	  }
 	  return that
@@ -777,8 +684,6 @@
 	}
 
 	function checked (length) {
-	  // Note: cannot use `length < kMaxLength()` here because that fails when
-	  // length is NaN (which is otherwise coerced to zero.)
 	  if (length >= kMaxLength()) {
 	    throw new RangeError('Attempt to allocate Buffer larger than maximum ' +
 	                         'size: 0x' + kMaxLength().toString(16) + ' bytes')
@@ -787,7 +692,7 @@
 	}
 
 	function SlowBuffer (length) {
-	  if (+length != length) { // eslint-disable-line eqeqeq
+	  if (+length != length) {
 	    length = 0;
 	  }
 	  return Buffer.alloc(+length)
@@ -884,7 +789,6 @@
 	  var len = string.length;
 	  if (len === 0) return 0
 
-	  // Use a for loop to avoid recursion
 	  var loweredCase = false;
 	  for (;;) {
 	    switch (encoding) {
@@ -906,7 +810,7 @@
 	      case 'base64':
 	        return base64ToBytes(string).length
 	      default:
-	        if (loweredCase) return utf8ToBytes(string).length // assume utf8
+	        if (loweredCase) return utf8ToBytes(string).length
 	        encoding = ('' + encoding).toLowerCase();
 	        loweredCase = true;
 	    }
@@ -917,18 +821,10 @@
 	function slowToString (encoding, start, end) {
 	  var loweredCase = false;
 
-	  // No need to verify that "this.length <= MAX_UINT32" since it's a read-only
-	  // property of a typed array.
 
-	  // This behaves neither like String nor Uint8Array in that we set start/end
-	  // to their upper/lower bounds if the value passed is out of range.
-	  // undefined is handled specially as per ECMA-262 6th Edition,
-	  // Section 13.3.3.7 Runtime Semantics: KeyedBindingInitialization.
 	  if (start === undefined || start < 0) {
 	    start = 0;
 	  }
-	  // Return early if start > this.length. Done here to prevent potential uint32
-	  // coercion fail below.
 	  if (start > this.length) {
 	    return ''
 	  }
@@ -941,7 +837,6 @@
 	    return ''
 	  }
 
-	  // Force coersion to uint32. This will also coerce falsey/NaN values to 0.
 	  end >>>= 0;
 	  start >>>= 0;
 
@@ -984,8 +879,6 @@
 	  }
 	}
 
-	// The property is used by `Buffer.isBuffer` and `is-buffer` (in Safari 5-7) to detect
-	// Buffer instances.
 	Buffer.prototype._isBuffer = true;
 
 	function swap (b, n, m) {
@@ -1113,20 +1006,9 @@
 	  return 0
 	};
 
-	// Finds either the first index of `val` in `buffer` at offset >= `byteOffset`,
-	// OR the last index of `val` in `buffer` at offset <= `byteOffset`.
-	//
-	// Arguments:
-	// - buffer - a Buffer to search
-	// - val - a string, Buffer, or number
-	// - byteOffset - an index into `buffer`; will be clamped to an int32
-	// - encoding - an optional encoding, relevant is val is a string
-	// - dir - true for indexOf, false for lastIndexOf
 	function bidirectionalIndexOf (buffer, val, byteOffset, encoding, dir) {
-	  // Empty buffer means no match
 	  if (buffer.length === 0) return -1
 
-	  // Normalize byteOffset
 	  if (typeof byteOffset === 'string') {
 	    encoding = byteOffset;
 	    byteOffset = 0;
@@ -1135,13 +1017,11 @@
 	  } else if (byteOffset < -0x80000000) {
 	    byteOffset = -0x80000000;
 	  }
-	  byteOffset = +byteOffset;  // Coerce to Number.
+	  byteOffset = +byteOffset;
 	  if (isNaN(byteOffset)) {
-	    // byteOffset: it it's undefined, null, NaN, "foo", etc, search whole buffer
 	    byteOffset = dir ? 0 : (buffer.length - 1);
 	  }
 
-	  // Normalize byteOffset: negative offsets start from the end of the buffer
 	  if (byteOffset < 0) byteOffset = buffer.length + byteOffset;
 	  if (byteOffset >= buffer.length) {
 	    if (dir) return -1
@@ -1151,20 +1031,17 @@
 	    else return -1
 	  }
 
-	  // Normalize val
 	  if (typeof val === 'string') {
 	    val = Buffer.from(val, encoding);
 	  }
 
-	  // Finally, search either indexOf (if dir is true) or lastIndexOf
 	  if (internalIsBuffer(val)) {
-	    // Special case: looking for empty string/buffer always fails
 	    if (val.length === 0) {
 	      return -1
 	    }
 	    return arrayIndexOf(buffer, val, byteOffset, encoding, dir)
 	  } else if (typeof val === 'number') {
-	    val = val & 0xFF; // Search for a byte value [0-255]
+	    val = val & 0xFF;
 	    if (Buffer.TYPED_ARRAY_SUPPORT &&
 	        typeof Uint8Array.prototype.indexOf === 'function') {
 	      if (dir) {
@@ -1259,7 +1136,6 @@
 	    }
 	  }
 
-	  // must be an even number of digits
 	  var strLen = string.length;
 	  if (strLen % 2 !== 0) throw new TypeError('Invalid hex string')
 
@@ -1295,17 +1171,14 @@
 	}
 
 	Buffer.prototype.write = function write (string, offset, length, encoding) {
-	  // Buffer#write(string)
 	  if (offset === undefined) {
 	    encoding = 'utf8';
 	    length = this.length;
 	    offset = 0;
-	  // Buffer#write(string, encoding)
 	  } else if (length === undefined && typeof offset === 'string') {
 	    encoding = offset;
 	    length = this.length;
 	    offset = 0;
-	  // Buffer#write(string, offset[, length][, encoding])
 	  } else if (isFinite(offset)) {
 	    offset = offset | 0;
 	    if (isFinite(length)) {
@@ -1315,7 +1188,6 @@
 	      encoding = length;
 	      length = undefined;
 	    }
-	  // legacy write(string, encoding, offset, length) - remove in v0.13
 	  } else {
 	    throw new Error(
 	      'Buffer.write(string, encoding, offset[, length]) is no longer supported'
@@ -1349,7 +1221,6 @@
 	        return latin1Write(this, string, offset, length)
 
 	      case 'base64':
-	        // Warning: maxLength not taken into account in base64Write
 	        return base64Write(this, string, offset, length)
 
 	      case 'ucs2':
@@ -1436,12 +1307,9 @@
 	    }
 
 	    if (codePoint === null) {
-	      // we did not generate a valid codePoint so insert a
-	      // replacement char (U+FFFD) and advance only 1 byte
 	      codePoint = 0xFFFD;
 	      bytesPerSequence = 1;
 	    } else if (codePoint > 0xFFFF) {
-	      // encode to utf16 (surrogate pair dance)
 	      codePoint -= 0x10000;
 	      res.push(codePoint >>> 10 & 0x3FF | 0xD800);
 	      codePoint = 0xDC00 | codePoint & 0x3FF;
@@ -1454,18 +1322,14 @@
 	  return decodeCodePointsArray(res)
 	}
 
-	// Based on http://stackoverflow.com/a/22747272/680742, the browser with
-	// the lowest limit is Chrome, with 0x10000 args.
-	// We go 1 magnitude less, for safety
 	var MAX_ARGUMENTS_LENGTH = 0x1000;
 
 	function decodeCodePointsArray (codePoints) {
 	  var len = codePoints.length;
 	  if (len <= MAX_ARGUMENTS_LENGTH) {
-	    return String.fromCharCode.apply(String, codePoints) // avoid extra slice()
+	    return String.fromCharCode.apply(String, codePoints)
 	  }
 
-	  // Decode in chunks to avoid "call stack size exceeded".
 	  var res = '';
 	  var i = 0;
 	  while (i < len) {
@@ -1555,9 +1419,6 @@
 	  return newBuf
 	};
 
-	/*
-	 * Need to make sure that buffer isn't trying to write out of bounds.
-	 */
 	function checkOffset (offset, ext, length) {
 	  if ((offset % 1) !== 0 || offset < 0) throw new RangeError('offset is not uint')
 	  if (offset + ext > length) throw new RangeError('Trying to access beyond buffer length')
@@ -1993,7 +1854,6 @@
 	  return writeDouble(this, value, offset, false, noAssert)
 	};
 
-	// copy(targetBuffer, targetStart=0, sourceStart=0, sourceEnd=buffer.length)
 	Buffer.prototype.copy = function copy (target, targetStart, start, end) {
 	  if (!start) start = 0;
 	  if (!end && end !== 0) end = this.length;
@@ -2001,18 +1861,15 @@
 	  if (!targetStart) targetStart = 0;
 	  if (end > 0 && end < start) end = start;
 
-	  // Copy 0 bytes; we're done
 	  if (end === start) return 0
 	  if (target.length === 0 || this.length === 0) return 0
 
-	  // Fatal error conditions
 	  if (targetStart < 0) {
 	    throw new RangeError('targetStart out of bounds')
 	  }
 	  if (start < 0 || start >= this.length) throw new RangeError('sourceStart out of bounds')
 	  if (end < 0) throw new RangeError('sourceEnd out of bounds')
 
-	  // Are we oob?
 	  if (end > this.length) end = this.length;
 	  if (target.length - targetStart < end - start) {
 	    end = target.length - targetStart + start;
@@ -2022,12 +1879,10 @@
 	  var i;
 
 	  if (this === target && start < targetStart && targetStart < end) {
-	    // descending copy from end
 	    for (i = len - 1; i >= 0; --i) {
 	      target[i + targetStart] = this[i + start];
 	    }
 	  } else if (len < 1000 || !Buffer.TYPED_ARRAY_SUPPORT) {
-	    // ascending copy from start
 	    for (i = 0; i < len; ++i) {
 	      target[i + targetStart] = this[i + start];
 	    }
@@ -2042,12 +1897,7 @@
 	  return len
 	};
 
-	// Usage:
-	//    buffer.fill(number[, offset[, end]])
-	//    buffer.fill(buffer[, offset[, end]])
-	//    buffer.fill(string[, offset[, end]][, encoding])
 	Buffer.prototype.fill = function fill (val, start, end, encoding) {
-	  // Handle string cases:
 	  if (typeof val === 'string') {
 	    if (typeof start === 'string') {
 	      encoding = start;
@@ -2073,7 +1923,6 @@
 	    val = val & 255;
 	  }
 
-	  // Invalid ranges are not set to a default, so can range check early.
 	  if (start < 0 || this.length < start || this.length < end) {
 	    throw new RangeError('Out of range index')
 	  }
@@ -2105,17 +1954,12 @@
 	  return this
 	};
 
-	// HELPER FUNCTIONS
-	// ================
 
 	var INVALID_BASE64_RE = /[^+\/0-9A-Za-z-_]/g;
 
 	function base64clean (str) {
-	  // Node strips out invalid characters like \n and \t from the string, base64-js does not
 	  str = stringtrim(str).replace(INVALID_BASE64_RE, '');
-	  // Node converts strings with length < 2 to ''
 	  if (str.length < 2) return ''
-	  // Node allows for non-padded base64 strings (missing trailing ===), base64-js does not
 	  while (str.length % 4 !== 0) {
 	    str = str + '=';
 	  }
@@ -2142,44 +1986,34 @@
 	  for (var i = 0; i < length; ++i) {
 	    codePoint = string.charCodeAt(i);
 
-	    // is surrogate component
 	    if (codePoint > 0xD7FF && codePoint < 0xE000) {
-	      // last char was a lead
 	      if (!leadSurrogate) {
-	        // no lead yet
 	        if (codePoint > 0xDBFF) {
-	          // unexpected trail
 	          if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
 	          continue
 	        } else if (i + 1 === length) {
-	          // unpaired lead
 	          if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
 	          continue
 	        }
 
-	        // valid lead
 	        leadSurrogate = codePoint;
 
 	        continue
 	      }
 
-	      // 2 leads in a row
 	      if (codePoint < 0xDC00) {
 	        if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
 	        leadSurrogate = codePoint;
 	        continue
 	      }
 
-	      // valid surrogate pair
 	      codePoint = (leadSurrogate - 0xD800 << 10 | codePoint - 0xDC00) + 0x10000;
 	    } else if (leadSurrogate) {
-	      // valid bmp char, but last char was a lead
 	      if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
 	    }
 
 	    leadSurrogate = null;
 
-	    // encode utf8
 	    if (codePoint < 0x80) {
 	      if ((units -= 1) < 0) break
 	      bytes.push(codePoint);
@@ -2215,7 +2049,6 @@
 	function asciiToBytes (str) {
 	  var byteArray = [];
 	  for (var i = 0; i < str.length; ++i) {
-	    // Node's code seems to be doing this and not & 0x7F..
 	    byteArray.push(str.charCodeAt(i) & 0xFF);
 	  }
 	  return byteArray
@@ -2251,13 +2084,10 @@
 	}
 
 	function isnan (val) {
-	  return val !== val // eslint-disable-line no-self-compare
+	  return val !== val
 	}
 
 
-	// the following is from is-buffer, also by Feross Aboukhadijeh and with same lisence
-	// The _isBuffer check is for Safari 5-7 support, because it's missing
-	// Object.prototype.constructor. Remove this eventually
 	function isBuffer$1(obj) {
 	  return obj != null && (!!obj._isBuffer || isFastBuffer(obj) || isSlowBuffer(obj))
 	}
@@ -2266,7 +2096,6 @@
 	  return !!obj.constructor && typeof obj.constructor.isBuffer === 'function' && obj.constructor.isBuffer(obj)
 	}
 
-	// For Node v0.10 support. Remove this eventually.
 	function isSlowBuffer (obj) {
 	  return typeof obj.readFloatLE === 'function' && typeof obj.slice === 'function' && isFastBuffer(obj.slice(0, 0))
 	}
@@ -2314,7 +2143,6 @@
 	// (so also no leading and trailing slashes - it does not distinguish
 	// relative and absolute paths)
 	function normalizeArray(parts, allowAboveRoot) {
-	  // if the path tries to go above the root, `up` ends up > 0
 	  var up = 0;
 	  for (var i = parts.length - 1; i >= 0; i--) {
 	    var last = parts[i];
@@ -2329,7 +2157,6 @@
 	    }
 	  }
 
-	  // if the path is allowed to go above the root, restore leading ..s
 	  if (allowAboveRoot) {
 	    for (; up--; up) {
 	      parts.unshift('..');
@@ -2339,16 +2166,12 @@
 	  return parts;
 	}
 
-	// Split a filename into [root, dir, basename, ext], unix version
-	// 'root' is just a slash, or nothing.
 	var splitPathRe =
 	    /^(\/?|)([\s\S]*?)((?:\.{1,2}|[^\/]+?|)(\.[^.\/]*|))(?:[\/]*)$/;
 	var splitPath = function(filename) {
 	  return splitPathRe.exec(filename).slice(1);
 	};
 
-	// path.resolve([from ...], to)
-	// posix version
 	function resolve() {
 	  var resolvedPath = '',
 	      resolvedAbsolute = false;
@@ -2356,7 +2179,6 @@
 	  for (var i = arguments.length - 1; i >= -1 && !resolvedAbsolute; i--) {
 	    var path = (i >= 0) ? arguments[i] : '/';
 
-	    // Skip empty and invalid entries
 	    if (typeof path !== 'string') {
 	      throw new TypeError('Arguments to path.resolve must be strings');
 	    } else if (!path) {
@@ -2367,10 +2189,7 @@
 	    resolvedAbsolute = path.charAt(0) === '/';
 	  }
 
-	  // At this point the path should be resolved to a full absolute path, but
-	  // handle relative paths to be safe (might happen when process.cwd() fails)
 
-	  // Normalize the path
 	  resolvedPath = normalizeArray(filter(resolvedPath.split('/'), function(p) {
 	    return !!p;
 	  }), !resolvedAbsolute).join('/');
@@ -2378,13 +2197,10 @@
 	  return ((resolvedAbsolute ? '/' : '') + resolvedPath) || '.';
 	};
 
-	// path.normalize(path)
-	// posix version
 	function normalize(path) {
 	  var isPathAbsolute = isAbsolute(path),
 	      trailingSlash = substr(path, -1) === '/';
 
-	  // Normalize the path
 	  path = normalizeArray(filter(path.split('/'), function(p) {
 	    return !!p;
 	  }), !isPathAbsolute).join('/');
@@ -2399,12 +2215,10 @@
 	  return (isPathAbsolute ? '/' : '') + path;
 	};
 
-	// posix version
 	function isAbsolute(path) {
 	  return path.charAt(0) === '/';
 	}
 
-	// posix version
 	function join() {
 	  var paths = Array.prototype.slice.call(arguments, 0);
 	  return normalize(filter(paths, function(p, index) {
@@ -2416,8 +2230,6 @@
 	}
 
 
-	// path.relative(from, to)
-	// posix version
 	function relative(from, to) {
 	  from = resolve(from).substr(1);
 	  to = resolve(to).substr(1);
@@ -2468,12 +2280,10 @@
 	      dir = result[1];
 
 	  if (!root && !dir) {
-	    // No dirname whatsoever
 	    return '.';
 	  }
 
 	  if (dir) {
-	    // It has a dirname, strip trailing slash
 	    dir = dir.substr(0, dir.length - 1);
 	  }
 
@@ -2482,7 +2292,6 @@
 
 	function basename(path, ext) {
 	  var f = splitPath(path)[2];
-	  // TODO: make this comparison case-insensitive on windows?
 	  if (ext && f.substr(-1 * ext.length) === ext) {
 	    f = f.substr(0, f.length - ext.length);
 	  }
@@ -2514,7 +2323,6 @@
 	    return res;
 	}
 
-	// String.prototype.substr - negative index don't work in IE8
 	var substr = 'ab'.substr(-1) === 'b' ?
 	    function (str, start, len) { return str.substr(start, len) } :
 	    function (str, start, len) {
@@ -2601,25 +2409,12 @@
 	function requireFileUriToPath () {
 		if (hasRequiredFileUriToPath) return fileUriToPath_1;
 		hasRequiredFileUriToPath = 1;
-		/**
-		 * Module dependencies.
-		 */
 
 		var sep = require$$1.sep || '/';
 
-		/**
-		 * Module exports.
-		 */
 
 		fileUriToPath_1 = fileUriToPath;
 
-		/**
-		 * File URI to Path function.
-		 *
-		 * @param {String} uri
-		 * @return {String} path
-		 * @api public
-		 */
 
 		function fileUriToPath (uri) {
 		  if ('string' != typeof uri ||
@@ -2633,34 +2428,20 @@
 		  var host = rest.substring(0, firstSlash);
 		  var path = rest.substring(firstSlash + 1);
 
-		  // 2.  Scheme Definition
-		  // As a special case, <host> can be the string "localhost" or the empty
-		  // string; this is interpreted as "the machine from which the URL is
-		  // being interpreted".
 		  if ('localhost' == host) host = '';
 
 		  if (host) {
 		    host = sep + sep + host;
 		  }
 
-		  // 3.2  Drives, drive letters, mount points, file system root
-		  // Drive letters are mapped into the top of a file URI in various ways,
-		  // depending on the implementation; some applications substitute
-		  // vertical bar ("|") for the colon after the drive letter, yielding
-		  // "file:///c|/tmp/test.txt".  In some cases, the colon is left
-		  // unchanged, as in "file:///c:/tmp/test.txt".  In other cases, the
-		  // colon is simply omitted, as in "file:///c/tmp/test.txt".
 		  path = path.replace(/^(.+)\|/, '$1:');
 
-		  // for Windows, we need to invert the path separators from what a URI uses
 		  if (sep == '\\') {
 		    path = path.replace(/\//g, '\\');
 		  }
 
 		  if (/^.+\:/.test(path)) {
-		    // has Windows drive at beginning of path
 		  } else {
-		    // unix path…
 		    path = sep + path;
 		  }
 
@@ -2709,60 +2490,42 @@
 			    version: browser$1.versions.node,
 			    bindings: 'bindings.node',
 			    try: [
-			      // node-gyp's linked version in the "build" dir
 			      ['module_root', 'build', 'bindings'],
-			      // node-waf and gyp_addon (a.k.a node-gyp)
 			      ['module_root', 'build', 'Debug', 'bindings'],
 			      ['module_root', 'build', 'Release', 'bindings'],
-			      // Debug files, for development (legacy behavior, remove for node v0.9)
 			      ['module_root', 'out', 'Debug', 'bindings'],
 			      ['module_root', 'Debug', 'bindings'],
-			      // Release files, but manually compiled (legacy behavior, remove for node v0.9)
 			      ['module_root', 'out', 'Release', 'bindings'],
 			      ['module_root', 'Release', 'bindings'],
-			      // Legacy from node-waf, node <= 0.4.x
 			      ['module_root', 'build', 'default', 'bindings'],
-			      // Production "Release" buildtype binary (meh...)
 			      ['module_root', 'compiled', 'version', 'platform', 'arch', 'bindings'],
-			      // node-qbs builds
 			      ['module_root', 'addon-build', 'release', 'install-root', 'bindings'],
 			      ['module_root', 'addon-build', 'debug', 'install-root', 'bindings'],
 			      ['module_root', 'addon-build', 'default', 'install-root', 'bindings'],
-			      // node-pre-gyp path ./lib/binding/{node_abi}-{platform}-{arch}
 			      ['module_root', 'lib', 'binding', 'nodePreGyp', 'bindings']
 			    ]
 			  };
 
-			/**
-			 * The main `bindings()` function loads the compiled bindings for a given module.
-			 * It uses V8's Error API to determine the parent filename that this function is
-			 * being invoked from, which is then used to find the root directory.
-			 */
 
 			function bindings(opts) {
-			  // Argument surgery
 			  if (typeof opts == 'string') {
 			    opts = { bindings: opts };
 			  } else if (!opts) {
 			    opts = {};
 			  }
 
-			  // maps `defaults` onto `opts` object
 			  Object.keys(defaults).map(function(i) {
 			    if (!(i in opts)) opts[i] = defaults[i];
 			  });
 
-			  // Get the module root
 			  if (!opts.module_root) {
 			    opts.module_root = exports$1.getRoot(exports$1.getFileName());
 			  }
 
-			  // Ensure the given bindings name ends with .node
 			  if (path.extname(opts.bindings) != '.node') {
 			    opts.bindings += '.node';
 			  }
 
-			  // https://github.com/webpack/webpack/issues/4175#issuecomment-342931035
 			  var requireFunc =
 			    typeof __webpack_require__ === 'function'
 			      ? __non_webpack_require__
@@ -2811,11 +2574,6 @@
 			}
 			module.exports = exports$1 = bindings;
 
-			/**
-			 * Gets the filename of the JavaScript file that invokes this function.
-			 * Used to help find the root directory of a module.
-			 * Optionally accepts an filename argument to skip when searching for the invoking filename
-			 */
 
 			exports$1.getFileName = function getFileName(calling_file) {
 			  var origPST = Error.prepareStackTrace,
@@ -2840,15 +2598,12 @@
 			    }
 			  };
 
-			  // run the 'prepareStackTrace' function above
 			  Error.captureStackTrace(dummy);
 			  dummy.stack;
 
-			  // cleanup
 			  Error.prepareStackTrace = origPST;
 			  Error.stackTraceLimit = origSTL;
 
-			  // handle filename that starts with "file://"
 			  var fileSchema = 'file://';
 			  if (fileName.indexOf(fileSchema) === 0) {
 			    fileName = fileURLToPath(fileName);
@@ -2857,39 +2612,27 @@
 			  return fileName;
 			};
 
-			/**
-			 * Gets the root directory of a module, given an arbitrary filename
-			 * somewhere in the module tree. The "root directory" is the directory
-			 * containing the `package.json` file.
-			 *
-			 *   In:  /home/nate/node-native-module/lib/index.js
-			 *   Out: /home/nate/node-native-module
-			 */
 
 			exports$1.getRoot = function getRoot(file) {
 			  var dir = dirname(file),
 			    prev;
 			  while (true) {
 			    if (dir === '.') {
-			      // Avoids an infinite loop in rare cases, like the REPL
 			      dir = browser$1.cwd();
 			    }
 			    if (
 			      exists(join(dir, 'package.json')) ||
 			      exists(join(dir, 'node_modules'))
 			    ) {
-			      // Found the 'package.json' file or 'node_modules' dir; we're done
 			      return dir;
 			    }
 			    if (prev === dir) {
-			      // Got to the top
 			      throw new Error(
 			        'Could not find module root given file: "' +
 			          file +
 			          '". Do you have a `package.json` file? '
 			      );
 			    }
-			    // Try the parent dir next
 			    prev = dir;
 			    dir = join(dir, '..');
 			  }
@@ -2979,7 +2722,6 @@
 			const controller = getController(db, this);
 			const { apply } = Function.prototype;
 
-			// Each version of the transaction function has these same properties
 			const properties = {
 				default: { value: wrapTransaction(apply, fn, db, controller.default) },
 				deferred: { value: wrapTransaction(apply, fn, db, controller.deferred) },
@@ -2993,11 +2735,9 @@
 			Object.defineProperties(properties.immediate.value, properties);
 			Object.defineProperties(properties.exclusive.value, properties);
 
-			// Return the default version of the transaction function
 			return properties.default.value;
 		};
 
-		// Return the database's cached transaction controller, or create a new one
 		const getController = (db, self) => {
 			let controller = controllers.get(db);
 			if (!controller) {
@@ -3018,7 +2758,6 @@
 			return controller;
 		};
 
-		// Return a new transaction function by wrapping the given function
 		const wrapTransaction = (apply, fn, db, { begin, commit, rollback, savepoint, release, rollbackTo }) => function sqliteTransaction() {
 			let before, after, undo;
 			if (db.inTransaction) {
@@ -3073,7 +2812,6 @@
 	var inherits;
 	if (typeof Object.create === 'function'){
 	  inherits = function inherits(ctor, superCtor) {
-	    // implementation from standard node.js 'util' module
 	    ctor.super_ = superCtor;
 	    ctor.prototype = Object.create(superCtor.prototype, {
 	      constructor: {
@@ -3145,11 +2883,7 @@
 	};
 
 
-	// Mark that a method should not be used.
-	// Returns a modified function which warns once by default.
-	// If --no-deprecation is set, then it is a no-op.
 	function deprecate(fn, msg) {
-	  // Allow for deprecating things in the process of starting up.
 	  if (isUndefined(global$1.process)) {
 	    return function() {
 	      return deprecate(fn, msg).apply(this, arguments);
@@ -3200,31 +2934,18 @@
 	};
 
 
-	/**
-	 * Echos the value of a value. Trys to print the value out
-	 * in the best way possible given the different types.
-	 *
-	 * @param {Object} obj The object to print out.
-	 * @param {Object} opts Optional options object that alters the output.
-	 */
-	/* legacy: obj, showHidden, depth, colors*/
 	function inspect$1(obj, opts) {
-	  // default options
 	  var ctx = {
 	    seen: [],
 	    stylize: stylizeNoColor
 	  };
-	  // legacy...
 	  if (arguments.length >= 3) ctx.depth = arguments[2];
 	  if (arguments.length >= 4) ctx.colors = arguments[3];
 	  if (isBoolean(opts)) {
-	    // legacy...
 	    ctx.showHidden = opts;
 	  } else if (opts) {
-	    // got an "options" object
 	    _extend(ctx, opts);
 	  }
-	  // set default options
 	  if (isUndefined(ctx.showHidden)) ctx.showHidden = false;
 	  if (isUndefined(ctx.depth)) ctx.depth = 2;
 	  if (isUndefined(ctx.colors)) ctx.colors = false;
@@ -3233,7 +2954,6 @@
 	  return formatValue(ctx, obj, ctx.depth);
 	}
 
-	// http://en.wikipedia.org/wiki/ANSI_escape_code#graphics
 	inspect$1.colors = {
 	  'bold' : [1, 22],
 	  'italic' : [3, 23],
@@ -3250,7 +2970,6 @@
 	  'yellow' : [33, 39]
 	};
 
-	// Don't use 'blue' not visible on cmd.exe
 	inspect$1.styles = {
 	  'special': 'cyan',
 	  'number': 'yellow',
@@ -3259,7 +2978,6 @@
 	  'null': 'bold',
 	  'string': 'green',
 	  'date': 'magenta',
-	  // "name": intentionally not styling
 	  'regexp': 'red'
 	};
 
@@ -3293,14 +3011,10 @@
 
 
 	function formatValue(ctx, value, recurseTimes) {
-	  // Provide a hook for user-specified inspect functions.
-	  // Check that value is an object with an inspect function on it
 	  if (ctx.customInspect &&
 	      value &&
 	      isFunction(value.inspect) &&
-	      // Filter out the util module, it's inspect function is special
 	      value.inspect !== inspect$1 &&
-	      // Also filter out any prototype objects using the circular check.
 	      !(value.constructor && value.constructor.prototype === value)) {
 	    var ret = value.inspect(recurseTimes, ctx);
 	    if (!isString(ret)) {
@@ -3309,13 +3023,11 @@
 	    return ret;
 	  }
 
-	  // Primitive types cannot have properties
 	  var primitive = formatPrimitive(ctx, value);
 	  if (primitive) {
 	    return primitive;
 	  }
 
-	  // Look up the keys of the object.
 	  var keys = Object.keys(value);
 	  var visibleKeys = arrayToHash(keys);
 
@@ -3323,14 +3035,11 @@
 	    keys = Object.getOwnPropertyNames(value);
 	  }
 
-	  // IE doesn't make error fields non-enumerable
-	  // http://msdn.microsoft.com/en-us/library/ie/dww52sbt(v=vs.94).aspx
 	  if (isError(value)
 	      && (keys.indexOf('message') >= 0 || keys.indexOf('description') >= 0)) {
 	    return formatError(value);
 	  }
 
-	  // Some type of object without properties can be shortcutted.
 	  if (keys.length === 0) {
 	    if (isFunction(value)) {
 	      var name = value.name ? ': ' + value.name : '';
@@ -3349,29 +3058,24 @@
 
 	  var base = '', array = false, braces = ['{', '}'];
 
-	  // Make Array say that they are Array
 	  if (isArray(value)) {
 	    array = true;
 	    braces = ['[', ']'];
 	  }
 
-	  // Make functions say that they are functions
 	  if (isFunction(value)) {
 	    var n = value.name ? ': ' + value.name : '';
 	    base = ' [Function' + n + ']';
 	  }
 
-	  // Make RegExps say that they are RegExps
 	  if (isRegExp(value)) {
 	    base = ' ' + RegExp.prototype.toString.call(value);
 	  }
 
-	  // Make dates with properties first say the date
 	  if (isDate(value)) {
 	    base = ' ' + Date.prototype.toUTCString.call(value);
 	  }
 
-	  // Make error with message first say the error
 	  if (isError(value)) {
 	    base = ' ' + formatError(value);
 	  }
@@ -3418,7 +3122,6 @@
 	    return ctx.stylize('' + value, 'number');
 	  if (isBoolean(value))
 	    return ctx.stylize('' + value, 'boolean');
-	  // For some reason typeof null is "object", so special case here.
 	  if (isNull(value))
 	    return ctx.stylize('null', 'null');
 	}
@@ -3529,8 +3232,6 @@
 	}
 
 
-	// NOTE: These type checking functions intentionally don't use `instanceof`
-	// because it is fragile and can be easily faked with `Object.create()`.
 	function isArray(ar) {
 	  return Array.isArray(ar);
 	}
@@ -3589,7 +3290,7 @@
 	         typeof arg === 'boolean' ||
 	         typeof arg === 'number' ||
 	         typeof arg === 'string' ||
-	         typeof arg === 'symbol' ||  // ES6 symbol
+	         typeof arg === 'symbol' ||
 	         typeof arg === 'undefined';
 	}
 
@@ -3610,7 +3311,6 @@
 	var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep',
 	              'Oct', 'Nov', 'Dec'];
 
-	// 26 Feb 16:19:34
 	function timestamp() {
 	  var d = new Date();
 	  var time = [pad(d.getHours()),
@@ -3620,13 +3320,11 @@
 	}
 
 
-	// log is just a thin wrapper to console.log that prepends a timestamp
 	function log() {
 	  console.log('%s - %s', timestamp(), format.apply(null, arguments));
 	}
 
 	function _extend(origin, add) {
-	  // Don't do anything if add isn't an object
 	  if (!add || !isObject(add)) return origin;
 
 	  var keys = Object.keys(add);
@@ -3700,10 +3398,6 @@
 	promisify.custom = kCustomPromisifiedSymbol;
 
 	function callbackifyOnRejected(reason, cb) {
-	  // `!reason` guard inspired by bluebird (Ref: https://goo.gl/t5IS6M).
-	  // Because `null` is a special error value in callbacks which means "no error
-	  // occurred", we error-wrap so the callback consumer can distinguish between
-	  // "the promise rejected with null" or "the promise fulfilled with undefined".
 	  if (!reason) {
 	    var newReason = new Error('Promise was rejected with a falsy value');
 	    newReason.reason = reason;
@@ -3717,9 +3411,6 @@
 	    throw new TypeError('The "original" argument must be of type Function');
 	  }
 
-	  // We DO NOT return the promise as it gives the user a false sense that
-	  // the promise is actually somehow related to the callback's execution
-	  // and that the callback throwing will reject the promise.
 	  function callbackified() {
 	    var args = [];
 	    for (var i = 0; i < arguments.length; i++) {
@@ -3734,8 +3425,6 @@
 	    var cb = function() {
 	      return maybeCb.apply(self, arguments);
 	    };
-	    // In true node style we process the callback on `nextTick` with all the
-	    // implications (stack, `uncaughtException`, `async_hooks`)
 	    original.apply(this, args)
 	      .then(function(ret) { browser$1.nextTick(cb.bind(null, null, ret)); },
 	        function(rej) { browser$1.nextTick(callbackifyOnRejected.bind(null, rej, cb)); });
@@ -3820,23 +3509,19 @@
 		backup = async function backup(filename, options) {
 			if (options == null) options = {};
 
-			// Validate arguments
 			if (typeof filename !== 'string') throw new TypeError('Expected first argument to be a string');
 			if (typeof options !== 'object') throw new TypeError('Expected second argument to be an options object');
 
-			// Interpret options
 			filename = filename.trim();
 			const attachedName = 'attached' in options ? options.attached : 'main';
 			const handler = 'progress' in options ? options.progress : null;
 
-			// Validate interpreted options
 			if (!filename) throw new TypeError('Backup filename cannot be an empty string');
 			if (filename === ':memory:') throw new TypeError('Invalid backup filename ":memory:"');
 			if (typeof attachedName !== 'string') throw new TypeError('Expected the "attached" option to be a string');
 			if (!attachedName) throw new TypeError('The "attached" option cannot be an empty string');
 			if (handler != null && typeof handler !== 'function') throw new TypeError('Expected the "progress" option to be a function');
 
-			// Make sure the specified directory exists
 			await fsAccess(path.dirname(filename)).catch(() => {
 				throw new TypeError('Cannot save backup because the directory does not exist');
 			});
@@ -3892,10 +3577,8 @@
 		serialize = function serialize(options) {
 			if (options == null) options = {};
 
-			// Validate arguments
 			if (typeof options !== 'object') throw new TypeError('Expected first argument to be an options object');
 
-			// Interpret and validate options
 			const attachedName = 'attached' in options ? options.attached : 'main';
 			if (typeof attachedName !== 'string') throw new TypeError('Expected the "attached" option to be a string');
 			if (!attachedName) throw new TypeError('The "attached" option cannot be an empty string');
@@ -3915,24 +3598,20 @@
 		const { getBooleanOption, cppdb } = requireUtil();
 
 		_function = function defineFunction(name, options, fn) {
-			// Apply defaults
 			if (options == null) options = {};
 			if (typeof options === 'function') { fn = options; options = {}; }
 
-			// Validate arguments
 			if (typeof name !== 'string') throw new TypeError('Expected first argument to be a string');
 			if (typeof fn !== 'function') throw new TypeError('Expected last argument to be a function');
 			if (typeof options !== 'object') throw new TypeError('Expected second argument to be an options object');
 			if (!name) throw new TypeError('User-defined function name cannot be an empty string');
 
-			// Interpret options
 			const safeIntegers = 'safeIntegers' in options ? +getBooleanOption(options, 'safeIntegers') : 2;
 			const deterministic = getBooleanOption(options, 'deterministic');
 			const directOnly = getBooleanOption(options, 'directOnly');
 			const varargs = getBooleanOption(options, 'varargs');
 			let argCount = -1;
 
-			// Determine argument count
 			if (!varargs) {
 				argCount = fn.length;
 				if (!Number.isInteger(argCount) || argCount < 0) throw new TypeError('Expected function.length to be a positive integer');
@@ -3955,12 +3634,10 @@
 		const { getBooleanOption, cppdb } = requireUtil();
 
 		aggregate = function defineAggregate(name, options) {
-			// Validate arguments
 			if (typeof name !== 'string') throw new TypeError('Expected first argument to be a string');
 			if (typeof options !== 'object' || options === null) throw new TypeError('Expected second argument to be an options object');
 			if (!name) throw new TypeError('User-defined function name cannot be an empty string');
 
-			// Interpret options
 			const start = 'start' in options ? options.start : null;
 			const step = getFunctionOption(options, 'step', true);
 			const inverse = getFunctionOption(options, 'inverse', false);
@@ -3971,7 +3648,6 @@
 			const varargs = getBooleanOption(options, 'varargs');
 			let argCount = -1;
 
-			// Determine argument count
 			if (!varargs) {
 				argCount = Math.max(getLength(step), inverse ? getLength(inverse) : 0);
 				if (argCount > 0) argCount -= 1;
@@ -4007,11 +3683,9 @@
 		const { cppdb } = requireUtil();
 
 		table = function defineTable(name, factory) {
-			// Validate arguments
 			if (typeof name !== 'string') throw new TypeError('Expected first argument to be a string');
 			if (!name) throw new TypeError('Virtual table module name cannot be an empty string');
 
-			// Determine whether the module is eponymous-only or not
 			let eponymous = false;
 			if (typeof factory === 'object' && factory !== null) {
 				eponymous = true;
@@ -4033,7 +3707,6 @@
 					table: tableName,
 				};
 
-				// Generate a new table definition by invoking the factory
 				const def = apply.call(factory, thisObject, args);
 				if (typeof def !== 'object' || def === null) {
 					throw new TypeError(`Virtual table module "${moduleName}" did not return a table definition object`);
@@ -4044,7 +3717,6 @@
 		}
 
 		function parseTableDefinition(def, verb, moduleName) {
-			// Validate required properties
 			if (!hasOwnProperty.call(def, 'rows')) {
 				throw new TypeError(`Virtual table module "${moduleName}" ${verb} a table definition without a "rows" property`);
 			}
@@ -4052,13 +3724,11 @@
 				throw new TypeError(`Virtual table module "${moduleName}" ${verb} a table definition without a "columns" property`);
 			}
 
-			// Validate "rows" property
 			const rows = def.rows;
 			if (typeof rows !== 'function' || Object.getPrototypeOf(rows) !== GeneratorFunctionPrototype) {
 				throw new TypeError(`Virtual table module "${moduleName}" ${verb} a table definition with an invalid "rows" property (should be a generator function)`);
 			}
 
-			// Validate "columns" property
 			let columns = def.columns;
 			if (!Array.isArray(columns) || !(columns = [...columns]).every(x => typeof x === 'string')) {
 				throw new TypeError(`Virtual table module "${moduleName}" ${verb} a table definition with an invalid "columns" property (should be an array of strings)`);
@@ -4070,7 +3740,6 @@
 				throw new RangeError(`Virtual table module "${moduleName}" ${verb} a table definition with zero columns`);
 			}
 
-			// Validate "parameters" property
 			let parameters;
 			if (hasOwnProperty.call(def, 'parameters')) {
 				parameters = def.parameters;
@@ -4092,7 +3761,6 @@
 				}
 			}
 
-			// Validate "safeIntegers" option
 			let safeIntegers = 2;
 			if (hasOwnProperty.call(def, 'safeIntegers')) {
 				const bool = def.safeIntegers;
@@ -4102,7 +3770,6 @@
 				safeIntegers = +bool;
 			}
 
-			// Validate "directOnly" option
 			let directOnly = false;
 			if (hasOwnProperty.call(def, 'directOnly')) {
 				directOnly = def.directOnly;
@@ -4111,7 +3778,6 @@
 				}
 			}
 
-			// Generate SQL for the virtual table definition
 			const columnDefinitions = [
 				...parameters.map(identifier).map(str => `${str} HIDDEN`),
 				...columns.map(identifier),
@@ -4127,15 +3793,9 @@
 
 		function wrapGenerator(generator, columnMap, moduleName) {
 			return function* virtualTable(...args) {
-				/*
-					We must defensively clone any buffers in the arguments, because
-					otherwise the generator could mutate one of them, which would cause
-					us to return incorrect values for hidden columns, potentially
-					corrupting the database.
-				 */
 				const output = args.map(x => Buffer.isBuffer(x) ? Buffer.from(x) : x);
 				for (let i = 0; i < columnMap.size; ++i) {
-					output.push(null); // Fill with nulls to prevent gaps in array (v8 optimization)
+					output.push(null);
 				}
 				for (const row of generator(...args)) {
 					if (Array.isArray(row)) {
@@ -4229,7 +3889,6 @@
 				return new Database(filenameGiven, options);
 			}
 
-			// Apply defaults
 			let buffer;
 			if (Buffer.isBuffer(filenameGiven)) {
 				buffer = filenameGiven;
@@ -4238,13 +3897,11 @@
 			if (filenameGiven == null) filenameGiven = '';
 			if (options == null) options = {};
 
-			// Validate arguments
 			if (typeof filenameGiven !== 'string') throw new TypeError('Expected first argument to be a string');
 			if (typeof options !== 'object') throw new TypeError('Expected second argument to be an options object');
 			if ('readOnly' in options) throw new TypeError('Misspelled option "readOnly" should be "readonly"');
 			if ('memory' in options) throw new TypeError('Option "memory" was removed in v7.0.0 (use ":memory:" filename instead)');
 
-			// Interpret options
 			const filename = filenameGiven.trim();
 			const anonymous = filename === '' || filename === ':memory:';
 			const readonly = util.getBooleanOption(options, 'readonly');
@@ -4253,23 +3910,19 @@
 			const verbose = 'verbose' in options ? options.verbose : null;
 			const nativeBinding = 'nativeBinding' in options ? options.nativeBinding : null;
 
-			// Validate interpreted options
 			if (readonly && anonymous && !buffer) throw new TypeError('In-memory/temporary databases cannot be readonly');
 			if (!Number.isInteger(timeout) || timeout < 0) throw new TypeError('Expected the "timeout" option to be a positive integer');
 			if (timeout > 0x7fffffff) throw new RangeError('Option "timeout" cannot be greater than 2147483647');
 			if (verbose != null && typeof verbose !== 'function') throw new TypeError('Expected the "verbose" option to be a function');
 			if (nativeBinding != null && typeof nativeBinding !== 'string' && typeof nativeBinding !== 'object') throw new TypeError('Expected the "nativeBinding" option to be a string or addon object');
 
-			// Load the native addon
 			let addon;
 			if (nativeBinding == null) {
 				addon = DEFAULT_ADDON || (DEFAULT_ADDON = requireBindings()('better_sqlite3.node'));
 			} else if (typeof nativeBinding === 'string') {
-				// See <https://webpack.js.org/api/module-variables/#__non_webpack_require__-webpack-specific>
 				const requireFunc = typeof __non_webpack_require__ === 'function' ? __non_webpack_require__ : commonjsRequire;
 				addon = requireFunc(path.resolve(nativeBinding).replace(/(\.node)?$/, '.node'));
 			} else {
-				// See <https://github.com/WiseLibs/better-sqlite3/issues/972>
 				addon = nativeBinding;
 			}
 
@@ -4278,7 +3931,6 @@
 				addon.isInitialized = true;
 			}
 
-			// Make sure the specified directory exists
 			if (!anonymous && !filename.startsWith('file:') && !fs.existsSync(path.dirname(filename))) {
 				throw new TypeError('Cannot open database because the directory does not exist');
 			}

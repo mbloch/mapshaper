@@ -1,38 +1,28 @@
 (function () {
 
-  // Several dependencies are loaded via require()
   var f;
   if (typeof require == 'function') {
-    // Node.js context: native require() function
     f = require;
   } else if (typeof window == 'object' && window.modules) {
-    // running in web GUI
     f = function(name) {
       return window.modules[name];
     };
   } else {
-    // stub to avoid runtime error in a handful of tests
     f = function() {};
   }
   var require$1 = f;
 
-  // Fall back to browserify's Buffer polyfill, which a browser worker doesn't
-  // have (worker scripts that import this module don't use Buffer)
   typeof Buffer != 'undefined' ? Buffer : (require$1('buffer') || {}).Buffer;
 
-  var ENCODE_SIZE = 65536; // linear-to-sRGB table entries; fine enough to round-trip dark values exactly
-  var GAMUT_STEPS = 12; // bisection steps when reducing chroma to fit the gamut
-  // blendShadingPixels() depthChroma: hues of colors below DEPTH_FULL_CHROMA
-  // are less reliable, and get less of it, none below DEPTH_MIN_CHROMA
+  var ENCODE_SIZE = 65536;
+  var GAMUT_STEPS = 12;
   var DEPTH_MIN_CHROMA = 0.005;
   var DEPTH_FULL_CHROMA = 0.02;
-  // depthChroma fades in until a shadow has removed this share of a color's
-  // lightness, so that faint shadows match unshaded ground
   var DEFAULT_DEPTH_FADE = 0.4;
   var DEFAULT_EVENNESS_LIGHTNESS = 0.9;
 
-  var decodeTable = null; // sRGB byte -> linear
-  var encodeTable = null; // linear (scaled to ENCODE_SIZE - 1) -> sRGB byte
+  var decodeTable = null;
+  var encodeTable = null;
 
   function initTables() {
     var i, c;
@@ -53,44 +43,11 @@
     return encodeTable[c <= 0 ? 0 : c >= 1 ? ENCODE_SIZE - 1 : Math.round(c * (ENCODE_SIZE - 1))];
   }
 
-  // Applies shading to an RGB or RGBA image (see docs/development/raster-blend.md)
-  // @amounts one signed amount per pixel: below 0, the opacity of opts.shadow
-  //   stacked on the pixel; above 0, the opacity of opts.highlight
-  // The result has the lightness of the stacked pixel. Its OKLab a and b move
-  // from the stacked pixel's toward the image's by opts.shadowChroma or
-  // opts.highlightChroma: 0 is plain stacking, 1 keeps the image's color.
-  // Above 1, they move on past the image's, away from the image stacked with a
-  // gray of the shading color's lightness, so that a colored shadow or
-  // highlight makes the image's own color more vivid rather than pushing it
-  // toward the opposite hue.
-  // opts:
-  //   shadow, highlight  {r, g, b} bytes
-  //   shadowChroma, highlightChroma  0 or more
-  //   clip  keep the image's alpha (see below)
-  //   depthChroma, depthFade, evenness, evennessLightness  off unless
-  //     depthChroma or evenness is given (-blend gives them; see
-  //     docs/development/raster-blend.md):
-  //     shadowChroma times depthChroma of OKLCH chroma is added to a shadow in
-  //     the image's hue per unit of lightness the shadow takes away (less on
-  //     near-grays, and less until the shadow has taken away the share
-  //     depthFade (default 0.4) of the image's lightness);
-  //     evenness (0-1) moves the lightness change of shadows and highlights
-  //     from stacking's toward the change stacking makes on a color of
-  //     lightness evennessLightness (default 0.9), so that lighter colors get
-  //     fainter shadows and stronger highlights, and darker colors the
-  //     opposite (see getEvenLightness())
-  // Where the image is partly or fully transparent, the shading is stacked on
-  // nothing, so the output alpha can exceed the image's; with opts.clip, the
-  // shading is clipped to the image instead: the output has the color of the
-  // shaded pixel made opaque, and the image's alpha.
-  // @out optional array of @samples' layout to write to (e.g. a canvas's pixels)
-  // Returns @out, or a new Uint8Array
   function blendShadingPixels(samples, bands, amounts, opts, out) {
     var shadow = opts.shadow, highlight = opts.highlight;
     var depth = opts.depthChroma || 0;
     var depthFade = opts.depthFade >= 0 ? opts.depthFade : DEFAULT_DEPTH_FADE;
     var evenness = opts.evenness || 0;
-    // away from 0 and 1, where shadows or highlights would vanish
     var evenL = opts.evennessLightness > 0 ?
       Math.max(0.05, Math.min(0.95, opts.evennessLightness)) : DEFAULT_EVENNESS_LIGHTNESS;
     var rgb = [0, 0, 0];
@@ -99,7 +56,6 @@
     var shade, even, deep, L, Li, Ai, Bi, C, f;
     out = out || new Uint8Array(samples.length);
     initTables();
-    // the grays for chroma above 1, or null for a shading color that is gray
     var shadowGray = getChromaGray(shadow, lab, rgb);
     var highlightGray = getChromaGray(highlight, lab, rgb);
     for (i = 0, k = 0; i < samples.length; i += bands, k++) {
@@ -169,8 +125,6 @@
         out[i + 3] = samples[i + 3];
         continue;
       }
-      // the blended image over the shading alone (with chroma 0, the same as
-      // the shading stacked on the partly transparent image)
       oa = ta + (1 - ta) * a;
       w = ta / oa;
       sr = sr * w + K.r * (1 - w);
@@ -184,27 +138,15 @@
     return out;
   }
 
-  // A shadow's lightness with evenness @t (0-1). Stacking multiplies the
-  // image's lightness @L by m (@Ls / @L); at 1, the image's lightness is
-  // multiplied by m raised to the power @Lref / @L, which for faint shadows
-  // takes away about what stacking takes from lightness @Lref, and never goes
-  // below 0. Highlights use it on the distance from white (1 - lightness),
-  // which stacking white multiplies in roughly the same way.
   function getEvenLightness(L, Ls, t, Lref) {
     if (!(L > 0) || !(Ls < L)) return Ls;
     return L * Math.pow(Ls / L, Math.pow(Lref / L, t));
   }
 
-  // Rises quickly from 0 and levels off toward 1 as @share (of lightness
-  // removed) grows, reaching 0.95 at @fade; the added chroma, which is this
-  // times the lightness removed, still starts flat
   function getDepthFade(share, fade) {
     return fade > 0 ? 1 - Math.exp(-3 * share / fade) : 1;
   }
 
-  // The sRGB channel value of the gray with the OKLab lightness of @color
-  // {r, g, b}, or null if @color is gray already
-  // @lab, @rgb scratch arrays
   function getChromaGray(color, lab, rgb) {
     if (color.r == color.g && color.g == color.b) return null;
     srgbToOklab(color.r, color.g, color.b, lab);
@@ -212,15 +154,6 @@
     return encodeChannel(rgb[0]);
   }
 
-  // The shading as an RGBA overlay that, stacked on the image (in sRGB, as
-  // browsers and resvg composite), gives the image blended with the shading
-  // @samples RGBA image
-  // @blended blendShadingPixels() output for @samples with opts.clip, which
-  //   gives each pixel the blended color it would have if it were opaque
-  // @amounts, opts  as given to blendShadingPixels()
-  // Makes the removed share of each pixel transparent (see
-  // resampleRemovedPixels()). Pixels without alpha (gray or RGB) gain it.
-  // Returns {samples, bands}: RGBA pixels
   function removeBlendedPixels(samples, bands, removed) {
     var n = removed.length;
     var out = samples ;
@@ -231,14 +164,6 @@
     return {samples: out, bands: 4};
   }
 
-  // The pixel work of a -blend preview in the GUI, on RGBA @pixels, in the
-  // main thread or in www/blend-worker.js
-  // @task {pixels, amounts, removed, opts, overlay, out, blended}: amounts are
-  //   scaled by strength=; removed is optional (see removeBlendedPixels());
-  //   overlay recolors the shading to stack on the pixels (see
-  //   getShadingOverlayPixels()), and keeps what removed would remove; out and
-  //   blended (a working array for an overlay) are optional
-  // Returns the blended RGBA pixels
   function runBlendPixelTask(task) {
     var pixels = task.pixels, amounts = task.amounts, opts = task.opts;
     var out = task.out || new Uint8Array(pixels.length);
@@ -253,14 +178,6 @@
     return out;
   }
 
-  // On an opaque image pixel the overlay has the least alpha that gives the
-  // blended color exactly. A partly transparent pixel (such as one on the
-  // edge of a polygon, or on the seam between two) gets that overlay over the
-  // part the image covers; over the rest, what is under it is unknown, so it
-  // gets the shading color at the amount's opacity, as in plain stacking --
-  // or nothing with opts.clip, so that the shading is clipped to the image.
-  // @out optional array of @samples' length to write to
-  // Returns @out, or a new Uint8Array of RGBA pixels
   function getShadingOverlayPixels(samples, blended, amounts, opts, out) {
     var color = [0, 0, 0];
     var i, k, a, K, c, t, r, need, alpha, a8, ta, au, oa;
@@ -308,7 +225,6 @@
     return out;
   }
 
-  // Writes the OKLab L, a, b of an sRGB color (bytes) to @out
   function srgbToOklab(r, g, b, out) {
     var l, m, s;
     initTables();
@@ -323,7 +239,6 @@
     out[2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
   }
 
-  // Writes linear RGB to @rgb; returns false if the color is outside the gamut
   function oklabToLinear(L, A, B, rgb) {
     var l = L + 0.3963377774 * A + 0.2158037573 * B;
     var m = L - 0.1055613458 * A - 0.0638541728 * B;
@@ -341,8 +256,6 @@
     return r >= -1e-6 && r <= 1 + 1e-6 && g >= -1e-6 && g <= 1 + 1e-6 && b >= -1e-6 && b <= 1 + 1e-6;
   }
 
-  // Finds the largest fraction of the chroma (A, B) that is in gamut at
-  // lightness L, and writes that color to @rgb
   function fitChroma(L, A, B, rgb) {
     var lo = 0, hi = 1, mid;
     for (var i = 0; i < GAMUT_STEPS; i++) {
@@ -356,16 +269,7 @@
     oklabToLinear(L, A * lo, B * lo, rgb);
   }
 
-  // Messaging shared by worker scripts and startWorkerPool(). No imports, so
-  // that worker bundles stay small.
-  //
-  // A worker posts {ready: true} once it has loaded, then answers each task
-  // with {result} or {error}, after any number of {progress} messages.
 
-  // Connects a worker script to its parent, in a browser worker or a Node
-  // worker thread. @handler receives each task and a function for reporting
-  // its progress (any value that can be posted), and returns its result (or a
-  // promise of it).
   function serveWorkerTasks(handler) {
     var port = getParentPort();
     function report(value) {
@@ -383,7 +287,6 @@
         return;
       }
       Promise.resolve(result).then(function(result) {
-        // a result that can't be posted would leave the task pending forever
         try {
           port.post({result: result}, getTransferList(result));
         } catch (e) {
@@ -394,9 +297,6 @@
     port.post({ready: true});
   }
 
-  // Buffers of the typed arrays in @obj and its plain objects and arrays, for
-  // transferring rather than copying them, and the MessagePorts in them, which
-  // can only be transferred
   function getTransferList(obj) {
     var buffers = [];
     collectBuffers(obj, buffers);
@@ -435,9 +335,6 @@
     };
   }
 
-  // Entry point of www/blend-worker.js, which blends rows of a -blend preview
-  // off the main thread, for the GUI (see gui-raster-blend-preview.mjs).
-  // Import only pure modules here.
 
   serveWorkerTasks(function(task) {
     return {pixels: runBlendPixelTask(task)};

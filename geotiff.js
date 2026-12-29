@@ -24,18 +24,14 @@
     "The comparison function must be either a function or undefined";
   const OFFSET_IS_OUT_OF_BOUNDS = "Offset is out of bounds";
 
-  /* eslint-disable no-restricted-globals, no-restricted-syntax */
-  /* global SharedArrayBuffer */
 
 
-  /** @type {<T extends (...args: any) => any>(target: T) => (thisArg: ThisType<T>, ...args: any[]) => any} */
   function uncurryThis(target) {
     return (thisArg, ...args) => {
       return ReflectApply(target, thisArg, args);
     };
   }
 
-  /** @type {(target: any, key: string | symbol) => (thisArg: any, ...args: any[]) => any} */
   function uncurryThisGetter(target, key) {
     return uncurryThis(
       ReflectGetOwnPropertyDescriptor(
@@ -45,7 +41,6 @@
     );
   }
 
-  // Reflect
   const {
     apply: ReflectApply,
     construct: ReflectConstruct,
@@ -59,10 +54,8 @@
     setPrototypeOf: ReflectSetPrototypeOf,
   } = Reflect;
 
-  // Proxy
   const NativeProxy = Proxy;
 
-  // Number
   const {
     EPSILON,
     MAX_SAFE_INTEGER,
@@ -70,7 +63,6 @@
     isNaN: NumberIsNaN,
   } = Number;
 
-  // Symbol
   const {
     iterator: SymbolIterator,
     species: SymbolSpecies,
@@ -78,7 +70,6 @@
     for: SymbolFor,
   } = Symbol;
 
-  // Object
   const NativeObject = Object;
   const {
     create: ObjectCreate,
@@ -87,9 +78,8 @@
     is: ObjectIs,
   } = NativeObject;
   const ObjectPrototype = NativeObject.prototype;
-  /** @type {(object: object, key: PropertyKey) => Function | undefined} */
-  const ObjectPrototype__lookupGetter__ = /** @type {any} */ (ObjectPrototype).__lookupGetter__
-    ? uncurryThis(/** @type {any} */ (ObjectPrototype).__lookupGetter__)
+  const ObjectPrototype__lookupGetter__ =  (ObjectPrototype).__lookupGetter__
+    ? uncurryThis(  (ObjectPrototype).__lookupGetter__)
     : (object, key) => {
       if (object == null) {
         throw NativeTypeError(
@@ -109,176 +99,116 @@
         }
       } while ((target = ReflectGetPrototypeOf(target)) !== null);
     };
-  /** @type {(object: object, key: PropertyKey) => boolean} */
-  const ObjectHasOwn = /** @type {any} */ (NativeObject).hasOwn ||
+  const ObjectHasOwn =  (NativeObject).hasOwn ||
     uncurryThis(ObjectPrototype.hasOwnProperty);
 
-  // Array
   const NativeArray = Array;
   const ArrayIsArray = NativeArray.isArray;
   const ArrayPrototype = NativeArray.prototype;
-  /** @type {(array: ArrayLike<unknown>, separator?: string) => string} */
   const ArrayPrototypeJoin = uncurryThis(ArrayPrototype.join);
-  /** @type {<T>(array: T[], ...items: T[]) => number} */
   const ArrayPrototypePush = uncurryThis(ArrayPrototype.push);
-  /** @type {(array: ArrayLike<unknown>, ...opts: any[]) => string} */
   const ArrayPrototypeToLocaleString = uncurryThis(
     ArrayPrototype.toLocaleString
   );
   const NativeArrayPrototypeSymbolIterator = ArrayPrototype[SymbolIterator];
-  /** @type {<T>(array: T[]) => IterableIterator<T>} */
   const ArrayPrototypeSymbolIterator = uncurryThis(NativeArrayPrototypeSymbolIterator);
 
-  // Math
   const {
     abs: MathAbs,
     trunc: MathTrunc,
   } = Math;
 
-  // ArrayBuffer
   const NativeArrayBuffer = ArrayBuffer;
   const ArrayBufferIsView = NativeArrayBuffer.isView;
   const ArrayBufferPrototype = NativeArrayBuffer.prototype;
-  /** @type {(buffer: ArrayBuffer, begin?: number, end?: number) => number} */
   const ArrayBufferPrototypeSlice = uncurryThis(ArrayBufferPrototype.slice);
-  /** @type {(buffer: ArrayBuffer) => ArrayBuffer} */
   const ArrayBufferPrototypeGetByteLength = uncurryThisGetter(ArrayBufferPrototype, "byteLength");
 
-  // SharedArrayBuffer
   const NativeSharedArrayBuffer = typeof SharedArrayBuffer !== "undefined" ? SharedArrayBuffer : null;
-  /** @type {(buffer: SharedArrayBuffer) => SharedArrayBuffer} */
   const SharedArrayBufferPrototypeGetByteLength = NativeSharedArrayBuffer
     && uncurryThisGetter(NativeSharedArrayBuffer.prototype, "byteLength");
 
-  // TypedArray
-  /** @typedef {Uint8Array|Uint8ClampedArray|Uint16Array|Uint32Array|Int8Array|Int16Array|Int32Array|Float32Array|Float64Array|BigUint64Array|BigInt64Array} TypedArray */
-  /** @type {any} */
   const TypedArray = ReflectGetPrototypeOf(Uint8Array);
   const TypedArrayFrom = TypedArray.from;
   const TypedArrayPrototype = TypedArray.prototype;
   const NativeTypedArrayPrototypeSymbolIterator = TypedArrayPrototype[SymbolIterator];
-  /** @type {(typedArray: TypedArray) => IterableIterator<number>} */
   const TypedArrayPrototypeKeys = uncurryThis(TypedArrayPrototype.keys);
-  /** @type {(typedArray: TypedArray) => IterableIterator<number>} */
   const TypedArrayPrototypeValues = uncurryThis(
     TypedArrayPrototype.values
   );
-  /** @type {(typedArray: TypedArray) => IterableIterator<[number, number]>} */
   const TypedArrayPrototypeEntries = uncurryThis(
     TypedArrayPrototype.entries
   );
-  /** @type {(typedArray: TypedArray, array: ArrayLike<number>, offset?: number) => void} */
   const TypedArrayPrototypeSet = uncurryThis(TypedArrayPrototype.set);
-  /** @type {<T extends TypedArray>(typedArray: T) => T} */
   const TypedArrayPrototypeReverse = uncurryThis(
     TypedArrayPrototype.reverse
   );
-  /** @type {<T extends TypedArray>(typedArray: T, value: number, start?: number, end?: number) => T} */
   const TypedArrayPrototypeFill = uncurryThis(TypedArrayPrototype.fill);
-  /** @type {<T extends TypedArray>(typedArray: T, target: number, start: number, end?: number) => T} */
   const TypedArrayPrototypeCopyWithin = uncurryThis(
     TypedArrayPrototype.copyWithin
   );
-  /** @type {<T extends TypedArray>(typedArray: T, compareFn?: (a: number, b: number) => number) => T} */
   const TypedArrayPrototypeSort = uncurryThis(TypedArrayPrototype.sort);
-  /** @type {<T extends TypedArray>(typedArray: T, start?: number, end?: number) => T} */
   const TypedArrayPrototypeSlice = uncurryThis(TypedArrayPrototype.slice);
-  /** @type {<T extends TypedArray>(typedArray: T, start?: number, end?: number) => T} */
   const TypedArrayPrototypeSubarray = uncurryThis(
     TypedArrayPrototype.subarray
   );
-  /** @type {((typedArray: TypedArray) => ArrayBuffer)} */
   const TypedArrayPrototypeGetBuffer = uncurryThisGetter(
     TypedArrayPrototype,
     "buffer"
   );
-  /** @type {((typedArray: TypedArray) => number)} */
   const TypedArrayPrototypeGetByteOffset = uncurryThisGetter(
     TypedArrayPrototype,
     "byteOffset"
   );
-  /** @type {((typedArray: TypedArray) => number)} */
   const TypedArrayPrototypeGetLength = uncurryThisGetter(
     TypedArrayPrototype,
     "length"
   );
-  /** @type {(target: unknown) => string} */
   const TypedArrayPrototypeGetSymbolToStringTag = uncurryThisGetter(
     TypedArrayPrototype,
     SymbolToStringTag
   );
 
-  // Uint8Array
   const NativeUint8Array = Uint8Array;
 
-  // Uint16Array
   const NativeUint16Array = Uint16Array;
-  /** @type {Uint16ArrayConstructor["from"]} */
   const Uint16ArrayFrom = (...args) => {
     return ReflectApply(TypedArrayFrom, NativeUint16Array, args);
   };
 
-  // Uint32Array
   const NativeUint32Array = Uint32Array;
 
-  // Float32Array
   const NativeFloat32Array = Float32Array;
 
-  // ArrayIterator
-  /** @type {any} */
   const ArrayIteratorPrototype = ReflectGetPrototypeOf([][SymbolIterator]());
-  /** @type {<T>(arrayIterator: IterableIterator<T>) => IteratorResult<T>} */
   const ArrayIteratorPrototypeNext = uncurryThis(ArrayIteratorPrototype.next);
 
-  // Generator
-  /** @type {<T = unknown, TReturn = any, TNext = unknown>(generator: Generator<T, TReturn, TNext>, value?: TNext) => T} */
   const GeneratorPrototypeNext = uncurryThis((function* () {})().next);
 
-  // Iterator
   const IteratorPrototype = ReflectGetPrototypeOf(ArrayIteratorPrototype);
 
-  // DataView
   const DataViewPrototype = DataView.prototype;
-  /** @type {(dataView: DataView, byteOffset: number, littleEndian?: boolean) => number} */
   const DataViewPrototypeGetUint16 = uncurryThis(
     DataViewPrototype.getUint16
   );
-  /** @type {(dataView: DataView, byteOffset: number, value: number, littleEndian?: boolean) => void} */
   const DataViewPrototypeSetUint16 = uncurryThis(
     DataViewPrototype.setUint16
   );
 
-  // Error
   const NativeTypeError = TypeError;
   const NativeRangeError = RangeError;
 
-  // WeakSet
-  /**
-   * Do not construct with arguments to avoid calling the "add" method
-   * @type {{new <T extends {}>(): WeakSet<T>}}
-   */
   const NativeWeakSet = WeakSet;
   const WeakSetPrototype = NativeWeakSet.prototype;
-  /** @type {<T extends {}>(set: WeakSet<T>, value: T) => Set<T>} */
   const WeakSetPrototypeAdd = uncurryThis(WeakSetPrototype.add);
-  /** @type {<T extends {}>(set: WeakSet<T>, value: T) => boolean} */
   const WeakSetPrototypeHas = uncurryThis(WeakSetPrototype.has);
 
-  // WeakMap
-  /**
-   * Do not construct with arguments to avoid calling the "set" method
-   * @type {{new <K extends {}, V>(): WeakMap<K, V>}}
-   */
   const NativeWeakMap = WeakMap;
   const WeakMapPrototype = NativeWeakMap.prototype;
-  /** @type {<K extends {}, V>(weakMap: WeakMap<K, V>, key: K) => V} */
   const WeakMapPrototypeGet = uncurryThis(WeakMapPrototype.get);
-  /** @type {<K extends {}, V>(weakMap: WeakMap<K, V>, key: K) => boolean} */
   const WeakMapPrototypeHas = uncurryThis(WeakMapPrototype.has);
-  /** @type {<K extends {}, V>(weakMap: WeakMap<K, V>, key: K, value: V) => WeakMap} */
   const WeakMapPrototypeSet = uncurryThis(WeakMapPrototype.set);
 
-  /** @type {WeakMap<{}, IterableIterator<any>>} */
   const arrayIterators = new NativeWeakMap();
 
   const SafeIteratorPrototype = ObjectCreate(null, {
@@ -296,10 +226,6 @@
     },
   });
 
-  /**
-   * Wrap the Array around the SafeIterator If Array.prototype [@@iterator] has been modified
-   * @type {<T>(array: T[]) => Iterable<T>}
-   */
   function safeIfNeeded(array) {
     if (
       array[SymbolIterator] === NativeArrayPrototypeSymbolIterator &&
@@ -313,10 +239,8 @@
     return safe;
   }
 
-  /** @type {WeakMap<{}, Generator<any>>} */
   const generators = new NativeWeakMap();
 
-  /** @see https://tc39.es/ecma262/#sec-%arrayiteratorprototype%-object */
   const DummyArrayIteratorPrototype = ObjectCreate(IteratorPrototype, {
     next: {
       value: function next() {
@@ -329,29 +253,19 @@
   });
 
   for (const key of ReflectOwnKeys(ArrayIteratorPrototype)) {
-    // next method has already defined
     if (key === "next") {
       continue;
     }
 
-    // Copy ArrayIteratorPrototype descriptors to DummyArrayIteratorPrototype
     ObjectDefineProperty(DummyArrayIteratorPrototype, key, ReflectGetOwnPropertyDescriptor(ArrayIteratorPrototype, key));
   }
 
-  /**
-   * Wrap the Generator around the dummy ArrayIterator
-   * @type {<T>(generator: Generator<T>) => IterableIterator<T>}
-   */
   function wrap(generator) {
     const dummy = ObjectCreate(DummyArrayIteratorPrototype);
     WeakMapPrototypeSet(generators, dummy, generator);
     return dummy;
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is {}}
-   */
   function isObject$1(value) {
     return (
       (value !== null && typeof value === "object") ||
@@ -359,29 +273,15 @@
     );
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is {}}
-   */
   function isObjectLike(value) {
     return value !== null && typeof value === "object";
   }
 
-  // Inspired by util.types implementation of Node.js
-  /** @typedef {Uint8Array|Uint8ClampedArray|Uint16Array|Uint32Array|Int8Array|Int16Array|Int32Array|Float32Array|Float64Array|BigUint64Array|BigInt64Array} TypedArray */
 
-  /**
-   * @param {unknown} value
-   * @returns {value is TypedArray}
-   */
   function isNativeTypedArray(value) {
     return TypedArrayPrototypeGetSymbolToStringTag(value) !== undefined;
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is BigInt64Array|BigUint64Array}
-   */
   function isNativeBigIntTypedArray(value) {
     const typedArrayName = TypedArrayPrototypeGetSymbolToStringTag(value);
     return (
@@ -390,84 +290,57 @@
     );
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is ArrayBuffer}
-   */
   function isArrayBuffer(value) {
     try {
-      // ArrayBuffers are never arrays
       if (ArrayIsArray(value)) {
         return false;
       }
-      ArrayBufferPrototypeGetByteLength(/** @type {any} */ (value));
+      ArrayBufferPrototypeGetByteLength(  (value));
       return true;
     } catch (e) {
       return false;
     }
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is SharedArrayBuffer}
-   */
   function isSharedArrayBuffer(value) {
     if (NativeSharedArrayBuffer === null) {
       return false;
     }
 
     try {
-      SharedArrayBufferPrototypeGetByteLength(/** @type {any} */ (value));
+      SharedArrayBufferPrototypeGetByteLength(  (value));
       return true;
     } catch (e) {
       return false;
     }
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is ArrayBuffer|SharedArrayBuffer}
-   */
   function isAnyArrayBuffer(value) {
     return isArrayBuffer(value) || isSharedArrayBuffer(value);
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is unknown[]}
-   */
   function isOrdinaryArray(value) {
     if (!ArrayIsArray(value)) {
       return false;
     }
 
-    // Verify that there are no changes in ArrayIterator
     return (
       value[SymbolIterator] === NativeArrayPrototypeSymbolIterator &&
       ArrayIteratorPrototype.next === ArrayIteratorPrototypeNext
     );
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is TypedArray}
-   */
   function isOrdinaryNativeTypedArray(value) {
     if (!isNativeTypedArray(value)) {
       return false;
     }
 
-    // Verify that there are no changes in ArrayIterator
     return (
       value[SymbolIterator] === NativeTypedArrayPrototypeSymbolIterator &&
       ArrayIteratorPrototype.next === ArrayIteratorPrototypeNext
     );
   }
 
-  /**
-   * @param {unknown} value
-   * @returns {value is string}
-   */
   function isCanonicalIntegerIndexString(value) {
     if (typeof value !== "string") {
       return false;
@@ -487,11 +360,6 @@
 
   const brand = SymbolFor("__Float16Array__");
 
-  /**
-   * @param {unknown} target
-   * @throws {TypeError}
-   * @returns {boolean}
-   */
   function hasFloat16ArrayBrand(target) {
     if (!isObjectLike(target)) {
       return false;
@@ -515,12 +383,6 @@
 
   const INVERSE_OF_EPSILON = 1 / EPSILON;
 
-  /**
-   * rounds to the nearest value;
-   * if the number falls midway, it is rounded to the nearest value with an even least significant digit
-   * @param {number} num
-   * @returns {number}
-   */
   function roundTiesToEven(num) {
     return (num + INVERSE_OF_EPSILON) - INVERSE_OF_EPSILON;
   }
@@ -532,24 +394,16 @@
   const FLOAT16_EPSILON_MULTIPLIED_BY_FLOAT16_MIN_VALUE = FLOAT16_EPSILON * FLOAT16_MIN_VALUE;
   const FLOAT16_EPSILON_DEVIDED_BY_EPSILON = FLOAT16_EPSILON * INVERSE_OF_EPSILON;
 
-  /**
-   * round a number to a half float number
-   * @param {unknown} num - double float
-   * @returns {number} half float number
-   */
   function roundToFloat16(num) {
     const number = +num;
 
-    // NaN, Infinity, -Infinity, 0, -0
     if (!NumberIsFinite(number) || number === 0) {
       return number;
     }
 
-    // finite except 0, -0
     const sign = number > 0 ? 1 : -1;
     const absolute = MathAbs(number);
 
-    // small number
     if (absolute < FLOAT16_MIN_VALUE) {
       return sign * roundTiesToEven(absolute / FLOAT16_EPSILON_MULTIPLIED_BY_FLOAT16_MIN_VALUE) * FLOAT16_EPSILON_MULTIPLIED_BY_FLOAT16_MIN_VALUE;
     }
@@ -557,7 +411,6 @@
     const temp = (1 + FLOAT16_EPSILON_DEVIDED_BY_EPSILON) * absolute;
     const result = temp - (temp - absolute);
 
-    // large number
     if (result > FLOAT16_MAX_VALUE || NumberIsNaN(result)) {
       return sign * Infinity;
     }
@@ -565,7 +418,6 @@
     return sign * result;
   }
 
-  // base algorithm: http://fox-toolkit.org/ftp/fasthalffloatconversion.pdf
 
   const buffer = new NativeArrayBuffer(4);
   const floatView = new NativeFloat32Array(buffer);
@@ -577,35 +429,30 @@
   for (let i = 0; i < 256; ++i) {
     const e = i - 127;
 
-    // very small number (0, -0)
     if (e < -24) {
       baseTable[i]         = 0x0000;
       baseTable[i | 0x100] = 0x8000;
       shiftTable[i]         = 24;
       shiftTable[i | 0x100] = 24;
 
-    // small number (denorm)
     } else if (e < -14) {
       baseTable[i]         =  0x0400 >> (-e - 14);
       baseTable[i | 0x100] = (0x0400 >> (-e - 14)) | 0x8000;
       shiftTable[i]         = -e - 1;
       shiftTable[i | 0x100] = -e - 1;
 
-    // normal number
     } else if (e <= 15) {
       baseTable[i]         =  (e + 15) << 10;
       baseTable[i | 0x100] = ((e + 15) << 10) | 0x8000;
       shiftTable[i]         = 13;
       shiftTable[i | 0x100] = 13;
 
-    // large number (Infinity, -Infinity)
     } else if (e < 128) {
       baseTable[i]         = 0x7c00;
       baseTable[i | 0x100] = 0xfc00;
       shiftTable[i]         = 24;
       shiftTable[i | 0x100] = 24;
 
-    // stay (NaN, Infinity, -Infinity)
     } else {
       baseTable[i]         = 0x7c00;
       baseTable[i | 0x100] = 0xfc00;
@@ -614,11 +461,6 @@
     }
   }
 
-  /**
-   * round a number to a half float number bits
-   * @param {unknown} num - double float
-   * @returns {number} half float number bits
-   */
   function roundToFloat16Bits(num) {
     floatView[0] = roundToFloat16(num);
     const f = uint32View[0];
@@ -628,17 +470,16 @@
 
   const mantissaTable = new NativeUint32Array(2048);
   for (let i = 1; i < 1024; ++i) {
-    let m = i << 13; // zero pad mantissa bits
-    let e = 0; // zero exponent
+    let m = i << 13;
+    let e = 0;
 
-    // normalized
     while ((m & 0x00800000) === 0) {
       m <<= 1;
-      e -= 0x00800000; // decrement exponent
+      e -= 0x00800000;
     }
 
-    m &= ~0x00800000; // clear leading 1 bit
-    e += 0x38800000; // adjust bias
+    m &= ~0x00800000;
+    e += 0x38800000;
 
     mantissaTable[i] = m | e;
   }
@@ -664,22 +505,12 @@
     }
   }
 
-  /**
-   * convert a half float number bits to a number
-   * @param {number} float16bits - half float number bits
-   * @returns {number} double float
-   */
   function convertToNumber(float16bits) {
     const i = float16bits >> 10;
     uint32View[0] = mantissaTable[offsetTable[i] + (float16bits & 0x3ff)] + exponentTable[i];
     return floatView[0];
   }
 
-  /**
-   * @see https://tc39.es/ecma262/#sec-tointegerorinfinity
-   * @param {unknown} target
-   * @returns {number}
-   */
   function ToIntegerOrInfinity(target) {
     const number = +target;
 
@@ -690,11 +521,6 @@
     return MathTrunc(number);
   }
 
-  /**
-   * @see https://tc39.es/ecma262/#sec-tolength
-   * @param {unknown} target
-   * @returns {number}
-   */
   function ToLength(target) {
     const length = ToIntegerOrInfinity(target);
     if (length < 0) {
@@ -706,12 +532,6 @@
       : MAX_SAFE_INTEGER;
   }
 
-  /**
-   * @see https://tc39.es/ecma262/#sec-speciesconstructor
-   * @param {object} target
-   * @param {{ new(...args: any[]): any; }} defaultConstructor
-   * @returns {{ new(...args: any[]): any; }}
-   */
   function SpeciesConstructor(target, defaultConstructor) {
     if (!isObject$1(target)) {
       throw NativeTypeError(THIS_IS_NOT_AN_OBJECT);
@@ -733,11 +553,6 @@
     return species;
   }
 
-  /**
-   * @see https://tc39.es/ecma262/#sec-isdetachedbuffer
-   * @param {ArrayBufferLike} buffer
-   * @returns {boolean}
-   */
   function IsDetachedBuffer(buffer) {
     if (isSharedArrayBuffer(buffer)) {
       return false;
@@ -746,18 +561,11 @@
     try {
       ArrayBufferPrototypeSlice(buffer, 0, 0);
       return false;
-    } catch (e) {/* empty */}
+    } catch (e) { }
 
     return true;
   }
 
-  /**
-   * bigint comparisons are not supported
-   * @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.sort
-   * @param {number} x
-   * @param {number} y
-   * @returns {-1 | 0 | 1}
-   */
   function defaultCompare(x, y) {
     const isXNaN = NumberIsNaN(x);
     const isYNaN = NumberIsNaN(y);
@@ -800,37 +608,20 @@
 
   const BYTES_PER_ELEMENT = 2;
 
-  /** @typedef {Uint16Array & { __float16bits: never }} Float16BitsArray */
 
-  /** @type {WeakMap<Float16Array, Float16BitsArray>} */
   const float16bitsArrays = new NativeWeakMap();
 
-  /**
-   * @param {unknown} target
-   * @returns {target is Float16Array}
-   */
   function isFloat16Array(target) {
     return WeakMapPrototypeHas(float16bitsArrays, target) ||
       (!ArrayBufferIsView(target) && hasFloat16ArrayBrand(target));
   }
 
-  /**
-   * @param {unknown} target
-   * @throws {TypeError}
-   * @returns {asserts target is Float16Array}
-   */
   function assertFloat16Array(target) {
     if (!isFloat16Array(target)) {
       throw NativeTypeError(THIS_IS_NOT_A_FLOAT16ARRAY_OBJECT);
     }
   }
 
-  /**
-   * @param {unknown} target
-   * @param {number=} count
-   * @throws {TypeError}
-   * @returns {asserts target is Uint8Array|Uint8ClampedArray|Uint16Array|Uint32Array|Int8Array|Int16Array|Int32Array|Float16Array|Float32Array|Float64Array}
-   */
   function assertSpeciesTypedArray(target, count) {
     const isTargetFloat16Array = isFloat16Array(target);
     const isTargetTypedArray = isNativeTypedArray(target);
@@ -860,11 +651,6 @@
     }
   }
 
-  /**
-   * @param {Float16Array} float16
-   * @throws {TypeError}
-   * @returns {Float16BitsArray}
-   */
   function getFloat16BitsArray(float16) {
     const float16bitsArray = WeakMapPrototypeGet(float16bitsArrays, float16);
     if (float16bitsArray !== undefined) {
@@ -877,8 +663,7 @@
       return float16bitsArray;
     }
 
-    // from another Float16Array instance (a different version?)
-    const buffer = /** @type {any} */ (float16).buffer;
+    const buffer =  (float16).buffer;
 
     if (IsDetachedBuffer(buffer)) {
       throw NativeTypeError(ATTEMPTING_TO_ACCESS_DETACHED_ARRAYBUFFER);
@@ -886,16 +671,12 @@
 
     const cloned = ReflectConstruct(Float16Array, [
       buffer,
-      /** @type {any} */ (float16).byteOffset,
-      /** @type {any} */ (float16).length,
+       (float16).byteOffset,
+       (float16).length,
     ], float16.constructor);
     return WeakMapPrototypeGet(float16bitsArrays, cloned);
   }
 
-  /**
-   * @param {Float16BitsArray} float16bitsArray
-   * @returns {number[]}
-   */
   function copyToArray(float16bitsArray) {
     const length = TypedArrayPrototypeGetLength(float16bitsArray);
 
@@ -907,10 +688,8 @@
     return array;
   }
 
-  /** @type {WeakSet<Function>} */
   const TypedArrayPrototypeGetters = new NativeWeakSet();
   for (const key of ReflectOwnKeys(TypedArrayPrototype)) {
-    // @@toStringTag getter property is defined in Float16Array.prototype
     if (key === SymbolToStringTag) {
       continue;
     }
@@ -921,13 +700,12 @@
     }
   }
 
-  const handler = ObjectFreeze(/** @type {ProxyHandler<Float16BitsArray>} */ ({
+  const handler = ObjectFreeze(  ({
     get(target, key, receiver) {
       if (isCanonicalIntegerIndexString(key) && ObjectHasOwn(target, key)) {
         return convertToNumber(ReflectGet(target, key));
       }
 
-      // %TypedArray%.prototype getter properties cannot called by Proxy receiver
       if (WeakSetPrototypeHas(TypedArrayPrototypeGetters, ObjectPrototype__lookupGetter__(target, key))) {
         return ReflectGet(target, key);
       }
@@ -968,20 +746,16 @@
   }));
 
   class Float16Array {
-    /** @see https://tc39.es/ecma262/#sec-typedarray */
     constructor(input, _byteOffset, _length) {
-      /** @type {Float16BitsArray} */
       let float16bitsArray;
 
       if (isFloat16Array(input)) {
         float16bitsArray = ReflectConstruct(NativeUint16Array, [getFloat16BitsArray(input)], new.target);
-      } else if (isObject$1(input) && !isAnyArrayBuffer(input)) { // object without ArrayBuffer, SharedArrayBuffer
-        /** @type {ArrayLike<unknown>} */
+      } else if (isObject$1(input) && !isAnyArrayBuffer(input)) {
         let list;
-        /** @type {number} */
         let length;
 
-        if (isNativeTypedArray(input)) { // TypedArray
+        if (isNativeTypedArray(input)) {
           list = input;
           length = TypedArrayPrototypeGetLength(input);
 
@@ -1005,44 +779,35 @@
             throw NativeTypeError(ITERATOR_PROPERTY_IS_NOT_CALLABLE);
           }
 
-          if (iterator != null) { // Iterable (Array)
-            // for optimization
+          if (iterator != null) {
             if (isOrdinaryArray(input)) {
               list = input;
               length = input.length;
             } else {
-              // eslint-disable-next-line no-restricted-syntax
-              list = [... /** @type {Iterable<unknown>} */ (input)];
+              list = [...  (input)];
               length = list.length;
             }
-          } else { // ArrayLike
-            list = /** @type {ArrayLike<unknown>} */ (input);
+          } else {
+            list =  (input);
             length = ToLength(list.length);
           }
           float16bitsArray = ReflectConstruct(NativeUint16Array, [length], new.target);
         }
 
-        // set values
         for (let i = 0; i < length; ++i) {
           float16bitsArray[i] = roundToFloat16Bits(list[i]);
         }
-      } else { // primitive, ArrayBuffer, SharedArrayBuffer
+      } else {
         float16bitsArray = ReflectConstruct(NativeUint16Array, arguments, new.target);
       }
 
-      /** @type {Float16Array} */
-      const proxy = /** @type {any} */ (new NativeProxy(float16bitsArray, handler));
+      const proxy =  (new NativeProxy(float16bitsArray, handler));
 
-      // proxy private storage
       WeakMapPrototypeSet(float16bitsArrays, proxy, float16bitsArray);
 
       return proxy;
     }
 
-    /**
-     * limitation: `Object.getOwnPropertyNames(Float16Array)` or `Reflect.ownKeys(Float16Array)` include this key
-     * @see https://tc39.es/ecma262/#sec-%typedarray%.from
-     */
     static from(src, ...opts) {
       const Constructor = this;
 
@@ -1052,7 +817,6 @@
         );
       }
 
-      // for optimization
       if (Constructor === Float16Array) {
         if (isFloat16Array(src) && opts.length === 0) {
           const float16bitsArray = getFloat16BitsArray(src);
@@ -1088,9 +852,7 @@
         );
       }
 
-      /** @type {ArrayLike<unknown>} */
       let list;
-      /** @type {number} */
       let length;
 
       const iterator = src[SymbolIterator];
@@ -1098,8 +860,7 @@
         throw NativeTypeError(ITERATOR_PROPERTY_IS_NOT_CALLABLE);
       }
 
-      if (iterator != null) { // Iterable (TypedArray, Array)
-        // for optimization
+      if (iterator != null) {
         if (isOrdinaryArray(src)) {
           list = src;
           length = src.length;
@@ -1107,11 +868,10 @@
           list = src;
           length = TypedArrayPrototypeGetLength(src);
         } else {
-          // eslint-disable-next-line no-restricted-syntax
           list = [...src];
           length = list.length;
         }
-      } else { // ArrayLike
+      } else {
         if (src == null) {
           throw NativeTypeError(
             CANNOT_CONVERT_UNDEFINED_OR_NULL_TO_OBJECT
@@ -1125,7 +885,7 @@
 
       if (opts.length === 0) {
         for (let i = 0; i < length; ++i) {
-          array[i] = /** @type {number} */ (list[i]);
+          array[i] =  (list[i]);
         }
       } else {
         const mapFunc = opts[0];
@@ -1138,10 +898,6 @@
       return array;
     }
 
-    /**
-     * limitation: `Object.getOwnPropertyNames(Float16Array)` or `Reflect.ownKeys(Float16Array)` include this key
-     * @see https://tc39.es/ecma262/#sec-%typedarray%.of
-     */
     static of(...items) {
       const Constructor = this;
 
@@ -1153,7 +909,6 @@
 
       const length = items.length;
 
-      // for optimization
       if (Constructor === Float16Array) {
         const proxy = new Float16Array(length);
         const float16bitsArray = getFloat16BitsArray(proxy);
@@ -1174,7 +929,6 @@
       return array;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.keys */
     keys() {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1182,39 +936,28 @@
       return TypedArrayPrototypeKeys(float16bitsArray);
     }
 
-    /**
-     * limitation: returns a object whose prototype is not `%ArrayIteratorPrototype%`
-     * @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.values
-     */
     values() {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
 
       return wrap((function* () {
-        // eslint-disable-next-line no-restricted-syntax
         for (const val of TypedArrayPrototypeValues(float16bitsArray)) {
           yield convertToNumber(val);
         }
       })());
     }
 
-    /**
-     * limitation: returns a object whose prototype is not `%ArrayIteratorPrototype%`
-     * @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.entries
-     */
     entries() {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
 
       return wrap((function* () {
-        // eslint-disable-next-line no-restricted-syntax
         for (const [i, val] of TypedArrayPrototypeEntries(float16bitsArray)) {
-          yield /** @type {[number, number]} */ ([i, convertToNumber(val)]);
+          yield  ([i, convertToNumber(val)]);
         }
       })());
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.at */
     at(index) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1230,7 +973,6 @@
       return convertToNumber(float16bitsArray[k]);
     }
 
-    /** @see https://tc39.es/proposal-change-array-by-copy/#sec-%typedarray%.prototype.with */
     with(index, value) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1245,7 +987,6 @@
         throw NativeRangeError(OFFSET_IS_OUT_OF_BOUNDS);
       }
 
-      // don't use SpeciesConstructor
       const uint16 = new NativeUint16Array(
         TypedArrayPrototypeGetBuffer(float16bitsArray),
         TypedArrayPrototypeGetByteOffset(float16bitsArray),
@@ -1263,7 +1004,6 @@
       return cloned;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.map */
     map(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1273,7 +1013,6 @@
 
       const Constructor = SpeciesConstructor(float16bitsArray, Float16Array);
 
-      // for optimization
       if (Constructor === Float16Array) {
         const proxy = new Float16Array(length);
         const array = getFloat16BitsArray(proxy);
@@ -1296,10 +1035,9 @@
         array[i] = ReflectApply(callback, thisArg, [val, i, this]);
       }
 
-      return /** @type {any} */ (array);
+      return  (array);
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.filter */
     filter(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1319,10 +1057,9 @@
       const array = new Constructor(kept);
       assertSpeciesTypedArray(array);
 
-      return /** @type {any} */ (array);
+      return  (array);
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.reduce */
     reduce(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1353,7 +1090,6 @@
       return accumulator;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.reduceright */
     reduceRight(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1384,7 +1120,6 @@
       return accumulator;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.foreach */
     forEach(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1401,7 +1136,6 @@
       }
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.find */
     find(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1417,7 +1151,6 @@
       }
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.findindex */
     findIndex(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1435,7 +1168,6 @@
       return -1;
     }
 
-    /** @see https://tc39.es/proposal-array-find-from-last/index.html#sec-%typedarray%.prototype.findlast */
     findLast(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1451,7 +1183,6 @@
       }
     }
 
-    /** @see https://tc39.es/proposal-array-find-from-last/index.html#sec-%typedarray%.prototype.findlastindex */
     findLastIndex(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1469,7 +1200,6 @@
       return -1;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.every */
     every(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1492,7 +1222,6 @@
       return true;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.some */
     some(callback, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1515,7 +1244,6 @@
       return false;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.set */
     set(input, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1537,9 +1265,7 @@
         );
       }
 
-      // for optimization
       if (isFloat16Array(input)) {
-        // peel off Proxy
         return TypedArrayPrototypeSet(
           getFloat16BitsArray(this),
           getFloat16BitsArray(input),
@@ -1568,7 +1294,6 @@
       }
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.reverse */
     reverse() {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1578,12 +1303,10 @@
       return this;
     }
 
-    /** @see https://tc39.es/proposal-change-array-by-copy/#sec-%typedarray%.prototype.toReversed */
     toReversed() {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
 
-      // don't use SpeciesConstructor
       const uint16 = new NativeUint16Array(
         TypedArrayPrototypeGetBuffer(float16bitsArray),
         TypedArrayPrototypeGetByteOffset(float16bitsArray),
@@ -1601,7 +1324,6 @@
       return cloned;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.fill */
     fill(value, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1615,7 +1337,6 @@
       return this;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.copywithin */
     copyWithin(target, start, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1625,7 +1346,6 @@
       return this;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.sort */
     sort(compareFn) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1638,7 +1358,6 @@
       return this;
     }
 
-    /** @see https://tc39.es/proposal-change-array-by-copy/#sec-%typedarray%.prototype.toSorted */
     toSorted(compareFn) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1648,7 +1367,6 @@
       }
       const sortCompare = compareFn !== undefined ? compareFn : defaultCompare;
 
-      // don't use SpeciesConstructor
       const uint16 = new NativeUint16Array(
         TypedArrayPrototypeGetBuffer(float16bitsArray),
         TypedArrayPrototypeGetByteOffset(float16bitsArray),
@@ -1668,14 +1386,12 @@
       return cloned;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.slice */
     slice(start, end) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
 
       const Constructor = SpeciesConstructor(float16bitsArray, Float16Array);
 
-      // for optimization
       if (Constructor === Float16Array) {
         const uint16 = new NativeUint16Array(
           TypedArrayPrototypeGetBuffer(float16bitsArray),
@@ -1731,10 +1447,9 @@
         ++n;
       }
 
-      return /** @type {any} */ (array);
+      return  (array);
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.subarray */
     subarray(begin, end) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1755,10 +1470,9 @@
       );
       assertSpeciesTypedArray(array);
 
-      return /** @type {any} */ (array);
+      return  (array);
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.indexof */
     indexOf(element, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1789,7 +1503,6 @@
       return -1;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.lastindexof */
     lastIndexOf(element, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1819,7 +1532,6 @@
       return -1;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.includes */
     includes(element, ...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1854,7 +1566,6 @@
       return false;
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.join */
     join(separator) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1864,7 +1575,6 @@
       return ArrayPrototypeJoin(array, separator);
     }
 
-    /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype.tolocalestring */
     toLocaleString(...opts) {
       assertFloat16Array(this);
       const float16bitsArray = getFloat16BitsArray(this);
@@ -1874,33 +1584,27 @@
       return ArrayPrototypeToLocaleString(array, ...safeIfNeeded(opts));
     }
 
-    /** @see https://tc39.es/ecma262/#sec-get-%typedarray%.prototype-@@tostringtag */
     get [SymbolToStringTag]() {
       if (isFloat16Array(this)) {
-        return /** @type {any} */ ("Float16Array");
+        return  ("Float16Array");
       }
     }
   }
 
-  /** @see https://tc39.es/ecma262/#sec-typedarray.bytes_per_element */
   ObjectDefineProperty(Float16Array, "BYTES_PER_ELEMENT", {
     value: BYTES_PER_ELEMENT,
   });
 
-  // limitation: It is peaked by `Object.getOwnPropertySymbols(Float16Array)` and `Reflect.ownKeys(Float16Array)`
   ObjectDefineProperty(Float16Array, brand, {});
 
-  /** @see https://tc39.es/ecma262/#sec-properties-of-the-typedarray-constructors */
   ReflectSetPrototypeOf(Float16Array, TypedArray);
 
   const Float16ArrayPrototype = Float16Array.prototype;
 
-  /** @see https://tc39.es/ecma262/#sec-typedarray.prototype.bytes_per_element */
   ObjectDefineProperty(Float16ArrayPrototype, "BYTES_PER_ELEMENT", {
     value: BYTES_PER_ELEMENT,
   });
 
-  /** @see https://tc39.es/ecma262/#sec-%typedarray%.prototype-@@iterator */
   ObjectDefineProperty(Float16ArrayPrototype, SymbolIterator, {
     value: Float16ArrayPrototype.values,
     writable: true,
@@ -1909,34 +1613,16 @@
 
   ReflectSetPrototypeOf(Float16ArrayPrototype, TypedArrayPrototype);
 
-  /**
-   * @param {unknown} target
-   * @returns {value is Uint8Array|Uint8ClampedArray|Uint16Array|Uint32Array|Int8Array|Int16Array|Int32Array|Float16Array|Float32Array|Float64Array|BigUint64Array|BigInt64Array}
-   */
   function isTypedArray(target) {
     return isNativeTypedArray(target) || isFloat16Array(target);
   }
 
-  /**
-   * returns an unsigned 16-bit float at the specified byte offset from the start of the DataView
-   * @param {DataView} dataView
-   * @param {number} byteOffset
-   * @param {[boolean]} opts
-   * @returns {number}
-   */
   function getFloat16(dataView, byteOffset, ...opts) {
     return convertToNumber(
       DataViewPrototypeGetUint16(dataView, byteOffset, ...safeIfNeeded(opts))
     );
   }
 
-  /**
-   * stores an unsigned 16-bit float value at the specified byte offset from the start of the DataView
-   * @param {DataView} dataView
-   * @param {number} byteOffset
-   * @param {number} value
-   * @param {[boolean]} opts
-   */
   function setFloat16(dataView, byteOffset, value, ...opts) {
     return DataViewPrototypeSetUint16(
       dataView,
@@ -1946,17 +1632,10 @@
     );
   }
 
-  /**
-   * returns the nearest half-precision float representation of a number
-   * @param {number} x
-   * @returns {number}
-   */
   function f16round(x) {
     return roundToFloat16(x);
   }
 
-  /* ignore unused exports */
-  // @ts-self-types="../index.v5.7.d.ts"
 
   function getAttribute(tag, attributeName, options) {
     const debug = (options && options.debug) || false;
@@ -1964,7 +1643,6 @@
 
     const xml = typeof tag === "object" ? tag.outer : tag;
 
-    // only search for attributes in the opening tag
     const opening = xml.slice(0, xml.indexOf(">") + 1);
 
     const quotechars = ['"', "'"];
@@ -2020,7 +1698,6 @@
     if (debug) console.log("[xml-utils] selfClosing:", selfClosing);
 
     if (selfClosing === false) {
-      // check if tag has subtags with the same name
       if (nested) {
         let startIndex = 0;
         let openings = 1;
@@ -2029,7 +1706,6 @@
           const clip = afterStart.substring(startIndex, relativeEnd + 1);
           openings += countSubstring(clip, "<" + tagName + "[ \n\t>]");
           closings += countSubstring(clip, "</" + tagName + ">");
-          // we can't have more openings than closings
           if (closings >= openings) break;
           startIndex = relativeEnd;
         }
@@ -2043,7 +1719,6 @@
     if (end === -1) return undefined;
 
     const outer = xml.slice(start, end);
-    // tag is like <gml:identifier codeSpace="OGP">urn:ogc:def:crs:EPSG::32617</gml:identifier>
 
     let inner;
     if (selfClosing) {
@@ -2073,31 +1748,25 @@
     return tags;
   }
 
-  /** @import {TypedArray} from './geotiff.js' */
   const fieldTypes = {
-      BYTE: /** @type {1} */ (0x0001),
-      ASCII: /** @type {2} */ (0x0002),
-      SHORT: /** @type {3} */ (0x0003),
-      LONG: /** @type {4} */ (0x0004),
-      RATIONAL: /** @type {5} */ (0x0005),
-      SBYTE: /** @type {6} */ (0x0006),
-      UNDEFINED: /** @type {7} */ (0x0007),
-      SSHORT: /** @type {8} */ (0x0008),
-      SLONG: /** @type {9} */ (0x0009),
-      SRATIONAL: /** @type {10} */ (0x000a),
-      FLOAT: /** @type {11} */ (0x000b),
-      DOUBLE: /** @type {12} */ (0x000c),
-      // IFD offset, suggested by https://owl.phy.queensu.ca/~phil/exiftool/standards.html
-      IFD: /** @type {13} */ (0x000d),
-      // introduced by BigTIFF
-      LONG8: /** @type {16} */ (0x0010),
-      SLONG8: /** @type {17} */ (0x0011),
-      IFD8: /** @type {18} */ (0x0012),
+      BYTE:  (0x0001),
+      ASCII:  (0x0002),
+      SHORT:  (0x0003),
+      LONG:  (0x0004),
+      RATIONAL:  (0x0005),
+      SBYTE:  (0x0006),
+      UNDEFINED:  (0x0007),
+      SSHORT:  (0x0008),
+      SLONG:  (0x0009),
+      SRATIONAL:  (0x000a),
+      FLOAT:  (0x000b),
+      DOUBLE:  (0x000c),
+      IFD:  (0x000d),
+      LONG8:  (0x0010),
+      SLONG8:  (0x0011),
+      IFD8:  (0x0012),
   };
-  /** @typedef {keyof fieldTypes} FieldTypeName */
-  /** @typedef {fieldTypes[keyof typeof fieldTypes]} FieldType */
-  /** @typedef {Record<FieldTypeName, number>} FieldTypeSizes */
-  const fieldTypeSizes = /** @type {const} */ ({
+  const fieldTypeSizes =  ({
       [fieldTypes.BYTE]: 1,
       [fieldTypes.ASCII]: 1,
       [fieldTypes.SBYTE]: 1,
@@ -2115,13 +1784,6 @@
       [fieldTypes.SLONG8]: 8,
       [fieldTypes.IFD8]: 8,
   });
-  /** @typedef {fieldTypeSizes[keyof typeof fieldTypeSizes]} FieldTypeSize */
-  /**
-   * Get the byte size for a given field type.
-   * @param {FieldType} fieldType The TIFF field type constant
-   * @returns {number} The size in bytes
-   * @throws {RangeError} If the field type is invalid
-   */
   function getFieldTypeSize(fieldType) {
       const size = fieldTypeSizes[fieldType];
       if (size === undefined) {
@@ -2129,15 +1791,7 @@
       }
       return size;
   }
-  /**
-   * @typedef {Object} TagDictionaryEntry
-   * @property {number} tag
-   * @property {string} [name]
-   * @property {number} [type]
-   * @property {boolean} [isArray]
-   * @property {boolean} [eager]
-   */
-  const tagDictionary = /** @type {const} */ ({
+  const tagDictionary =  ({
       NewSubfileType: { tag: 254, type: fieldTypes.LONG, eager: true },
       SubfileType: { tag: 255, type: fieldTypes.SHORT, eager: true },
       ImageWidth: { tag: 256, type: fieldTypes.SHORT, eager: true },
@@ -2255,97 +1909,22 @@
       GeoAsciiParams: { tag: 34737, type: fieldTypes.ASCII, eager: true },
       LercParameters: { tag: 50674, eager: true },
   });
-  /** @typedef {keyof typeof tagDictionary} TagName */
-  /** @typedef {typeof tagDictionary[keyof typeof tagDictionary]['tag']} Tag */
-  /**
-   * @typedef {Extract<keyof typeof tagDictionary,
-   *   { [K in keyof typeof tagDictionary]: (typeof tagDictionary)[K] extends { eager: true }
-   *   ? K : never }[keyof typeof tagDictionary]>} EagerTagName
-   */
-  /**
-   * @typedef {Extract<Tag, { [K in keyof typeof tagDictionary]: (typeof tagDictionary)[K] extends { eager: true }
-   *   ? (typeof tagDictionary)[K]['tag'] : never }[keyof typeof tagDictionary]>} EagerTag
-   */
-  /** @typedef {Extract<typeof tagDictionary[keyof typeof tagDictionary], {type: any}>['type']} TagType */
-  /**
-   * @template {number} T
-   * @typedef {T extends 2 ? string : number} GeoTiffPrimitive
-   */
-  /**
-   * @template {TagName} T
-   * @typedef {typeof tagDictionary[T]} TagDef
-   */
-  /**
-   * @typedef {{
-   *   1: number;
-   *   2: string;
-   *   3: number;
-   *   4: number;
-   *   5: number;
-   *   6: number;
-   *   7: ArrayBuffer;
-   *   8: number;
-   *   9: number;
-   *   10: number;
-   *   11: number;
-   *   12: number;
-   *   16: number;
-   *   17: number;
-   *   18: number;
-   * }} FieldTypeMap
-   */
-  /**
-   * @template {TagName} T
-   * @typedef {TagDef<T> extends { isArray: true }
-   *   ? (TagDef<T> extends { type: typeof fieldTypes.DOUBLE } ? number[] :
-   *      TagDef<T> extends { type: typeof fieldTypes.ASCII } ? string[] :
-   *      TagDef<T> extends { type: typeof fieldTypes.BYTE | typeof fieldTypes.SBYTE | typeof fieldTypes.UNDEFINED }
-   *        ? Uint8Array | Int8Array :
-   *      (number[] | TypedArray))
-   *   : (TagDef<T> extends { type: keyof FieldTypeMap } ? FieldTypeMap[TagDef<T>['type']] : any)} TagValue
-   */
-  /**
-   * Maps tag names to their numeric values
-   * @type {Record<string, number>}
-   */
   const tags = {};
-  /**
-   * Maps tag numbers to their definitions
-   * @type {Record<number, { tag: number, name: string, type: string|number|undefined, isArray: boolean, eager: boolean }>}
-   */
   const tagDefinitions = {};
-  /**
-   * Registers a new field tag
-   * @param {number} tag the numeric tiff tag
-   * @param {string} name the name of the tag that will be reported in the IFD
-   * @param {keyof fieldTypes|number|undefined} type the tags data type
-   * @param {Boolean} isArray whether the tag is an array
-   * @param {boolean} [eager=false] whether to eagerly fetch deferred fields.
-   *                                 When false (default), tags are loaded lazily on-demand.
-   *                                 When true, all tags are loaded immediately during parsing.
-   */
   function registerTag(tag, name, type, isArray = false, eager = false) {
       tags[name] = tag;
       tagDefinitions[tag] = { tag, name, type: typeof type === 'string' ? fieldTypes[type] : type, isArray, eager };
   }
   for (const [key, value] of Object.entries(tagDictionary)) {
-      const entry = /** @type {TagDictionaryEntry} */ (value);
+      const entry =  (value);
       registerTag(entry.tag, entry.name || key, entry.type, entry.isArray, entry.eager);
   }
-  /**
-   * @param {number|string} tagIdentifier The field tag ID or name
-   * @returns {number} the resolved tag ID
-   */
   function resolveTag(tagIdentifier) {
       if (typeof tagIdentifier === 'number') {
           return tagIdentifier;
       }
       return tags[tagIdentifier];
   }
-  /**
-   * @param {number|string} tagIdentifier The field tag ID or name
-   * @returns {{ tag: number, name: string, type: string|number|undefined, isArray: boolean, eager: boolean }} the tag definition
-   */
   function getTag(tagIdentifier) {
       return tagDefinitions[resolveTag(tagIdentifier)];
   }
@@ -2428,7 +2007,7 @@
       Deflate: 1,
       Zstandard: 2,
   };
-  const geoKeyNames = /** @type {const} */ ({
+  const geoKeyNames =  ({
       1024: 'GTModelTypeGeoKey',
       1025: 'GTRasterTypeGeoKey',
       1026: 'GTCitationGeoKey',
@@ -2477,13 +2056,9 @@
       4098: 'VerticalDatumGeoKey',
       4099: 'VerticalUnitsGeoKey',
   });
-  /** @typedef {geoKeyNames[keyof typeof geoKeyNames]} GeoKeyName */
-  /**
-   * @type {Record<GeoKeyName, number>}
-   */
-  const geoKeys = /** @type {Record<GeoKeyName, number>} */ ({});
+  const geoKeys =  ({});
   for (const [key, name] of Object.entries(geoKeyNames)) {
-      geoKeys[ /** @type {GeoKeyName} */(name)] = parseInt(key, 10);
+      geoKeys[ (name)] = parseInt(key, 10);
   }
 
   var globals = /*#__PURE__*/Object.freeze({
@@ -2573,14 +2148,13 @@
   const Xn = 0.95047;
   const Yn = 1.0;
   const Zn = 1.08883;
-  // from https://github.com/antimatter15/rgb-lab/blob/master/color.js
   function fromCIELab(cieLabRaster) {
       const { width, height } = cieLabRaster;
       const rgbRaster = new Uint8Array(width * height * 3);
       for (let i = 0, j = 0; i < cieLabRaster.length; i += 3, j += 3) {
           const L = cieLabRaster[i + 0];
-          const a_ = (cieLabRaster[i + 1] << 24) >> 24; // conversion from uint8 to int8
-          const b_ = (cieLabRaster[i + 2] << 24) >> 24; // same
+          const a_ = (cieLabRaster[i + 1] << 24) >> 24;
+          const b_ = (cieLabRaster[i + 2] << 24) >> 24;
           let y = (L + 16) / 116;
           let x = a_ / 500 + y;
           let z = y - b_ / 200;
@@ -2613,23 +2187,10 @@
     fromYCbCr: fromYCbCr
   });
 
-  /** @import BaseDecoder, {BaseDecoderParameters} from "./basedecoder.js" */
-  /**
-   * @typedef {Object} RegistryEntry
-   * @property {function():Promise<typeof BaseDecoder>} importFn
-   * @property {function(import("../imagefiledirectory.js").ImageFileDirectory):Promise<BaseDecoderParameters>} decoderParameterFn
-   * @property {boolean} preferWorker
-   */
-  /** @type {Map<number | undefined, RegistryEntry>} */
   const registry = new Map();
-  /**
-   * Default decoder parameter retrieval function
-   * @param {import("../imagefiledirectory.js").ImageFileDirectory} fileDirectory
-   * @returns {Promise<BaseDecoderParameters>}
-   */
   async function defaultDecoderParameterFn(fileDirectory) {
       const isTiled = !fileDirectory.hasTag('StripOffsets');
-      return /** @type {BaseDecoderParameters} */ ({
+      return  ({
           tileWidth: isTiled
               ? await fileDirectory.loadValue('TileWidth')
               : await fileDirectory.loadValue('ImageWidth'),
@@ -2642,84 +2203,54 @@
           predictor: await fileDirectory.loadValue('Predictor') || 1,
       });
   }
-  /**
-   * Register a decoder for a specific compression method or a range of compressions
-   * @param {(number|undefined|(number|undefined)[])} cases ids of the compression methods to register for
-   * @param {function():Promise<typeof BaseDecoder>} importFn the function to import the decoder
-   * @param {function(import("../imagefiledirectory.js").ImageFileDirectory):Promise<BaseDecoderParameters>} decoderParameterFn
-   * @param {boolean} preferWorker_ Whether to prefer running the decoder in a worker
-   */
   function addDecoder(cases, importFn, decoderParameterFn = defaultDecoderParameterFn, preferWorker_ = true) {
       if (!Array.isArray(cases)) {
-          cases = [cases]; // eslint-disable-line no-param-reassign
+          cases = [cases];
       }
       cases.forEach((c) => {
           registry.set(c, { importFn, decoderParameterFn, preferWorker: preferWorker_ });
       });
   }
-  /**
-   * Get the required decoder parameters for a specific compression method
-   * @param {number|undefined} compression
-   * @param {import('../imagefiledirectory.js').ImageFileDirectory} fileDirectory
-   */
   async function getDecoderParameters(compression, fileDirectory) {
       if (!registry.has(compression)) {
           throw new Error(`Unknown compression method identifier: ${compression}`);
       }
-      const { decoderParameterFn } = /** @type {RegistryEntry} */ (registry.get(compression));
+      const { decoderParameterFn } =  (registry.get(compression));
       return decoderParameterFn(fileDirectory);
   }
-  /**
-   * Get a decoder for a specific compression and parameters
-   * @param {number} compression the compression method identifier
-   * @param {BaseDecoderParameters} decoderParameters the parameters for the decoder
-   * @returns {Promise<import('./basedecoder.js').default>}
-   */
   async function getDecoder(compression, decoderParameters) {
       if (!registry.has(compression)) {
           throw new Error(`Unknown compression method identifier: ${compression}`);
       }
-      const { importFn } = /** @type {RegistryEntry} */ (registry.get(compression));
+      const { importFn } =  (registry.get(compression));
       const Decoder = await importFn();
       return new Decoder(decoderParameters);
   }
-  /**
-   * Whether to prefer running the decoder in a worker
-   * @param {number|undefined} compression the compression method identifier
-   * @returns {boolean}
-   */
   function preferWorker(compression) {
       if (!registry.has(compression)) {
           throw new Error(`Unknown compression method identifier: ${compression}`);
       }
-      return /** @type {RegistryEntry} */ (registry.get(compression)).preferWorker;
+      return  (registry.get(compression)).preferWorker;
   }
   const defaultDecoderDefinitions = [
-      // No compression
       {
           cases: [undefined, 1],
           importFn: () => Promise.resolve().then(function () { return raw; }).then((m) => m.default),
           preferWorker: false,
       },
-      // LZW
       {
           cases: 5,
           importFn: () => Promise.resolve().then(function () { return lzw; }).then((m) => m.default),
       },
-      // Old-style JPEG
       {
           cases: 6,
           importFn: () => {
               throw new Error('old style JPEG compression is not supported.');
           },
       },
-      // JPEG
       {
           cases: 7,
           importFn: () => Promise.resolve().then(function () { return jpeg; }).then((m) => m.default),
-          /**
-           * @param {import("../imagefiledirectory.js").ImageFileDirectory} fileDirectory
-           */
           decoderParameterFn: async (fileDirectory) => {
               return {
                   ...await defaultDecoderParameterFn(fileDirectory),
@@ -2727,17 +2258,14 @@
               };
           },
       },
-      // Deflate / Adobe Deflate
       {
           cases: [8, 32946],
           importFn: () => Promise.resolve().then(function () { return deflate; }).then((m) => m.default),
       },
-      // PackBits
       {
           cases: 32773,
           importFn: () => Promise.resolve().then(function () { return packbits; }).then((m) => m.default),
       },
-      // LERC
       {
           cases: 34887,
           importFn: () => Promise.resolve().then(function () { return lerc; })
@@ -2746,9 +2274,6 @@
               return m;
           })
               .then((m) => m.default),
-          /**
-           * @param {import("../imagefiledirectory.js").ImageFileDirectory} fileDirectory
-           */
           decoderParameterFn: async (fileDirectory) => {
               return {
                   ...await defaultDecoderParameterFn(fileDirectory),
@@ -2756,7 +2281,6 @@
               };
           },
       },
-      // zstd
       {
           cases: 50000,
           importFn: () => Promise.resolve().then(function () { return zstd$1; })
@@ -2766,13 +2290,9 @@
           })
               .then((m) => m.default),
       },
-      // WebP Images
       {
           cases: 50001,
           importFn: () => Promise.resolve().then(function () { return webimage; }).then((m) => m.default),
-          /**
-           * @param {import("../imagefiledirectory.js").ImageFileDirectory} fileDirectory
-           */
           decoderParameterFn: async (fileDirectory) => {
               return {
                   ...await defaultDecoderParameterFn(fileDirectory),
@@ -2782,33 +2302,14 @@
           preferWorker: false,
       },
   ];
-  // Add default decoders to registry (end-user may override with other implementations)
   for (const decoderDefinition of defaultDecoderDefinitions) {
       const { cases, importFn, decoderParameterFn, preferWorker: preferWorker_ } = decoderDefinition;
       addDecoder(cases, importFn, decoderParameterFn, preferWorker_);
   }
 
-  /**
-   * @module resample
-   */
-  /**
-   * @param {import("./geotiff.js").TypedArray} array
-   * @param {number} width
-   * @param {number} height
-   * @param {number} [samplesPerPixel=1]
-   */
   function copyNewSize(array, width, height, samplesPerPixel = 1) {
       return new (Object.getPrototypeOf(array).constructor)(width * height * samplesPerPixel);
   }
-  /**
-   * Resample the input arrays using nearest neighbor value selection.
-   * @param {import("./geotiff.js").TypedArray[]} valueArrays The input arrays to resample
-   * @param {number} inWidth The width of the input rasters
-   * @param {number} inHeight The height of the input rasters
-   * @param {number} outWidth The desired width of the output rasters
-   * @param {number} outHeight The desired height of the output rasters
-   * @returns {import("./geotiff.js").TypedArray[]} The resampled rasters
-   */
   function resampleNearest(valueArrays, inWidth, inHeight, outWidth, outHeight) {
       const relX = inWidth / outWidth;
       const relY = inHeight / outHeight;
@@ -2825,25 +2326,9 @@
           return newArray;
       });
   }
-  // simple linear interpolation, code from:
-  // https://en.wikipedia.org/wiki/Linear_interpolation#Programming_language_support
-  /**
-   * @param {number} v0
-   * @param {number} v1
-   * @param {number} t
-   */
   function lerp(v0, v1, t) {
       return ((1 - t) * v0) + (t * v1);
   }
-  /**
-   * Resample the input arrays using bilinear interpolation.
-   * @param {import("./geotiff.js").TypedArray[]} valueArrays The input arrays to resample
-   * @param {number} inWidth The width of the input rasters
-   * @param {number} inHeight The height of the input rasters
-   * @param {number} outWidth The desired width of the output rasters
-   * @param {number} outHeight The desired height of the output rasters
-   * @returns {import("./geotiff.js").TypedArray[]} The resampled rasters
-   */
   function resampleBilinear(valueArrays, inWidth, inHeight, outWidth, outHeight) {
       const relX = inWidth / outWidth;
       const relY = inHeight / outHeight;
@@ -2869,16 +2354,6 @@
           return newArray;
       });
   }
-  /**
-   * Resample the input arrays using the selected resampling method.
-   * @param {import("./geotiff.js").TypedArray[]} valueArrays The input arrays to resample
-   * @param {number} inWidth The width of the input rasters
-   * @param {number} inHeight The height of the input rasters
-   * @param {number} outWidth The desired width of the output rasters
-   * @param {number} outHeight The desired height of the output rasters
-   * @param {string} [method = 'nearest'] The desired resampling method
-   * @returns {import("./geotiff.js").TypedArray[]} The resampled rasters
-   */
   function resample(valueArrays, inWidth, inHeight, outWidth, outHeight, method = 'nearest') {
       switch (method.toLowerCase()) {
           case 'nearest':
@@ -2890,17 +2365,6 @@
               throw new Error(`Unsupported resampling method: '${method}'`);
       }
   }
-  /**
-   * Resample the pixel interleaved input array using nearest neighbor value selection.
-   * @param {import("./geotiff.js").TypedArray} valueArray The input array to resample
-   * @param {number} inWidth The width of the input rasters
-   * @param {number} inHeight The height of the input rasters
-   * @param {number} outWidth The desired width of the output rasters
-   * @param {number} outHeight The desired height of the output rasters
-   * @param {number} samples The number of samples per pixel for pixel
-   *                         interleaved data
-   * @returns {import("./geotiff.js").TypedArray} The resampled raster
-   */
   function resampleNearestInterleaved(valueArray, inWidth, inHeight, outWidth, outHeight, samples) {
       const relX = inWidth / outWidth;
       const relY = inHeight / outHeight;
@@ -2917,17 +2381,6 @@
       }
       return newArray;
   }
-  /**
-   * Resample the pixel interleaved input array using bilinear interpolation.
-   * @param {import("./geotiff.js").TypedArray} valueArray The input array to resample
-   * @param {number} inWidth The width of the input rasters
-   * @param {number} inHeight The height of the input rasters
-   * @param {number} outWidth The desired width of the output rasters
-   * @param {number} outHeight The desired height of the output rasters
-   * @param {number} samples The number of samples per pixel for pixel
-   *                         interleaved data
-   * @returns {import("./geotiff.js").TypedArray} The resampled raster
-   */
   function resampleBilinearInterleaved(valueArray, inWidth, inHeight, outWidth, outHeight, samples) {
       const relX = inWidth / outWidth;
       const relY = inHeight / outHeight;
@@ -2953,18 +2406,6 @@
       }
       return newArray;
   }
-  /**
-   * Resample the pixel interleaved input array using the selected resampling method.
-   * @param {import("./geotiff.js").TypedArray} valueArray The input array to resample
-   * @param {number} inWidth The width of the input rasters
-   * @param {number} inHeight The height of the input rasters
-   * @param {number} outWidth The desired width of the output rasters
-   * @param {number} outHeight The desired height of the output rasters
-   * @param {number} samples The number of samples per pixel for pixel
-   *                                 interleaved data
-   * @param {string} [method = 'nearest'] The desired resampling method
-   * @returns {import("./geotiff.js").TypedArray} The resampled rasters
-   */
   function resampleInterleaved(valueArray, inWidth, inHeight, outWidth, outHeight, samples, method = 'nearest') {
       switch (method.toLowerCase()) {
           case 'nearest':
@@ -2977,17 +2418,6 @@
       }
   }
 
-  /** @module geotiffimage */
-  /** @import {DecoderWorker, TypedArray} from "./geotiff.js" */
-  /** @import {ReadRasterResult} from "./geotiff.js" */
-  /** @import {ReadRastersOptions} from "./geotiff.js" */
-  /** @import {ReadRGBOptions} from "./geotiff.js" */
-  /**
-   * @param {Array<number>|TypedArray} array
-   * @param {number} start
-   * @param {number} end
-   * @returns {number}
-   */
   function sum(array, start, end) {
       let s = 0;
       for (let i = start; i < end; ++i) {
@@ -2995,16 +2425,10 @@
       }
       return s;
   }
-  /**
-   * @param {1|2|3} format
-   * @param {number} bitsPerSample
-   * @param {number|ArrayBufferLike} sizeOrData
-   * @returns {TypedArray}
-   */
   function arrayForType(format, bitsPerSample, sizeOrData) {
       let TypedArrayConstructor;
       switch (format) {
-          case 1: // unsigned integer data
+          case 1:
               if (bitsPerSample <= 8) {
                   TypedArrayConstructor = Uint8Array;
               }
@@ -3015,7 +2439,7 @@
                   TypedArrayConstructor = Uint32Array;
               }
               break;
-          case 2: // twos complement signed integer data
+          case 2:
               if (bitsPerSample === 8) {
                   TypedArrayConstructor = Int8Array;
               }
@@ -3026,7 +2450,7 @@
                   TypedArrayConstructor = Int32Array;
               }
               break;
-          case 3: // floating point data
+          case 3:
               switch (bitsPerSample) {
                   case 16:
                   case 32:
@@ -3052,11 +2476,6 @@
       }
       throw Error('Unsupported data format/bitsPerSample');
   }
-  /**
-   * @param {1|2|3} format
-   * @param {number} bitsPerSample
-   * @returns {boolean}
-   */
   function needsNormalization(format, bitsPerSample) {
       if ((format === 1 || format === 2) && bitsPerSample <= 32 && bitsPerSample % 8 === 0) {
           return false;
@@ -3066,18 +2485,7 @@
       }
       return true;
   }
-  /**
-   * @param {ArrayBufferLike} inBuffer
-   * @param {1|2|3} format
-   * @param {1|2} planarConfiguration
-   * @param {number} samplesPerPixel
-   * @param {number} bitsPerSample
-   * @param {number} tileWidth
-   * @param {number} tileHeight
-   * @returns {ArrayBufferLike}
-   */
   function normalizeArray(inBuffer, format, planarConfiguration, samplesPerPixel, bitsPerSample, tileWidth, tileHeight) {
-      // const inByteArray = new Uint8Array(inBuffer);
       const view = new DataView(inBuffer);
       const outSize = planarConfiguration === 2
           ? tileHeight * tileWidth
@@ -3085,20 +2493,15 @@
       const samplesToTransfer = planarConfiguration === 2
           ? 1 : samplesPerPixel;
       const outArray = arrayForType(format, bitsPerSample, outSize);
-      // let pixel = 0;
       const bitMask = parseInt('1'.repeat(bitsPerSample), 2);
-      if (format === 1) { // unsigned integer
-          // translation of https://github.com/OSGeo/gdal/blob/master/gdal/frmts/gtiff/geotiff.cpp#L7337
+      if (format === 1) {
           let pixelBitSkip;
-          // let sampleBitOffset = 0;
           if (planarConfiguration === 1) {
               pixelBitSkip = samplesPerPixel * bitsPerSample;
-              // sampleBitOffset = (samplesPerPixel - 1) * bitsPerSample;
           }
           else {
               pixelBitSkip = bitsPerSample;
           }
-          // Bits per line rounds up to next byte boundary.
           let bitsPerLine = tileWidth * pixelBitSkip;
           if ((bitsPerLine & 7) !== 0) {
               bitsPerLine = (bitsPerLine + 7) & (~7);
@@ -3125,106 +2528,45 @@
                       else {
                           outArray[outIndex] = (view.getUint32(byteOffset) >> (32 - bitsPerSample) - innerBitOffset) & bitMask;
                       }
-                      // let outWord = 0;
-                      // for (let bit = 0; bit < bitsPerSample; ++bit) {
-                      //   if (inByteArray[bitOffset >> 3]
-                      //     & (0x80 >> (bitOffset & 7))) {
-                      //     outWord |= (1 << (bitsPerSample - 1 - bit));
-                      //   }
-                      //   ++bitOffset;
-                      // }
-                      // outArray[outIndex] = outWord;
-                      // outArray[pixel] = outWord;
-                      // pixel += 1;
                   }
-                  // bitOffset = bitOffset + pixelBitSkip - bitsPerSample;
               }
           }
       }
-      else if (format === 3) { // floating point
-          // Float16 is handled elsewhere
-          // normalize 16/24 bit floats to 32 bit floats in the array
-          // console.time();
-          // if (bitsPerSample === 16) {
-          //   for (let byte = 0, outIndex = 0; byte < inBuffer.byteLength; byte += 2, ++outIndex) {
-          //     outArray[outIndex] = getFloat16(view, byte);
-          //   }
-          // }
-          // console.timeEnd()
+      else if (format === 3) {
       }
       return outArray.buffer;
   }
-  /**
-   * GeoTIFF sub-file image.
-   */
   class GeoTIFFImage {
-      /**
-       * @constructor
-       * @param {import("./imagefiledirectory.js").ImageFileDirectory} fileDirectory The parsed file directory
-       * @param {Boolean} littleEndian Whether the file is encoded in little or big endian
-       * @param {Boolean} cache Whether or not decoded tiles shall be cached
-       * @param {import('./source/basesource.js').BaseSource} source The datasource to read from
-       */
       constructor(fileDirectory, littleEndian, cache, source) {
           this.fileDirectory = fileDirectory;
           this.littleEndian = littleEndian;
-          /** @type {Array<Promise<ArrayBufferLike>>|null} */
           this.tiles = cache ? [] : null;
           this.isTiled = !fileDirectory.hasTag('StripOffsets');
           const planarConfiguration = fileDirectory.getValue('PlanarConfiguration') ?? 1;
           if (planarConfiguration !== 1 && planarConfiguration !== 2) {
               throw new Error('Invalid planar configuration.');
           }
-          /** @type {1 | 2} */
           this.planarConfiguration = planarConfiguration;
           this.source = source;
       }
-      /**
-       * Returns the associated parsed file directory.
-       * @returns {import("./imagefiledirectory.js").ImageFileDirectory} the parsed file directory
-       */
       getFileDirectory() {
           return this.fileDirectory;
       }
-      /**
-       * Returns the associated parsed geo keys.
-       * @returns {Partial<Record<import('./globals.js').GeoKeyName, *>>|null} the parsed geo keys
-       */
       getGeoKeys() {
           return this.fileDirectory.parseGeoKeyDirectory();
       }
-      /**
-       * Returns the width of the image.
-       * @returns {Number} the width of the image
-       */
       getWidth() {
           return this.fileDirectory.getValue('ImageWidth') || 0;
       }
-      /**
-       * Returns the height of the image.
-       * @returns {Number} the height of the image
-       */
       getHeight() {
           return this.fileDirectory.getValue('ImageLength') || 0;
       }
-      /**
-       * Returns the number of samples per pixel.
-       * @returns {number} the number of samples per pixel
-       */
       getSamplesPerPixel() {
           return this.fileDirectory.getValue('SamplesPerPixel') ?? 1;
       }
-      /**
-       * Returns the width of each tile.
-       * @returns {number} the width of each tile
-       */
       getTileWidth() {
           return this.isTiled ? (this.fileDirectory.getValue('TileWidth') || 0) : this.getWidth();
       }
-      /**
-       * Returns the height of each tile.
-       * @returns {number} the height of each tile
-       */
       getTileHeight() {
           if (this.isTiled) {
               return this.fileDirectory.getValue('TileLength') || 0;
@@ -3238,10 +2580,6 @@
       getBlockWidth() {
           return this.getTileWidth();
       }
-      /**
-       * @param {number} y
-       * @returns {number}
-       */
       getBlockHeight(y) {
           if (this.isTiled || (y + 1) * this.getTileHeight() <= this.getHeight()) {
               return this.getTileHeight();
@@ -3250,24 +2588,14 @@
               return this.getHeight() - (y * this.getTileHeight());
           }
       }
-      /**
-       * Calculates the number of bytes for each pixel across all samples. Only full
-       * bytes are supported, an exception is thrown when this is not the case.
-       * @returns {Number} the bytes per pixel
-       */
       getBytesPerPixel() {
           let bytes = 0;
-          // this is a short list, so we assume this is already loaded
           const bitsPerSample = this.fileDirectory.getValue('BitsPerSample') || [];
           for (let i = 0; i < bitsPerSample.length; ++i) {
               bytes += this.getSampleByteSize(i);
           }
           return bytes;
       }
-      /**
-       * @param {number} i
-       * @returns {number}
-       */
       getSampleByteSize(i) {
           const bitsPerSample = this.fileDirectory.getValue('BitsPerSample') || [];
           if (i >= bitsPerSample.length) {
@@ -3275,17 +2603,13 @@
           }
           return Math.ceil(bitsPerSample[i] / 8);
       }
-      /**
-       * @param {number} sampleIndex
-       * @returns {(this: DataView, byteOffset: number, littleEndian: boolean) => number}
-       */
       getReaderForSample(sampleIndex) {
           const sampleFormat = this.fileDirectory.getValue('SampleFormat');
           const format = sampleFormat
               ? sampleFormat[sampleIndex] : 1;
           const bitsPerSample = (this.fileDirectory.getValue('BitsPerSample') || [])[sampleIndex];
           switch (format) {
-              case 1: // unsigned integer data
+              case 1:
                   if (bitsPerSample <= 8) {
                       return DataView.prototype.getUint8;
                   }
@@ -3296,7 +2620,7 @@
                       return DataView.prototype.getUint32;
                   }
                   break;
-              case 2: // twos complement signed integer data
+              case 2:
                   if (bitsPerSample <= 8) {
                       return DataView.prototype.getInt8;
                   }
@@ -3334,26 +2658,11 @@
           const bitsPerSample = this.fileDirectory.getValue('BitsPerSample');
           return bitsPerSample ? bitsPerSample[sampleIndex] : 0;
       }
-      /**
-       * @param {number} sampleIndex
-       * @param {number|ArrayBufferLike} sizeOrData
-       * @returns {TypedArray}
-       */
       getArrayForSample(sampleIndex, sizeOrData) {
-          const format = /** @type {1|2|3} */ (this.getSampleFormat(sampleIndex));
+          const format =  (this.getSampleFormat(sampleIndex));
           const bitsPerSample = this.getBitsPerSample(sampleIndex);
           return arrayForType(format, bitsPerSample, sizeOrData);
       }
-      /**
-       * Returns the decoded strip or tile.
-       * @param {Number} x the strip or tile x-offset
-       * @param {Number} y the tile y-offset (0 for stripped images)
-       * @param {Number} sample the sample to get for separated samples
-       * @param {DecoderWorker|import("./geotiff.js").BaseDecoder} poolOrDecoder the decoder or decoder pool
-       * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-       *                               to be aborted
-       * @returns {Promise.<{x: number, y: number, sample: number, data: ArrayBufferLike}>} the decoded strip or tile
-       */
       async getTileOrStrip(x, y, sample, poolOrDecoder, signal) {
           const numTilesPerRow = Math.ceil(this.getWidth() / this.getTileWidth());
           const numTilesPerCol = Math.ceil(this.getHeight() / this.getTileHeight());
@@ -3389,43 +2698,24 @@
           const slice = (await this.source.fetch([{ offset, length: byteCount }], signal))[0];
           let request;
           if (tiles === null || !tiles[index]) {
-              // resolve each request by potentially applying array normalization
               request = (async () => {
                   let data = await poolOrDecoder.decode(slice);
-                  const sampleFormat = /** @type {1|2|3} */ (this.getSampleFormat());
+                  const sampleFormat =  (this.getSampleFormat());
                   const bitsPerSample = this.getBitsPerSample();
                   if (needsNormalization(sampleFormat, bitsPerSample)) {
                       data = normalizeArray(data, sampleFormat, this.planarConfiguration, this.getSamplesPerPixel(), bitsPerSample, this.getTileWidth(), this.getBlockHeight(y));
                   }
                   return data;
               })();
-              // set the cache
               if (tiles !== null) {
                   tiles[index] = request;
               }
           }
           else {
-              // get from the cache
               request = tiles[index];
           }
-          // cache the tile request
           return { x, y, sample, data: await request };
       }
-      /**
-       * Internal read function.
-       * @private
-       * @param {Array<number>} imageWindow The image window in pixel coordinates
-       * @param {Array<number>} samples The selected samples (0-based indices)
-       * @param {TypedArray|TypedArray[]} valueArrays The array(s) to write into
-       * @param {boolean|undefined} interleave Whether or not to write in an interleaved manner
-       * @param {DecoderWorker|import("./geotiff.js").BaseDecoder} poolOrDecoder the decoder or decoder pool
-       * @param {number} [width] the width of window to be read into
-       * @param {number} [height] the height of window to be read into
-       * @param {string} [resampleMethod] the resampling method to be used when interpolating
-       * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-       *                               to be aborted
-       * @returns {Promise<ReadRasterResult>}
-       */
       async _readRaster(imageWindow, samples, valueArrays, interleave, poolOrDecoder, width, height, resampleMethod, signal) {
           const tileWidth = this.getTileWidth();
           const tileHeight = this.getTileHeight();
@@ -3437,9 +2727,7 @@
           const maxYTile = Math.min(Math.ceil(imageWindow[3] / tileHeight), Math.ceil(imageHeight / tileHeight));
           const windowWidth = imageWindow[2] - imageWindow[0];
           let bytesPerPixel = this.getBytesPerPixel();
-          /** @type {Array<number>} */
           const srcSampleOffsets = [];
-          /** @type {Array<(this: DataView, byteOffset: number, littleEndian: boolean) => number>} */
           const sampleReaders = [];
           for (let i = 0; i < samples.length; ++i) {
               if (this.planarConfiguration === 1) {
@@ -3496,7 +2784,7 @@
                                   }
                                   else {
                                       windowCoordinate = ((y + firstLine - imageWindow[1]) * windowWidth) + x + firstCol - imageWindow[0];
-                                      /** @type {TypedArray} */ (valueArrays[si])[windowCoordinate] = value;
+                                       (valueArrays[si])[windowCoordinate] = value;
                                   }
                               }
                           }
@@ -3511,58 +2799,28 @@
               let resampled;
               if (interleave) {
                   resampled = resampleInterleaved(
-                  /** @type {TypedArray} */ (valueArrays), imageWindow[2] - imageWindow[0], imageWindow[3] - imageWindow[1], 
-                  /** @type {number} */ (width), /** @type {number} */ (height), samples.length, resampleMethod);
+                   (valueArrays), imageWindow[2] - imageWindow[0], imageWindow[3] - imageWindow[1], 
+                   (width),  (height), samples.length, resampleMethod);
               }
               else {
                   resampled = resample(
-                  /** @type {TypedArray[]} */ (valueArrays), imageWindow[2] - imageWindow[0], imageWindow[3] - imageWindow[1], 
-                  /** @type {number} */ (width), /** @type {number} */ (height), resampleMethod);
+                   (valueArrays), imageWindow[2] - imageWindow[0], imageWindow[3] - imageWindow[1], 
+                   (width),  (height), resampleMethod);
               }
-              const resampledWithDimensions = /** @type {ReadRasterResult} */ (resampled);
+              const resampledWithDimensions =  (resampled);
               resampledWithDimensions.width = width ?? imageWindow[2] - imageWindow[0];
               resampledWithDimensions.height = height ?? imageWindow[3] - imageWindow[1];
               return resampledWithDimensions;
           }
-          const valueArraysWithDimensions = /** @type {ReadRasterResult} */ (valueArrays);
+          const valueArraysWithDimensions =  (valueArrays);
           valueArraysWithDimensions.width = width || imageWindow[2] - imageWindow[0];
           valueArraysWithDimensions.height = height || imageWindow[3] - imageWindow[1];
           return valueArraysWithDimensions;
       }
-      /**
-       * @overload
-       * @param {ReadRastersOptions & {interleave: true}} options optional parameters
-       * @returns {Promise<import("./geotiff.js").TypedArrayWithDimensions>} the decoded arrays as a promise
-       */
-      /**
-       * @overload
-       * @param {ReadRastersOptions & {interleave: false}} options optional parameters
-       * @returns {Promise<import("./geotiff.js").TypedArrayArrayWithDimensions>} the decoded arrays as a promise
-       */
-      /**
-       * @overload
-       * @param {ReadRastersOptions & {interleave: boolean}} options optional parameters
-       * @returns {Promise<ReadRasterResult>} the decoded arrays as a promise
-       */
-      /**
-       * @overload
-       * @param {ReadRastersOptions} [options={}] optional parameters
-       * @returns {Promise<import("./geotiff.js").TypedArrayArrayWithDimensions>} the decoded arrays as a promise
-       */
-      /**
-       * Reads raster data from the image. This function reads all selected samples
-       * into separate arrays of the correct type for that sample or into a single
-       * combined array when `interleave` is set. When provided, only a subset
-       * of the raster is read for each sample.
-       *
-       * @param {ReadRastersOptions} [options={}] optional parameters
-       * @returns {Promise<ReadRasterResult>} the decoded arrays as a promise
-       */
       async readRasters(options = {}) {
           const { window: wnd, samples = [], pool = null, width, height, resampleMethod, fillValue, signal, } = options;
           const interleave = 'interleave' in options && options.interleave;
           const imageWindow = wnd || [0, 0, this.getWidth(), this.getHeight()];
-          // check parameters
           if (imageWindow[0] > imageWindow[2] || imageWindow[1] > imageWindow[3]) {
               throw new Error('Invalid subsets');
           }
@@ -3582,7 +2840,6 @@
                   }
               }
           }
-          /** @type {TypedArray|TypedArray[]} */
           let valueArrays;
           if (interleave) {
               const { fileDirectory } = this;
@@ -3624,41 +2881,10 @@
           const result = await this._readRaster(imageWindow, samples, valueArrays, interleave, poolOrDecoder, width, height, resampleMethod, signal);
           return result;
       }
-      /**
-       * @overload
-       * @param {ReadRGBOptions & {interleave: true}} options optional parameters
-       * @returns {Promise<import("./geotiff.js").TypedArrayWithDimensions>} the RGB array as a Promise
-       */
-      /**
-       * @overload
-       * @param {ReadRGBOptions & {interleave: false}} options optional parameters
-       * @returns {Promise<import("./geotiff.js").TypedArrayArrayWithDimensions>} the RGB array as a Promise
-       */
-      /**
-       * @overload
-       * @param {ReadRGBOptions & {interleave: boolean}} options optional parameters
-       * @returns {Promise<ReadRasterResult>} the RGB array as a Promise
-       */
-      /**
-       * @overload
-       * @param {ReadRGBOptions} [options={}] optional parameters
-       * @returns {Promise<import("./geotiff.js").TypedArrayArrayWithDimensions>} the RGB array as a Promise
-       */
-      /**
-       * Reads raster data from the image as RGB.
-       * Colorspaces other than RGB will be transformed to RGB, color maps expanded.
-       * When no other method is applicable, the first sample is used to produce a
-       * grayscale image.
-       * When provided, only a subset of the raster is read for each sample.
-       *
-       * @param {ReadRGBOptions} [options] optional parameters
-       * @returns {Promise<ReadRasterResult>} the RGB array as a Promise
-       */
       async readRGB(options = {}) {
           const { window, pool = null, width, height, resampleMethod, enableAlpha = false, signal } = options;
           const interleave = ('interleave' in options && options.interleave) ?? false;
           const imageWindow = window || [0, 0, this.getWidth(), this.getHeight()];
-          // check parameters
           if (imageWindow[0] > imageWindow[2] || imageWindow[1] > imageWindow[3]) {
               throw new Error('Invalid subsets');
           }
@@ -3703,7 +2929,6 @@
           }
           const subOptions = {
               window: imageWindow,
-              /** @type {true} */
               interleave: true,
               samples,
               pool,
@@ -3724,7 +2949,7 @@
                   data = fromBlackIsZero(raster, max);
                   break;
               case photometricInterpretations.Palette:
-                  data = fromPalette(raster, /** @type {Uint16Array} */ (await fileDirectory.loadValue('ColorMap')));
+                  data = fromPalette(raster,  (await fileDirectory.loadValue('ColorMap')));
                   break;
               case photometricInterpretations.CMYK:
                   data = fromCMYK(raster);
@@ -3738,8 +2963,6 @@
               default:
                   throw new Error('Unsupported photometric interpretation.');
           }
-          // if non-interleaved data is requested, we must split the channels
-          // into their respective arrays
           if (!interleave) {
               const red = new Uint8Array(data.length / 3);
               const green = new Uint8Array(data.length / 3);
@@ -3751,15 +2974,11 @@
               }
               data = [red, green, blue];
           }
-          const dataWithDimensions = /** @type {import("./geotiff.js").ReadRasterResult} */ (data);
+          const dataWithDimensions =  (data);
           dataWithDimensions.width = raster.width;
           dataWithDimensions.height = raster.height;
           return dataWithDimensions;
       }
-      /**
-       * Returns an array of tiepoints.
-       * @returns {Promise<Array<{i: number, j: number, k: number, x: number, y: number, z: number}>>} the tiepoints
-       */
       async getTiePoints() {
           if (!this.fileDirectory.hasTag('ModelTiepoint')) {
               return [];
@@ -3781,23 +3000,12 @@
           }
           return tiePoints;
       }
-      /**
-       * Returns the parsed GDAL metadata items.
-       *
-       * If sample is passed to null, dataset-level metadata will be returned.
-       * Otherwise only metadata specific to the provided sample will be returned.
-       *
-       * @param {number|null} [sample=null] The sample index.
-       * @returns {Promise<Record<string, unknown>|null>} The GDAL metadata items
-       */
       async getGDALMetadata(sample = null) {
-          /** @type {Record<string, unknown>} */
           const metadata = {};
           if (!this.fileDirectory.hasTag('GDAL_METADATA')) {
               return null;
           }
           const string = await this.fileDirectory.loadValue('GDAL_METADATA');
-          /** @type {Array<{inner: unknown}>} */
           let items = findTagsByName(string, 'Item');
           if (sample === null) {
               items = items.filter((item) => getAttribute(item, 'sample') === undefined);
@@ -3811,10 +3019,6 @@
           }
           return metadata;
       }
-      /**
-       * Returns the GDAL nodata value
-       * @returns {number|null}
-       */
       getGDALNoData() {
           const string = this.fileDirectory.hasTag('GDAL_NODATA') && this.fileDirectory.getValue('GDAL_NODATA');
           if (!string) {
@@ -3822,11 +3026,6 @@
           }
           return Number(string.substring(0, string.length - 1));
       }
-      /**
-       * Returns the image origin as a XYZ-vector. When the image has no affine
-       * transformation, then an exception is thrown.
-       * @returns {Array<number>} The origin as a vector
-       */
       getOrigin() {
           const tiePoints = this.fileDirectory.getValue('ModelTiepoint');
           const modelTransformation = this.fileDirectory.getValue('ModelTransformation');
@@ -3846,14 +3045,6 @@
           }
           throw new Error('The image does not have an affine transformation.');
       }
-      /**
-       * Returns the image resolution as a XYZ-vector. When the image has no affine
-       * transformation, then an exception is thrown.
-       * @param {GeoTIFFImage|null} [referenceImage=null] A reference image to calculate the resolution from
-       *                                             in cases when the current image does not have the
-       *                                             required tags on its own.
-       * @returns {Array<number>} The resolution as a vector
-       */
       getResolution(referenceImage = null) {
           const modelPixelScale = this.fileDirectory.getValue('ModelPixelScale');
           const modelTransformation = this.fileDirectory.getValue('ModelTransformation');
@@ -3890,21 +3081,9 @@
           }
           throw new Error('The image does not have an affine transformation.');
       }
-      /**
-       * Returns whether or not the pixels of the image depict an area (or point).
-       * @returns {Boolean} Whether the pixels are a point
-       */
       pixelIsArea() {
           return this.getGeoKeys()?.GTRasterTypeGeoKey === 1;
       }
-      /**
-       * Returns the image bounding box as an array of 4 values: min-x, min-y,
-       * max-x and max-y. When the image has no affine transformation, then an
-       * exception is thrown.
-       * @param {boolean} [tilegrid=false] If true return extent for a tilegrid
-       *                                   without adjustment for ModelTransformation.
-       * @returns {Array<number>} The bounding box
-       */
       getBoundingBox(tilegrid = false) {
           const height = this.getHeight();
           const width = this.getWidth();
@@ -3948,20 +3127,12 @@
   }
 
   class DataView64 {
-      /**
-       * @param {ArrayBufferLike} arrayBuffer
-       */
       constructor(arrayBuffer) {
           this._dataView = new DataView(arrayBuffer);
       }
       get buffer() {
           return this._dataView.buffer;
       }
-      /**
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getUint64(offset, littleEndian) {
           const left = this.getUint32(offset, littleEndian);
           const right = this.getUint32(offset + 4, littleEndian);
@@ -3981,12 +3152,6 @@
           }
           return combined;
       }
-      /**
-       * Adapted from https://stackoverflow.com/a/55338384/8060591
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getInt64(offset, littleEndian) {
           let value = 0;
           const isNegative = (this._dataView.getUint8(offset + (littleEndian ? 7 : 0)) & 0x80) > 0;
@@ -4011,85 +3176,36 @@
           }
           return value;
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       getUint8(offset) {
           return this._dataView.getUint8(offset);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       getInt8(offset) {
           return this._dataView.getInt8(offset);
       }
-      /**
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getUint16(offset, littleEndian) {
           return this._dataView.getUint16(offset, littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getInt16(offset, littleEndian) {
           return this._dataView.getInt16(offset, littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getUint32(offset, littleEndian) {
           return this._dataView.getUint32(offset, littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getInt32(offset, littleEndian) {
           return this._dataView.getInt32(offset, littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getFloat16(offset, littleEndian) {
           return getFloat16(this._dataView, offset, littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getFloat32(offset, littleEndian) {
           return this._dataView.getFloat32(offset, littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @param {boolean} littleEndian
-       * @returns {number}
-       */
       getFloat64(offset, littleEndian) {
           return this._dataView.getFloat64(offset, littleEndian);
       }
   }
 
   class DataSlice {
-      /**
-       * @param {ArrayBufferLike} arrayBuffer
-       * @param {number} sliceOffset
-       * @param {boolean} littleEndian
-       * @param {boolean} bigTiff
-       */
       constructor(arrayBuffer, sliceOffset, littleEndian, bigTiff) {
           this._dataView = new DataView(arrayBuffer);
           this._sliceOffset = sliceOffset;
@@ -4111,74 +3227,33 @@
       get buffer() {
           return this._dataView.buffer;
       }
-      /**
-       * @param {number} offset
-       * @param {number} length
-       * @returns {boolean}
-       */
       covers(offset, length) {
           return this.sliceOffset <= offset && this.sliceTop >= offset + length;
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readUint8(offset) {
           return this._dataView.getUint8(offset - this._sliceOffset);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readInt8(offset) {
           return this._dataView.getInt8(offset - this._sliceOffset);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readUint16(offset) {
           return this._dataView.getUint16(offset - this._sliceOffset, this._littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readInt16(offset) {
           return this._dataView.getInt16(offset - this._sliceOffset, this._littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readUint32(offset) {
           return this._dataView.getUint32(offset - this._sliceOffset, this._littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readInt32(offset) {
           return this._dataView.getInt32(offset - this._sliceOffset, this._littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readFloat32(offset) {
           return this._dataView.getFloat32(offset - this._sliceOffset, this._littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readFloat64(offset) {
           return this._dataView.getFloat64(offset - this._sliceOffset, this._littleEndian);
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readUint64(offset) {
           const left = this.readUint32(offset);
           const right = this.readUint32(offset + 4);
@@ -4198,11 +3273,6 @@
           }
           return combined;
       }
-      /**
-       * Adapted from https://stackoverflow.com/a/55338384/8060591
-       * @param {number} offset
-       * @returns {number}
-       */
       readInt64(offset) {
           let value = 0;
           const isNegative = (this._dataView.getUint8(offset + (this._littleEndian ? 7 : 0)) & 0x80)
@@ -4228,10 +3298,6 @@
           }
           return value;
       }
-      /**
-       * @param {number} offset
-       * @returns {number}
-       */
       readOffset(offset) {
           if (this._bigTiff) {
               return this.readUint64(offset);
@@ -4271,17 +3337,10 @@
       throw new Error('Invalid string. Length must be a multiple of 4')
     }
 
-    // the number of equal signs (place holders)
-    // if there are two placeholders, than the two characters before it
-    // represent one byte
-    // if there is only one, then the three characters before it represent 2 bytes
-    // this is just a cheap hack to not do indexOf twice
     placeHolders = b64[len - 2] === '=' ? 2 : b64[len - 1] === '=' ? 1 : 0;
 
-    // base64 is 4/3 + up to two characters of the original data
     arr = new Arr(len * 3 / 4 - placeHolders);
 
-    // if there are placeholders, only get up to the last complete 4 chars
     l = placeHolders > 0 ? len - 4 : len;
 
     var L = 0;
@@ -4325,17 +3384,15 @@
     }
     var tmp;
     var len = uint8.length;
-    var extraBytes = len % 3; // if we have 1 byte left, pad 2 bytes
+    var extraBytes = len % 3;
     var output = '';
     var parts = [];
-    var maxChunkLength = 16383; // must be multiple of 3
+    var maxChunkLength = 16383;
 
-    // go through the array every three bytes, we'll deal with trailing stuff later
     for (var i = 0, len2 = len - extraBytes; i < len2; i += maxChunkLength) {
       parts.push(encodeChunk(uint8, i, (i + maxChunkLength) > len2 ? len2 : (i + maxChunkLength)));
     }
 
-    // pad the end with zeros, but make sure to not forget the extra bytes
     if (extraBytes === 1) {
       tmp = uint8[len - 1];
       output += lookup[tmp >> 2];
@@ -4451,42 +3508,14 @@
    * @author   Feross Aboukhadijeh <feross@feross.org> <http://feross.org>
    * @license  MIT
    */
-  /* eslint-disable no-proto */
 
 
   var INSPECT_MAX_BYTES = 50;
 
-  /**
-   * If `Buffer.TYPED_ARRAY_SUPPORT`:
-   *   === true    Use Uint8Array implementation (fastest)
-   *   === false   Use Object implementation (most compatible, even IE6)
-   *
-   * Browsers that support typed arrays are IE 10+, Firefox 4+, Chrome 7+, Safari 5.1+,
-   * Opera 11.6+, iOS 4.2+.
-   *
-   * Due to various browser bugs, sometimes the Object implementation will be used even
-   * when the browser supports typed arrays.
-   *
-   * Note:
-   *
-   *   - Firefox 4-29 lacks support for adding new properties to `Uint8Array` instances,
-   *     See: https://bugzilla.mozilla.org/show_bug.cgi?id=695438.
-   *
-   *   - Chrome 9-10 is missing the `TypedArray.prototype.subarray` function.
-   *
-   *   - IE10 has a broken `TypedArray.prototype.subarray` function which returns arrays of
-   *     incorrect length in some situations.
-
-   * We detect these buggy browsers and set `Buffer.TYPED_ARRAY_SUPPORT` to `false` so they
-   * get the Object implementation, which is slower but behaves correctly.
-   */
   Buffer.TYPED_ARRAY_SUPPORT = global$1.TYPED_ARRAY_SUPPORT !== undefined
     ? global$1.TYPED_ARRAY_SUPPORT
     : true;
 
-  /*
-   * Export kMaxLength after typed array support is determined.
-   */
   var _kMaxLength = kMaxLength();
 
   function kMaxLength () {
@@ -4500,11 +3529,9 @@
       throw new RangeError('Invalid typed array length')
     }
     if (Buffer.TYPED_ARRAY_SUPPORT) {
-      // Return an augmented `Uint8Array` instance, for best performance
       that = new Uint8Array(length);
       that.__proto__ = Buffer.prototype;
     } else {
-      // Fallback: Return an object instance of the Buffer class
       if (that === null) {
         that = new Buffer(length);
       }
@@ -4514,22 +3541,12 @@
     return that
   }
 
-  /**
-   * The Buffer constructor returns instances of `Uint8Array` that have their
-   * prototype changed to `Buffer.prototype`. Furthermore, `Buffer` is a subclass of
-   * `Uint8Array`, so the returned instances will have all the node `Buffer` methods
-   * and the `Uint8Array` methods. Square bracket notation works as expected -- it
-   * returns a single octet.
-   *
-   * The `Uint8Array` prototype remains unmodified.
-   */
 
   function Buffer (arg, encodingOrOffset, length) {
     if (!Buffer.TYPED_ARRAY_SUPPORT && !(this instanceof Buffer)) {
       return new Buffer(arg, encodingOrOffset, length)
     }
 
-    // Common case.
     if (typeof arg === 'number') {
       if (typeof encodingOrOffset === 'string') {
         throw new Error(
@@ -4541,9 +3558,8 @@
     return from(this, arg, encodingOrOffset, length)
   }
 
-  Buffer.poolSize = 8192; // not used by this implementation
+  Buffer.poolSize = 8192;
 
-  // TODO: Legacy, not needed anymore. Remove in next major version.
   Buffer._augment = function (arr) {
     arr.__proto__ = Buffer.prototype;
     return arr
@@ -4565,14 +3581,6 @@
     return fromObject(that, value)
   }
 
-  /**
-   * Functionally equivalent to Buffer(arg, encoding) but throws a TypeError
-   * if value is a number.
-   * Buffer.from(str[, encoding])
-   * Buffer.from(array)
-   * Buffer.from(buffer)
-   * Buffer.from(arrayBuffer[, byteOffset[, length]])
-   **/
   Buffer.from = function (value, encodingOrOffset, length) {
     return from(null, value, encodingOrOffset, length)
   };
@@ -4598,9 +3606,6 @@
       return createBuffer(that, size)
     }
     if (fill !== undefined) {
-      // Only pay attention to encoding if it's a string. This
-      // prevents accidentally sending in a number that would
-      // be interpretted as a start offset.
       return typeof encoding === 'string'
         ? createBuffer(that, size).fill(fill, encoding)
         : createBuffer(that, size).fill(fill)
@@ -4608,10 +3613,6 @@
     return createBuffer(that, size)
   }
 
-  /**
-   * Creates a new filled Buffer instance.
-   * alloc(size[, fill[, encoding]])
-   **/
   Buffer.alloc = function (size, fill, encoding) {
     return alloc(null, size, fill, encoding)
   };
@@ -4627,15 +3628,9 @@
     return that
   }
 
-  /**
-   * Equivalent to Buffer(num), by default creates a non-zero-filled Buffer instance.
-   * */
   Buffer.allocUnsafe = function (size) {
     return allocUnsafe(null, size)
   };
-  /**
-   * Equivalent to SlowBuffer(num), by default creates a non-zero-filled Buffer instance.
-   */
   Buffer.allocUnsafeSlow = function (size) {
     return allocUnsafe(null, size)
   };
@@ -4655,9 +3650,6 @@
     var actual = that.write(string, encoding);
 
     if (actual !== length) {
-      // Writing a hex string, for example, that contains invalid characters will
-      // cause everything after the first invalid character to be ignored. (e.g.
-      // 'abxxcd' will be treated as 'ab')
       that = that.slice(0, actual);
     }
 
@@ -4674,7 +3666,7 @@
   }
 
   function fromArrayBuffer$1 (that, array, byteOffset, length) {
-    array.byteLength; // this throws if `array` is not a valid ArrayBuffer
+    array.byteLength;
 
     if (byteOffset < 0 || array.byteLength < byteOffset) {
       throw new RangeError('\'offset\' is out of bounds')
@@ -4693,11 +3685,9 @@
     }
 
     if (Buffer.TYPED_ARRAY_SUPPORT) {
-      // Return an augmented `Uint8Array` instance, for best performance
       that = array;
       that.__proto__ = Buffer.prototype;
     } else {
-      // Fallback: Return an object instance of the Buffer class
       that = fromArrayLike(that, array);
     }
     return that
@@ -4734,8 +3724,6 @@
   }
 
   function checked (length) {
-    // Note: cannot use `length < kMaxLength()` here because that fails when
-    // length is NaN (which is otherwise coerced to zero.)
     if (length >= kMaxLength()) {
       throw new RangeError('Attempt to allocate Buffer larger than maximum ' +
                            'size: 0x' + kMaxLength().toString(16) + ' bytes')
@@ -4744,7 +3732,7 @@
   }
 
   function SlowBuffer (length) {
-    if (+length != length) { // eslint-disable-line eqeqeq
+    if (+length != length) {
       length = 0;
     }
     return Buffer.alloc(+length)
@@ -4841,7 +3829,6 @@
     var len = string.length;
     if (len === 0) return 0
 
-    // Use a for loop to avoid recursion
     var loweredCase = false;
     for (;;) {
       switch (encoding) {
@@ -4863,7 +3850,7 @@
         case 'base64':
           return base64ToBytes(string).length
         default:
-          if (loweredCase) return utf8ToBytes(string).length // assume utf8
+          if (loweredCase) return utf8ToBytes(string).length
           encoding = ('' + encoding).toLowerCase();
           loweredCase = true;
       }
@@ -4874,18 +3861,10 @@
   function slowToString (encoding, start, end) {
     var loweredCase = false;
 
-    // No need to verify that "this.length <= MAX_UINT32" since it's a read-only
-    // property of a typed array.
 
-    // This behaves neither like String nor Uint8Array in that we set start/end
-    // to their upper/lower bounds if the value passed is out of range.
-    // undefined is handled specially as per ECMA-262 6th Edition,
-    // Section 13.3.3.7 Runtime Semantics: KeyedBindingInitialization.
     if (start === undefined || start < 0) {
       start = 0;
     }
-    // Return early if start > this.length. Done here to prevent potential uint32
-    // coercion fail below.
     if (start > this.length) {
       return ''
     }
@@ -4898,7 +3877,6 @@
       return ''
     }
 
-    // Force coersion to uint32. This will also coerce falsey/NaN values to 0.
     end >>>= 0;
     start >>>= 0;
 
@@ -4941,8 +3919,6 @@
     }
   }
 
-  // The property is used by `Buffer.isBuffer` and `is-buffer` (in Safari 5-7) to detect
-  // Buffer instances.
   Buffer.prototype._isBuffer = true;
 
   function swap (b, n, m) {
@@ -5070,20 +4046,9 @@
     return 0
   };
 
-  // Finds either the first index of `val` in `buffer` at offset >= `byteOffset`,
-  // OR the last index of `val` in `buffer` at offset <= `byteOffset`.
-  //
-  // Arguments:
-  // - buffer - a Buffer to search
-  // - val - a string, Buffer, or number
-  // - byteOffset - an index into `buffer`; will be clamped to an int32
-  // - encoding - an optional encoding, relevant is val is a string
-  // - dir - true for indexOf, false for lastIndexOf
   function bidirectionalIndexOf (buffer, val, byteOffset, encoding, dir) {
-    // Empty buffer means no match
     if (buffer.length === 0) return -1
 
-    // Normalize byteOffset
     if (typeof byteOffset === 'string') {
       encoding = byteOffset;
       byteOffset = 0;
@@ -5092,13 +4057,11 @@
     } else if (byteOffset < -0x80000000) {
       byteOffset = -0x80000000;
     }
-    byteOffset = +byteOffset;  // Coerce to Number.
+    byteOffset = +byteOffset;
     if (isNaN(byteOffset)) {
-      // byteOffset: it it's undefined, null, NaN, "foo", etc, search whole buffer
       byteOffset = dir ? 0 : (buffer.length - 1);
     }
 
-    // Normalize byteOffset: negative offsets start from the end of the buffer
     if (byteOffset < 0) byteOffset = buffer.length + byteOffset;
     if (byteOffset >= buffer.length) {
       if (dir) return -1
@@ -5108,20 +4071,17 @@
       else return -1
     }
 
-    // Normalize val
     if (typeof val === 'string') {
       val = Buffer.from(val, encoding);
     }
 
-    // Finally, search either indexOf (if dir is true) or lastIndexOf
     if (internalIsBuffer(val)) {
-      // Special case: looking for empty string/buffer always fails
       if (val.length === 0) {
         return -1
       }
       return arrayIndexOf(buffer, val, byteOffset, encoding, dir)
     } else if (typeof val === 'number') {
-      val = val & 0xFF; // Search for a byte value [0-255]
+      val = val & 0xFF;
       if (Buffer.TYPED_ARRAY_SUPPORT &&
           typeof Uint8Array.prototype.indexOf === 'function') {
         if (dir) {
@@ -5216,7 +4176,6 @@
       }
     }
 
-    // must be an even number of digits
     var strLen = string.length;
     if (strLen % 2 !== 0) throw new TypeError('Invalid hex string')
 
@@ -5252,17 +4211,14 @@
   }
 
   Buffer.prototype.write = function write (string, offset, length, encoding) {
-    // Buffer#write(string)
     if (offset === undefined) {
       encoding = 'utf8';
       length = this.length;
       offset = 0;
-    // Buffer#write(string, encoding)
     } else if (length === undefined && typeof offset === 'string') {
       encoding = offset;
       length = this.length;
       offset = 0;
-    // Buffer#write(string, offset[, length][, encoding])
     } else if (isFinite(offset)) {
       offset = offset | 0;
       if (isFinite(length)) {
@@ -5272,7 +4228,6 @@
         encoding = length;
         length = undefined;
       }
-    // legacy write(string, encoding, offset, length) - remove in v0.13
     } else {
       throw new Error(
         'Buffer.write(string, encoding, offset[, length]) is no longer supported'
@@ -5306,7 +4261,6 @@
           return latin1Write(this, string, offset, length)
 
         case 'base64':
-          // Warning: maxLength not taken into account in base64Write
           return base64Write(this, string, offset, length)
 
         case 'ucs2':
@@ -5393,12 +4347,9 @@
       }
 
       if (codePoint === null) {
-        // we did not generate a valid codePoint so insert a
-        // replacement char (U+FFFD) and advance only 1 byte
         codePoint = 0xFFFD;
         bytesPerSequence = 1;
       } else if (codePoint > 0xFFFF) {
-        // encode to utf16 (surrogate pair dance)
         codePoint -= 0x10000;
         res.push(codePoint >>> 10 & 0x3FF | 0xD800);
         codePoint = 0xDC00 | codePoint & 0x3FF;
@@ -5411,18 +4362,14 @@
     return decodeCodePointsArray(res)
   }
 
-  // Based on http://stackoverflow.com/a/22747272/680742, the browser with
-  // the lowest limit is Chrome, with 0x10000 args.
-  // We go 1 magnitude less, for safety
   var MAX_ARGUMENTS_LENGTH = 0x1000;
 
   function decodeCodePointsArray (codePoints) {
     var len = codePoints.length;
     if (len <= MAX_ARGUMENTS_LENGTH) {
-      return String.fromCharCode.apply(String, codePoints) // avoid extra slice()
+      return String.fromCharCode.apply(String, codePoints)
     }
 
-    // Decode in chunks to avoid "call stack size exceeded".
     var res = '';
     var i = 0;
     while (i < len) {
@@ -5512,9 +4459,6 @@
     return newBuf
   };
 
-  /*
-   * Need to make sure that buffer isn't trying to write out of bounds.
-   */
   function checkOffset (offset, ext, length) {
     if ((offset % 1) !== 0 || offset < 0) throw new RangeError('offset is not uint')
     if (offset + ext > length) throw new RangeError('Trying to access beyond buffer length')
@@ -5950,7 +4894,6 @@
     return writeDouble(this, value, offset, false, noAssert)
   };
 
-  // copy(targetBuffer, targetStart=0, sourceStart=0, sourceEnd=buffer.length)
   Buffer.prototype.copy = function copy (target, targetStart, start, end) {
     if (!start) start = 0;
     if (!end && end !== 0) end = this.length;
@@ -5958,18 +4901,15 @@
     if (!targetStart) targetStart = 0;
     if (end > 0 && end < start) end = start;
 
-    // Copy 0 bytes; we're done
     if (end === start) return 0
     if (target.length === 0 || this.length === 0) return 0
 
-    // Fatal error conditions
     if (targetStart < 0) {
       throw new RangeError('targetStart out of bounds')
     }
     if (start < 0 || start >= this.length) throw new RangeError('sourceStart out of bounds')
     if (end < 0) throw new RangeError('sourceEnd out of bounds')
 
-    // Are we oob?
     if (end > this.length) end = this.length;
     if (target.length - targetStart < end - start) {
       end = target.length - targetStart + start;
@@ -5979,12 +4919,10 @@
     var i;
 
     if (this === target && start < targetStart && targetStart < end) {
-      // descending copy from end
       for (i = len - 1; i >= 0; --i) {
         target[i + targetStart] = this[i + start];
       }
     } else if (len < 1000 || !Buffer.TYPED_ARRAY_SUPPORT) {
-      // ascending copy from start
       for (i = 0; i < len; ++i) {
         target[i + targetStart] = this[i + start];
       }
@@ -5999,12 +4937,7 @@
     return len
   };
 
-  // Usage:
-  //    buffer.fill(number[, offset[, end]])
-  //    buffer.fill(buffer[, offset[, end]])
-  //    buffer.fill(string[, offset[, end]][, encoding])
   Buffer.prototype.fill = function fill (val, start, end, encoding) {
-    // Handle string cases:
     if (typeof val === 'string') {
       if (typeof start === 'string') {
         encoding = start;
@@ -6030,7 +4963,6 @@
       val = val & 255;
     }
 
-    // Invalid ranges are not set to a default, so can range check early.
     if (start < 0 || this.length < start || this.length < end) {
       throw new RangeError('Out of range index')
     }
@@ -6062,17 +4994,12 @@
     return this
   };
 
-  // HELPER FUNCTIONS
-  // ================
 
   var INVALID_BASE64_RE = /[^+\/0-9A-Za-z-_]/g;
 
   function base64clean (str) {
-    // Node strips out invalid characters like \n and \t from the string, base64-js does not
     str = stringtrim(str).replace(INVALID_BASE64_RE, '');
-    // Node converts strings with length < 2 to ''
     if (str.length < 2) return ''
-    // Node allows for non-padded base64 strings (missing trailing ===), base64-js does not
     while (str.length % 4 !== 0) {
       str = str + '=';
     }
@@ -6099,44 +5026,34 @@
     for (var i = 0; i < length; ++i) {
       codePoint = string.charCodeAt(i);
 
-      // is surrogate component
       if (codePoint > 0xD7FF && codePoint < 0xE000) {
-        // last char was a lead
         if (!leadSurrogate) {
-          // no lead yet
           if (codePoint > 0xDBFF) {
-            // unexpected trail
             if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
             continue
           } else if (i + 1 === length) {
-            // unpaired lead
             if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
             continue
           }
 
-          // valid lead
           leadSurrogate = codePoint;
 
           continue
         }
 
-        // 2 leads in a row
         if (codePoint < 0xDC00) {
           if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
           leadSurrogate = codePoint;
           continue
         }
 
-        // valid surrogate pair
         codePoint = (leadSurrogate - 0xD800 << 10 | codePoint - 0xDC00) + 0x10000;
       } else if (leadSurrogate) {
-        // valid bmp char, but last char was a lead
         if ((units -= 3) > -1) bytes.push(0xEF, 0xBF, 0xBD);
       }
 
       leadSurrogate = null;
 
-      // encode utf8
       if (codePoint < 0x80) {
         if ((units -= 1) < 0) break
         bytes.push(codePoint);
@@ -6172,7 +5089,6 @@
   function asciiToBytes (str) {
     var byteArray = [];
     for (var i = 0; i < str.length; ++i) {
-      // Node's code seems to be doing this and not & 0x7F..
       byteArray.push(str.charCodeAt(i) & 0xFF);
     }
     return byteArray
@@ -6208,13 +5124,10 @@
   }
 
   function isnan (val) {
-    return val !== val // eslint-disable-line no-self-compare
+    return val !== val
   }
 
 
-  // the following is from is-buffer, also by Feross Aboukhadijeh and with same lisence
-  // The _isBuffer check is for Safari 5-7 support, because it's missing
-  // Object.prototype.constructor. Remove this eventually
   function isBuffer$1(obj) {
     return obj != null && (!!obj._isBuffer || isFastBuffer(obj) || isSlowBuffer(obj))
   }
@@ -6223,7 +5136,6 @@
     return !!obj.constructor && typeof obj.constructor.isBuffer === 'function' && obj.constructor.isBuffer(obj)
   }
 
-  // For Node v0.10 support. Remove this eventually.
   function isSlowBuffer (obj) {
     return typeof obj.readFloatLE === 'function' && typeof obj.slice === 'function' && isFastBuffer(obj.slice(0, 0))
   }
@@ -6254,38 +5166,19 @@
   }
 
   const defaultPoolSize = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 2) : 2;
-  /**
-   * @module pool
-   */
-  /**
-   * Wrapper for a worker that can submit jobs to the worker and receive responses.
-   */
   class WorkerWrapper {
-      /**
-       * @param {Worker} worker the worker to wrap
-       */
       constructor(worker) {
-          /** @type {Worker} */
           this.worker = worker;
           this.worker.addEventListener('message', (e) => this._onWorkerMessage(e));
           this.jobIdCounter = 0;
           this.jobs = new Map();
       }
-      /**
-       * Get a new job id
-       * @returns {Number} the new job id
-       */
       newJobId() {
           return this.jobIdCounter++;
       }
-      /**
-       * Get the number of jobs currently running
-       * @returns {Number} the number of jobs currently running
-       */
       getJobCount() {
           return this.jobs.size;
       }
-      /** @param {MessageEvent} e */
       _onWorkerMessage(e) {
           const { jobId, error, ...result } = e.data;
           const job = this.jobs.get(jobId);
@@ -6297,13 +5190,6 @@
               job.resolve(result);
           }
       }
-      /**
-       * Submit a job to the worker
-       * @param {Record<string, unknown>} message the message to send to the worker. A "jobId" property will be added to this object.
-       * @param {Array<Transferable>} [transferables] an optional array of transferable objects to transfer to the worker.
-       * @returns {Promise<{decoded: ArrayBuffer}>} a promise that gets resolved/rejected when a message with the same jobId is
-       * received from the worker.
-       */
       submitJob(message, transferables) {
           const jobId = this.newJobId();
           let resolve;
@@ -6328,39 +5214,7 @@
   const finalizationRegistry = new FinalizationRegistry((worker) => {
       worker.terminate();
   });
-  /**
-   * Pool for workers to decode chunks of the images.
-   */
   class Pool {
-      /**
-       * @constructor
-       * @param {Number} [size] The size of the pool. Defaults to the number of CPUs
-       *                      available. When this parameter is `null` or 0, then the
-       *                      decoding will be done in the main thread.
-       * @param {function(): Worker} [createWorker] A function that creates the decoder worker.
-       * Defaults to a worker with all decoders that ship with geotiff.js. The `createWorker()`
-       * function is expected to return a `Worker` compatible with Web Workers. For code that
-       * runs in Node, [web-worker](https://www.npmjs.com/package/web-worker) is a good choice.
-       *
-       * A worker that uses a custom lzw decoder would look like this `my-custom-worker.js` file:
-       * ```js
-       * import { addDecoder, getDecoder } from 'geotiff';
-       * addDecoder(5, () => import ('./my-custom-lzw').then((m) => m.default));
-       * self.addEventListener('message', async (e) => {
-       *   const { id, fileDirectory, buffer } = e.data;
-       *   const decoder = await getDecoder(fileDirectory);
-       *   const decoded = await decoder.decode(fileDirectory, buffer);
-       *   self.postMessage({ decoded, id }, [decoded]);
-       * });
-       * ```
-       * The way the above code is built into a worker by the `createWorker()` function
-       * depends on the used bundler. For most bundlers, something like this will work:
-       * ```js
-       * function createWorker() {
-       *   return new Worker(new URL('./my-custom-worker.js', import.meta.url));
-       * }
-       * ```
-       */
       constructor(size = defaultPoolSize, createWorker = create) {
           this.workerWrappers = null;
           if (size) {
@@ -6376,16 +5230,10 @@
               })();
           }
       }
-      /**
-       * @param {number} compression
-       * @param {import('./compression/basedecoder.js').BaseDecoderParameters} decoderParameters
-       * @returns {import('./geotiff.js').DecoderWorker}
-       */
       bindParameters(compression, decoderParameters) {
           return {
               decode: async (buffer) => {
                   if (preferWorker(compression) && this.workerWrappers) {
-                      // select the worker with the lowest jobCount
                       const workerWrapper = (await this.workerWrappers).reduce((a, b) => {
                           return a.getJobCount() < b.getJobCount() ? a : b;
                       });
@@ -6410,58 +5258,34 @@
   }
 
   const CRLFCRLF = '\r\n\r\n';
-  /**
-   * Shim for 'Object.fromEntries'
-   * @template T
-   * @param {Array<[string, T]>} items
-   * @return {Record<string, T>}
-   */
   function itemsToObject(items) {
       if (typeof Object.fromEntries !== 'undefined') {
           return Object.fromEntries(items);
       }
-      /** @type {Record<string, T>} */
       const obj = {};
       for (const [key, value] of items) {
           obj[key.toLowerCase()] = value;
       }
       return obj;
   }
-  /**
-   * Parse HTTP headers from a given string.
-   * @param {string} text the text to parse the headers from
-   * @returns {Record<string, string>} the parsed headers with lowercase keys
-   */
   function parseHeaders(text) {
-      /** @type {Array<[string, string]>} */
       const items = text
           .split('\r\n')
           .map((line) => {
-          const kv = /** @type {[string, string]} */ (line.split(':').map((str) => str.trim()));
+          const kv =  (line.split(':').map((str) => str.trim()));
           kv[0] = kv[0].toLowerCase();
           return kv;
       });
       return itemsToObject(items);
   }
-  /**
-   * Parse a 'Content-Type' header value to the content-type and parameters
-   * @param {string|undefined} rawContentType the raw string to parse from
-   * @returns {{type: string|null, params: Record<string, string>}}
-   *     the parsed content type with the fields: type and params
-   */
   function parseContentType(rawContentType) {
       if (!rawContentType) {
           return { type: null, params: {} };
       }
       const [type, ...rawParams] = rawContentType.split(';').map((s) => s.trim());
-      const paramsItems = /** @type {Array<[string, string]>} */ (rawParams.map((param) => param.split('=')));
+      const paramsItems =  (rawParams.map((param) => param.split('=')));
       return { type, params: itemsToObject(paramsItems) };
   }
-  /**
-   * Parse a 'Content-Range' header value to its start, end, and total parts
-   * @param {string|undefined} rawContentRange the raw string to parse from
-   * @returns {{start: number, end: number, total: number}} the parsed parts
-   */
   function parseContentRange$1(rawContentRange) {
       let start = NaN;
       let end = NaN;
@@ -6471,26 +5295,12 @@
       }
       return { start, end, total };
   }
-  /**
-   * Parses a list of byteranges from the given 'multipart/byteranges' HTTP response.
-   * Each item in the list has the following properties:
-   * - headers: the HTTP headers
-   * - data: the sliced ArrayBuffer for that specific part
-   * - offset: the offset of the byterange within its originating file
-   * - length: the length of the byterange
-   * @param {ArrayBuffer} responseArrayBuffer the response to be parsed and split
-   * @param {string} boundary the boundary string used to split the sections
-   * @returns {Array<{headers: Record<string, string>, data: ArrayBuffer, offset: number, length: number, fileSize: number}>}
-   *     the parsed byteranges
-   */
   function parseByteRanges(responseArrayBuffer, boundary) {
       let offset = -1;
       const decoder = new TextDecoder('ascii');
       const out = [];
       const startBoundary = `--${boundary}`;
       const endBoundary = `${startBoundary}--`;
-      // search for the initial boundary, may be offset by some bytes
-      // TODO: more efficient to check for `--` in bytes directly
       for (let i = 0; i < 10; ++i) {
           const text = decoder.decode(new Uint8Array(responseArrayBuffer, i, startBoundary.length));
           if (text === startBoundary) {
@@ -6502,25 +5312,19 @@
       }
       while (offset < responseArrayBuffer.byteLength) {
           const text = decoder.decode(new Uint8Array(responseArrayBuffer, offset, Math.min(startBoundary.length + 1024, responseArrayBuffer.byteLength - offset)));
-          // break if we arrived at the end
           if (text.length === 0 || text.startsWith(endBoundary)) {
               break;
           }
-          // assert that we are actually dealing with a byterange and are at the correct offset
           if (!text.startsWith(startBoundary)) {
               throw new Error('Part does not start with boundary');
           }
-          // get a substring from where we read the headers
           const innerText = text.substr(startBoundary.length + 2);
           if (innerText.length === 0) {
               break;
           }
-          // find the double linebreak that denotes the end of the headers
           const endOfHeaders = innerText.indexOf(CRLFCRLF);
-          // parse the headers to get the content range size
           const headers = parseHeaders(innerText.substr(0, endOfHeaders));
           const { start, end, total } = parseContentRange$1(headers['content-range']);
-          // calculate the length of the slice and the next offset
           const startOfData = offset + startBoundary.length + endOfHeaders + CRLFCRLF.length;
           const length = end + 1 - start;
           out.push({
@@ -6535,38 +5339,17 @@
       return out;
   }
 
-  /**
-   * @typedef {Object} Slice
-   * @property {number} offset
-   * @property {number} length
-   */
-  /** @typedef {Slice & {data: ArrayBufferLike}} SliceWithData */
   class BaseSource {
-      /**
-       * @param {Array<Slice>} slices
-       * @param {AbortSignal} [signal]
-       * @returns {Promise<ArrayBufferLike[]>}
-       */
       async fetch(slices, signal) {
           return Promise.all(slices.map(async (slice) => (await this.fetchSlice(slice, signal)).data));
       }
-      /**
-       * @param {Slice} slice
-       * @param {AbortSignal} [_signal]
-       * @returns {Promise<SliceWithData>}
-       */
       async fetchSlice(slice, _signal) {
           throw new Error(`fetching of slice ${slice} not possible, not implemented`);
       }
-      /**
-       * Returns the filesize if already determined and null otherwise
-       * @returns {number|null}
-       */
       get fileSize() {
           return null;
       }
       async close() {
-          // no-op by default
       }
   }
 
@@ -6582,7 +5365,6 @@
   			throw new TypeError('`maxAge` must be a number greater than 0');
   		}
 
-  		// TODO: Use private class fields when ESLint supports them.
   		this.maxSize = options.maxSize;
   		this.maxAge = options.maxAge || Number.POSITIVE_INFINITY;
   		this.onEviction = options.onEviction;
@@ -6591,7 +5373,6 @@
   		this._size = 0;
   	}
 
-  	// TODO: Use private class methods when targeting Node.js 16.
   	_emitEvictions(cache) {
   		if (typeof this.onEviction !== 'function') {
   			return;
@@ -6928,7 +5709,6 @@
   function isArrayLike(v) {
       return Boolean(typeof v === 'object' && v !== null && 'length' in v);
   }
-  /** Copied from https://github.com/academia-de-codigo/parse-content-range-header/blob/master/index.js */
   function parseContentRange(headerValue) {
       if (!headerValue) {
           return null;
@@ -6937,10 +5717,8 @@
           throw new Error('invalid argument');
       }
       const parseInt = (number) => Number.parseInt(number, 10);
-      // Check for presence of unit
       let matches = headerValue.match(/^(\w*) /);
       const unit = matches && matches[1];
-      // check for start-end/size header format
       matches = headerValue.match(/(\d+)-(\d+)\/(\d+|\*)/);
       if (matches) {
           return {
@@ -6950,7 +5728,6 @@
               length: matches[3] === '*' ? null : parseInt(matches[3]),
           };
       }
-      // check for size header format
       matches = headerValue.match(/(\d+|\*)/);
       if (matches) {
           return {
@@ -6962,11 +5739,6 @@
       }
       return null;
   }
-  /**
-   * Promisified wrapper around 'setTimeout' to allow 'await'
-   * @param {number} [milliseconds]
-   * @returns {Promise<void>}
-   */
   async function wait(milliseconds) {
       return new Promise((resolve) => setTimeout(resolve, milliseconds));
   }
@@ -6975,12 +5747,9 @@
       const B = Array.isArray(b) ? b : Array.from(b);
       return A.map((k, i) => [k, B[i]]);
   }
-  // Based on https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error
   class AbortError extends Error {
       constructor(...args) {
-          // Pass remaining arguments (including vendor specific ones) to parent constructor
           super(...args);
-          // Maintains proper stack trace for where our error was thrown (only available on V8)
           if (Error.captureStackTrace) {
               Error.captureStackTrace(this, AbortError);
           }
@@ -7036,31 +5805,16 @@
   };
 
   class Block {
-      /**
-       *
-       * @param {number} offset
-       * @param {number} length
-       * @param {ArrayBuffer} data
-       */
       constructor(offset, length, data) {
           this.offset = offset;
           this.length = length;
           this.data = data;
       }
-      /**
-       * @returns {number} the top byte border
-       */
       get top() {
           return this.offset + this.length;
       }
   }
   class BlockGroup {
-      /**
-       *
-       * @param {number} offset
-       * @param {number} length
-       * @param {number[]} blockIds
-       */
       constructor(offset, length, blockIds) {
           this.offset = offset;
           this.length = length;
@@ -7068,13 +5822,6 @@
       }
   }
   class BlockedSource extends BaseSource {
-      /**
-       *
-       * @param {BaseSource} source The underlying source that shall be blocked and cached
-       * @param {object} options
-       * @param {number} [options.blockSize]
-       * @param {number} [options.cacheSize]
-       */
       constructor(source, { blockSize = 65536, cacheSize = 100 } = {}) {
           super();
           this.source = source;
@@ -7085,22 +5832,14 @@
                   this.evictedBlocks.set(blockId, block);
               },
           });
-          /** @type {Map<number, Block>} */
           this.evictedBlocks = new Map();
-          // mapping blockId -> Block instance
           this.blockRequests = new Map();
-          // set of blockIds missing for the current requests
           this.blockIdsToFetch = new Set();
           this.abortedBlockIds = new Set();
       }
       get fileSize() {
           return this.source.fileSize;
       }
-      /**
-       * @param {import("./basesource.js").Slice[]} slices
-       * @param {AbortSignal} [signal]
-       * @return {Promise<ArrayBuffer[]>}
-       */
       async fetch(slices, signal) {
           const blockRequests = [];
           const missingBlockIds = [];
@@ -7125,27 +5864,20 @@
                   allBlockIds.push(blockId);
               }
           }
-          // allow additional block requests to accumulate
           await wait();
           this.fetchBlocks(signal);
-          // Gather all of the new requests that this fetch call is contributing to `fetch`.
           const missingRequests = [];
           for (const blockId of missingBlockIds) {
-              // The requested missing block could already be in the cache
-              // instead of having its request still be outstanding.
               if (this.blockRequests.has(blockId)) {
                   missingRequests.push(this.blockRequests.get(blockId));
               }
           }
-          // Actually await all pending requests that are needed for this `fetch`.
           await Promise.allSettled(blockRequests);
           await Promise.allSettled(missingRequests);
-          // Perform retries if a block was interrupted by a previous signal
           const abortedBlockRequests = [];
           const abortedBlockIds = allBlockIds
               .filter((id) => this.abortedBlockIds.has(id) || !this.blockCache.has(id));
           abortedBlockIds.forEach((id) => this.blockIdsToFetch.add(id));
-          // start the retry of some blocks if required
           if (abortedBlockIds.length > 0 && signal && !signal.aborted) {
               this.fetchBlocks();
               for (const blockId of abortedBlockIds) {
@@ -7157,7 +5889,6 @@
               }
               await Promise.allSettled(abortedBlockRequests);
           }
-          // throw an  abort error
           if (signal && signal.aborted) {
               throw new AbortError('Request was aborted');
           }
@@ -7166,24 +5897,16 @@
           if (failedBlocks.length) {
               throw new AggregateError(failedBlocks, 'Request failed');
           }
-          // create a final Map, with all required blocks for this request to satisfy
           const requiredBlocks = new Map(zip(allBlockIds, blocks));
-          // TODO: satisfy each slice
           return this.readSliceData(slices, requiredBlocks);
       }
-      /**
-       * @param {AbortSignal} [signal]
-       */
       fetchBlocks(signal) {
-          // check if we still need to
           if (this.blockIdsToFetch.size > 0) {
               const groups = this.groupBlocks(this.blockIdsToFetch);
-              // start requesting slices of data
               const groupRequests = groups.map(async (group) => ({ ...group, ...(await this.source.fetchSlice(group, signal)) }));
               for (let groupIndex = 0; groupIndex < groups.length; ++groupIndex) {
                   const group = groups[groupIndex];
                   for (const blockId of group.blockIds) {
-                      // make an async IIFE for each block
                       this.blockRequests.set(blockId, (async () => {
                           try {
                               const response = (await Promise.all(groupRequests))[groupIndex];
@@ -7192,14 +5915,12 @@
                               const t = Math.min(o + this.blockSize, response.data.byteLength);
                               const data = response.data.slice(o, t);
                               const block = new Block(blockOffset, data.byteLength, 
-                              /** @type {ArrayBuffer} */ (data));
+                               (data));
                               this.blockCache.set(blockId, block);
                               this.abortedBlockIds.delete(blockId);
                           }
                           catch (err) {
                               if (err instanceof AbortError && err.name === 'AbortError') {
-                                  // store the signal here, we need it to determine later if an
-                                  // error was caused by this signal
                                   err.signal = signal;
                                   this.blockCache.delete(blockId);
                                   this.abortedBlockIds.add(blockId);
@@ -7217,17 +5938,11 @@
               this.blockIdsToFetch.clear();
           }
       }
-      /**
-       *
-       * @param {Set<number>} blockIds
-       * @returns {BlockGroup[]}
-       */
       groupBlocks(blockIds) {
           const sortedBlockIds = Array.from(blockIds).sort((a, b) => a - b);
           if (sortedBlockIds.length === 0) {
               return [];
           }
-          /** @type {number[]} */
           let current = [];
           let lastBlockId = null;
           const groups = [];
@@ -7245,11 +5960,6 @@
           groups.push(new BlockGroup(current[0] * this.blockSize, current.length * this.blockSize, current));
           return groups;
       }
-      /**
-       * @param {import("./basesource.js").Slice[]} slices
-       * @param {Map<number, Block>} blocks
-       * @returns {ArrayBuffer[]}
-       */
       readSliceData(slices, blocks) {
           return slices.map((slice) => {
               let top = slice.offset + slice.length;
@@ -7291,54 +6001,29 @@
   }
 
   class BaseResponse {
-      /**
-       * Returns whether the response has an ok'ish status code
-       */
       get ok() {
           return this.status >= 200 && this.status <= 299;
       }
-      /**
-       * Returns the status code of the response
-       * @returns {number} the status code
-       */
       get status() {
           throw new Error('not implemented');
       }
-      /**
-       * Returns the value of the specified header
-       * @param {string} _headerName the header name
-       * @returns {string|undefined} the header value
-       */
       getHeader(_headerName) {
           throw new Error('not implemented');
       }
-      /**
-       * @returns {Promise<ArrayBuffer>} the response data of the request
-       */
       async getData() {
           throw new Error('not implemented');
       }
   }
   class BaseClient {
-      /** @param {string} url */
       constructor(url) {
           this.url = url;
       }
-      /**
-       * Send a request with the options
-       * @param {RequestInit} [_options={}]
-       * @returns {Promise<BaseResponse>}
-       */
       async request(_options) {
           throw new Error('request is not implemented');
       }
   }
 
   class FetchResponse extends BaseResponse {
-      /**
-       * BaseResponse facade for fetch API Response
-       * @param {Response} response
-       */
       constructor(response) {
           super();
           this.response = response;
@@ -7346,34 +6031,21 @@
       get status() {
           return this.response.status;
       }
-      /**
-       * @param {string} name
-       * @returns {string|undefined}
-       */
       getHeader(name) {
           return this.response.headers.get(name) || undefined;
       }
       async getData() {
           const data = this.response.arrayBuffer
               ? await this.response.arrayBuffer()
-              // FIXME Can this really have a buffer property?
-              : (await /** @type {*} */ (this.response).buffer()).buffer;
+              : (await  (this.response).buffer()).buffer;
           return data;
       }
   }
   class FetchClient extends BaseClient {
-      /**
-       * @param {string} url
-       * @param {RequestCredentials} [credentials]
-       */
       constructor(url, credentials) {
           super(url);
           this.credentials = credentials;
       }
-      /**
-       * @param {RequestInit} [options={}]
-       * @returns {Promise<FetchResponse>}
-       */
       async request({ headers, signal } = {}) {
           const response = await fetch(this.url, {
               headers, credentials: this.credentials, signal,
@@ -7383,11 +6055,6 @@
   }
 
   class XHRResponse extends BaseResponse {
-      /**
-       * BaseResponse facade for XMLHttpRequest
-       * @param {XMLHttpRequest} xhr
-       * @param {ArrayBuffer} data
-       */
       constructor(xhr, data) {
           super();
           this.xhr = xhr;
@@ -7396,10 +6063,6 @@
       get status() {
           return this.xhr.status;
       }
-      /**
-       * @param {string} name
-       * @returns {string|undefined}
-       */
       getHeader(name) {
           return this.xhr.getResponseHeader(name) || undefined;
       }
@@ -7408,11 +6071,6 @@
       }
   }
   class XHRClient extends BaseClient {
-      /**
-       * @param {Object<string, string>} headers
-       * @param {AbortSignal} [signal]
-       * @returns {Promise<XHRResponse>}
-       */
       constructRequest(headers, signal) {
           return new Promise((resolve, reject) => {
               const xhr = new XMLHttpRequest();
@@ -7421,7 +6079,6 @@
               for (const [key, value] of Object.entries(headers)) {
                   xhr.setRequestHeader(key, value);
               }
-              // hook signals
               xhr.onload = () => {
                   const data = xhr.response;
                   resolve(new XHRResponse(xhr, data));
@@ -7443,8 +6100,6 @@
       }
   }
 
-  // shim for using process in browser
-  // based off https://github.com/defunctzombie/node-process/blob/master/browser.js
 
   function defaultSetTimout() {
       throw new Error('setTimeout has not been defined');
@@ -7463,23 +6118,18 @@
 
   function runTimeout(fun) {
       if (cachedSetTimeout === setTimeout) {
-          //normal enviroments in sane situations
           return setTimeout(fun, 0);
       }
-      // if setTimeout wasn't available but was latter defined
       if ((cachedSetTimeout === defaultSetTimout || !cachedSetTimeout) && setTimeout) {
           cachedSetTimeout = setTimeout;
           return setTimeout(fun, 0);
       }
       try {
-          // when when somebody has screwed with setTimeout but no I.E. maddness
           return cachedSetTimeout(fun, 0);
       } catch(e){
           try {
-              // When we are in I.E. but the script has been evaled so I.E. doesn't trust the global object when called normally
               return cachedSetTimeout.call(null, fun, 0);
           } catch(e){
-              // same as above but when it's a version of I.E. that must have the global object for 'this', hopfully our context correct otherwise it will throw a global error
               return cachedSetTimeout.call(this, fun, 0);
           }
       }
@@ -7488,24 +6138,18 @@
   }
   function runClearTimeout(marker) {
       if (cachedClearTimeout === clearTimeout) {
-          //normal enviroments in sane situations
           return clearTimeout(marker);
       }
-      // if clearTimeout wasn't available but was latter defined
       if ((cachedClearTimeout === defaultClearTimeout || !cachedClearTimeout) && clearTimeout) {
           cachedClearTimeout = clearTimeout;
           return clearTimeout(marker);
       }
       try {
-          // when when somebody has screwed with setTimeout but no I.E. maddness
           return cachedClearTimeout(marker);
       } catch (e){
           try {
-              // When we are in I.E. but the script has been evaled so I.E. doesn't  trust the global object when called normally
               return cachedClearTimeout.call(null, marker);
           } catch (e){
-              // same as above but when it's a version of I.E. that must have the global object for 'this', hopfully our context correct otherwise it will throw a global error.
-              // Some versions of I.E. have different rules for clearTimeout vs setTimeout
               return cachedClearTimeout.call(this, marker);
           }
       }
@@ -7568,7 +6212,6 @@
           runTimeout(drainQueue);
       }
   }
-  // v8 likes predictible objects
   function Item(fun, array) {
       this.fun = fun;
       this.array = array;
@@ -7581,7 +6224,7 @@
   var browser = true;
   var env = {};
   var argv = [];
-  var version$1 = ''; // empty string to avoid regexp issues
+  var version$1 = '';
   var versions = {};
   var release = {};
   var config = {};
@@ -7605,7 +6248,6 @@
       throw new Error('process.chdir is not supported');
   }function umask() { return 0; }
 
-  // from https://github.com/kumavis/browser-process-hrtime/blob/master/index.js
   var performance = global$1.performance || {};
   var performanceNow =
     performance.now        ||
@@ -7615,8 +6257,6 @@
     performance.webkitNow  ||
     function(){ return (new Date()).getTime() };
 
-  // generate timestamp or delta
-  // see http://nodejs.org/api/process.html#process_process_hrtime
   function hrtime(previousTimestamp){
     var clocktime = performanceNow.call(performance)*1e-3;
     var seconds = Math.floor(clocktime);
@@ -7685,8 +6325,6 @@
   function checkTypeSupport(type) {
     if (!xhr) {
       xhr = new global$1.XMLHttpRequest();
-      // If location.host is empty, e.g. if this page/worker was loaded
-      // from a Blob, then use example.com to avoid an error
       xhr.open('GET', global$1.location.host ? '/' : 'https://example.com');
     }
     try {
@@ -7698,14 +6336,10 @@
 
   }
 
-  // For some strange reason, Safari 7.0 reports typeof global.ArrayBuffer === 'object'.
-  // Safari 7.1 appears to have fixed this bug.
   var haveArrayBuffer = typeof global$1.ArrayBuffer !== 'undefined';
   var haveSlice = haveArrayBuffer && isFunction$1(global$1.ArrayBuffer.prototype.slice);
 
   var arraybuffer = haveArrayBuffer && checkTypeSupport('arraybuffer');
-    // These next two tests unavoidably show warnings in Chrome. Since fetch will always
-    // be used if it's available, just return false for these to avoid the warnings.
   var msstream = !hasFetch && haveSlice && checkTypeSupport('ms-stream');
   var mozchunkedarraybuffer = !hasFetch && haveArrayBuffer &&
     checkTypeSupport('moz-chunked-arraybuffer');
@@ -7716,12 +6350,11 @@
     return typeof value === 'function'
   }
 
-  xhr = null; // Help gc
+  xhr = null;
 
   var inherits;
   if (typeof Object.create === 'function'){
     inherits = function inherits(ctor, superCtor) {
-      // implementation from standard node.js 'util' module
       ctor.super_ = superCtor;
       ctor.prototype = Object.create(superCtor.prototype, {
         constructor: {
@@ -7793,11 +6426,7 @@
   };
 
 
-  // Mark that a method should not be used.
-  // Returns a modified function which warns once by default.
-  // If --no-deprecation is set, then it is a no-op.
   function deprecate(fn, msg) {
-    // Allow for deprecating things in the process of starting up.
     if (isUndefined(global$1.process)) {
       return function() {
         return deprecate(fn, msg).apply(this, arguments);
@@ -7848,31 +6477,18 @@
   };
 
 
-  /**
-   * Echos the value of a value. Trys to print the value out
-   * in the best way possible given the different types.
-   *
-   * @param {Object} obj The object to print out.
-   * @param {Object} opts Optional options object that alters the output.
-   */
-  /* legacy: obj, showHidden, depth, colors*/
   function inspect(obj, opts) {
-    // default options
     var ctx = {
       seen: [],
       stylize: stylizeNoColor
     };
-    // legacy...
     if (arguments.length >= 3) ctx.depth = arguments[2];
     if (arguments.length >= 4) ctx.colors = arguments[3];
     if (isBoolean(opts)) {
-      // legacy...
       ctx.showHidden = opts;
     } else if (opts) {
-      // got an "options" object
       _extend(ctx, opts);
     }
-    // set default options
     if (isUndefined(ctx.showHidden)) ctx.showHidden = false;
     if (isUndefined(ctx.depth)) ctx.depth = 2;
     if (isUndefined(ctx.colors)) ctx.colors = false;
@@ -7881,7 +6497,6 @@
     return formatValue(ctx, obj, ctx.depth);
   }
 
-  // http://en.wikipedia.org/wiki/ANSI_escape_code#graphics
   inspect.colors = {
     'bold' : [1, 22],
     'italic' : [3, 23],
@@ -7898,7 +6513,6 @@
     'yellow' : [33, 39]
   };
 
-  // Don't use 'blue' not visible on cmd.exe
   inspect.styles = {
     'special': 'cyan',
     'number': 'yellow',
@@ -7907,7 +6521,6 @@
     'null': 'bold',
     'string': 'green',
     'date': 'magenta',
-    // "name": intentionally not styling
     'regexp': 'red'
   };
 
@@ -7941,14 +6554,10 @@
 
 
   function formatValue(ctx, value, recurseTimes) {
-    // Provide a hook for user-specified inspect functions.
-    // Check that value is an object with an inspect function on it
     if (ctx.customInspect &&
         value &&
         isFunction(value.inspect) &&
-        // Filter out the util module, it's inspect function is special
         value.inspect !== inspect &&
-        // Also filter out any prototype objects using the circular check.
         !(value.constructor && value.constructor.prototype === value)) {
       var ret = value.inspect(recurseTimes, ctx);
       if (!isString(ret)) {
@@ -7957,13 +6566,11 @@
       return ret;
     }
 
-    // Primitive types cannot have properties
     var primitive = formatPrimitive(ctx, value);
     if (primitive) {
       return primitive;
     }
 
-    // Look up the keys of the object.
     var keys = Object.keys(value);
     var visibleKeys = arrayToHash(keys);
 
@@ -7971,14 +6578,11 @@
       keys = Object.getOwnPropertyNames(value);
     }
 
-    // IE doesn't make error fields non-enumerable
-    // http://msdn.microsoft.com/en-us/library/ie/dww52sbt(v=vs.94).aspx
     if (isError(value)
         && (keys.indexOf('message') >= 0 || keys.indexOf('description') >= 0)) {
       return formatError(value);
     }
 
-    // Some type of object without properties can be shortcutted.
     if (keys.length === 0) {
       if (isFunction(value)) {
         var name = value.name ? ': ' + value.name : '';
@@ -7997,29 +6601,24 @@
 
     var base = '', array = false, braces = ['{', '}'];
 
-    // Make Array say that they are Array
     if (isArray$1(value)) {
       array = true;
       braces = ['[', ']'];
     }
 
-    // Make functions say that they are functions
     if (isFunction(value)) {
       var n = value.name ? ': ' + value.name : '';
       base = ' [Function' + n + ']';
     }
 
-    // Make RegExps say that they are RegExps
     if (isRegExp(value)) {
       base = ' ' + RegExp.prototype.toString.call(value);
     }
 
-    // Make dates with properties first say the date
     if (isDate(value)) {
       base = ' ' + Date.prototype.toUTCString.call(value);
     }
 
-    // Make error with message first say the error
     if (isError(value)) {
       base = ' ' + formatError(value);
     }
@@ -8066,7 +6665,6 @@
       return ctx.stylize('' + value, 'number');
     if (isBoolean(value))
       return ctx.stylize('' + value, 'boolean');
-    // For some reason typeof null is "object", so special case here.
     if (isNull(value))
       return ctx.stylize('null', 'null');
   }
@@ -8177,8 +6775,6 @@
   }
 
 
-  // NOTE: These type checking functions intentionally don't use `instanceof`
-  // because it is fragile and can be easily faked with `Object.create()`.
   function isArray$1(ar) {
     return Array.isArray(ar);
   }
@@ -8237,7 +6833,7 @@
            typeof arg === 'boolean' ||
            typeof arg === 'number' ||
            typeof arg === 'string' ||
-           typeof arg === 'symbol' ||  // ES6 symbol
+           typeof arg === 'symbol' ||
            typeof arg === 'undefined';
   }
 
@@ -8258,7 +6854,6 @@
   var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep',
                 'Oct', 'Nov', 'Dec'];
 
-  // 26 Feb 16:19:34
   function timestamp() {
     var d = new Date();
     var time = [pad(d.getHours()),
@@ -8268,13 +6863,11 @@
   }
 
 
-  // log is just a thin wrapper to console.log that prepends a timestamp
   function log$1() {
     console.log('%s - %s', timestamp(), format$1.apply(null, arguments));
   }
 
   function _extend(origin, add) {
-    // Don't do anything if add isn't an object
     if (!add || !isObject(add)) return origin;
 
     var keys = Object.keys(add);
@@ -8348,10 +6941,6 @@
   promisify.custom = kCustomPromisifiedSymbol;
 
   function callbackifyOnRejected(reason, cb) {
-    // `!reason` guard inspired by bluebird (Ref: https://goo.gl/t5IS6M).
-    // Because `null` is a special error value in callbacks which means "no error
-    // occurred", we error-wrap so the callback consumer can distinguish between
-    // "the promise rejected with null" or "the promise fulfilled with undefined".
     if (!reason) {
       var newReason = new Error('Promise was rejected with a falsy value');
       newReason.reason = reason;
@@ -8365,9 +6954,6 @@
       throw new TypeError('The "original" argument must be of type Function');
     }
 
-    // We DO NOT return the promise as it gives the user a false sense that
-    // the promise is actually somehow related to the callback's execution
-    // and that the callback throwing will reject the promise.
     function callbackified() {
       var args = [];
       for (var i = 0; i < arguments.length; i++) {
@@ -8382,8 +6968,6 @@
       var cb = function() {
         return maybeCb.apply(self, arguments);
       };
-      // In true node style we process the callback on `nextTick` with all the
-      // implications (stack, `uncaughtException`, `async_hooks`)
       original.apply(this, args)
         .then(function(ret) { browser$1.nextTick(cb.bind(null, null, ret)); },
           function(rej) { browser$1.nextTick(callbackifyOnRejected.bind(null, rej, cb)); });
@@ -8425,9 +7009,6 @@
 
   var domain;
 
-  // This constructor is used to store event handlers. Instantiating this is
-  // faster than explicitly calling `Object.create(null)` to get a "clean" empty
-  // object (tested with v8 v4.9).
   function EventHandlers() {}
   EventHandlers.prototype = Object.create(null);
 
@@ -8435,8 +7016,6 @@
     EventEmitter.init.call(this);
   }
 
-  // nodejs oddity
-  // require('events') === require('events').EventEmitter
   EventEmitter.EventEmitter = EventEmitter;
 
   EventEmitter.usingDomains = false;
@@ -8445,14 +7024,11 @@
   EventEmitter.prototype._events = undefined;
   EventEmitter.prototype._maxListeners = undefined;
 
-  // By default EventEmitters will print a warning if more than 10 listeners are
-  // added to it. This is a useful default which helps finding memory leaks.
   EventEmitter.defaultMaxListeners = 10;
 
   EventEmitter.init = function() {
     this.domain = null;
     if (EventEmitter.usingDomains) {
-      // if there is an active domain, then attach to it.
       if (domain.active && !(this instanceof domain.Domain)) {
         this.domain = domain.active;
       }
@@ -8466,8 +7042,6 @@
     this._maxListeners = this._maxListeners || undefined;
   };
 
-  // Obviously not all Emitters should be limited to 10. This function allows
-  // that to be increased. Set to zero for unlimited.
   EventEmitter.prototype.setMaxListeners = function setMaxListeners(n) {
     if (typeof n !== 'number' || n < 0 || isNaN(n))
       throw new TypeError('"n" argument must be a positive number');
@@ -8485,11 +7059,6 @@
     return $getMaxListeners(this);
   };
 
-  // These standalone emit* functions are used to optimize calling of event
-  // handlers for fast cases because emit() itself often has a variable number of
-  // arguments and can be deoptimized because of that. These functions always have
-  // the same number of arguments and thus do not get deoptimized, so the code
-  // inside them can execute faster.
   function emitNone(handler, isFn, self) {
     if (isFn)
       handler.call(self);
@@ -8555,7 +7124,6 @@
 
     domain = this.domain;
 
-    // If there is no 'error' event listener then throw.
     if (doError) {
       er = arguments[1];
       if (domain) {
@@ -8566,9 +7134,8 @@
         er.domainThrown = false;
         domain.emit('error', er);
       } else if (er instanceof Error) {
-        throw er; // Unhandled 'error' event
+        throw er;
       } else {
-        // At least give some kind of context to the user
         var err = new Error('Uncaught, unspecified "error" event. (' + er + ')');
         err.context = er;
         throw err;
@@ -8584,7 +7151,6 @@
     var isFn = typeof handler === 'function';
     len = arguments.length;
     switch (len) {
-      // fast cases
       case 1:
         emitNone(handler, isFn, this);
         break;
@@ -8597,7 +7163,6 @@
       case 4:
         emitThree(handler, isFn, this, arguments[1], arguments[2], arguments[3]);
         break;
-      // slower
       default:
         args = new Array(len - 1);
         for (i = 1; i < len; i++)
@@ -8624,30 +7189,23 @@
       events = target._events = new EventHandlers();
       target._eventsCount = 0;
     } else {
-      // To avoid recursion in the case that type === "newListener"! Before
-      // adding it to the listeners, first emit "newListener".
       if (events.newListener) {
         target.emit('newListener', type,
                     listener.listener ? listener.listener : listener);
 
-        // Re-assign `events` because a newListener handler could have caused the
-        // this._events to be assigned to a new object
         events = target._events;
       }
       existing = events[type];
     }
 
     if (!existing) {
-      // Optimize the case of one listener. Don't need the extra array object.
       existing = events[type] = listener;
       ++target._eventsCount;
     } else {
       if (typeof existing === 'function') {
-        // Adding the second element, need to change to array.
         existing = events[type] = prepend ? [listener, existing] :
                                             [existing, listener];
       } else {
-        // If we've already got an array, just append.
         if (prepend) {
           existing.unshift(listener);
         } else {
@@ -8655,7 +7213,6 @@
         }
       }
 
-      // Check for listener leak
       if (!existing.warned) {
         m = $getMaxListeners(target);
         if (m && m > 0 && existing.length > m) {
@@ -8716,7 +7273,6 @@
         return this;
       };
 
-  // emits a 'removeListener' event iff the listener was removed
   EventEmitter.prototype.removeListener =
       function removeListener(type, listener) {
         var list, events, position, i, originalListener;
@@ -8774,8 +7330,6 @@
         return this;
       };
       
-  // Alias for removeListener added in NodeJS 10.0
-  // https://nodejs.org/api/events.html#events_emitter_off_eventname_listener
   EventEmitter.prototype.off = function(type, listener){
       return this.removeListener(type, listener);
   };
@@ -8788,7 +7342,6 @@
         if (!events)
           return this;
 
-        // not listening for removeListener, no need to emit
         if (!events.removeListener) {
           if (arguments.length === 0) {
             this._events = new EventHandlers();
@@ -8802,7 +7355,6 @@
           return this;
         }
 
-        // emit removeListener for all listeners on all events
         if (arguments.length === 0) {
           var keys = Object.keys(events);
           for (var i = 0, key; i < keys.length; ++i) {
@@ -8821,7 +7373,6 @@
         if (typeof listeners === 'function') {
           this.removeListener(type, listeners);
         } else if (listeners) {
-          // LIFO order
           do {
             this.removeListener(type, listeners[listeners.length - 1]);
           } while (listeners[0]);
@@ -8879,7 +7430,6 @@
     return this._eventsCount > 0 ? Reflect.ownKeys(this._events) : [];
   };
 
-  // About 1.5x faster than the two-arg version of Array#splice().
   function spliceOne(list, index) {
     for (var i = index, k = i + 1, n = list.length; k < n; i += 1, k += 1)
       list[i] = list[k];
@@ -8993,30 +7543,19 @@
     }
   }
 
-  // StringDecoder provides an interface for efficiently splitting a series of
-  // buffers into a series of JS strings without breaking apart multi-byte
-  // characters. CESU-8 is handled as part of the UTF-8 encoding.
-  //
-  // @TODO Handling all encodings inside a single object makes it very difficult
-  // to reason about this code, so it should be split up in the future.
-  // @TODO There should be a utf8-strict encoding that rejects invalid UTF-8 code
-  // points as used by CESU-8.
   function StringDecoder(encoding) {
     this.encoding = (encoding || 'utf8').toLowerCase().replace(/[-_]/, '');
     assertEncoding(encoding);
     switch (this.encoding) {
       case 'utf8':
-        // CESU-8 represents each of Surrogate Pair by 3-bytes
         this.surrogateSize = 3;
         break;
       case 'ucs2':
       case 'utf16le':
-        // UTF-16 represents each of Surrogate Pair by 2-bytes
         this.surrogateSize = 2;
         this.detectIncompleteChar = utf16DetectIncompleteChar;
         break;
       case 'base64':
-        // Base-64 stores 3 bytes in 4 chars, and pads the remainder.
         this.surrogateSize = 3;
         this.detectIncompleteChar = base64DetectIncompleteChar;
         break;
@@ -9025,50 +7564,30 @@
         return;
     }
 
-    // Enough space to store all bytes of a single character. UTF-8 needs 4
-    // bytes, but CESU-8 may require up to 6 (3 bytes per surrogate).
     this.charBuffer = new Buffer(6);
-    // Number of bytes received for the current incomplete multi-byte character.
     this.charReceived = 0;
-    // Number of bytes expected for the current incomplete multi-byte character.
     this.charLength = 0;
   };
 
 
-  // write decodes the given buffer and returns it as JS string that is
-  // guaranteed to not contain any partial multi-byte characters. Any partial
-  // character found at the end of the buffer is buffered up, and will be
-  // returned when calling write again with the remaining bytes.
-  //
-  // Note: Converting a Buffer containing an orphan surrogate to a String
-  // currently works, but converting a String to a Buffer (via `new Buffer`, or
-  // Buffer#write) will replace incomplete surrogates with the unicode
-  // replacement character. See https://codereview.chromium.org/121173009/ .
   StringDecoder.prototype.write = function(buffer) {
     var charStr = '';
-    // if our last write ended with an incomplete multibyte character
     while (this.charLength) {
-      // determine how many remaining bytes this buffer has to offer for this char
       var available = (buffer.length >= this.charLength - this.charReceived) ?
           this.charLength - this.charReceived :
           buffer.length;
 
-      // add the new bytes to the char buffer
       buffer.copy(this.charBuffer, this.charReceived, 0, available);
       this.charReceived += available;
 
       if (this.charReceived < this.charLength) {
-        // still not enough chars in this buffer? wait for more ...
         return '';
       }
 
-      // remove bytes belonging to the current character from the buffer
       buffer = buffer.slice(available, buffer.length);
 
-      // get the character that was split
       charStr = this.charBuffer.slice(0, this.charLength).toString(this.encoding);
 
-      // CESU-8: lead surrogate (D800-DBFF) is also the incomplete character
       var charCode = charStr.charCodeAt(charStr.length - 1);
       if (charCode >= 0xD800 && charCode <= 0xDBFF) {
         this.charLength += this.surrogateSize;
@@ -9077,19 +7596,16 @@
       }
       this.charReceived = this.charLength = 0;
 
-      // if there are no more bytes in this buffer, just emit our char
       if (buffer.length === 0) {
         return charStr;
       }
       break;
     }
 
-    // determine and set charLength / charReceived
     this.detectIncompleteChar(buffer);
 
     var end = buffer.length;
     if (this.charLength) {
-      // buffer the incomplete character bytes we got
       buffer.copy(this.charBuffer, 0, buffer.length - this.charReceived, end);
       end -= this.charReceived;
     }
@@ -9098,7 +7614,6 @@
 
     var end = charStr.length - 1;
     var charCode = charStr.charCodeAt(end);
-    // CESU-8: lead surrogate (D800-DBFF) is also the incomplete character
     if (charCode >= 0xD800 && charCode <= 0xDBFF) {
       var size = this.surrogateSize;
       this.charLength += size;
@@ -9108,38 +7623,26 @@
       return charStr.substring(0, end);
     }
 
-    // or just emit the charStr
     return charStr;
   };
 
-  // detectIncompleteChar determines if there is an incomplete UTF-8 character at
-  // the end of the given buffer. If so, it sets this.charLength to the byte
-  // length that character, and sets this.charReceived to the number of bytes
-  // that are available for this character.
   StringDecoder.prototype.detectIncompleteChar = function(buffer) {
-    // determine how many bytes we have to check at the end of this buffer
     var i = (buffer.length >= 3) ? 3 : buffer.length;
 
-    // Figure out if one of the last i bytes of our buffer announces an
-    // incomplete char.
     for (; i > 0; i--) {
       var c = buffer[buffer.length - i];
 
-      // See http://en.wikipedia.org/wiki/UTF-8#Description
 
-      // 110XXXXX
       if (i == 1 && c >> 5 == 0x06) {
         this.charLength = 2;
         break;
       }
 
-      // 1110XXXX
       if (i <= 2 && c >> 4 == 0x0E) {
         this.charLength = 3;
         break;
       }
 
-      // 11110XXX
       if (i <= 3 && c >> 3 == 0x1E) {
         this.charLength = 4;
         break;
@@ -9186,15 +7689,9 @@
   inherits$1(Readable, EventEmitter);
 
   function prependListener(emitter, event, fn) {
-    // Sadly this is not cacheable as some libraries bundle their own
-    // event emitter implementation with them.
     if (typeof emitter.prependListener === 'function') {
       return emitter.prependListener(event, fn);
     } else {
-      // This is a hack to make sure that our error handler is attached before any
-      // userland ones.  NEVER DO THIS. This is here only because this code needs
-      // to continue to work with older versions of Node.js that do not include
-      // the prependListener() method. The goal is to eventually remove this hack.
       if (!emitter._events || !emitter._events[event])
         emitter.on(event, fn);
       else if (Array.isArray(emitter._events[event]))
@@ -9210,24 +7707,16 @@
 
     options = options || {};
 
-    // object stream flag. Used to make read(n) ignore n and to
-    // make all the buffer merging and length checks go away
     this.objectMode = !!options.objectMode;
 
     if (stream instanceof Duplex) this.objectMode = this.objectMode || !!options.readableObjectMode;
 
-    // the point at which it stops calling _read() to fill the buffer
-    // Note: 0 is a valid value, means "don't call _read preemptively ever"
     var hwm = options.highWaterMark;
     var defaultHwm = this.objectMode ? 16 : 16 * 1024;
     this.highWaterMark = hwm || hwm === 0 ? hwm : defaultHwm;
 
-    // cast to ints.
     this.highWaterMark = ~ ~this.highWaterMark;
 
-    // A linked list is used to store data chunks instead of an array because the
-    // linked list can remove elements from the beginning faster than
-    // array.shift()
     this.buffer = new BufferList();
     this.length = 0;
     this.pipes = null;
@@ -9237,32 +7726,19 @@
     this.endEmitted = false;
     this.reading = false;
 
-    // a flag to be able to tell if the onwrite cb is called immediately,
-    // or on a later tick.  We set this to true at first, because any
-    // actions that shouldn't happen until "later" should generally also
-    // not happen before the first write call.
     this.sync = true;
 
-    // whenever we return null, then we set a flag to say
-    // that we're awaiting a 'readable' event emission.
     this.needReadable = false;
     this.emittedReadable = false;
     this.readableListening = false;
     this.resumeScheduled = false;
 
-    // Crypto is kind of old and crusty.  Historically, its default string
-    // encoding is 'binary' so we have to make this configurable.
-    // Everything else in the universe uses 'utf8', though.
     this.defaultEncoding = options.defaultEncoding || 'utf8';
 
-    // when piping, we only care about 'readable' events that happen
-    // after read()ing all the bytes and not getting any pushback.
     this.ranOut = false;
 
-    // the number of writers that are awaiting a drain event in .pipe()s
     this.awaitDrain = 0;
 
-    // if true, a maybeReadMore has been scheduled
     this.readingMore = false;
 
     this.decoder = null;
@@ -9278,7 +7754,6 @@
 
     this._readableState = new ReadableState(options, this);
 
-    // legacy
     this.readable = true;
 
     if (options && typeof options.read === 'function') this._read = options.read;
@@ -9286,10 +7761,6 @@
     EventEmitter.call(this);
   }
 
-  // Manually shove something into the read() buffer.
-  // This returns true if the highWaterMark has not been hit yet,
-  // similar to how Writable.write() returns true if you should
-  // write() some more.
   Readable.prototype.push = function (chunk, encoding) {
     var state = this._readableState;
 
@@ -9304,7 +7775,6 @@
     return readableAddChunk(this, state, chunk, encoding, false);
   };
 
-  // Unshift should *always* be something directly out of read()
   Readable.prototype.unshift = function (chunk) {
     var state = this._readableState;
     return readableAddChunk(this, state, chunk, '', true);
@@ -9337,15 +7807,11 @@
 
         if (!addToFront) state.reading = false;
 
-        // Don't add to the buffer if we've decoded to an empty string chunk and
-        // we're not in object mode
         if (!skipAdd) {
-          // if we want the data now, just emit it.
           if (state.flowing && state.length === 0 && !state.sync) {
             stream.emit('data', chunk);
             stream.read(0);
           } else {
-            // update the buffer info.
             state.length += state.objectMode ? 1 : chunk.length;
             if (addToFront) state.buffer.unshift(chunk);else state.buffer.push(chunk);
 
@@ -9362,32 +7828,21 @@
     return needMoreData(state);
   }
 
-  // if it's past the high water mark, we can push in some more.
-  // Also, if we have no data yet, we can stand some
-  // more bytes.  This is to work around cases where hwm=0,
-  // such as the repl.  Also, if the push() triggered a
-  // readable event, and the user called read(largeNumber) such that
-  // needReadable was set, then we ought to push more, so that another
-  // 'readable' event will be triggered.
   function needMoreData(state) {
     return !state.ended && (state.needReadable || state.length < state.highWaterMark || state.length === 0);
   }
 
-  // backwards compatibility.
   Readable.prototype.setEncoding = function (enc) {
     this._readableState.decoder = new StringDecoder(enc);
     this._readableState.encoding = enc;
     return this;
   };
 
-  // Don't raise the hwm > 8MB
   var MAX_HWM = 0x800000;
   function computeNewHighWaterMark(n) {
     if (n >= MAX_HWM) {
       n = MAX_HWM;
     } else {
-      // Get the next highest power of 2 to prevent increasing hwm excessively in
-      // tiny amounts
       n--;
       n |= n >>> 1;
       n |= n >>> 2;
@@ -9399,19 +7854,14 @@
     return n;
   }
 
-  // This function is designed to be inlinable, so please take care when making
-  // changes to the function body.
   function howMuchToRead(n, state) {
     if (n <= 0 || state.length === 0 && state.ended) return 0;
     if (state.objectMode) return 1;
     if (n !== n) {
-      // Only flow one buffer at a time
       if (state.flowing && state.length) return state.buffer.head.data.length;else return state.length;
     }
-    // If we're asking for more than the current hwm, then raise the hwm.
     if (n > state.highWaterMark) state.highWaterMark = computeNewHighWaterMark(n);
     if (n <= state.length) return n;
-    // Don't have enough
     if (!state.ended) {
       state.needReadable = true;
       return 0;
@@ -9419,7 +7869,6 @@
     return state.length;
   }
 
-  // you can override either this method, or the async _read(n) below.
   Readable.prototype.read = function (n) {
     debug$1('read', n);
     n = parseInt(n, 10);
@@ -9428,9 +7877,6 @@
 
     if (n !== 0) state.emittedReadable = false;
 
-    // if we're doing read(0) to trigger a readable event, but we
-    // already have a bunch of data in the buffer, then just trigger
-    // the 'readable' event and move on.
     if (n === 0 && state.needReadable && (state.length >= state.highWaterMark || state.ended)) {
       debug$1('read: emitReadable', state.length, state.ended);
       if (state.length === 0 && state.ended) endReadable(this);else emitReadable(this);
@@ -9439,46 +7885,20 @@
 
     n = howMuchToRead(n, state);
 
-    // if we've ended, and we're now clear, then finish it up.
     if (n === 0 && state.ended) {
       if (state.length === 0) endReadable(this);
       return null;
     }
 
-    // All the actual chunk generation logic needs to be
-    // *below* the call to _read.  The reason is that in certain
-    // synthetic stream cases, such as passthrough streams, _read
-    // may be a completely synchronous operation which may change
-    // the state of the read buffer, providing enough data when
-    // before there was *not* enough.
-    //
-    // So, the steps are:
-    // 1. Figure out what the state of things will be after we do
-    // a read from the buffer.
-    //
-    // 2. If that resulting state will trigger a _read, then call _read.
-    // Note that this may be asynchronous, or synchronous.  Yes, it is
-    // deeply ugly to write APIs this way, but that still doesn't mean
-    // that the Readable class should behave improperly, as streams are
-    // designed to be sync/async agnostic.
-    // Take note if the _read call is sync or async (ie, if the read call
-    // has returned yet), so that we know whether or not it's safe to emit
-    // 'readable' etc.
-    //
-    // 3. Actually pull the requested chunks out of the buffer and return.
 
-    // if we need a readable event, then we need to do some reading.
     var doRead = state.needReadable;
     debug$1('need readable', doRead);
 
-    // if we currently have less than the highWaterMark, then also read some
     if (state.length === 0 || state.length - n < state.highWaterMark) {
       doRead = true;
       debug$1('length less than watermark', doRead);
     }
 
-    // however, if we've ended, then there's no point, and if we're already
-    // reading, then it's unnecessary.
     if (state.ended || state.reading) {
       doRead = false;
       debug$1('reading or ended', doRead);
@@ -9486,13 +7906,9 @@
       debug$1('do read');
       state.reading = true;
       state.sync = true;
-      // if the length is currently zero, then we *need* a readable event.
       if (state.length === 0) state.needReadable = true;
-      // call internal read method
       this._read(state.highWaterMark);
       state.sync = false;
-      // If _read pushed data synchronously, then `reading` will be false,
-      // and we need to re-evaluate how much data we can return to the user.
       if (!state.reading) n = howMuchToRead(nOrig, state);
     }
 
@@ -9507,11 +7923,8 @@
     }
 
     if (state.length === 0) {
-      // If we have nothing in the buffer, then we want to know
-      // as soon as we *do* get something into the buffer.
       if (!state.ended) state.needReadable = true;
 
-      // If we tried to read() past the EOF, then emit end on the next tick.
       if (nOrig !== n && state.ended) endReadable(this);
     }
 
@@ -9539,13 +7952,9 @@
     }
     state.ended = true;
 
-    // emit 'readable' now to make sure it gets picked up.
     emitReadable(stream);
   }
 
-  // Don't emit readable right away in sync mode, because this can trigger
-  // another read() call => stack overflow.  This way, it might trigger
-  // a nextTick recursion warning, but that's not so bad.
   function emitReadable(stream) {
     var state = stream._readableState;
     state.needReadable = false;
@@ -9562,12 +7971,6 @@
     flow(stream);
   }
 
-  // at this point, the user has presumably seen the 'readable' event,
-  // and called read() to consume some data.  that may have triggered
-  // in turn another _read(n) call, in which case reading = true if
-  // it's in progress.
-  // However, if we're not ended, or reading, and the length < hwm,
-  // then go ahead and try to read some more preemptively.
   function maybeReadMore(stream, state) {
     if (!state.readingMore) {
       state.readingMore = true;
@@ -9581,16 +7984,11 @@
       debug$1('maybeReadMore read 0');
       stream.read(0);
       if (len === state.length)
-        // didn't get any data, stop spinning.
         break;else len = state.length;
     }
     state.readingMore = false;
   }
 
-  // abstract method.  to be overridden in specific implementation classes.
-  // call cb(er, data) where data is <= n in length.
-  // for virtual (non-string, non-buffer) streams, "length" is somewhat
-  // arbitrary, and perhaps not very meaningful.
   Readable.prototype._read = function (n) {
     this.emit('error', new Error('not implemented'));
   };
@@ -9631,17 +8029,12 @@
       dest.end();
     }
 
-    // when the dest drains, it reduces the awaitDrain counter
-    // on the source.  This would be more elegant with a .once()
-    // handler in flow(), but adding and removing repeatedly is
-    // too slow.
     var ondrain = pipeOnDrain(src);
     dest.on('drain', ondrain);
 
     var cleanedUp = false;
     function cleanup() {
       debug$1('cleanup');
-      // cleanup event handlers once the pipe is broken
       dest.removeListener('close', onclose);
       dest.removeListener('finish', onfinish);
       dest.removeListener('drain', ondrain);
@@ -9653,18 +8046,9 @@
 
       cleanedUp = true;
 
-      // if the reader is waiting for a drain event from this
-      // specific writer, then it would cause it to never start
-      // flowing again.
-      // So, if this is awaiting a drain, then we just call it now.
-      // If we don't know, then assume that we are waiting for one.
       if (state.awaitDrain && (!dest._writableState || dest._writableState.needDrain)) ondrain();
     }
 
-    // If the user pushes more data while we're writing to dest then we'll end up
-    // in ondata again. However, we only want to increase awaitDrain once because
-    // dest will only emit one 'drain' event for the multiple writes.
-    // => Introduce a guard on increasing awaitDrain.
     var increasedAwaitDrain = false;
     src.on('data', ondata);
     function ondata(chunk) {
@@ -9672,10 +8056,6 @@
       increasedAwaitDrain = false;
       var ret = dest.write(chunk);
       if (false === ret && !increasedAwaitDrain) {
-        // If the user unpiped during `dest.write()`, it is possible
-        // to get stuck in a permanently paused state if that write
-        // also returned false.
-        // => Check whether `dest` is still a piping destination.
         if ((state.pipesCount === 1 && state.pipes === dest || state.pipesCount > 1 && indexOf(state.pipes, dest) !== -1) && !cleanedUp) {
           debug$1('false write response, pause', src._readableState.awaitDrain);
           src._readableState.awaitDrain++;
@@ -9685,8 +8065,6 @@
       }
     }
 
-    // if the dest has an error, then stop piping into it.
-    // however, don't suppress the throwing behavior for this.
     function onerror(er) {
       debug$1('onerror', er);
       unpipe();
@@ -9694,10 +8072,8 @@
       if (listenerCount(dest, 'error') === 0) dest.emit('error', er);
     }
 
-    // Make sure our error handler is attached before userland ones.
     prependListener(dest, 'error', onerror);
 
-    // Both close and finish should trigger unpipe, but only once.
     function onclose() {
       dest.removeListener('finish', onfinish);
       unpipe();
@@ -9715,10 +8091,8 @@
       src.unpipe(dest);
     }
 
-    // tell the dest that it's being piped to
     dest.emit('pipe', src);
 
-    // start the flow if it hasn't been started already.
     if (!state.flowing) {
       debug$1('pipe resume');
       src.resume();
@@ -9742,17 +8116,13 @@
   Readable.prototype.unpipe = function (dest) {
     var state = this._readableState;
 
-    // if we're not piping anywhere, then do nothing.
     if (state.pipesCount === 0) return this;
 
-    // just one destination.  most common case.
     if (state.pipesCount === 1) {
-      // passed in one, but it's not the right one.
       if (dest && dest !== state.pipes) return this;
 
       if (!dest) dest = state.pipes;
 
-      // got a match.
       state.pipes = null;
       state.pipesCount = 0;
       state.flowing = false;
@@ -9760,10 +8130,8 @@
       return this;
     }
 
-    // slow case. multiple pipe destinations.
 
     if (!dest) {
-      // remove all.
       var dests = state.pipes;
       var len = state.pipesCount;
       state.pipes = null;
@@ -9775,7 +8143,6 @@
       }return this;
     }
 
-    // try to find the right one.
     var i = indexOf(state.pipes, dest);
     if (i === -1) return this;
 
@@ -9788,13 +8155,10 @@
     return this;
   };
 
-  // set up data events if they are asked for
-  // Ensure readable listeners eventually get something
   Readable.prototype.on = function (ev, fn) {
     var res = EventEmitter.prototype.on.call(this, ev, fn);
 
     if (ev === 'data') {
-      // Start flowing on next tick if stream isn't explicitly paused
       if (this._readableState.flowing !== false) this.resume();
     } else if (ev === 'readable') {
       var state = this._readableState;
@@ -9818,8 +8182,6 @@
     self.read(0);
   }
 
-  // pause() and resume() are remnants of the legacy readable stream API
-  // If the user uses them, then switch into old mode.
   Readable.prototype.resume = function () {
     var state = this._readableState;
     if (!state.flowing) {
@@ -9866,9 +8228,6 @@
     while (state.flowing && stream.read() !== null) {}
   }
 
-  // wrap an old-style stream as the async data source.
-  // This is *not* part of the readable stream interface.
-  // It is an ugly unfortunate mess of history.
   Readable.prototype.wrap = function (stream) {
     var state = this._readableState;
     var paused = false;
@@ -9888,7 +8247,6 @@
       debug$1('wrapped data');
       if (state.decoder) chunk = state.decoder.write(chunk);
 
-      // don't skip over falsy values in objectMode
       if (state.objectMode && (chunk === null || chunk === undefined)) return;else if (!state.objectMode && (!chunk || !chunk.length)) return;
 
       var ret = self.push(chunk);
@@ -9898,8 +8256,6 @@
       }
     });
 
-    // proxy all the other methods.
-    // important when wrapping filters and duplexes.
     for (var i in stream) {
       if (this[i] === undefined && typeof stream[i] === 'function') {
         this[i] = function (method) {
@@ -9910,14 +8266,11 @@
       }
     }
 
-    // proxy certain important events.
     var events = ['error', 'close', 'destroy', 'pause', 'resume'];
     forEach(events, function (ev) {
       stream.on(ev, self.emit.bind(self, ev));
     });
 
-    // when we try to consume some more bytes, simply unpause the
-    // underlying stream.
     self._read = function (n) {
       debug$1('wrapped _read', n);
       if (paused) {
@@ -9929,53 +8282,35 @@
     return self;
   };
 
-  // exposed for testing purposes only.
   Readable._fromList = fromList;
 
-  // Pluck off n bytes from an array of buffers.
-  // Length is the combined lengths of all the buffers in the list.
-  // This function is designed to be inlinable, so please take care when making
-  // changes to the function body.
   function fromList(n, state) {
-    // nothing buffered
     if (state.length === 0) return null;
 
     var ret;
     if (state.objectMode) ret = state.buffer.shift();else if (!n || n >= state.length) {
-      // read it all, truncate the list
       if (state.decoder) ret = state.buffer.join('');else if (state.buffer.length === 1) ret = state.buffer.head.data;else ret = state.buffer.concat(state.length);
       state.buffer.clear();
     } else {
-      // read part of list
       ret = fromListPartial(n, state.buffer, state.decoder);
     }
 
     return ret;
   }
 
-  // Extracts only enough buffered data to satisfy the amount requested.
-  // This function is designed to be inlinable, so please take care when making
-  // changes to the function body.
   function fromListPartial(n, list, hasStrings) {
     var ret;
     if (n < list.head.data.length) {
-      // slice is the same for buffers and strings
       ret = list.head.data.slice(0, n);
       list.head.data = list.head.data.slice(n);
     } else if (n === list.head.data.length) {
-      // first chunk is a perfect match
       ret = list.shift();
     } else {
-      // result spans more than one buffer
       ret = hasStrings ? copyFromBufferString(n, list) : copyFromBuffer(n, list);
     }
     return ret;
   }
 
-  // Copies a specified amount of characters from the list of buffered data
-  // chunks.
-  // This function is designed to be inlinable, so please take care when making
-  // changes to the function body.
   function copyFromBufferString(n, list) {
     var p = list.head;
     var c = 1;
@@ -10002,9 +8337,6 @@
     return ret;
   }
 
-  // Copies a specified amount of bytes from the list of buffered data chunks.
-  // This function is designed to be inlinable, so please take care when making
-  // changes to the function body.
   function copyFromBuffer(n, list) {
     var ret = Buffer.allocUnsafe(n);
     var p = list.head;
@@ -10035,8 +8367,6 @@
   function endReadable(stream) {
     var state = stream._readableState;
 
-    // If we get here before consuming all the bytes, then that is a
-    // bug in node.  Should never happen.
     if (state.length > 0) throw new Error('"endReadable()" called on non-empty stream');
 
     if (!state.endEmitted) {
@@ -10046,7 +8376,6 @@
   }
 
   function endReadableNT(state, stream) {
-    // Check that we didn't get one last unshift.
     if (!state.endEmitted && state.length === 0) {
       state.endEmitted = true;
       stream.readable = false;
@@ -10067,9 +8396,6 @@
     return -1;
   }
 
-  // A bit simpler than readable streams.
-  // Implement an async ._write(chunk, encoding, cb), and it'll handle all
-  // the drain event emission and buffering.
 
   Writable.WritableState = WritableState;
   inherits$1(Writable, EventEmitter);
@@ -10091,93 +8417,55 @@
     });
     options = options || {};
 
-    // object stream flag to indicate whether or not this stream
-    // contains buffers or objects.
     this.objectMode = !!options.objectMode;
 
     if (stream instanceof Duplex) this.objectMode = this.objectMode || !!options.writableObjectMode;
 
-    // the point at which write() starts returning false
-    // Note: 0 is a valid value, means that we always return false if
-    // the entire buffer is not flushed immediately on write()
     var hwm = options.highWaterMark;
     var defaultHwm = this.objectMode ? 16 : 16 * 1024;
     this.highWaterMark = hwm || hwm === 0 ? hwm : defaultHwm;
 
-    // cast to ints.
     this.highWaterMark = ~ ~this.highWaterMark;
 
     this.needDrain = false;
-    // at the start of calling end()
     this.ending = false;
-    // when end() has been called, and returned
     this.ended = false;
-    // when 'finish' is emitted
     this.finished = false;
 
-    // should we decode strings into buffers before passing to _write?
-    // this is here so that some node-core streams can optimize string
-    // handling at a lower level.
     var noDecode = options.decodeStrings === false;
     this.decodeStrings = !noDecode;
 
-    // Crypto is kind of old and crusty.  Historically, its default string
-    // encoding is 'binary' so we have to make this configurable.
-    // Everything else in the universe uses 'utf8', though.
     this.defaultEncoding = options.defaultEncoding || 'utf8';
 
-    // not an actual buffer we keep track of, but a measurement
-    // of how much we're waiting to get pushed to some underlying
-    // socket or file.
     this.length = 0;
 
-    // a flag to see when we're in the middle of a write.
     this.writing = false;
 
-    // when true all writes will be buffered until .uncork() call
     this.corked = 0;
 
-    // a flag to be able to tell if the onwrite cb is called immediately,
-    // or on a later tick.  We set this to true at first, because any
-    // actions that shouldn't happen until "later" should generally also
-    // not happen before the first write call.
     this.sync = true;
 
-    // a flag to know if we're processing previously buffered items, which
-    // may call the _write() callback in the same tick, so that we don't
-    // end up in an overlapped onwrite situation.
     this.bufferProcessing = false;
 
-    // the callback that's passed to _write(chunk,cb)
     this.onwrite = function (er) {
       onwrite(stream, er);
     };
 
-    // the callback that the user supplies to write(chunk,encoding,cb)
     this.writecb = null;
 
-    // the amount that is being written when _write is called.
     this.writelen = 0;
 
     this.bufferedRequest = null;
     this.lastBufferedRequest = null;
 
-    // number of pending user-supplied write callbacks
-    // this must be 0 before 'finish' can be emitted
     this.pendingcb = 0;
 
-    // emit prefinish if the only thing we're waiting for is _write cbs
-    // This is relevant for synchronous Transform streams
     this.prefinished = false;
 
-    // True if the error was already emitted and should not be thrown again
     this.errorEmitted = false;
 
-    // count buffered requests
     this.bufferedRequestCount = 0;
 
-    // allocate the first CorkedRequest, there is always
-    // one allocated and free to use, and we maintain at most two
     this.corkedRequestsFree = new CorkedRequest(this);
   }
 
@@ -10192,13 +8480,10 @@
   };
   function Writable(options) {
 
-    // Writable ctor is applied to Duplexes, though they're not
-    // instanceof Writable, they're instanceof Readable.
     if (!(this instanceof Writable) && !(this instanceof Duplex)) return new Writable(options);
 
     this._writableState = new WritableState(options, this);
 
-    // legacy.
     this.writable = true;
 
     if (options) {
@@ -10210,29 +8495,19 @@
     EventEmitter.call(this);
   }
 
-  // Otherwise people can pipe Writable streams, which is just wrong.
   Writable.prototype.pipe = function () {
     this.emit('error', new Error('Cannot pipe, not readable'));
   };
 
   function writeAfterEnd(stream, cb) {
     var er = new Error('write after end');
-    // TODO: defer error events consistently everywhere, not just the cb
     stream.emit('error', er);
     nextTick(cb, er);
   }
 
-  // If we get something that is not a buffer, string, null, or undefined,
-  // and we're not in objectMode, then that's an error.
-  // Otherwise stream chunks are all considered to be of length=1, and the
-  // watermarks determine how many objects to keep in the buffer, rather than
-  // how many bytes or characters.
   function validChunk(stream, state, chunk, cb) {
     var valid = true;
     var er = false;
-    // Always throw error if a null is written
-    // if we are not in object mode then throw
-    // if it is not a buffer, string, or undefined.
     if (chunk === null) {
       er = new TypeError('May not write null values to stream');
     } else if (!Buffer.isBuffer(chunk) && typeof chunk !== 'string' && chunk !== undefined && !state.objectMode) {
@@ -10284,7 +8559,6 @@
   };
 
   Writable.prototype.setDefaultEncoding = function setDefaultEncoding(encoding) {
-    // node::ParseEncoding() requires lower case.
     if (typeof encoding === 'string') encoding = encoding.toLowerCase();
     if (!(['hex', 'utf8', 'utf-8', 'ascii', 'binary', 'base64', 'ucs2', 'ucs-2', 'utf16le', 'utf-16le', 'raw'].indexOf((encoding + '').toLowerCase()) > -1)) throw new TypeError('Unknown encoding: ' + encoding);
     this._writableState.defaultEncoding = encoding;
@@ -10298,9 +8572,6 @@
     return chunk;
   }
 
-  // if we're already writing something, then just put this
-  // in the queue, and wait our turn.  Otherwise, call _write
-  // If we return false, then we need a drain event, so set that flag.
   function writeOrBuffer(stream, state, chunk, encoding, cb) {
     chunk = decodeChunk(state, chunk, encoding);
 
@@ -10310,7 +8581,6 @@
     state.length += len;
 
     var ret = state.length < state.highWaterMark;
-    // we must ensure that previous needDrain will not be reset to false.
     if (!ret) state.needDrain = true;
 
     if (state.writing || state.corked) {
@@ -10361,7 +8631,6 @@
     onwriteStateUpdate(state);
 
     if (er) onwriteError(stream, state, sync, er, cb);else {
-      // Check if we're actually ready to finish, but don't emit yet
       var finished = needFinish(state);
 
       if (!finished && !state.corked && !state.bufferProcessing && state.bufferedRequest) {
@@ -10369,9 +8638,7 @@
       }
 
       if (sync) {
-        /*<replacement>*/
           nextTick(afterWrite, stream, state, finished, cb);
-        /*</replacement>*/
       } else {
           afterWrite(stream, state, finished, cb);
         }
@@ -10385,9 +8652,6 @@
     finishMaybe(stream, state);
   }
 
-  // Must force callback to be called on nextTick, so that we don't
-  // emit 'drain' before the write() consumer gets the 'false' return
-  // value, and has a chance to attach a 'drain' listener.
   function onwriteDrain(stream, state) {
     if (state.length === 0 && state.needDrain) {
       state.needDrain = false;
@@ -10395,13 +8659,11 @@
     }
   }
 
-  // if there's something in the buffer waiting, then process it
   function clearBuffer(stream, state) {
     state.bufferProcessing = true;
     var entry = state.bufferedRequest;
 
     if (stream._writev && entry && entry.next) {
-      // Fast case, write everything using _writev()
       var l = state.bufferedRequestCount;
       var buffer = new Array(l);
       var holder = state.corkedRequestsFree;
@@ -10416,8 +8678,6 @@
 
       doWrite(stream, state, true, state.length, buffer, '', holder.finish);
 
-      // doWrite is almost always async, defer these to save a bit of time
-      // as the hot path ends with doWrite
       state.pendingcb++;
       state.lastBufferedRequest = null;
       if (holder.next) {
@@ -10427,7 +8687,6 @@
         state.corkedRequestsFree = new CorkedRequest(state);
       }
     } else {
-      // Slow case, write chunks one-by-one
       while (entry) {
         var chunk = entry.chunk;
         var encoding = entry.encoding;
@@ -10436,10 +8695,6 @@
 
         doWrite(stream, state, false, len, chunk, encoding, cb);
         entry = entry.next;
-        // if we didn't call the onwrite immediately, then
-        // it means that we need to wait until it does.
-        // also, that means that the chunk and cb are currently
-        // being processed, so move the buffer counter past them.
         if (state.writing) {
           break;
         }
@@ -10473,13 +8728,11 @@
 
     if (chunk !== null && chunk !== undefined) this.write(chunk, encoding);
 
-    // .end() fully uncorks
     if (state.corked) {
       state.corked = 1;
       this.uncork();
     }
 
-    // ignore unnecessary end() calls.
     if (!state.ending && !state.finished) endWritable(this, state, cb);
   };
 
@@ -10518,8 +8771,6 @@
     stream.writable = false;
   }
 
-  // It seems a linked list but it is not
-  // there will be only 2 of these for each stream
   function CorkedRequest(state) {
     var _this = this;
 
@@ -10566,14 +8817,9 @@
     this.once('end', onend);
   }
 
-  // the no-half-open enforcer
   function onend() {
-    // if we allow half-open state, or if the writable side ended,
-    // then we're ok.
     if (this.allowHalfOpen || this._writableState.ended) return;
 
-    // no more data can be written.
-    // But allow more writes to happen in this tick.
     nextTick(onEndNT, this);
   }
 
@@ -10581,47 +8827,6 @@
     self.end();
   }
 
-  // a transform stream is a readable/writable stream where you do
-  // something with the data.  Sometimes it's called a "filter",
-  // but that's not a great name for it, since that implies a thing where
-  // some bits pass through, and others are simply ignored.  (That would
-  // be a valid example of a transform, of course.)
-  //
-  // While the output is causally related to the input, it's not a
-  // necessarily symmetric or synchronous transformation.  For example,
-  // a zlib stream might take multiple plain-text writes(), and then
-  // emit a single compressed chunk some time in the future.
-  //
-  // Here's how this works:
-  //
-  // The Transform stream has all the aspects of the readable and writable
-  // stream classes.  When you write(chunk), that calls _write(chunk,cb)
-  // internally, and returns false if there's a lot of pending writes
-  // buffered up.  When you call read(), that calls _read(n) until
-  // there's enough pending readable data buffered up.
-  //
-  // In a transform stream, the written data is placed in a buffer.  When
-  // _read(n) is called, it transforms the queued up data, calling the
-  // buffered _write cb's as it consumes chunks.  If consuming a single
-  // written chunk would result in multiple output chunks, then the first
-  // outputted bit calls the readcb, and subsequent chunks just go into
-  // the read buffer, and will cause it to emit 'readable' if necessary.
-  //
-  // This way, back-pressure is actually determined by the reading side,
-  // since _read has to be called to start processing a new chunk.  However,
-  // a pathological inflate type of transform can cause excessive buffering
-  // here.  For example, imagine a stream where every byte of input is
-  // interpreted as an integer from 0-255, and then results in that many
-  // bytes of output.  Writing the 4 bytes {ff,ff,ff,ff} would result in
-  // 1kb of data being output.  In this case, you could write a very small
-  // amount of input, and end up with a very large amount of output.  In
-  // such a pathological inflating mechanism, there'd be no way to tell
-  // the system to stop doing the transform.  A single 4MB write could
-  // cause the system to run out of memory.
-  //
-  // However, even in such a pathological case, only a single written chunk
-  // would be consumed, and then the rest would wait (un-transformed) until
-  // the results of the previous transformed chunk were consumed.
 
   inherits$1(Transform, Duplex);
 
@@ -10665,15 +8870,10 @@
 
     this._transformState = new TransformState(this);
 
-    // when the writable side finishes, then flush out anything remaining.
     var stream = this;
 
-    // start out asking for a readable event once data is transformed.
     this._readableState.needReadable = true;
 
-    // we have implemented the _read method, and done the other things
-    // that Readable wants before the first _read call, so unset the
-    // sync guard flag.
     this._readableState.sync = false;
 
     if (options) {
@@ -10694,16 +8894,6 @@
     return Duplex.prototype.push.call(this, chunk, encoding);
   };
 
-  // This is the part where you do stuff!
-  // override this function in implementation classes.
-  // 'chunk' is an input chunk.
-  //
-  // Call `push(newChunk)` to pass along transformed output
-  // to the readable side.  You may call 'push' zero or more times.
-  //
-  // Call `cb(err)` when you are done with this chunk.  If you pass
-  // an error, then that'll put the hurt on the whole operation.  If you
-  // never call cb(), then you'll never get another chunk.
   Transform.prototype._transform = function (chunk, encoding, cb) {
     throw new Error('Not implemented');
   };
@@ -10719,9 +8909,6 @@
     }
   };
 
-  // Doesn't matter what the args are here.
-  // _transform does all the work.
-  // That we got here means that the readable side wants more data.
   Transform.prototype._read = function (n) {
     var ts = this._transformState;
 
@@ -10729,8 +8916,6 @@
       ts.transforming = true;
       this._transform(ts.writechunk, ts.writeencoding, ts.afterTransform);
     } else {
-      // mark that we need a transform, so that any data that comes in
-      // will get processed, now that we've asked for it.
       ts.needTransform = true;
     }
   };
@@ -10738,8 +8923,6 @@
   function done(stream, er) {
     if (er) return stream.emit('error', er);
 
-    // if there's nothing in the write buffer, then that means
-    // that nothing more will ever be provided
     var ws = stream._writableState;
     var ts = stream._transformState;
 
@@ -10768,11 +8951,8 @@
   Stream.Transform = Transform;
   Stream.PassThrough = PassThrough;
 
-  // Backwards-compat with node 0.4.x
   Stream.Stream = Stream;
 
-  // old-style streams.  Note that the pipe method (the only relevant
-  // part of this class) is overridden in the Readable class.
 
   function Stream() {
     EventEmitter.call(this);
@@ -10799,8 +8979,6 @@
 
     dest.on('drain', ondrain);
 
-    // If the 'end' option is not supplied, dest.end() will be called when
-    // source gets the 'end' or 'close' events.  Only dest.end() once.
     if (!dest._isStdio && (!options || options.end !== false)) {
       source.on('end', onend);
       source.on('close', onclose);
@@ -10822,18 +9000,16 @@
       if (typeof dest.destroy === 'function') dest.destroy();
     }
 
-    // don't leave dangling pipes when there are errors.
     function onerror(er) {
       cleanup();
       if (EventEmitter.listenerCount(this, 'error') === 0) {
-        throw er; // Unhandled stream error in pipe.
+        throw er;
       }
     }
 
     source.on('error', onerror);
     dest.on('error', onerror);
 
-    // remove all the event listeners that were added.
     function cleanup() {
       source.removeListener('data', ondata);
       dest.removeListener('drain', ondrain);
@@ -10857,7 +9033,6 @@
 
     dest.emit('pipe', source);
 
-    // Allow for unix-like usage: A.pipe(B).pipe(C)
     return dest;
   };
 
@@ -10878,9 +9053,7 @@
     self.trailers = {};
     self.rawTrailers = [];
 
-    // Fake the 'close' event, but only once 'end' fires
     self.on('end', function() {
-      // The nextTick is necessary to prevent the 'request' module from causing an infinite loop
       browser$1.nextTick(function() {
         self.emit('close');
       });
@@ -10892,14 +9065,11 @@
       self.url = response.url;
       self.statusCode = response.status;
       self.statusMessage = response.statusText;
-        // backwards compatible version of for (<item> of <iterable>):
-        // for (var <item>,_i,_it = <iterable>[Symbol.iterator](); <item> = (_i = _it.next()).value,!_i.done;)
       for (var header, _i, _it = response.headers[Symbol.iterator](); header = (_i = _it.next()).value, !_i.done;) {
         self.headers[header[0].toLowerCase()] = header[1];
         self.rawHeaders.push(header[0], header[1]);
       }
 
-      // TODO: this doesn't respect backpressure. Once WritableStream is available, this can be fixed
       var reader = response.body.getReader();
 
       read = function () {
@@ -10952,7 +9122,7 @@
           }
         }
         if (!self._charset)
-          self._charset = 'utf-8'; // best guess
+          self._charset = 'utf-8';
       }
     }
   }
@@ -10968,22 +9138,19 @@
 
     var response = null;
     switch (self._mode) {
-    case 'text:vbarray': // For IE9
+    case 'text:vbarray':
       if (xhr.readyState !== rStates.DONE)
         break
       try {
-        // This fails in IE8
         response = new global$1.VBArray(xhr.responseBody).toArray();
       } catch (e) {
-        // pass
       }
       if (response !== null) {
         self.push(new Buffer(response));
         break
       }
-      // Falls through in IE8
     case 'text':
-      try { // This will fail when readyState = 3 in IE9. Switch mode and wait for readyState = 4
+      try {
         response = xhr.responseText;
       } catch (e) {
         self._mode = 'text:vbarray';
@@ -11009,7 +9176,7 @@
       response = xhr.response;
       self.push(new Buffer(new Uint8Array(response)));
       break
-    case 'moz-chunked-arraybuffer': // take whole
+    case 'moz-chunked-arraybuffer':
       response = xhr.response;
       if (xhr.readyState !== rStates.LOADING || !response)
         break
@@ -11029,34 +9196,26 @@
       reader.onload = function() {
         self.push(null);
       };
-        // reader.onerror = ??? // TODO: this
       reader.readAsArrayBuffer(response);
       break
     }
 
-    // The ms-stream case handles end separately in reader.onload()
     if (self._xhr.readyState === rStates.DONE && self._mode !== 'ms-stream') {
       self.push(null);
     }
   };
 
-  // from https://github.com/jhiesey/to-arraybuffer/blob/6502d9850e70ba7935a7df4ad86b358fc216f9f0/index.js
 
   function toArrayBuffer (buf) {
-    // If the buffer is backed by a Uint8Array, a faster version will work
     if (buf instanceof Uint8Array) {
-      // If the buffer isn't a subarray, return the underlying ArrayBuffer
       if (buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength) {
         return buf.buffer
       } else if (typeof buf.buffer.slice === 'function') {
-        // Otherwise we need to get a proper copy
         return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
       }
     }
 
     if (isBuffer$1(buf)) {
-      // This is the slow version that will work with any Buffer
-      // implementation (even in old browsers)
       var arrayCopy = new Uint8Array(buf.length);
       var len = buf.length;
       for (var i = 0; i < len; i++) {
@@ -11100,18 +9259,13 @@
     var preferBinary;
     var useFetch = true;
     if (opts.mode === 'disable-fetch') {
-      // If the use of XHR should be preferred and includes preserving the 'content-type' header
       useFetch = false;
       preferBinary = true;
     } else if (opts.mode === 'prefer-streaming') {
-      // If streaming is a high priority but binary compatibility and
-      // the accuracy of the 'content-type' header aren't
       preferBinary = false;
     } else if (opts.mode === 'allow-wrong-content-type') {
-      // If streaming is more important than preserving the 'content-type' header
       preferBinary = !overrideMimeType;
     } else if (!opts.mode || opts.mode === 'default' || opts.mode === 'prefer-fast') {
-      // Use binary if text streaming may corrupt data or the content-type header, or for speed
       preferBinary = true;
     } else {
       throw new Error('Invalid value for opts.mode')
@@ -11124,7 +9278,6 @@
   }
 
   inherits$1(ClientRequest, Writable);
-  // Taken from http://www.w3.org/TR/XMLHttpRequest/#the-setrequestheader%28%29-method
   var unsafeHeaders = [
     'accept-charset',
     'accept-encoding',
@@ -11151,9 +9304,6 @@
   ClientRequest.prototype.setHeader = function(name, value) {
     var self = this;
     var lowerName = name.toLowerCase();
-      // This check is not necessary, but it prevents warnings from browsers about setting unsafe
-      // headers. To be honest I'm not entirely sure hiding these warnings is a good thing, but
-      // http-browserify did it, so I will too.
     if (unsafeHeaders.indexOf(lowerName) !== -1)
       return
 
@@ -11190,7 +9340,6 @@
           type: (headersObj['content-type'] || {}).value || ''
         });
       } else {
-        // get utf8 string
         body = Buffer.concat(self._body).toString();
       }
     }
@@ -11223,7 +9372,6 @@
         return
       }
 
-      // Can't set responseType on really old browsers
       if ('responseType' in xhr)
         xhr.responseType = self._mode.split(':')[0];
 
@@ -11246,8 +9394,6 @@
           break
         }
       };
-        // Necessary for streaming in Firefox, since xhr.response is ONLY defined
-        // in onprogress, not in onreadystatechange with xhr.readyState = 3
       if (self._mode === 'moz-chunked-arraybuffer') {
         xhr.onprogress = function() {
           self._onXHRProgress();
@@ -11271,11 +9417,6 @@
     }
   };
 
-  /**
-   * Checks if xhr.status is readable and non-zero, indicating no error.
-   * Even though the spec says it should be available in readyState 3,
-   * accessing it throws an exception in IE8
-   */
   function statusValid(xhr) {
     try {
       var status = xhr.status;
@@ -11321,8 +9462,6 @@
       self._response._destroyed = true;
     if (self._xhr)
       self._xhr.abort();
-      // Currently, there isn't a way to truly abort a fetch.
-      // If you like bikeshedding, see https://github.com/whatwg/fetch/issues/27
   };
 
   ClientRequest.prototype.end = function(data, encoding, cb) {
@@ -11340,59 +9479,38 @@
   ClientRequest.prototype.setNoDelay = function() {};
   ClientRequest.prototype.setSocketKeepAlive = function() {};
 
-  /*! https://mths.be/punycode v1.4.1 by @mathias */
 
 
-  /** Highest positive signed 32-bit float value */
-  var maxInt = 2147483647; // aka. 0x7FFFFFFF or 2^31-1
+  var maxInt = 2147483647;
 
-  /** Bootstring parameters */
   var base = 36;
   var tMin = 1;
   var tMax = 26;
   var skew = 38;
   var damp = 700;
   var initialBias = 72;
-  var initialN = 128; // 0x80
-  var delimiter = '-'; // '\x2D'
+  var initialN = 128;
+  var delimiter = '-';
 
-  /** Regular expressions */
   var regexPunycode = /^xn--/;
-  var regexNonASCII = /[^\x20-\x7E]/; // unprintable ASCII chars + non-ASCII chars
-  var regexSeparators = /[\x2E\u3002\uFF0E\uFF61]/g; // RFC 3490 separators
+  var regexNonASCII = /[^\x20-\x7E]/;
+  var regexSeparators = /[\x2E\u3002\uFF0E\uFF61]/g;
 
-  /** Error messages */
   var errors = {
     'overflow': 'Overflow: input needs wider integers to process',
     'not-basic': 'Illegal input >= 0x80 (not a basic code point)',
     'invalid-input': 'Invalid input'
   };
 
-  /** Convenience shortcuts */
   var baseMinusTMin = base - tMin;
   var floor = Math.floor;
   var stringFromCharCode = String.fromCharCode;
 
-  /*--------------------------------------------------------------------------*/
 
-  /**
-   * A generic error utility function.
-   * @private
-   * @param {String} type The error type.
-   * @returns {Error} Throws a `RangeError` with the applicable error message.
-   */
   function error$1(type) {
     throw new RangeError(errors[type]);
   }
 
-  /**
-   * A generic `Array#map` utility function.
-   * @private
-   * @param {Array} array The array to iterate over.
-   * @param {Function} callback The function that gets called for every array
-   * item.
-   * @returns {Array} A new array of values returned by the callback function.
-   */
   function map$1(array, fn) {
     var length = array.length;
     var result = [];
@@ -11402,45 +9520,19 @@
     return result;
   }
 
-  /**
-   * A simple `Array#map`-like wrapper to work with domain name strings or email
-   * addresses.
-   * @private
-   * @param {String} domain The domain name or email address.
-   * @param {Function} callback The function that gets called for every
-   * character.
-   * @returns {Array} A new string of characters returned by the callback
-   * function.
-   */
   function mapDomain(string, fn) {
     var parts = string.split('@');
     var result = '';
     if (parts.length > 1) {
-      // In email addresses, only the domain name should be punycoded. Leave
-      // the local part (i.e. everything up to `@`) intact.
       result = parts[0] + '@';
       string = parts[1];
     }
-    // Avoid `split(regex)` for IE8 compatibility. See #17.
     string = string.replace(regexSeparators, '\x2E');
     var labels = string.split('.');
     var encoded = map$1(labels, fn).join('.');
     return result + encoded;
   }
 
-  /**
-   * Creates an array containing the numeric code points of each Unicode
-   * character in the string. While JavaScript uses UCS-2 internally,
-   * this function will convert a pair of surrogate halves (each of which
-   * UCS-2 exposes as separate characters) into a single code point,
-   * matching UTF-16.
-   * @see `punycode.ucs2.encode`
-   * @see <https://mathiasbynens.be/notes/javascript-encoding>
-   * @memberOf punycode.ucs2
-   * @name decode
-   * @param {String} string The Unicode input string (UCS-2).
-   * @returns {Array} The new array of code points.
-   */
   function ucs2decode(string) {
     var output = [],
       counter = 0,
@@ -11450,13 +9542,10 @@
     while (counter < length) {
       value = string.charCodeAt(counter++);
       if (value >= 0xD800 && value <= 0xDBFF && counter < length) {
-        // high surrogate, and there is a next character
         extra = string.charCodeAt(counter++);
-        if ((extra & 0xFC00) == 0xDC00) { // low surrogate
+        if ((extra & 0xFC00) == 0xDC00) {
           output.push(((value & 0x3FF) << 10) + (extra & 0x3FF) + 0x10000);
         } else {
-          // unmatched surrogate; only append this code unit, in case the next
-          // code unit is the high surrogate of a surrogate pair
           output.push(value);
           counter--;
         }
@@ -11467,14 +9556,6 @@
     return output;
   }
 
-  /**
-   * Creates a string based on an array of numeric code points.
-   * @see `punycode.ucs2.decode`
-   * @memberOf punycode.ucs2
-   * @name encode
-   * @param {Array} codePoints The array of numeric code points.
-   * @returns {String} The new Unicode string (UCS-2).
-   */
   function ucs2encode(array) {
     return map$1(array, function(value) {
       var output = '';
@@ -11488,15 +9569,6 @@
     }).join('');
   }
 
-  /**
-   * Converts a basic code point into a digit/integer.
-   * @see `digitToBasic()`
-   * @private
-   * @param {Number} codePoint The basic numeric code point value.
-   * @returns {Number} The numeric value of a basic code point (for use in
-   * representing integers) in the range `0` to `base - 1`, or `base` if
-   * the code point does not represent a value.
-   */
   function basicToDigit(codePoint) {
     if (codePoint - 48 < 10) {
       return codePoint - 22;
@@ -11510,47 +9582,21 @@
     return base;
   }
 
-  /**
-   * Converts a digit/integer into a basic code point.
-   * @see `basicToDigit()`
-   * @private
-   * @param {Number} digit The numeric value of a basic code point.
-   * @returns {Number} The basic code point whose value (when used for
-   * representing integers) is `digit`, which needs to be in the range
-   * `0` to `base - 1`. If `flag` is non-zero, the uppercase form is
-   * used; else, the lowercase form is used. The behavior is undefined
-   * if `flag` is non-zero and `digit` has no uppercase form.
-   */
   function digitToBasic(digit, flag) {
-    //  0..25 map to ASCII a..z or A..Z
-    // 26..35 map to ASCII 0..9
     return digit + 22 + 75 * (digit < 26) - ((flag != 0) << 5);
   }
 
-  /**
-   * Bias adaptation function as per section 3.4 of RFC 3492.
-   * https://tools.ietf.org/html/rfc3492#section-3.4
-   * @private
-   */
   function adapt(delta, numPoints, firstTime) {
     var k = 0;
     delta = firstTime ? floor(delta / damp) : delta >> 1;
     delta += floor(delta / numPoints);
-    for ( /* no initialization */ ; delta > baseMinusTMin * tMax >> 1; k += base) {
+    for (  ; delta > baseMinusTMin * tMax >> 1; k += base) {
       delta = floor(delta / baseMinusTMin);
     }
     return floor(k + (baseMinusTMin + 1) * delta / (delta + skew));
   }
 
-  /**
-   * Converts a Punycode string of ASCII-only symbols to a string of Unicode
-   * symbols.
-   * @memberOf punycode
-   * @param {String} input The Punycode string of ASCII-only symbols.
-   * @returns {String} The resulting string of Unicode symbols.
-   */
   function decode(input) {
-    // Don't use UCS-2
     var output = [],
       inputLength = input.length,
       out,
@@ -11565,12 +9611,8 @@
       k,
       digit,
       t,
-      /** Cached calculation results */
       baseMinusT;
 
-    // Handle the basic code points: let `basic` be the number of input code
-    // points before the last delimiter, or `0` if there is none, then copy
-    // the first basic code points to the output.
 
     basic = input.lastIndexOf(delimiter);
     if (basic < 0) {
@@ -11578,24 +9620,16 @@
     }
 
     for (j = 0; j < basic; ++j) {
-      // if it's not a basic code point
       if (input.charCodeAt(j) >= 0x80) {
         error$1('not-basic');
       }
       output.push(input.charCodeAt(j));
     }
 
-    // Main decoding loop: start just after the last delimiter if any basic code
-    // points were copied; start at the beginning otherwise.
 
-    for (index = basic > 0 ? basic + 1 : 0; index < inputLength; /* no final expression */ ) {
+    for (index = basic > 0 ? basic + 1 : 0; index < inputLength;  ) {
 
-      // `index` is the index of the next character to be consumed.
-      // Decode a generalized variable-length integer into `delta`,
-      // which gets added to `i`. The overflow checking is easier
-      // if we increase `i` as we go, then subtract off its starting
-      // value at the end to obtain `delta`.
-      for (oldi = i, w = 1, k = base; /* no condition */ ; k += base) {
+      for (oldi = i, w = 1, k = base;  ; k += base) {
 
         if (index >= inputLength) {
           error$1('invalid-input');
@@ -11626,8 +9660,6 @@
       out = output.length + 1;
       bias = adapt(i - oldi, out, oldi == 0);
 
-      // `i` was supposed to wrap around from `out` to `0`,
-      // incrementing `n` each time, so we'll fix that now:
       if (floor(i / out) > maxInt - n) {
         error$1('overflow');
       }
@@ -11635,7 +9667,6 @@
       n += floor(i / out);
       i %= out;
 
-      // Insert `n` at position `i` of the output
       output.splice(i++, 0, n);
 
     }
@@ -11643,13 +9674,6 @@
     return ucs2encode(output);
   }
 
-  /**
-   * Converts a string of Unicode symbols (e.g. a domain name label) to a
-   * Punycode string of ASCII-only symbols.
-   * @memberOf punycode
-   * @param {String} input The string of Unicode symbols.
-   * @returns {String} The resulting Punycode string of ASCII-only symbols.
-   */
   function encode(input) {
     var n,
       delta,
@@ -11663,25 +9687,19 @@
       t,
       currentValue,
       output = [],
-      /** `inputLength` will hold the number of code points in `input`. */
       inputLength,
-      /** Cached calculation results */
       handledCPCountPlusOne,
       baseMinusT,
       qMinusT;
 
-    // Convert the input in UCS-2 to Unicode
     input = ucs2decode(input);
 
-    // Cache the length
     inputLength = input.length;
 
-    // Initialize the state
     n = initialN;
     delta = 0;
     bias = initialBias;
 
-    // Handle the basic code points
     for (j = 0; j < inputLength; ++j) {
       currentValue = input[j];
       if (currentValue < 0x80) {
@@ -11691,19 +9709,13 @@
 
     handledCPCount = basicLength = output.length;
 
-    // `handledCPCount` is the number of code points that have been handled;
-    // `basicLength` is the number of basic code points.
 
-    // Finish the basic string - if it is not empty - with a delimiter
     if (basicLength) {
       output.push(delimiter);
     }
 
-    // Main encoding loop:
     while (handledCPCount < inputLength) {
 
-      // All non-basic code points < n have been handled already. Find the next
-      // larger one:
       for (m = maxInt, j = 0; j < inputLength; ++j) {
         currentValue = input[j];
         if (currentValue >= n && currentValue < m) {
@@ -11711,8 +9723,6 @@
         }
       }
 
-      // Increase `delta` enough to advance the decoder's <n,i> state to <m,0>,
-      // but guard against overflow
       handledCPCountPlusOne = handledCPCount + 1;
       if (m - n > floor((maxInt - delta) / handledCPCountPlusOne)) {
         error$1('overflow');
@@ -11729,8 +9739,7 @@
         }
 
         if (currentValue == n) {
-          // Represent delta as a generalized variable-length integer
-          for (q = delta, k = base; /* no condition */ ; k += base) {
+          for (q = delta, k = base;  ; k += base) {
             t = k <= bias ? tMin : (k >= bias + tMax ? tMax : k - bias);
             if (q < t) {
               break;
@@ -11757,17 +9766,6 @@
     return output.join('');
   }
 
-  /**
-   * Converts a Punycode string representing a domain name or an email address
-   * to Unicode. Only the Punycoded parts of the input will be converted, i.e.
-   * it doesn't matter if you call it on a string that has already been
-   * converted to Unicode.
-   * @memberOf punycode
-   * @param {String} input The Punycoded domain name or email address to
-   * convert to Unicode.
-   * @returns {String} The Unicode representation of the given Punycode
-   * string.
-   */
   function toUnicode(input) {
     return mapDomain(input, function(string) {
       return regexPunycode.test(string) ?
@@ -11776,17 +9774,6 @@
     });
   }
 
-  /**
-   * Converts a Unicode string representing a domain name or an email address to
-   * Punycode. Only the non-ASCII parts of the domain name will be converted,
-   * i.e. it doesn't matter if you call it with a domain that's already in
-   * ASCII.
-   * @memberOf punycode
-   * @param {String} input The domain name or email address to convert, as a
-   * Unicode string.
-   * @returns {String} The Punycode representation of the given domain name or
-   * email address.
-   */
   function toASCII(input) {
     return mapDomain(input, function(string) {
       return regexNonASCII.test(string) ?
@@ -11795,13 +9782,6 @@
     });
   }
   var version = '1.4.1';
-  /**
-   * An object of methods to convert from JavaScript's internal character
-   * representation (UCS-2) to Unicode code points, and back.
-   * @see <https://mathiasbynens.be/notes/javascript-encoding>
-   * @memberOf punycode
-   * @type Object
-   */
 
   var ucs2 = {
     decode: ucs2decode,
@@ -11924,7 +9904,6 @@
     }
 
     var len = qs.length;
-    // maxKeys <= 0 means that we should not limit keys count
     if (maxKeys > 0 && len > maxKeys) {
       len = maxKeys;
     }
@@ -11963,7 +9942,6 @@
     parse: parse$1
   };
 
-  // WHATWG API
   const URL$1 = global$1.URL;
   const URLSearchParams = global$1.URLSearchParams;
   var urlMod = {
@@ -11974,7 +9952,6 @@
     format: urlFormat,
     Url: Url,
 
-    // WHATWG API
     URL: URL$1,
     URLSearchParams,  
   };
@@ -11993,45 +9970,30 @@
     this.href = null;
   }
 
-  // Reference: RFC 3986, RFC 1808, RFC 2396
 
-  // define these here so at least they only have to be
-  // compiled once on the first module load.
   var protocolPattern = /^([a-z0-9.+-]+:)/i,
     portPattern = /:[0-9]*$/,
 
-    // Special case for a simple path URL
     simplePathPattern = /^(\/\/?(?!\/)[^\?\s]*)(\?[^\s]*)?$/,
 
-    // RFC 2396: characters reserved for delimiting URLs.
-    // We actually just auto-escape these.
     delims = ['<', '>', '"', '`', ' ', '\r', '\n', '\t'],
 
-    // RFC 2396: characters not allowed for various reasons.
     unwise = ['{', '}', '|', '\\', '^', '`'].concat(delims),
 
-    // Allowed by RFCs, but cause of XSS attacks.  Always escape these.
     autoEscape = ['\''].concat(unwise),
-    // Characters that are never ever allowed in a hostname.
-    // Note that any invalid chars are also handled, but these
-    // are the ones that are *expected* to be seen, so we fast-path
-    // them.
     nonHostChars = ['%', '/', '?', ';', '#'].concat(autoEscape),
     hostEndingChars = ['/', '?', '#'],
     hostnameMaxLen = 255,
     hostnamePartPattern = /^[+a-z0-9A-Z_-]{0,63}$/,
     hostnamePartStart = /^([+a-z0-9A-Z_-]{0,63})(.*)$/,
-    // protocols that can allow "unsafe" and "unwise" chars.
     unsafeProtocol = {
       'javascript': true,
       'javascript:': true
     },
-    // protocols that never have a hostname.
     hostlessProtocol = {
       'javascript': true,
       'javascript:': true
     },
-    // protocols that always contain a // bit.
     slashedProtocol = {
       'http': true,
       'https': true,
@@ -12061,9 +10023,6 @@
       throw new TypeError('Parameter \'url\' must be a string, not ' + typeof url);
     }
 
-    // Copy chrome, IE, opera backslash-handling behavior.
-    // Back slashes before the query string get converted to forward slashes
-    // See: https://code.google.com/p/chromium/issues/detail?id=25916
     var queryIndex = url.indexOf('?'),
       splitter =
       (queryIndex !== -1 && queryIndex < url.indexOf('#')) ? '?' : '#',
@@ -12074,12 +10033,9 @@
 
     var rest = url;
 
-    // trim before proceeding.
-    // This is to support parse stuff like "  http://foo.com  \n"
     rest = rest.trim();
 
     if (!slashesDenoteHost && url.split('#').length === 1) {
-      // Try fast path regexp
       var simplePath = simplePathPattern.exec(rest);
       if (simplePath) {
         self.path = rest;
@@ -12108,10 +10064,6 @@
       rest = rest.substr(proto.length);
     }
 
-    // figure out if it's got a host
-    // user@server is *always* interpreted as a hostname, and url
-    // resolution will treat //foo/bar as host=foo,path=bar because that's
-    // how the browser resolves relative URLs.
     if (slashesDenoteHost || proto || rest.match(/^\/\/[^@\/]+@[^@\/]+/)) {
       var slashes = rest.substr(0, 2) === '//';
       if (slashes && !(proto && hostlessProtocol[proto])) {
@@ -12123,22 +10075,8 @@
     if (!hostlessProtocol[proto] &&
       (slashes || (proto && !slashedProtocol[proto]))) {
 
-      // there's a hostname.
-      // the first instance of /, ?, ;, or # ends the host.
-      //
-      // If there is an @ in the hostname, then non-host chars *are* allowed
-      // to the left of the last @ sign, unless some host-ending character
-      // comes *before* the @-sign.
-      // URLs are obnoxious.
-      //
-      // ex:
-      // http://a@b@c/ => user:a@b host:c
-      // http://a@b?@c => user:a host:c path:/?@c
 
-      // v0.12 TODO(isaacs): This is not quite how Chrome does things.
-      // Review our test case against browsers more comprehensively.
 
-      // find the first instance of any hostEndingChars
       var hostEnd = -1;
       for (i = 0; i < hostEndingChars.length; i++) {
         hec = rest.indexOf(hostEndingChars[i]);
@@ -12146,53 +10084,38 @@
           hostEnd = hec;
       }
 
-      // at this point, either we have an explicit point where the
-      // auth portion cannot go past, or the last @ char is the decider.
       var auth, atSign;
       if (hostEnd === -1) {
-        // atSign can be anywhere.
         atSign = rest.lastIndexOf('@');
       } else {
-        // atSign must be in auth portion.
-        // http://a@b/c@d => host:b auth:a path:/c@d
         atSign = rest.lastIndexOf('@', hostEnd);
       }
 
-      // Now we have a portion which is definitely the auth.
-      // Pull that off.
       if (atSign !== -1) {
         auth = rest.slice(0, atSign);
         rest = rest.slice(atSign + 1);
         self.auth = decodeURIComponent(auth);
       }
 
-      // the host is the remaining to the left of the first non-host char
       hostEnd = -1;
       for (i = 0; i < nonHostChars.length; i++) {
         hec = rest.indexOf(nonHostChars[i]);
         if (hec !== -1 && (hostEnd === -1 || hec < hostEnd))
           hostEnd = hec;
       }
-      // if we still have not hit it, then the entire thing is a host.
       if (hostEnd === -1)
         hostEnd = rest.length;
 
       self.host = rest.slice(0, hostEnd);
       rest = rest.slice(hostEnd);
 
-      // pull out port.
       parseHost(self);
 
-      // we've indicated that there is a hostname,
-      // so even if it's empty, it has to be present.
       self.hostname = self.hostname || '';
 
-      // if hostname begins with [ and ends with ]
-      // assume that it's an IPv6 address.
       var ipv6Hostname = self.hostname[0] === '[' &&
         self.hostname[self.hostname.length - 1] === ']';
 
-      // validate a little.
       if (!ipv6Hostname) {
         var hostparts = self.hostname.split(/\./);
         for (i = 0, l = hostparts.length; i < l; i++) {
@@ -12202,15 +10125,11 @@
             var newpart = '';
             for (var j = 0, k = part.length; j < k; j++) {
               if (part.charCodeAt(j) > 127) {
-                // we replace non-ASCII char with a temporary placeholder
-                // we need this to make sure size of hostname is not
-                // broken by replacing non-ASCII by nothing
                 newpart += 'x';
               } else {
                 newpart += part[j];
               }
             }
-            // we test again with ASCII char only
             if (!newpart.match(hostnamePartPattern)) {
               var validParts = hostparts.slice(0, i);
               var notHost = hostparts.slice(i + 1);
@@ -12232,15 +10151,10 @@
       if (self.hostname.length > hostnameMaxLen) {
         self.hostname = '';
       } else {
-        // hostnames are always lower case.
         self.hostname = self.hostname.toLowerCase();
       }
 
       if (!ipv6Hostname) {
-        // IDNA Support: Returns a punycoded representation of "domain".
-        // It only converts parts of the domain name that
-        // have non-ASCII characters, i.e. it doesn't matter if
-        // you call it with a domain that already is ASCII-only.
         self.hostname = toASCII(self.hostname);
       }
 
@@ -12249,8 +10163,6 @@
       self.host = h + p;
       self.href += self.host;
 
-      // strip [ and ] from the hostname
-      // the host field still retains them, though
       if (ipv6Hostname) {
         self.hostname = self.hostname.substr(1, self.hostname.length - 2);
         if (rest[0] !== '/') {
@@ -12259,13 +10171,8 @@
       }
     }
 
-    // now rest is set to the post-host stuff.
-    // chop off any delim chars.
     if (!unsafeProtocol[lowerProto]) {
 
-      // First, make 100% sure that any "autoEscape" chars get
-      // escaped, even if encodeURIComponent doesn't think they
-      // need to be.
       for (i = 0, l = autoEscape.length; i < l; i++) {
         var ae = autoEscape[i];
         if (rest.indexOf(ae) === -1)
@@ -12279,10 +10186,8 @@
     }
 
 
-    // chop off from the tail first.
     var hash = rest.indexOf('#');
     if (hash !== -1) {
-      // got a fragment string.
       self.hash = rest.substr(hash);
       rest = rest.slice(0, hash);
     }
@@ -12295,7 +10200,6 @@
       }
       rest = rest.slice(0, qm);
     } else if (parseQueryString) {
-      // no query string, but parseQueryString still requested
       self.search = '';
       self.query = {};
     }
@@ -12305,14 +10209,12 @@
       self.pathname = '/';
     }
 
-    //to support http.request
     if (self.pathname || self.search) {
       p = self.pathname || '';
       var s = self.search || '';
       self.path = p + s;
     }
 
-    // finally, reconstruct the href based on what has been validated.
     self.href = format(self);
     return self;
   }
@@ -12342,12 +10244,7 @@
     return decodeURIComponent(pathname);
   }
 
-  // format a parsed object into a url string
   function urlFormat(obj) {
-    // ensure it's an object, and not a string url.
-    // If it's an obj, this is a no-op.
-    // this way, you can call url_format() on strings
-    // to clean up potentially wonky urls.
     if (isString(obj)) obj = parse({}, obj);
     return format(obj);
   }
@@ -12387,8 +10284,6 @@
 
     if (protocol && protocol.substr(-1) !== ':') protocol += ':';
 
-    // only the slashedProtocols get the //.  Not mailto:, xmpp:, etc.
-    // unless they had them to begin with.
     if (self.slashes ||
       (!protocol || slashedProtocol[protocol]) && host !== false) {
       host = '//' + (host || '');
@@ -12439,19 +10334,14 @@
       result[tkey] = this[tkey];
     }
 
-    // hash is always overridden, no matter what.
-    // even href="" will remove it.
     result.hash = relative.hash;
 
-    // if the relative url is empty, then there's nothing left to do here.
     if (relative.href === '') {
       result.href = result.format();
       return result;
     }
 
-    // hrefs like //foo/bar always cut to the protocol.
     if (relative.slashes && !relative.protocol) {
-      // take everything except the protocol from relative
       var rkeys = Object.keys(relative);
       for (var rk = 0; rk < rkeys.length; rk++) {
         var rkey = rkeys[rk];
@@ -12459,7 +10349,6 @@
           result[rkey] = relative[rkey];
       }
 
-      //urlParse appends trailing / to urls like http://www.example.com
       if (slashedProtocol[result.protocol] &&
         result.hostname && !result.pathname) {
         result.path = result.pathname = '/';
@@ -12470,14 +10359,6 @@
     }
     var relPath;
     if (relative.protocol && relative.protocol !== result.protocol) {
-      // if it's a known url protocol, then changing
-      // the protocol does weird things
-      // first, if it's not file:, then we MUST have a host,
-      // and if there was a path
-      // to begin with, then we MUST have a path.
-      // if it is file:, then the host is dropped,
-      // because that's known to be hostless.
-      // anything else is assumed to be absolute.
       if (!slashedProtocol[relative.protocol]) {
         var keys = Object.keys(relative);
         for (var v = 0; v < keys.length; v++) {
@@ -12506,7 +10387,6 @@
       result.auth = relative.auth;
       result.hostname = relative.hostname || relative.host;
       result.port = relative.port;
-      // to support http.request
       if (result.pathname || result.search) {
         var p = result.pathname || '';
         var s = result.search || '';
@@ -12528,11 +10408,6 @@
       srcPath = result.pathname && result.pathname.split('/') || [],
       psychotic = result.protocol && !slashedProtocol[result.protocol];
     relPath = relative.pathname && relative.pathname.split('/') || [];
-    // if the url is a non-slashed url, then relative
-    // links like ../.. should be able
-    // to crawl up to the hostname, as well.  This is strange.
-    // result.protocol has already been set by now.
-    // Later on, put the first path part into the host field.
     if (psychotic) {
       result.hostname = '';
       result.port = null;
@@ -12554,7 +10429,6 @@
     }
     var authInHost;
     if (isRelAbs) {
-      // it's absolute.
       result.host = (relative.host || relative.host === '') ?
         relative.host : result.host;
       result.hostname = (relative.hostname || relative.hostname === '') ?
@@ -12562,24 +10436,15 @@
       result.search = relative.search;
       result.query = relative.query;
       srcPath = relPath;
-      // fall through to the dot-handling below.
     } else if (relPath.length) {
-      // it's relative
-      // throw away the existing file, and take the new path instead.
       if (!srcPath) srcPath = [];
       srcPath.pop();
       srcPath = srcPath.concat(relPath);
       result.search = relative.search;
       result.query = relative.query;
     } else if (!isNullOrUndefined(relative.search)) {
-      // just pull out the search.
-      // like href='?foo'.
-      // Put this after the other two cases because it simplifies the booleans
       if (psychotic) {
         result.hostname = result.host = srcPath.shift();
-        //occationaly the auth can get stuck only in host
-        //this especially happens in cases like
-        //url.resolveObject('mailto:local1@domain1', 'local2@domain2')
         authInHost = result.host && result.host.indexOf('@') > 0 ?
           result.host.split('@') : false;
         if (authInHost) {
@@ -12589,7 +10454,6 @@
       }
       result.search = relative.search;
       result.query = relative.query;
-      //to support http.request
       if (!isNull(result.pathname) || !isNull(result.search)) {
         result.path = (result.pathname ? result.pathname : '') +
           (result.search ? result.search : '');
@@ -12599,10 +10463,7 @@
     }
 
     if (!srcPath.length) {
-      // no path at all.  easy.
-      // we've already handled the other stuff above.
       result.pathname = null;
-      //to support http.request
       if (result.search) {
         result.path = '/' + result.search;
       } else {
@@ -12612,16 +10473,11 @@
       return result;
     }
 
-    // if a url ENDs in . or .., then it must get a trailing slash.
-    // however, if it ends in anything else non-slashy,
-    // then it must NOT get a trailing slash.
     var last = srcPath.slice(-1)[0];
     var hasTrailingSlash = (
       (result.host || relative.host || srcPath.length > 1) &&
       (last === '.' || last === '..') || last === '');
 
-    // strip single dots, resolve double dots to parent dir
-    // if the path tries to go above the root, `up` ends up > 0
     var up = 0;
     for (var i = srcPath.length; i >= 0; i--) {
       last = srcPath[i];
@@ -12636,7 +10492,6 @@
       }
     }
 
-    // if the path is allowed to go above the root, restore leading ..s
     if (!mustEndAbs && !removeAllDots) {
       for (; up--; up) {
         srcPath.unshift('..');
@@ -12655,13 +10510,9 @@
     var isAbsolute = srcPath[0] === '' ||
       (srcPath[0] && srcPath[0].charAt(0) === '/');
 
-    // put the host back
     if (psychotic) {
       result.hostname = result.host = isAbsolute ? '' :
         srcPath.length ? srcPath.shift() : '';
-      //occationaly the auth can get stuck only in host
-      //this especially happens in cases like
-      //url.resolveObject('mailto:local1@domain1', 'local2@domain2')
       authInHost = result.host && result.host.indexOf('@') > 0 ?
         result.host.split('@') : false;
       if (authInHost) {
@@ -12683,7 +10534,6 @@
       result.pathname = srcPath.join('/');
     }
 
-    //to support request.http
     if (!isNull(result.pathname) || !isNull(result.search)) {
       result.path = (result.pathname ? result.pathname : '') +
         (result.search ? result.search : '');
@@ -12716,9 +10566,6 @@
       opts = urlParse(opts);
 
 
-    // Normally, the page is loaded from http or https, so not specifying a protocol
-    // will result in a (valid) protocol-relative url. However, this won't work if
-    // the protocol is something else, like 'file:'
     var defaultProtocol = global$1.location.protocol.search(/^https?:$/) === -1 ? 'http:' : '';
 
     var protocol = opts.protocol || defaultProtocol;
@@ -12726,16 +10573,13 @@
     var port = opts.port;
     var path = opts.path || '/';
 
-    // Necessary for IPv6 addresses
     if (host && host.indexOf(':') !== -1)
       host = '[' + host + ']';
 
-    // This may be a relative url. The browser should always be able to interpret it correctly.
     opts.url = (host ? (protocol + '//' + host) : '') + (port ? ':' + port : '') + path;
     opts.method = (opts.method || 'GET').toUpperCase();
     opts.headers = opts.headers || {};
 
-    // Also valid opts.auth, opts.mode
 
     var req = new ClientRequest(opts);
     if (cb)
@@ -12783,7 +10627,7 @@
   var STATUS_CODES$1 = {
     100: 'Continue',
     101: 'Switching Protocols',
-    102: 'Processing', // RFC 2518, obsoleted by RFC 4918
+    102: 'Processing',
     200: 'OK',
     201: 'Created',
     202: 'Accepted',
@@ -12791,7 +10635,7 @@
     204: 'No Content',
     205: 'Reset Content',
     206: 'Partial Content',
-    207: 'Multi-Status', // RFC 4918
+    207: 'Multi-Status',
     300: 'Multiple Choices',
     301: 'Moved Permanently',
     302: 'Moved Temporarily',
@@ -12817,26 +10661,26 @@
     415: 'Unsupported Media Type',
     416: 'Requested Range Not Satisfiable',
     417: 'Expectation Failed',
-    418: 'I\'m a teapot', // RFC 2324
-    422: 'Unprocessable Entity', // RFC 4918
-    423: 'Locked', // RFC 4918
-    424: 'Failed Dependency', // RFC 4918
-    425: 'Unordered Collection', // RFC 4918
-    426: 'Upgrade Required', // RFC 2817
-    428: 'Precondition Required', // RFC 6585
-    429: 'Too Many Requests', // RFC 6585
-    431: 'Request Header Fields Too Large', // RFC 6585
+    418: 'I\'m a teapot',
+    422: 'Unprocessable Entity',
+    423: 'Locked',
+    424: 'Failed Dependency',
+    425: 'Unordered Collection',
+    426: 'Upgrade Required',
+    428: 'Precondition Required',
+    429: 'Too Many Requests',
+    431: 'Request Header Fields Too Large',
     500: 'Internal Server Error',
     501: 'Not Implemented',
     502: 'Bad Gateway',
     503: 'Service Unavailable',
     504: 'Gateway Time-out',
     505: 'HTTP Version Not Supported',
-    506: 'Variant Also Negotiates', // RFC 2295
-    507: 'Insufficient Storage', // RFC 4918
+    506: 'Variant Also Negotiates',
+    507: 'Insufficient Storage',
     509: 'Bandwidth Limit Exceeded',
-    510: 'Not Extended', // RFC 2774
-    511: 'Network Authentication Required' // RFC 6585
+    510: 'Not Extended',
+    511: 'Network Authentication Required'
   };
 
   var http = {
@@ -12852,9 +10696,6 @@
       opts = urlParse(opts);
 
 
-    // Normally, the page is loaded from http or https, so not specifying a protocol
-    // will result in a (valid) protocol-relative url. However, this won't work if
-    // the protocol is something else, like 'file:'
     var defaultProtocol = global$1.location.protocol.search(/^https?:$/) === -1 ? 'http:' : '';
 
     var protocol = opts.protocol || defaultProtocol;
@@ -12862,16 +10703,13 @@
     var port = opts.port;
     var path = opts.path || '/';
 
-    // Necessary for IPv6 addresses
     if (host && host.indexOf(':') !== -1)
       host = '[' + host + ']';
 
-    // This may be a relative url. The browser should always be able to interpret it correctly.
     opts.url = (host ? (protocol + '//' + host) : '') + (port ? ':' + port : '') + path;
     opts.method = (opts.method || 'GET').toUpperCase();
     opts.headers = opts.headers || {};
 
-    // Also valid opts.auth, opts.mode
 
     var req = new ClientRequest(opts);
     if (cb)
@@ -12919,7 +10757,7 @@
   var STATUS_CODES = {
     100: 'Continue',
     101: 'Switching Protocols',
-    102: 'Processing', // RFC 2518, obsoleted by RFC 4918
+    102: 'Processing',
     200: 'OK',
     201: 'Created',
     202: 'Accepted',
@@ -12927,7 +10765,7 @@
     204: 'No Content',
     205: 'Reset Content',
     206: 'Partial Content',
-    207: 'Multi-Status', // RFC 4918
+    207: 'Multi-Status',
     300: 'Multiple Choices',
     301: 'Moved Permanently',
     302: 'Moved Temporarily',
@@ -12953,26 +10791,26 @@
     415: 'Unsupported Media Type',
     416: 'Requested Range Not Satisfiable',
     417: 'Expectation Failed',
-    418: 'I\'m a teapot', // RFC 2324
-    422: 'Unprocessable Entity', // RFC 4918
-    423: 'Locked', // RFC 4918
-    424: 'Failed Dependency', // RFC 4918
-    425: 'Unordered Collection', // RFC 4918
-    426: 'Upgrade Required', // RFC 2817
-    428: 'Precondition Required', // RFC 6585
-    429: 'Too Many Requests', // RFC 6585
-    431: 'Request Header Fields Too Large', // RFC 6585
+    418: 'I\'m a teapot',
+    422: 'Unprocessable Entity',
+    423: 'Locked',
+    424: 'Failed Dependency',
+    425: 'Unordered Collection',
+    426: 'Upgrade Required',
+    428: 'Precondition Required',
+    429: 'Too Many Requests',
+    431: 'Request Header Fields Too Large',
     500: 'Internal Server Error',
     501: 'Not Implemented',
     502: 'Bad Gateway',
     503: 'Service Unavailable',
     504: 'Gateway Time-out',
     505: 'HTTP Version Not Supported',
-    506: 'Variant Also Negotiates', // RFC 2295
-    507: 'Insufficient Storage', // RFC 4918
+    506: 'Variant Also Negotiates',
+    507: 'Insufficient Storage',
     509: 'Bandwidth Limit Exceeded',
-    510: 'Not Extended', // RFC 2774
-    511: 'Network Authentication Required' // RFC 6585
+    510: 'Not Extended',
+    511: 'Network Authentication Required'
   };
 
   var https = {
@@ -12984,23 +10822,14 @@
   };
 
   class HttpResponse extends BaseResponse {
-      /**
-       * BaseResponse facade for node HTTP/HTTPS API Response
-       * @param {import('http').IncomingMessage} response
-       * @param {Promise<ArrayBuffer>} dataPromise
-       */
       constructor(response, dataPromise) {
           super();
           this.response = response;
           this.dataPromise = dataPromise;
       }
       get status() {
-          return /** @type {number} */ (this.response.statusCode);
+          return  (this.response.statusCode);
       }
-      /**
-       * @param {string} name
-       * @returns {string|undefined}
-       */
       getHeader(name) {
           const value = this.response.headers[name];
           return Array.isArray(value) ? value.join(', ') : value;
@@ -13011,17 +10840,11 @@
       }
   }
   class HttpClient extends BaseClient {
-      /** @param {string} url */
       constructor(url) {
           super(url);
           this.parsedUrl = urlMod.parse(this.url);
           this.httpApi = (this.parsedUrl.protocol === 'http:' ? http : https);
       }
-      /**
-       * @param {Object<string, string>} headers
-       * @param {AbortSignal} [signal]
-       * @returns {Promise<HttpResponse>}
-       */
       constructRequest(headers, signal) {
           return new Promise((resolve, reject) => {
               const request = this.httpApi.get({
@@ -13029,13 +10852,10 @@
                   headers,
               }, (response) => {
                   const dataPromise = new Promise((resolveData) => {
-                      /** @type {Uint8Array[]} */
                       const chunks = [];
-                      // collect chunks
                       response.on('data', (chunk) => {
                           chunks.push(chunk);
                       });
-                      // concatenate all chunks and resolve the promise with the resulting buffer
                       response.on('end', () => {
                           const data = Buffer.concat(chunks).buffer;
                           resolveData(data);
@@ -13059,12 +10879,7 @@
       }
   }
 
-  /** @import { RemoteSourceOptions, BlockedSourceOptions } from '../geotiff.js' */
   class RemoteSource extends BaseSource {
-      /**
-       * @param {import("../geotiff.js").BaseClient} client
-       * @param {RemoteSourceOptions} options
-       */
       constructor(client, { headers, maxRanges = 0, allowFullFile } = {}) {
           super();
           this.client = client;
@@ -13073,35 +10888,14 @@
           this.allowFullFile = allowFullFile;
           this._fileSize = null;
       }
-      /**
-       * @param {import('./basesource.js').Slice[]} slices
-       * @param {AbortSignal} [signal]
-       * @returns {Promise<ArrayBufferLike[]>}
-       */
       async fetch(slices, signal) {
-          // if we allow multi-ranges, split the incoming request into that many sub-requests
-          // and join them afterwards
           if (this.maxRanges >= slices.length) {
               return this.fetchSlices(slices, signal).then((results) => results.map((r) => r.data));
           }
           else if (this.maxRanges > 0 && slices.length > 1) {
-              // TODO: split into multiple multi-range requests
-              // const subSlicesRequests = [];
-              // for (let i = 0; i < slices.length; i += this.maxRanges) {
-              //   subSlicesRequests.push(
-              //     this.fetchSlices(slices.slice(i, i + this.maxRanges), signal),
-              //   );
-              // }
-              // return (await Promise.all(subSlicesRequests)).flat();
           }
-          // otherwise make a single request for each slice
           return Promise.all(slices.map(async (slice) => (await this.fetchSlice(slice, signal)).data));
       }
-      /**
-       * @param {Array<import('./basesource.js').Slice>} slices
-       * @param {AbortSignal} [signal]
-       * @returns {Promise<Array<import('./basesource.js').SliceWithData>>}
-       */
       async fetchSlices(slices, signal) {
           const response = await this.client.request({
               headers: {
@@ -13125,17 +10919,12 @@
               const data = await response.getData();
               const { start, end, total } = parseContentRange$1(response.getHeader('content-range'));
               this._fileSize = total || null;
-              /** @type {import('./basesource.js').SliceWithData[]} */
               const first = [{
                       data,
                       offset: start,
                       length: end + 1 - start,
                   }];
               if (slices.length > 1) {
-                  // we requested more than one slice, but got only the first
-                  // unfortunately, some HTTP Servers don't support multi-ranges
-                  // and return only the first
-                  // get the rest of the slices and fetch them iteratively
                   const others = await Promise.all(slices.slice(1).map((slice) => this.fetchSlice(slice, signal)));
                   return first.concat(others);
               }
@@ -13154,11 +10943,6 @@
                   }];
           }
       }
-      /**
-       * @param {import('./basesource.js').Slice} slice
-       * @param {AbortSignal} [signal]
-       * @returns {Promise<import('./basesource.js').SliceWithData>}
-       */
       async fetchSlice(slice, signal) {
           const { offset, length } = slice;
           const response = await this.client.request({
@@ -13168,7 +10952,6 @@
               },
               signal,
           });
-          // check the response was okay and if the server actually understands range requests
           if (!response.ok) {
               throw new Error('Error fetching data.');
           }
@@ -13199,61 +10982,31 @@
           return this._fileSize;
       }
   }
-  /**
-   * @param {BaseSource} source
-   * @param {BlockedSourceOptions} blockedSourceOptions
-   * @returns {BaseSource}
-   */
   function maybeWrapInBlockedSource(source, { blockSize, cacheSize }) {
       if (blockSize === undefined) {
           return source;
       }
       return new BlockedSource(source, { blockSize, cacheSize });
   }
-  /**
-   * @param {string} url
-   * @param {RemoteSourceOptions & BlockedSourceOptions & { credentials?: RequestCredentials}} [param1]
-   * @returns {BaseSource}
-   */
   function makeFetchSource(url, { headers = {}, credentials, maxRanges = 0, allowFullFile = false, ...blockOptions } = {}) {
       const client = new FetchClient(url, credentials);
       const source = new RemoteSource(client, { headers, maxRanges, allowFullFile });
       return maybeWrapInBlockedSource(source, blockOptions);
   }
-  /**
-   * @param {string} url
-   * @param {RemoteSourceOptions & BlockedSourceOptions} [param1]
-   * @returns {BaseSource}
-   */
   function makeXHRSource(url, { headers = {}, maxRanges = 0, allowFullFile = false, ...blockOptions } = {}) {
       const client = new XHRClient(url);
       const source = new RemoteSource(client, { headers, maxRanges, allowFullFile });
       return maybeWrapInBlockedSource(source, blockOptions);
   }
-  /**
-   * @param {string} url
-   * @param {RemoteSourceOptions & BlockedSourceOptions} [param1]
-   * @returns {BaseSource}
-   */
   function makeHttpSource(url, { headers = {}, maxRanges = 0, allowFullFile = false, ...blockOptions } = {}) {
       const client = new HttpClient(url);
       const source = new RemoteSource(client, { headers, maxRanges, allowFullFile });
       return maybeWrapInBlockedSource(source, blockOptions);
   }
-  /**
-   * @param {import("../geotiff.js").BaseClient} client
-   * @param {RemoteSourceOptions & BlockedSourceOptions} [param1]
-   * @returns {BaseSource}
-   */
   function makeCustomSource(client, { headers = {}, maxRanges = 0, allowFullFile = false, ...blockOptions } = {}) {
       const source = new RemoteSource(client, { headers, maxRanges, allowFullFile });
       return maybeWrapInBlockedSource(source, blockOptions);
   }
-  /**
-   *
-   * @param {string} url
-   * @param {RemoteSourceOptions} options
-   */
   function makeRemoteSource(url, { forceXHR = false, ...clientOptions } = {}) {
       if (typeof fetch === 'function' && !forceXHR) {
           return makeFetchSource(url, clientOptions);
@@ -13265,18 +11018,10 @@
   }
 
   class ArrayBufferSource extends BaseSource {
-      /**
-       * @param {ArrayBuffer} arrayBuffer
-       */
       constructor(arrayBuffer) {
           super();
           this.arrayBuffer = arrayBuffer;
       }
-      /**
-       * @param {import('./basesource.js').Slice} slice
-       * @param {AbortSignal} [signal]
-       * @returns {Promise<import('./basesource.js').SliceWithData>}
-       */
       fetchSlice(slice, signal) {
           if (signal && signal.aborted) {
               throw new AbortError('Request aborted');
@@ -13288,30 +11033,21 @@
           });
       }
   }
-  /** @param {ArrayBuffer} arrayBuffer */
   function makeBufferSource(arrayBuffer) {
       return new ArrayBufferSource(arrayBuffer);
   }
 
   class FileReaderSource extends BaseSource {
-      /**
-       * @param {Blob} file
-       */
       constructor(file) {
           super();
           this.file = file;
       }
-      /**
-       * @param {import('./basesource.js').Slice} slice
-       * @param {AbortSignal} signal
-       * @returns {Promise<import('./basesource.js').SliceWithData>}
-       */
       async fetchSlice(slice, signal) {
           return new Promise((resolve, reject) => {
               const blob = this.file.slice(slice.offset, slice.offset + slice.length);
               const reader = new FileReader();
               reader.onload = () => resolve({
-                  data: /** @type {ArrayBuffer} */ (reader.result),
+                  data:  (reader.result),
                   offset: slice.offset,
                   length: slice.length,
               });
@@ -13324,21 +11060,12 @@
           });
       }
   }
-  /**
-   * Create a new source from a given file/blob.
-   * @param {Blob} file The file or blob to read from.
-   * @returns {FileReaderSource} The constructed source
-   */
   function makeFileReaderSource(file) {
       return new FileReaderSource(file);
   }
 
   var fs = {};
 
-  /**
-   * @param {number} fd
-   * @returns {Promise<void>}
-   */
   function closeAsync(fd) {
       return new Promise((resolve, reject) => {
           fs.close(fd, (err) => {
@@ -13351,12 +11078,6 @@
           });
       });
   }
-  /**
-   * @param {string} path
-   * @param {string} flags
-   * @param {number|undefined} mode
-   * @returns {Promise<number>}
-   */
   function openAsync(path, flags, mode = undefined) {
       return new Promise((resolve, reject) => {
           fs.open(path, flags, mode, (err, fd) => {
@@ -13369,14 +11090,6 @@
           });
       });
   }
-  /**
-   * @param {number} fd
-   * @param {Uint8Array} buffer
-   * @param {number} offset
-   * @param {number} length
-   * @param {number} position
-   * @returns {Promise<{bytesRead: number, buffer: Uint8Array}>}
-   */
   function readAsync(fd, buffer, offset, length, position) {
       return new Promise((resolve, reject) => {
           fs.read(fd, buffer, offset, length, position, (err, bytesRead, outBuffer) => {
@@ -13390,21 +11103,12 @@
       });
   }
   class FileSource extends BaseSource {
-      /**
-       * @param {string} path
-       */
       constructor(path) {
           super();
           this.path = path;
           this.openRequest = openAsync(path, 'r');
       }
-      /**
-       * @param {import('./basesource.js').Slice} slice
-       * @param {AbortSignal} [_signal] not implemented
-       * @returns {Promise<import('./basesource.js').SliceWithData>}
-       */
       async fetchSlice(slice, _signal) {
-          // TODO: use `signal`
           const fd = await this.openRequest;
           const { buffer } = await readAsync(fd, new Uint8Array(slice.length), 0, slice.length, slice.offset);
           return {
@@ -13418,18 +11122,10 @@
           await closeAsync(fd);
       }
   }
-  /** @param {string} path */
   function makeFileSource(path) {
       return new FileSource(path);
   }
 
-  /**
-   * Allocates an appropriate TypedArray based on the TIFF field type.
-   * @param {number} fieldType - TIFF field type constant from fieldTypes
-   * @param {number} count - Number of elements to allocate
-   * @returns {import('./geotiff.js').TypedArray|Array<number>} The allocated typed array for the given field type
-   * @throws {RangeError} If the field type is invalid
-   */
   function getArrayForSamples(fieldType, count) {
       switch (fieldType) {
           case fieldTypes.BYTE:
@@ -13464,13 +11160,6 @@
               throw new RangeError(`Invalid field type: ${fieldType}`);
       }
   }
-  /**
-   * Returns the appropriate DataSlice read method for a given field type.
-   * @param {DataSlice} dataSlice - The DataSlice instance to get the reader from
-   * @param {number} fieldType - TIFF field type constant from fieldTypes
-   * @returns {Function} The bound read method (e.g., readUint16, readFloat32)
-   * @throws {RangeError} If the field type is invalid
-   */
   function getDataSliceReader(dataSlice, fieldType) {
       switch (fieldType) {
           case fieldTypes.BYTE:
@@ -13505,79 +11194,30 @@
               throw new RangeError(`Invalid field type: ${fieldType}`);
       }
   }
-  /**
-   * @overload
-   * @param {import('./geotiff.js').TypedArray|Array<number>|null} outValues - Optional pre-allocated output array
-   * @param {Function} readMethod - DataView read method (e.g., getUint16)
-   * @param {DataSlice} dataSlice - Source data slice
-   * @param {number} fieldType - TIFF field type constant
-   * @param {number} count - Number of values to read
-   * @param {number} offset - Byte offset to start reading
-   * @param {true} isArray - Whether to always return an array (vs single value)
-   * @returns {import('./geotiff.js').TypedArray|Array<number>} The decoded value(s)
-   */
-  /**
-   * @overload
-   * @param {import('./geotiff.js').TypedArray|Array<number>|null} outValues - Optional pre-allocated output array
-   * @param {Function} readMethod - DataView read method (e.g., getUint16)
-   * @param {DataSlice} dataSlice - Source data slice
-   * @param {number} fieldType - TIFF field type constant
-   * @param {number} count - Number of values to read
-   * @param {number} offset - Byte offset to start reading
-   * @param {boolean} [isArray] - Whether to always return an array (vs single value)
-   * @returns {import('./geotiff.js').TypedArray|Array<number>|string|number} The decoded value(s)
-   */
-  /**
-   * Reads field values from a DataSlice.
-   * @param {import('./geotiff.js').TypedArray|Array<number>|null} outValues - Optional pre-allocated output array
-   * @param {Function} readMethod - DataView read method (e.g., getUint16)
-   * @param {DataSlice} dataSlice - Source data slice
-   * @param {import('./globals.js').FieldType} fieldType - TIFF field type constant
-   * @param {number} count - Number of values to read
-   * @param {number} offset - Byte offset to start reading
-   * @param {boolean} [isArray] - Whether to always return an array (vs single value)
-   * @returns {import('./geotiff.js').TypedArray|Array<number>|string|number} The decoded value(s)
-   */
   function getValues$1(outValues = null, readMethod, dataSlice, fieldType, count, offset, isArray = false) {
       const fieldTypeLength = getFieldTypeSize(fieldType);
       const values = outValues || getArrayForSamples(fieldType, count);
-      // const readMethod = getDataSliceReader(dataSlice, fieldType);
       const isRational = (fieldType === fieldTypes.RATIONAL || fieldType === fieldTypes.SRATIONAL);
-      // normal fields
       if (!isRational) {
           for (let i = 0; i < count; ++i) {
               values[i] = readMethod.call(dataSlice, offset + (i * fieldTypeLength));
           }
       }
       else {
-          // RATIONAL or SRATIONAL
           for (let i = 0; i < count; i += 2) {
               values[i] = readMethod.call(dataSlice, offset + (i * fieldTypeLength));
               values[i + 1] = readMethod.call(dataSlice, offset + ((i * fieldTypeLength) + 4));
           }
       }
       if (fieldType === fieldTypes.ASCII) {
-          return new TextDecoder('utf-8').decode(/** @type {Uint8Array} */ (values));
+          return new TextDecoder('utf-8').decode(  (values));
       }
       if (count === 1 && !isArray && !isRational) {
           return values[0];
       }
       return values;
   }
-  /**
-   * Lazily-loaded array for large TIFF field values that are fetched on-demand.
-   * Supports loading individual indices or the entire array. Uses a bitmap to track
-   * which values have been loaded to avoid redundant fetches.
-   */
   class DeferredArray {
-      /**
-       * Creates a DeferredArray for lazy-loading of large TIFF field arrays.
-       * @param {import("./source/basesource.js").BaseSource} source - Data source for fetching
-       * @param {number} arrayOffset - Byte offset where the array data starts
-       * @param {boolean} littleEndian - Endianness of the data
-       * @param {import('./globals.js').FieldType} fieldType - TIFF field type constant
-       * @param {number} length - Number of elements in the array
-       */
       constructor(source, arrayOffset, littleEndian, fieldType, length) {
           this.source = source;
           this.arrayOffset = arrayOffset;
@@ -13590,11 +11230,6 @@
           this.fetchIndexPromises = new Map();
           this.fullFetchPromise = null;
       }
-      /**
-       * Loads all values in the deferred array at once.
-       * Subsequent calls return the same promise to avoid redundant fetches.
-       * @returns {Promise<import('./geotiff.js').TypedArray|Array<number>>} Promise resolving to the fully loaded array
-       */
       async loadAll() {
           if (!this.fullFetchPromise) {
               this.fullFetchPromise = this.source.fetch([{
@@ -13603,23 +11238,13 @@
                   }]).then((data) => {
                   const dataSlice = new DataSlice(data[0], this.arrayOffset, true, false);
                   const result = getValues$1(this.data, getDataSliceReader(dataSlice, this.fieldType), dataSlice, this.fieldType, this.length, this.arrayOffset, true);
-                  // Mark all items as loaded in the bitmap
                   this.maskBitmap.fill(0xFF);
-                  // Clean up any pending individual fetch promises since all data is now loaded
                   this.fetchIndexPromises.clear();
                   return result;
               });
           }
           return this.fullFetchPromise;
       }
-      /**
-       * Loads and returns a single value at the specified index.
-       * If the value is already loaded, returns it immediately. Otherwise, fetches it
-       * from the source. Multiple calls for the same index reuse the same promise.
-       * @param {number} index - Zero-based index of the value to load
-       * @returns {Promise<number|bigint>} Promise resolving to the value at the given index
-       * @throws {RangeError} If index is out of bounds
-       */
       async get(index) {
           if (index < 0 || index >= this.data.length) {
               throw new RangeError(`Index ${index} out of bounds for length ${this.data.length}`);
@@ -13649,15 +11274,6 @@
       }
   }
   class ImageFileDirectory {
-      /**
-       * Create an ImageFileDirectory.
-       * @param {Map<string|number, number|string|Array<number|string>>} actualizedFields the file directory,
-       * mapping tag names to values
-       * @param {Map<string|number, Function>} deferredFields the deferred fields, mapping tag names to async functions
-       * @param {Map<string|number, DeferredArray>} deferredArrays the deferred arrays, mapping tag names to
-       * DeferredArray objects
-       * @param {number} nextIFDByteOffset the byte offset to the next IFD
-       */
       constructor(actualizedFields, deferredFields, deferredArrays, nextIFDByteOffset) {
           this.actualizedFields = actualizedFields;
           this.deferredFields = deferredFields;
@@ -13665,23 +11281,10 @@
           this.deferredArrays = deferredArrays;
           this.nextIFDByteOffset = nextIFDByteOffset;
       }
-      /**
-       * @param {import('./globals.js').TagName|number} tagIdentifier The field tag ID or name
-       * @returns {boolean} whether the field exists (actualized or deferred)
-       */
       hasTag(tagIdentifier) {
           const tag = resolveTag(tagIdentifier);
           return this.actualizedFields.has(tag) || this.deferredFields.has(tag) || this.deferredArrays.has(tag);
       }
-      /**
-       * Synchronously retrieves the value for a given tag. If it is deferred, an error is thrown.
-       * @template {import('./globals.js').EagerTagName | import('./globals.js').EagerTag} [T=any]
-       * @param {T} tagIdentifier The field tag ID or name
-       * @returns {T extends import('./globals.js').TagName ? (import('./globals.js').TagValue<T> | undefined) : any}
-       * the field value,
-       * or undefined if it does not exist
-       * @throws {Error} If the tag is deferred and requires asynchronous loading
-       */
       getValue(tagIdentifier) {
           const tag = resolveTag(tagIdentifier);
           if (this.deferredFields.has(tag) || this.deferredArrays.has(tag)) {
@@ -13690,29 +11293,21 @@
               throw new Error(`Field '${tagName}' (${tag}) is deferred. Use loadValue() to load it asynchronously.`);
           }
           if (!this.actualizedFields.has(tag)) {
-              return /** @type {any} */ (undefined);
+              return  (undefined);
           }
-          return /** @type {any} */ (this.actualizedFields.get(tag));
+          return  (this.actualizedFields.get(tag));
       }
-      /**
-       * Retrieves the value for a given tag. If it is deferred, it will be loaded first.
-       * @template {import('./globals.js').TagName} [T=any]
-       * @param {T|number} tagIdentifier The field tag ID or name
-       * @returns {Promise<T extends import('./globals.js').TagName ? (import('./globals.js').TagValue<T> | undefined) : any>}
-       *   the field value, or undefined if it does not exist
-       */
       async loadValue(tagIdentifier) {
           const tag = resolveTag(tagIdentifier);
           if (this.actualizedFields.has(tag)) {
-              return /** @type {any} */ (this.actualizedFields.get(tag));
+              return  (this.actualizedFields.get(tag));
           }
           if (this.deferredFieldsBeingResolved.has(tag)) {
-              return /** @type {any} */ (this.deferredFieldsBeingResolved.get(tag));
+              return  (this.deferredFieldsBeingResolved.get(tag));
           }
           const loaderFn = this.deferredFields.get(tag);
           if (loaderFn) {
               this.deferredFields.delete(tag);
-              // Set promise BEFORE starting async work to prevent race conditions
               const valuePromise = (async () => {
                   try {
                       const value = await loaderFn();
@@ -13724,28 +11319,22 @@
                   }
               })();
               this.deferredFieldsBeingResolved.set(tag, valuePromise);
-              return /** @type {any} */ (valuePromise);
+              return  (valuePromise);
           }
           const deferredArray = this.deferredArrays.get(tag);
           if (deferredArray) {
-              return /** @type {any} */ (deferredArray.loadAll());
+              return  (deferredArray.loadAll());
           }
-          return /** @type {any} */ (undefined);
+          return  (undefined);
       }
-      /**
-       * Retrieves the value at a given index for a tag that is an array. If it is deferred, it will be loaded first.
-       * @param {number|string} tagIdentifier The field tag ID or name
-       * @param {number} index The index within the array
-       * @returns {Promise<number|string|bigint|undefined>} the field value at the given index, or undefined if it does not exist
-       */
       async loadValueIndexed(tagIdentifier, index) {
           const tag = resolveTag(tagIdentifier);
           if (this.actualizedFields.has(tag)) {
               const value = this.actualizedFields.get(tag);
-              return /** @type {any} */ (value)[index];
+              return  (value)[index];
           }
           else if (this.deferredArrays.has(tag)) {
-              const deferredArray = /** @type {DeferredArray} */ (this.deferredArrays.get(tag));
+              const deferredArray =  (this.deferredArrays.get(tag));
               return deferredArray.get(index);
           }
           else if (this.hasTag(tag)) {
@@ -13756,24 +11345,15 @@
           }
           return undefined;
       }
-      /**
-       * Parses the GeoTIFF GeoKeyDirectory tag into a structured object.
-       * The GeoKeyDirectory is a special TIFF tag that contains geographic metadata
-       * in a key-value format as defined by the GeoTIFF specification.
-       * @returns {Partial<Record<import('./globals.js').GeoKeyName, *>>|null} Parsed geo key directory
-       *     mapping key names to values, or null if not present
-       * @throws {Error} If a referenced geo key value cannot be retrieved
-       */
       parseGeoKeyDirectory() {
           const rawGeoKeyDirectory = this.getValue('GeoKeyDirectory');
           if (!rawGeoKeyDirectory) {
               return null;
           }
-          /** @type {Partial<Record<import('./globals.js').GeoKeyName, *>>} */
           const geoKeyDirectory = {};
           for (let i = 4; i <= rawGeoKeyDirectory[3] * 4; i += 4) {
-              const key = ( /** @type {Record<number, import('./globals.js').GeoKeyName>} */(geoKeyNames))[rawGeoKeyDirectory[i]];
-              const location = /** @type {import('./globals.js').EagerTag} */ (rawGeoKeyDirectory[i + 1]) || null;
+              const key = ( (geoKeyNames))[rawGeoKeyDirectory[i]];
+              const location =  (rawGeoKeyDirectory[i + 1]) || null;
               const count = rawGeoKeyDirectory[i + 2];
               const offset = rawGeoKeyDirectory[i + 3];
               let value = null;
@@ -13800,7 +11380,6 @@
           return geoKeyDirectory;
       }
       toObject() {
-          /** @type {Record<string, unknown>} */
           const obj = {};
           for (const [tag, value] of this.actualizedFields.entries()) {
               const tagDefinition = typeof tag === 'number' ? tagDefinitions[tag] : undefined;
@@ -13810,30 +11389,13 @@
           return obj;
       }
   }
-  /**
-   * Parser for Image File Directories (IFDs).
-   */
   class ImageFileDirectoryParser {
-      /**
-       * @param {import("./source/basesource.js").BaseSource} source the data source to fetch from
-       * @param {boolean} littleEndian the endianness of the file
-       * @param {boolean} bigTiff whether the file is a BigTIFF
-       * @param {boolean} [eager=false] whether to eagerly fetch deferred fields.
-       *                                 When false (default), tags are loaded lazily on-demand.
-       *                                 When true, all tags are loaded immediately during parsing.
-       */
       constructor(source, littleEndian, bigTiff, eager = false) {
           this.source = source;
           this.littleEndian = littleEndian;
           this.bigTiff = bigTiff;
           this.eager = eager;
       }
-      /**
-       * Helper function to retrieve a DataSlice from the source.
-       * @param {number} offset Byte offset of the slice
-       * @param {number} [length] Length of the slice
-       * @returns {Promise<DataSlice>}
-       */
       async getSlice(offset, length) {
           const fallbackLength = this.bigTiff ? 4048 : 1024;
           return new DataSlice((await this.source.fetch([
@@ -13843,14 +11405,6 @@
               },
           ]))[0], offset, this.littleEndian, this.bigTiff);
       }
-      /**
-       * Instructs to parse an image file directory at the given file offset.
-       * As there is no way to ensure that a location is indeed the start of an IFD,
-       * this function must be called with caution (e.g only using the IFD offsets from
-       * the headers or other IFDs).
-       * @param {number} offset the offset to parse the IFD at
-       * @returns {Promise<ImageFileDirectory>} the parsed IFD
-       */
       async parseFileDirectoryAt(offset) {
           const entrySize = this.bigTiff ? 20 : 12;
           const offsetSize = this.bigTiff ? 8 : 2;
@@ -13858,8 +11412,6 @@
           const numDirEntries = this.bigTiff
               ? dataSlice.readUint64(offset)
               : dataSlice.readUint16(offset);
-          // if the slice does not cover the whole IFD, request a bigger slice, where the
-          // whole IFD fits: num of entries + n x tag length + offset to next IFD
           const byteSize = numDirEntries * (entrySize + (this.bigTiff ? 16 : 6));
           if (!dataSlice.covers(offset, byteSize)) {
               dataSlice = await this.getSlice(offset, byteSize);
@@ -13867,11 +11419,10 @@
           const actualizedFields = new Map();
           const deferredFields = new Map();
           const deferredArrays = new Map();
-          // loop over the IFD and create a file directory object
           let i = offset + (this.bigTiff ? 8 : 2);
           for (let entryCount = 0; entryCount < numDirEntries; i += entrySize, ++entryCount) {
               const fieldTag = dataSlice.readUint16(i);
-              const fieldType = /** @type {import('./globals.js').FieldType} */ (dataSlice.readUint16(i + 2));
+              const fieldType =  (dataSlice.readUint16(i + 2));
               const typeCount = this.bigTiff
                   ? dataSlice.readUint64(i + 4)
                   : dataSlice.readUint32(i + 4);
@@ -13882,23 +11433,16 @@
               const valueOffset = i + (this.bigTiff ? 12 : 8);
               const isArray = tagDefinitions[fieldTag]?.isArray;
               const eager = tagDefinitions[fieldTag]?.eager || this.eager;
-              // check whether the value is directly encoded in the tag or refers to a
-              // different external byte range
               if (fieldTypeLength * typeCount <= (this.bigTiff ? 8 : 4)) {
                   fieldValues = getValues$1(getArrayForSamples(fieldType, typeCount), getDataSliceReader(dataSlice, fieldType), dataSlice, fieldType, typeCount, valueOffset, isArray);
               }
               else {
-                  // resolve the reference to the actual byte range
                   const actualOffset = dataSlice.readOffset(valueOffset);
                   const length = getFieldTypeSize(fieldType) * typeCount;
-                  // check, whether we actually cover the referenced byte range
                   if (dataSlice.covers(actualOffset, length)) {
                       fieldValues = getValues$1(getArrayForSamples(fieldType, typeCount), getDataSliceReader(dataSlice, fieldType), dataSlice, fieldType, typeCount, actualOffset, isArray);
                   }
                   else if (eager) {
-                      // eager evaluation: fetch the data right now
-                      // TODO: instead of fetching the slice right here, collect all slices and fetch them together
-                      // to allow conjoined requests
                       const fieldDataSlice = await this.getSlice(actualOffset, length);
                       fieldValues = getValues$1(getArrayForSamples(fieldType, typeCount), getDataSliceReader(fieldDataSlice, fieldType), fieldDataSlice, fieldType, typeCount, actualOffset, isArray);
                   }
@@ -13933,42 +11477,15 @@
     You can view that here:
     https://github.com/photopea/UTIF.js/blob/master/LICENSE
   */
-  /** @import {GeotiffWriterMetadata} from './geotiff.js' */
-  /** @typedef {(buff: Uint8Array, p: number) => number} Read */
   const tagName2Code = tags;
   const geoKeyName2Code = invert(geoKeyNames);
-  /** @type {Record<number|string, keyof fieldTagTypes>} */
   const name2code = {};
   assign$1(name2code, tagName2Code);
   assign$1(name2code, geoKeyName2Code);
   const typeName2byte = fieldTypes;
-  // config variables
   const numBytesInIfd = 1000;
-  /**
-   * @typedef {Object} BinBE
-   * @property {(data: Uint8Array, o: number) => number} nextZero
-   * @property {Read} readUshort
-   * @property {Read} readShort
-   * @property {Read} readInt
-   * @property {Read} readUint
-   * @property {(buff: Uint8Array, p: number, l: Array<number>) => string} readASCII
-   * @property {Read} readFloat
-   * @property {Read} readDouble
-   * @property {(buff: Uint8Array, p: number, n: number) => void} writeUshort
-   * @property {(buff: Uint8Array, p: number, n: number) => void} writeUint
-   * @property {(buff: Uint8Array, p: number, s: string) => void} writeASCII
-   * @property {Uint8Array} ui8
-   * @property {Float64Array} fl64
-   * @property {Float32Array} fl32
-   * @property {Uint32Array} ui32
-   * @property {Int32Array} i32
-   * @property {Int16Array} i16
-   * @property {(buff: Uint8Array, p: number, n: number) => void} writeDouble
-   */
   const ui8 = new Uint8Array(8);
-  /** @type {BinBE} */
   const _binBE = {
-      /** @type {Read} */
       nextZero: (data, o) => {
           let oincr = o;
           while (data[oincr] !== 0) {
@@ -13976,18 +11493,15 @@
           }
           return oincr;
       },
-      /** @type {Read} */
       readUshort: (buff, p) => {
           return (buff[p] << 8) | buff[p + 1];
       },
-      /** @type {Read} */
       readShort: (buff, p) => {
           const a = _binBE.ui8;
           a[0] = buff[p + 1];
           a[1] = buff[p + 0];
           return _binBE.i16[0];
       },
-      /** @type {Read} */
       readInt: (buff, p) => {
           const a = _binBE.ui8;
           a[0] = buff[p + 3];
@@ -13996,7 +11510,6 @@
           a[3] = buff[p + 0];
           return _binBE.i32[0];
       },
-      /** @type {Read} */
       readUint: (buff, p) => {
           const a = _binBE.ui8;
           a[0] = buff[p + 3];
@@ -14005,16 +11518,9 @@
           a[3] = buff[p + 0];
           return _binBE.ui32[0];
       },
-      /**
-       * @param {Uint8Array} buff
-       * @param {number} p
-       * @param {Array<number>} l
-       * @returns {string}
-       */
       readASCII: (buff, p, l) => {
           return l.map((i) => String.fromCharCode(buff[p + i])).join('');
       },
-      /** @type {Read} */
       readFloat: (buff, p) => {
           const a = _binBE.ui8;
           times(4, (i) => {
@@ -14022,7 +11528,6 @@
           });
           return _binBE.fl32[0];
       },
-      /** @type {Read} */
       readDouble: (buff, p) => {
           const a = _binBE.ui8;
           times(8, (i) => {
@@ -14030,31 +11535,16 @@
           });
           return _binBE.fl64[0];
       },
-      /**
-       * @param {Uint8Array} buff
-       * @param {number} p
-       * @param {number} n
-       */
       writeUshort: (buff, p, n) => {
           buff[p] = (n >> 8) & 255;
           buff[p + 1] = n & 255;
       },
-      /**
-       * @param {Uint8Array} buff
-       * @param {number} p
-       * @param {number} n
-       */
       writeUint: (buff, p, n) => {
           buff[p] = (n >> 24) & 255;
           buff[p + 1] = (n >> 16) & 255;
           buff[p + 2] = (n >> 8) & 255;
           buff[p + 3] = (n >> 0) & 255;
       },
-      /**
-       * @param {Uint8Array} buff
-       * @param {number} p
-       * @param {string} s
-       */
       writeASCII: (buff, p, s) => {
           times(s.length, (i) => {
               buff[p + i] = s.charCodeAt(i);
@@ -14066,11 +11556,6 @@
       ui32: new Uint32Array(ui8.buffer),
       i32: new Int32Array(ui8.buffer),
       i16: new Int16Array(ui8.buffer),
-      /**
-        * @param {Uint8Array} buff
-        * @param {number} p
-        * @param {number} n
-        */
       writeDouble: (buff, p, n) => {
           _binBE.fl64[0] = n;
           times(8, (i) => {
@@ -14078,23 +11563,16 @@
           });
       },
   };
-  /**
-   * @param {BinBE} bin
-   * @param {Uint8Array} data
-   * @param {number} _offset
-   * @param {Record<keyof fieldTagTypes, any>} ifd
-   * @returns {[number, number]}
-   */
   const _writeIFD = (bin, data, _offset, ifd) => {
       let offset = _offset;
-      const keys = /** @type {Array<keyof fieldTagTypes>} */ (Object.keys(ifd).filter((key) => {
+      const keys =  (Object.keys(ifd).filter((key) => {
           return key !== undefined && key !== null && key !== 'undefined';
       }).map(Number));
       bin.writeUshort(data, offset, keys.length);
       offset += 2;
       let eoff = offset + (12 * keys.length) + 4;
       for (const key of keys) {
-          const typeName = /** @type {keyof typeName2byte} */ (fieldTagTypes[key]);
+          const typeName =  (fieldTagTypes[key]);
           const typeNum = typeName2byte[typeName];
           if (typeName == null || typeName === undefined || typeof typeName === 'undefined') {
               throw new Error(`unknown type of tag: ${key}`);
@@ -14103,9 +11581,6 @@
           if (val === undefined) {
               throw new Error(`failed to get value for key ${key}`);
           }
-          // ASCIIZ format with trailing 0 character
-          // http://www.fileformat.info/format/tiff/corion.htm
-          // https://stackoverflow.com/questions/7783044/whats-the-difference-between-asciiz-vs-ascii
           if (typeName === 'ASCII' && typeof val === 'string' && endsWith(val, '\u0000') === false) {
               val += '\u0000';
           }
@@ -14154,20 +11629,12 @@
       }
       return [offset, eoff];
   };
-  /**
-   * @param {Array<Record<keyof fieldTagTypes, unknown>>} ifds
-   * @returns {ArrayBuffer}
-   */
   const encodeIfds = (ifds) => {
       const data = new Uint8Array(numBytesInIfd);
       let offset = 4;
       const bin = _binBE;
-      // set big-endian byte-order
-      // https://en.wikipedia.org/wiki/TIFF#Byte_order
       data[0] = 77;
       data[1] = 77;
-      // set format-version number
-      // https://en.wikipedia.org/wiki/TIFF#Byte_order
       data[3] = 42;
       let ifdo = 8;
       bin.writeUint(data, offset, ifdo);
@@ -14182,20 +11649,12 @@
       if (data.slice) {
           return data.slice(0, ifdo).buffer;
       }
-      // node hasn't implemented slice on Uint8Array yet
       const result = new Uint8Array(ifdo);
       for (let i = 0; i < ifdo; i++) {
           result[i] = data[i];
       }
       return result.buffer;
   };
-  /**
-   * @param {Array<number>|import('./geotiff.js').TypedArray} values
-   * @param {number} width
-   * @param {number} height
-   * @param {GeotiffWriterMetadata} metadata
-   * @returns {ArrayBuffer}
-   */
   const encodeImage = (values, width, height, metadata) => {
       if (height === undefined || height === null) {
           throw new Error(`you passed into encodeImage a width of type ${height}`);
@@ -14203,25 +11662,23 @@
       if (width === undefined || width === null) {
           throw new Error(`you passed into encodeImage a width of type ${width}`);
       }
-      /** @type {Record<number|string, Array<number|string>|number|string|undefined>} */
       const ifd = {
-          256: [width], // ImageWidth
-          257: [height], // ImageLength
-          273: [numBytesInIfd], // strips offset
-          278: [height], // RowsPerStrip
-          305: 'geotiff.js', // no array for ASCII(Z)
+          256: [width],
+          257: [height],
+          273: [numBytesInIfd],
+          278: [height],
+          305: 'geotiff.js',
       };
       if (metadata) {
           for (const i in metadata) {
               if (metadata.hasOwnProperty(i)) {
-                  ifd[i] = metadata[ /** @type {keyof GeotiffWriterMetadata} */(i)];
+                  ifd[i] = metadata[ (i)];
               }
           }
       }
       const prfx = new Uint8Array(encodeIfds([ifd]));
-      const dataType = /** @type {keyof typeMap} */ (values.constructor.name);
+      const dataType =  (values.constructor.name);
       const TypedArray = typeMap[dataType];
-      // default for Float64
       let elementSize = 8;
       if (TypedArray) {
           elementSize = TypedArray.BYTES_PER_ELEMENT;
@@ -14260,13 +11717,7 @@
       });
       return data.buffer;
   };
-  /**
-   * @template T
-   * @param {Record<number|string, T>} input
-   * @returns {Record<number|string, T>}
-   */
   const convertToTids = (input) => {
-      /** @type {Record<number|string, T>} */
       const result = {};
       for (const key in input) {
           if (key !== 'StripOffsets') {
@@ -14278,40 +11729,25 @@
       }
       return result;
   };
-  /**
-   * @template T
-   * @param {T} input
-   * @returns {T extends any[] ? T : T[]}
-   */
   const toArray = (input) => {
       if (Array.isArray(input)) {
-          return /** @type {T extends any[] ? T : T[]} */ (input);
+          return  (input);
       }
-      return /** @type {T extends any[] ? T : T[]} */ ([input]);
+      return  ([input]);
   };
-  /** @type {Partial<GeotiffWriterMetadata>} */
   const metadataDefaults = {
-      Compression: 1, // no compression
+      Compression: 1,
       PlanarConfiguration: 1,
       ExtraSamples: 0,
   };
-  /**
-   * @param {Array<number>|Array<Array<Array<number>>>|import('./geotiff.js').TypedArray} data
-   * @param {GeotiffWriterMetadata} metadata
-   * @returns {ArrayBuffer}
-   */
   function writeGeotiff(data, metadata) {
       const isFlattened = typeof data[0] === 'number';
-      /** @type {number} */
       let height;
-      /** @type {number} */
       let numBands;
-      /** @type {number} */
       let width;
-      /** @type {Array<number>} */
       let flattenedValues;
       if (isFlattened) {
-          const arrayFlat = /** @type {Array<number>} */ (data);
+          const arrayFlat =  (data);
           const metaHeight = metadata.height || metadata.ImageLength;
           if (metaHeight === undefined || typeof metaHeight !== 'number') {
               throw new Error('height is required to be a number in metadata if data is a flat array');
@@ -14326,7 +11762,7 @@
           flattenedValues = arrayFlat;
       }
       else {
-          const array3d = /** @type {Array<Array<Array<number>>>} */ (data);
+          const array3d =  (data);
           numBands = array3d.length;
           height = array3d[0].length;
           width = array3d[0][0].length;
@@ -14343,7 +11779,6 @@
       delete metadata.height;
       metadata.ImageWidth = width;
       delete metadata.width;
-      // consult https://www.loc.gov/preservation/digital/formats/content/tiff_tags.shtml
       if (!metadata.BitsPerSample) {
           let bitsPerSample = 8;
           if (ArrayBuffer.isView(flattenedValues)) {
@@ -14361,21 +11796,16 @@
       if (!('ExtraSamples' in finalMetadata)) {
           finalMetadata.ExtraSamples = metadataDefaults.ExtraSamples;
       }
-      // The color space of the image data.
-      // 1=black is zero and 2=RGB.
       if (!finalMetadata.PhotometricInterpretation) {
           if (!Array.isArray(finalMetadata.BitsPerSample)) {
               throw new Error('BitsPerSample must be an array when PhotometricInterpretation is not provided');
           }
           finalMetadata.PhotometricInterpretation = finalMetadata.BitsPerSample.length === 3 ? 2 : 1;
       }
-      // The number of components per pixel.
       if (!finalMetadata.SamplesPerPixel) {
           finalMetadata.SamplesPerPixel = [numBands];
       }
       if (!finalMetadata.StripByteCounts) {
-          // we are only writing one strip
-          // default for Float64
           let elementSize = 8;
           if (ArrayBuffer.isView(flattenedValues)) {
               elementSize = Object.getPrototypeOf(flattenedValues).BYTES_PER_ELEMENT;
@@ -14383,7 +11813,6 @@
           finalMetadata.StripByteCounts = [numBands * elementSize * height * width];
       }
       if (!finalMetadata.ModelPixelScale && !finalMetadata.ModelTransformation) {
-          // assumes raster takes up exactly the whole globe
           finalMetadata.ModelPixelScale = [360 / width, 180 / height, 0];
       }
       if (!finalMetadata.SampleFormat) {
@@ -14399,11 +11828,10 @@
           }
           finalMetadata.SampleFormat = times(numBands, () => sampleFormat);
       }
-      // if didn't pass in projection information, assume the popular 4326 "geographic projection"
       if (!finalMetadata.hasOwnProperty('GeographicTypeGeoKey') && !finalMetadata.hasOwnProperty('ProjectedCSTypeGeoKey')) {
           finalMetadata.GeographicTypeGeoKey = 4326;
           if (!finalMetadata.ModelTransformation) {
-              finalMetadata.ModelTiepoint = [0, 0, 0, -180, 90, 0]; // raster fits whole globe
+              finalMetadata.ModelTiepoint = [0, 0, 0, -180, 90, 0];
           }
           finalMetadata.GeogCitationGeoKey = 'WGS 84';
           finalMetadata.GTModelTypeGeoKey = 2;
@@ -14411,11 +11839,7 @@
       const geoKeys = Object.keys(finalMetadata)
           .filter((key) => endsWith(key, 'GeoKey'))
           .sort((a, b) => name2code[a] - name2code[b]);
-      // If not provided, build GeoKeyDirectory as well as GeoAsciiParamsTag and GeoDoubleParamsTag
-      // if GeoAsciiParams/GeoDoubleParams were passed in, we assume offsets are already correct
-      // Spec http://geotiff.maptools.org/spec/geotiff2.4.html
       if (!finalMetadata.GeoKeyDirectory) {
-          // Only build ASCII / DOUBLE params if not provided
           let geoAsciiParams = finalMetadata.GeoAsciiParams || '';
           if (typeof geoAsciiParams !== 'string') {
               throw new Error('GeoAsciiParams must be a string if provided');
@@ -14426,19 +11850,17 @@
               throw new Error('GeoDoubleParams must be an array if provided');
           }
           let currentDoubleIndex = geoDoubleParams.length;
-          // Since geoKeys already sorted and filtered, do a single pass to append to corresponding directory for SHORT/ASCII/DOUBLE
           const GeoKeyDirectory = [1, 1, 0, 0];
           let validKeys = 0;
           geoKeys.forEach((geoKey) => {
               const KeyID = name2code[geoKey];
               const tagType = fieldTagTypes[KeyID];
-              const val = finalMetadata[ /** @type {keyof import('./geotiff.js').GeotiffWriterMetadata} */(geoKey)];
+              const val = finalMetadata[ (geoKey)];
               if (val === undefined) {
                   return;
               }
               let Count;
               let TIFFTagLocation;
-              /** @type {number} */
               let valueOffset;
               if (tagType === 'SHORT') {
                   Count = 1;
@@ -14451,7 +11873,7 @@
               else if (tagType === 'ASCII') {
                   if (!finalMetadata.GeoAsciiParams) {
                       const valStr = `${val.toString()}\u0000`;
-                      TIFFTagLocation = Number(name2code.GeoAsciiParams); // 34737
+                      TIFFTagLocation = Number(name2code.GeoAsciiParams);
                       valueOffset = currentAsciiOffset;
                       Count = valStr.length;
                       geoAsciiParams += valStr;
@@ -14464,7 +11886,7 @@
               else if (tagType === 'DOUBLE') {
                   if (!finalMetadata.GeoDoubleParams) {
                       const arr = toArray(val);
-                      TIFFTagLocation = Number(name2code.GeoDoubleParams); // 34736
+                      TIFFTagLocation = Number(name2code.GeoDoubleParams);
                       valueOffset = currentDoubleIndex;
                       Count = arr.length;
                       for (const v of arr) {
@@ -14483,7 +11905,6 @@
               GeoKeyDirectory.push(KeyID, TIFFTagLocation, Count, valueOffset);
               validKeys++;
           });
-          // Write GeoKeyDirectory, GeoAsciiParams, GeoDoubleParams
           GeoKeyDirectory[3] = validKeys;
           finalMetadata.GeoKeyDirectory = GeoKeyDirectory;
           if (!finalMetadata.GeoAsciiParams && geoAsciiParams.length > 0) {
@@ -14493,19 +11914,18 @@
               finalMetadata.GeoDoubleParams = geoDoubleParams;
           }
       }
-      // cleanup original GeoKeys metadata, because stored in GeoKeyDirectory tag
       for (const geoKey of geoKeys) {
           if (finalMetadata.hasOwnProperty(geoKey)) {
-              delete finalMetadata[ /** @type {keyof import('./geotiff.js').GeotiffWriterMetadata} */(geoKey)];
+              delete finalMetadata[ (geoKey)];
           }
       }
-      /** @type {const} */ ([
+       ([
           'Compression',
           'ExtraSamples',
           'GeographicTypeGeoKey',
           'GTModelTypeGeoKey',
           'GTRasterTypeGeoKey',
-          'ImageLength', // synonym of ImageHeight
+          'ImageLength',
           'ImageWidth',
           'Orientation',
           'PhotometricInterpretation',
@@ -14526,65 +11946,41 @@
       return outputImage;
   }
 
-  /**
-   * A no-op logger
-   */
   class DummyLogger {
-      /** @param {...unknown} _args */
       log(..._args) { }
-      /** @param {...unknown} _args */
       debug(..._args) { }
-      /** @param {...unknown} _args */
       info(..._args) { }
-      /** @param {...unknown} _args */
       warn(..._args) { }
-      /** @param {...unknown} _args */
       error(..._args) { }
-      /** @param {...unknown} _args */
       time(..._args) { }
-      /** @param {...unknown} _args */
       timeEnd(..._args) { }
   }
   let LOGGER = new DummyLogger();
-  /**
-   * @param {DummyLogger} logger the new logger. e.g `console`
-   */
   function setLogger(logger = new DummyLogger()) {
       LOGGER = logger;
   }
-  /** @param {...unknown} args */
   function debug(...args) {
       return LOGGER.debug(...args);
   }
-  /** @param {...unknown} args */
   function log(...args) {
       return LOGGER.log(...args);
   }
-  /** @param {...unknown} args */
   function info(...args) {
       return LOGGER.info(...args);
   }
-  /** @param {...unknown} args */
   function warn(...args) {
       return LOGGER.warn(...args);
   }
-  /** @param {...unknown} args */
   function error(...args) {
       return LOGGER.error(...args);
   }
-  /** @param {...unknown} args */
   function time(...args) {
       return LOGGER.time(...args);
   }
-  /** @param {...unknown} args */
   function timeEnd(...args) {
       return LOGGER.timeEnd(...args);
   }
 
-  /**
-   * @param {Uint8Array|Uint16Array|Uint32Array} row
-   * @param {number} stride
-   */
   function decodeRowAcc(row, stride) {
       let length = row.length - stride;
       let offset = 0;
@@ -14596,11 +11992,6 @@
           length -= stride;
       } while (length > 0);
   }
-  /**
-   * @param {Uint8Array} row
-   * @param {number} stride
-   * @param {number} bytesPerSample
-   */
   function decodeRowFloatingPoint(row, stride, bytesPerSample) {
       let index = 0;
       let count = row.length;
@@ -14619,15 +12010,6 @@
           }
       }
   }
-  /**
-   * @param {ArrayBufferLike} block
-   * @param {number} predictor
-   * @param {number} width
-   * @param {number} height
-   * @param {number[]} bitsPerSample
-   * @param {number} planarConfiguration
-   * @returns
-   */
   function applyPredictor(block, predictor, width, height, bitsPerSample, planarConfiguration) {
       if (!predictor || predictor === 1) {
           return block;
@@ -14643,12 +12025,11 @@
       const bytesPerSample = bitsPerSample[0] / 8;
       const stride = planarConfiguration === 2 ? 1 : bitsPerSample.length;
       for (let i = 0; i < height; ++i) {
-          // Last strip will be truncated if height % stripHeight != 0
           if (i * stride * width * bytesPerSample >= block.byteLength) {
               break;
           }
           let row;
-          if (predictor === 2) { // horizontal prediction
+          if (predictor === 2) {
               switch (bitsPerSample[0]) {
                   case 8:
                       row = new Uint8Array(block, i * stride * width * bytesPerSample, stride * width * bytesPerSample);
@@ -14664,7 +12045,7 @@
               }
               decodeRowAcc(row, stride);
           }
-          else if (predictor === 3) { // horizontal floating point
+          else if (predictor === 3) {
               row = new Uint8Array(block, i * stride * width * bytesPerSample, stride * width * bytesPerSample);
               decodeRowFloatingPoint(row, stride, bytesPerSample);
           }
@@ -14672,34 +12053,13 @@
       return block;
   }
 
-  /**
-   * @typedef {Object} BaseDecoderParameters
-   * @property {number} tileWidth
-   * @property {number} tileHeight
-   * @property {number} predictor
-   * @property {number|number[]|import('../geotiff.js').TypedArray} bitsPerSample
-   * @property {number} planarConfiguration
-   * @property {number} [samplesPerPixel]
-   */
   class BaseDecoder {
-      /**
-       * @param {BaseDecoderParameters} parameters
-       */
       constructor(parameters) {
           this.parameters = parameters;
       }
-      /**
-       * @abstract
-       * @param {ArrayBufferLike} _buffer
-       * @returns {Promise<ArrayBufferLike>|ArrayBufferLike}
-       */
       decodeBlock(_buffer) {
           throw new Error('decodeBlock not implemented');
       }
-      /**
-       * @param {ArrayBufferLike} buffer
-       * @returns {Promise<ArrayBufferLike>}
-       */
       async decode(buffer) {
           const decoded = await this.decodeBlock(buffer);
           const { tileWidth, tileHeight, predictor, bitsPerSample, planarConfiguration, } = this.parameters;
@@ -14712,140 +12072,7 @@
       }
   }
 
-  /** @module geotiff */
-  /**
-   * @typedef {Uint8Array | Int8Array | Uint16Array | Int16Array | Uint32Array | Int32Array | Float32Array | Float64Array}
-   * TypedArray
-   */
-  /**
-   * @typedef {{ height:number, width: number }} Dimensions
-   */
-  /**
-   * The autogenerated docs are a little confusing here. The effective type is:
-   *
-   * `TypedArray & { height: number; width: number}`
-   * @typedef {TypedArray & Dimensions} TypedArrayWithDimensions
-   */
-  /**
-   * The autogenerated docs are a little confusing here. The effective type is:
-   *
-   * `TypedArray[] & { height: number; width: number}`
-   * @typedef {TypedArray[] & Dimensions} TypedArrayArrayWithDimensions
-   */
-  /**
-   * @typedef {Object} GeotiffWriterMetadata
-   * @property {number | number[]} [ImageWidth]
-   * @property {number | number[]} [ImageLength]
-   * @property {number} [width]
-   * @property {number} [height]
-   * @property {number | number[]} [BitsPerSample]
-   * @property {number | number[]} [Compression]
-   * @property {number | number[]} [PlanarConfiguration]
-   * @property {number | number[]} [ExtraSamples]
-   * @property {number | number[]} [PhotometricInterpretation]
-   * @property {number | number[]} [SamplesPerPixel]
-   * @property {number | number[]} [StripByteCounts]
-   * @property {number[]} [ModelPixelScale]
-   * @property {number[]} [ModelTransformation]
-   * @property {number[]} [ModelTiepoint]
-   * @property {number[]} [GeoKeyDirectory]
-   * @property {string} [GeoAsciiParams]
-   * @property {number[]} [GeoDoubleParams]
-   * @property {number | number[]} [Orientation]
-   * @property {number | number[]} [ResolutionUnit]
-   * @property {number | number[]} [XPosition]
-   * @property {number | number[]} [YPosition]
-   * @property {number | number[]} [RowsPerStrip]
-   * @property {number[]} [SampleFormat]
-   * @property {number | number[]} [TileWidth]
-   * @property {number | number[]} [TileLength]
-   * @property {number[]} [TileOffsets]
-   * @property {number[]} [TileByteCounts]
-   * @property {string} [GDAL_NODATA]
-   * @property {number | number[]} [GeographicTypeGeoKey]
-   * @property {number | number[]} [ProjectedCSTypeGeoKey]
-   * @property {string} [GeogCitationGeoKey]
-   * @property {string} [GTCitationGeoKey]
-   * @property {number | number[]} [GTModelTypeGeoKey]
-   * @property {number | number[]} [GTRasterTypeGeoKey]
-   */
-  /**
-   *  The autogenerated docs are a little confusing here. The effective type is:
-   *
-   * `(TypedArray | TypedArray[]) & { height: number; width: number}`
-   * @typedef {TypedArrayWithDimensions | TypedArrayArrayWithDimensions} ReadRasterResult
-   */
-  /**
-   * @typedef {Object} DecoderWorker
-   * Use the {@link Pool.bindParameters} method to get a decoder worker for
-   * a specific compression and its parameters.
-   *
-   * @property {(buffer: ArrayBufferLike) => Promise<ArrayBufferLike>} decode
-   *   A function that takes a compressed buffer and returns a promise resolving to the decoded buffer.
-   */
-  /**
-   * @typedef {Object} ReadRastersOptions
-   * @property {Array<number>} [window] the subset to read data from in pixels. Whole window if not specified.
-   * @property {Array<number>} [samples] the selection of samples to read from. Default is all samples.
-   *     All samples if not specified.
-   * @property {Pool|null} [pool=null] The optional decoder pool to use.
-   * @property {number} [width] The desired width of the output. When the width is not the
-   *                                 same as the images, resampling will be performed.
-   * @property {number} [height] The desired height of the output. When the width is not the
-   *                                  same as the images, resampling will be performed.
-   * @property {string} [resampleMethod='nearest'] The desired resampling method.
-   * @property {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-   *                                       to be aborted
-   * @property {number|number[]} [fillValue] The value to use for parts of the image
-   *     outside of the images extent. When multiple samples are requested and `interleave` is
-   *     `false`, an array of fill values can be passed.
-   * @property {boolean|true|false} [interleave] whether the data shall be read
-   *     in one single array or separate arrays.
-   */
-  /**
-   * @typedef {Object} ReadRGBOptions
-   * @property {Array<number>} [window] the subset to read data from in pixels. Whole window if not specified.
-   * @property {Pool|null} [pool=null] The optional decoder pool to use.
-   * @property {number} [width] The desired width of the output. When the width is no the
-   *                                 same as the images, resampling will be performed.
-   * @property {number} [height] The desired height of the output. When the width is no the
-   *                                  same as the images, resampling will be performed.
-   * @property {string} [resampleMethod='nearest'] The desired resampling method.
-   * @property {boolean} [enableAlpha=false] Enable reading alpha channel if present.
-   * @property {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-   *                                       to be aborted
-   * @property {boolean|true|false} [interleave] whether the data shall be read
-   *     in one single array or separate arrays.
-   */
-  /**
-   * @typedef {Object} BlockedSourceOptions
-   * @property {number} [blockSize] Block size for a BlockedSource.
-   * @property {number} [cacheSize=100] The number of blocks to cache.
-   */
-  /**
-   * @typedef {Object} RemoteSourceOptions
-   * @property {Record<string, string>} [headers={}] Additional headers to add to each request
-   * @property {number} [maxRanges=0] Maximum number of ranges to request in a single HTTP request. 0 means no multi-range requests.
-   * @property {boolean} [allowFullFile=false] Whether to allow full file responses when requesting ranges
-   * @property {boolean} [forceXHR=false] When the Fetch API would be used, force using XMLHttpRequest instead.
-   */
-  /**
-   * @overload
-   * @param {DataSlice} dataSlice
-   * @param {0x0002} fieldType
-   * @param {number} count
-   * @param {number} offset
-   * @returns {string}
-   */
-  /**
-   * @param {DataSlice} dataSlice
-   * @param {import('./globals.js').FieldType} fieldType
-   * @param {number} count
-   * @param {number} offset
-   * @returns {TypedArray|Array<number>|string}
-   */
   function getValues(dataSlice, fieldType, count, offset) {
-      /** @type {TypedArray|Array<number>|null} */
       let values = null;
       let readMethod = null;
       const fieldTypeLength = getFieldTypeSize(fieldType);
@@ -14903,74 +12130,39 @@
               readMethod = dataSlice.readFloat64;
               break;
           default:
-          // will throw below
       }
       if (values === null || readMethod === null) {
           throw new RangeError(`Invalid field type: ${fieldType}`);
       }
-      // normal fields
       if (!(fieldType === fieldTypes.RATIONAL || fieldType === fieldTypes.SRATIONAL)) {
           for (let i = 0; i < count; ++i) {
               values[i] = readMethod.call(dataSlice, offset + (i * fieldTypeLength));
           }
       }
-      else { // RATIONAL or SRATIONAL
+      else {
           for (let i = 0; i < count; i += 2) {
               values[i] = readMethod.call(dataSlice, offset + (i * fieldTypeLength));
               values[i + 1] = readMethod.call(dataSlice, offset + ((i * fieldTypeLength) + 4));
           }
       }
       if (fieldType === fieldTypes.ASCII) {
-          return new TextDecoder('utf-8').decode(/** @type {Uint8Array} */ (values));
+          return new TextDecoder('utf-8').decode(  (values));
       }
       return values;
   }
-  /**
-   * Error class for cases when an IFD index was requested, that does not exist
-   * in the file.
-   */
   class GeoTIFFImageIndexError extends Error {
-      /**
-       * @param {number} index
-       */
       constructor(index) {
           super(`No image at index ${index}`);
           this.index = index;
       }
   }
   class GeoTIFFBase {
-      /**
-       * @param {number} [_index=0] the index of the image to return.
-       * @returns {Promise<GeoTIFFImage>} the image at the given index
-       */
       async getImage(_index = 0) {
           throw new Error('Not implemented');
       }
-      /**
-       * @returns {Promise<number>} the number of internal subfile images
-       */
       async getImageCount() {
           throw new Error('Not implemented');
       }
-      /**
-       * @typedef {Object} ReadRastersWindowOptions
-       * @property {number} [resX] desired Y resolution (world units per pixel)
-       * @property {number} [resY] desired X resolution (world units per pixel)
-       * @property {Array<number>} [bbox] the subset to read data from in
-       *     geographical coordinates. Whole image if not specified.
-       */
-      /**
-       * (experimental) Reads raster data from the best fitting image. This function uses
-       * the image with the lowest resolution that is still a higher resolution than the
-       * requested resolution.
-       * When specified, the `bbox` option is translated to the `window` option and the
-       * `resX` and `resY` to `width` and `height` respectively.
-       * Then, the [readRasters]{@link GeoTIFFImage#readRasters} method of the selected
-       * image is called and the result returned.
-       * @see GeoTIFFImage.readRasters
-       * @param {ReadRastersOptions & ReadRastersWindowOptions} options optional parameters
-       * @returns {Promise<ReadRasterResult>} the decoded array(s), with `height` and `width`, as a promise
-       */
       async readRasters(options = {}) {
           const { window: imageWindow, width, height } = options;
           let { resX, resY, bbox } = options;
@@ -14981,10 +12173,7 @@
           if (imageWindow && bbox) {
               throw new Error('Both "bbox" and "window" passed.');
           }
-          // if width/height is passed, transform it to resolution
           if (width || height) {
-              // if we have an image window (pixel coordinates), transform it to a BBox
-              // using the origin/resolution of the first image.
               if (imageWindow) {
                   const [oX, oY] = firstImage.getOrigin();
                   const [rX, rY] = firstImage.getResolution();
@@ -14995,7 +12184,6 @@
                       oY + (imageWindow[3] * rY),
                   ];
               }
-              // if we have a bbox (or calculated one)
               const usedBBox = bbox || imgBBox;
               if (width) {
                   if (resX) {
@@ -15010,7 +12198,6 @@
                   resY = (usedBBox[3] - usedBBox[1]) / height;
               }
           }
-          // if resolution is set or calculated, try to get the image with the worst acceptable resolution
           if (resX || resY) {
               const allImages = [];
               for (let i = 0; i < imageCount; ++i) {
@@ -15052,23 +12239,7 @@
           return usedImage.readRasters({ ...options, window: wnd });
       }
   }
-  /**
-   * @typedef {Object} GeoTIFFOptions
-   * @property {boolean} [cache=false] whether or not decoded tiles shall be cached.
-   */
-  /**
-   * The abstraction for a whole GeoTIFF file.
-   */
   class GeoTIFF extends GeoTIFFBase {
-      /**
-       * @constructor
-       * @param {BaseSource} source The datasource to read from.
-       * @param {boolean} littleEndian Whether the image uses little endian.
-       * @param {boolean} bigTiff Whether the image uses bigTIFF conventions.
-       * @param {number} firstIFDOffset The numeric byte-offset from the start of the image
-       *                                to the first IFD.
-       * @param {GeoTIFFOptions} [options] further options.
-       */
       constructor(source, littleEndian, bigTiff, firstIFDOffset, options = {}) {
           super();
           this.source = source;
@@ -15077,16 +12248,9 @@
           this.bigTiff = bigTiff;
           this.firstIFDOffset = firstIFDOffset;
           this.cache = options.cache || false;
-          /** @type {Array<Promise<import('./imagefiledirectory.js').ImageFileDirectory> | undefined>} */
           this.ifdRequests = [];
-          /** @type {Record<string, unknown>|null} */
           this.ghostValues = null;
       }
-      /**
-       * @param {number} offset
-       * @param {number} [size]
-       * @returns {Promise<DataSlice>}
-       */
       async getSlice(offset, size) {
           const fallbackSize = this.bigTiff ? 4048 : 1024;
           return new DataSlice((await this.source.fetch([{
@@ -15094,39 +12258,25 @@
                   length: typeof size !== 'undefined' ? size : fallbackSize,
               }]))[0], offset, this.littleEndian, this.bigTiff);
       }
-      /**
-       * @param {number} index
-       * @return {Promise<import('./imagefiledirectory.js').ImageFileDirectory>}
-       */
       async requestIFD(index) {
-          // see if we already have that IFD index requested.
           if (this.ifdRequests[index]) {
-              // attach to an already requested IFD
               return this.ifdRequests[index];
           }
           else if (index === 0) {
-              // special case for index 0
               this.ifdRequests[index] = this.parser.parseFileDirectoryAt(this.firstIFDOffset);
               return this.ifdRequests[index];
           }
           else if (!this.ifdRequests[index - 1]) {
-              // if the previous IFD was not yet loaded, load that one first
-              // this is the recursive call.
               try {
                   this.ifdRequests[index - 1] = this.requestIFD(index - 1);
               }
               catch (e) {
-                  // if the previous one already was an index error, rethrow
-                  // with the current index
                   if (e instanceof GeoTIFFImageIndexError) {
                       throw new GeoTIFFImageIndexError(index);
                   }
-                  // rethrow anything else
                   throw e;
               }
           }
-          // if the previous IFD was loaded, we can finally fetch the one we are interested in.
-          // we need to wrap this in an IIFE, otherwise this.ifdRequests[index] would be delayed
           this.ifdRequests[index] = (async () => {
               const previousPromise = this.ifdRequests[index - 1];
               if (!previousPromise) {
@@ -15140,23 +12290,11 @@
           })();
           return this.ifdRequests[index];
       }
-      /**
-       * Get the n-th internal subfile of an image. By default, the first is returned.
-       *
-       * @param {number} [index=0] the index of the image to return.
-       * @returns {Promise<GeoTIFFImage>} the image at the given index
-       */
       async getImage(index = 0) {
           return new GeoTIFFImage(await this.requestIFD(index), this.littleEndian, this.cache, this.source);
       }
-      /**
-       * Returns the count of the internal subfiles.
-       *
-       * @returns {Promise<number>} the number of internal subfile images
-       */
       async getImageCount() {
           let index = 0;
-          // loop until we run out of IFDs
           let hasNext = true;
           while (hasNext) {
               try {
@@ -15174,11 +12312,6 @@
           }
           return index;
       }
-      /**
-       * Get the values of the COG ghost area as a parsed map.
-       * See https://gdal.org/drivers/raster/cog.html#header-ghost-area for reference
-       * @returns {Promise<Record<string, unknown>|null>} the parsed ghost area or null, if no such area was found
-       */
       async getGhostValues() {
           const offset = this.bigTiff ? 16 : 8;
           if (this.ghostValues !== null) {
@@ -15195,7 +12328,6 @@
                   slice = await this.getSlice(offset, metadataSize);
               }
               const fullString = getValues(slice, fieldTypes.ASCII, metadataSize, offset);
-              /** @type {Record<string, unknown>} */
               const ghostValues = {};
               fullString
                   .split('\n')
@@ -15208,14 +12340,6 @@
           }
           return this.ghostValues;
       }
-      /**
-       * Parse a (Geo)TIFF file from the given source.
-       *
-       * @param {BaseSource} source The source of data to parse from.
-       * @param {GeoTIFFOptions} [options] Additional options.
-       * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-       *                               to be aborted
-       */
       static async fromSource(source, options, signal) {
           const headerData = (await source.fetch([{ offset: 0, length: 1024 }], signal))[0];
           const dataView = new DataView64(headerData);
@@ -15250,11 +12374,6 @@
               : dataView.getUint32(4, littleEndian);
           return new GeoTIFF(source, littleEndian, bigTiff, firstIFDOffset, options);
       }
-      /**
-       * Closes the underlying file buffer
-       * N.B. After the GeoTIFF has been completely processed it needs
-       * to be closed but only if it has been constructed from a file.
-       */
       close() {
           if (typeof this.source.close === 'function') {
               return this.source.close();
@@ -15262,16 +12381,7 @@
           return false;
       }
   }
-  /**
-   * Wrapper for GeoTIFF files that have external overviews.
-   * @augments GeoTIFFBase
-   */
   class MultiGeoTIFF extends GeoTIFFBase {
-      /**
-       * Construct a new MultiGeoTIFF from a main and several overview files.
-       * @param {GeoTIFF} mainFile The main GeoTIFF file.
-       * @param {GeoTIFF[]} overviewFiles An array of overview files.
-       */
       constructor(mainFile, overviewFiles) {
           super();
           this.mainFile = mainFile;
@@ -15287,14 +12397,7 @@
           this.fileDirectoriesPerFile = await Promise.all(requests);
           return this.fileDirectoriesPerFile;
       }
-      /**
-       * Get the n-th internal subfile of an image. By default, the first is returned.
-       *
-       * @param {number} [index=0] the index of the image to return.
-       * @returns {Promise<GeoTIFFImage>} the image at the given index
-       */
       async getImage(index = 0) {
-          // Initialize this.imageCounts if not yet done
           await this.getImageCount();
           if (!this.imageCounts) {
               throw new Error('Image counts not available');
@@ -15315,11 +12418,6 @@
           }
           throw new RangeError('Invalid image index');
       }
-      /**
-       * Returns the count of the internal subfiles.
-       *
-       * @returns {Promise<number>} the number of internal subfile images
-       */
       async getImageCount() {
           if (this.imageCount !== null) {
               return this.imageCount;
@@ -15331,92 +12429,26 @@
           return this.imageCount;
       }
   }
-  /**
-   * Creates a new GeoTIFF from a remote URL.
-   * @param {string} url The URL to access the image from
-   * @param {RemoteSourceOptions} [options] Additional options to pass to the source.
-   *                           See {@link makeRemoteSource} for details.
-   * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-   *                               to be aborted
-   * @returns {Promise<GeoTIFF>} The resulting GeoTIFF file.
-   */
   async function fromUrl(url, options = {}, signal) {
       return GeoTIFF.fromSource(makeRemoteSource(url, options), undefined, signal);
   }
-  /**
-   * Creates a new GeoTIFF from a custom {@link BaseClient}.
-   * @param {BaseClient} client The client.
-   * @param {RemoteSourceOptions} [options] Additional options to pass to the source.
-   *                           See {@link makeRemoteSource} for details.
-   * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-   *                               to be aborted
-   * @returns {Promise<GeoTIFF>} The resulting GeoTIFF file.
-   */
   async function fromCustomClient(client, options = {}, signal) {
       return GeoTIFF.fromSource(makeCustomSource(client, options), undefined, signal);
   }
-  /**
-   * Construct a new GeoTIFF from an
-   * [ArrayBuffer]{@link https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer}.
-   * @param {ArrayBuffer} arrayBuffer The data to read the file from.
-   * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-   *                               to be aborted
-   * @returns {Promise<GeoTIFF>} The resulting GeoTIFF file.
-   */
   async function fromArrayBuffer(arrayBuffer, signal) {
       return GeoTIFF.fromSource(makeBufferSource(arrayBuffer), undefined, signal);
   }
-  /**
-   * Construct a GeoTIFF from a local file path. This uses the node
-   * [filesystem API]{@link https://nodejs.org/api/fs.html} and is
-   * not available on browsers.
-   *
-   * N.B. After the GeoTIFF has been completely processed it needs
-   * to be closed but only if it has been constructed from a file.
-   * @param {string} path The file path to read from.
-   * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-   *                               to be aborted
-   * @returns {Promise<GeoTIFF>} The resulting GeoTIFF file.
-   */
   async function fromFile(path, signal) {
       return GeoTIFF.fromSource(makeFileSource(path), undefined, signal);
   }
-  /**
-   * Construct a GeoTIFF from an HTML
-   * [Blob]{@link https://developer.mozilla.org/en-US/docs/Web/API/Blob} or
-   * [File]{@link https://developer.mozilla.org/en-US/docs/Web/API/File}
-   * object.
-   * @param {Blob|File} blob The Blob or File object to read from.
-   * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-   *                               to be aborted
-   * @returns {Promise<GeoTIFF>} The resulting GeoTIFF file.
-   */
   async function fromBlob(blob, signal) {
       return GeoTIFF.fromSource(makeFileReaderSource(blob), undefined, signal);
   }
-  /**
-   * Construct a MultiGeoTIFF from the given URLs.
-   * @param {string} mainUrl The URL for the main file.
-   * @param {string[]} overviewUrls An array of URLs for the overview images.
-   * @param {RemoteSourceOptions} [options] Additional options to pass to the source.
-   *                           See [makeRemoteSource]{@link module:source.makeRemoteSource}
-   *                           for details.
-   * @param {AbortSignal} [signal] An AbortSignal that may be signalled if the request is
-   *                               to be aborted
-   * @returns {Promise<MultiGeoTIFF>} The resulting MultiGeoTIFF file.
-   */
   async function fromUrls(mainUrl, overviewUrls = [], options = {}, signal) {
       const mainFile = await GeoTIFF.fromSource(makeRemoteSource(mainUrl, options), undefined, signal);
       const overviewFiles = await Promise.all(overviewUrls.map((url) => GeoTIFF.fromSource(makeRemoteSource(url, options), undefined, signal)));
       return new MultiGeoTIFF(mainFile, overviewFiles);
   }
-  /**
-   * Main creating function for GeoTIFF files.
-   * @param {Array<number>|Array<Array<Array<number>>>|TypedArray} values The pixel values to write.
-   * Can be a flat array of all pixels or a 3-dimensional array of shape `[band][row][column]`.
-   * @param {GeotiffWriterMetadata} metadata
-   * @returns {ArrayBuffer}
-   */
   function writeArrayBuffer(values, metadata) {
       return writeGeotiff(values, metadata);
   }
@@ -15460,7 +12492,6 @@
   window.modules['geotiff-geokeys-to-proj4'] = geokeysToProj4;
 
   class RawDecoder extends BaseDecoder {
-      /** @param {ArrayBuffer} buffer */
       decodeBlock(buffer) {
           return buffer;
       }
@@ -15472,15 +12503,9 @@
   });
 
   const MIN_BITS = 9;
-  const CLEAR_CODE = 256; // clear code
-  const EOI_CODE = 257; // end of information
+  const CLEAR_CODE = 256;
+  const EOI_CODE = 257;
   const MAX_BYTELENGTH = 12;
-  /**
-   * @param {Uint8Array} array
-   * @param {number} position
-   * @param {number} length
-   * @returns {number}
-   */
   function getByte(array, position, length) {
       const d = position % 8;
       const a = Math.floor(position / 8);
@@ -15508,21 +12533,12 @@
       }
       return chunks;
   }
-  /**
-   * @template T
-   * @param {Array<T>} dest
-   * @param {Array<T>} source
-   * @returns {Array<T>}
-   */
   function appendReversed(dest, source) {
       for (let i = source.length - 1; i >= 0; i--) {
           dest.push(source[i]);
       }
       return dest;
   }
-  /**
-   * @param {ArrayBuffer} input
-   */
   function decompress(input) {
       const dictionaryIndex = new Uint16Array(4093);
       const dictionaryChar = new Uint8Array(4093);
@@ -15537,23 +12553,17 @@
           dictionaryLength = 258;
           byteLength = MIN_BITS;
       }
-      /** @param {Uint8Array} array */
       function getNext(array) {
           const byte = getByte(array, position, byteLength);
           position += byteLength;
           return byte;
       }
-      /**
-       * @param {number} i
-       * @param {number} c
-       */
       function addToDictionary(i, c) {
           dictionaryChar[dictionaryLength] = c;
           dictionaryIndex[dictionaryLength] = i;
           dictionaryLength++;
           return dictionaryLength - 1;
       }
-      /** @param {number} n */
       function getDictionaryReversed(n) {
           const rev = [];
           for (let i = n; i !== 4096; i = dictionaryIndex[i]) {
@@ -15619,7 +12629,6 @@
       return new Uint8Array(result);
   }
   class LZWDecoder extends BaseDecoder {
-      /** @param {ArrayBuffer} buffer */
       decodeBlock(buffer) {
           return decompress(buffer).buffer;
       }
@@ -15630,8 +12639,6 @@
     default: LZWDecoder
   });
 
-  /* -*- tab-width: 2; indent-tabs-mode: nil; c-basic-offset: 2 -*- /
-  /* vim: set shiftwidth=2 tabstop=2 autoindent cindent expandtab: */
   /*
      Copyright 2011 notmasteryet
      Licensed under the Apache License, Version 2.0 (the "License");
@@ -15644,13 +12651,6 @@
      See the License for the specific language governing permissions and
      limitations under the License.
   */
-  // - The JPEG specification can be found in the ITU CCITT Recommendation T.81
-  //   (www.w3.org/Graphics/JPEG/itu-t81.pdf)
-  // - The JFIF specification can be found in the JPEG File Interchange Format
-  //   (www.w3.org/Graphics/JPEG/jfif3.pdf)
-  // - The Adobe Application-Specific JPEG markers in the Supporting the DCT Filters
-  //   in PostScript Level 2, Technical Note #5116
-  //   (partners.adobe.com/public/developer/en/ps/sdk/5116.DCT_Filter.pdf)
   const dctZigZag = new Int32Array([
       0,
       1, 8,
@@ -15668,60 +12668,23 @@
       55, 62,
       63,
   ]);
-  const dctCos1 = 4017; // cos(pi/16)
-  const dctSin1 = 799; // sin(pi/16)
-  const dctCos3 = 3406; // cos(3*pi/16)
-  const dctSin3 = 2276; // sin(3*pi/16)
-  const dctCos6 = 1567; // cos(6*pi/16)
-  const dctSin6 = 3784; // sin(6*pi/16)
-  const dctSqrt2 = 5793; // sqrt(2)
-  const dctSqrt1d2 = 2896; // sqrt(2) / 2
-  /** @typedef {(number|HuffmanNode)[]} HuffmanNode */
-  /** @typedef {{children: HuffmanNode, index: number}} Code */
-  /**
-   * @typedef {Object} JpegComponent
-   * @property {number} h
-   * @property {number} v
-   * @property {number} [quantizationIdx]
-   * @property {Int32Array} [quantizationTable]
-   * @property {number} blocksPerLine
-   * @property {number} blocksPerColumn
-   * @property {Int32Array[][]} blocks
-   * @property {HuffmanNode} [huffmanTableDC]
-   * @property {HuffmanNode} [huffmanTableAC]
-   * @property {number} [pred]
-   */
-  /**
-   * @typedef {Object} JpegFrame
-   * @property {boolean} extended
-   * @property {boolean} progressive
-   * @property {number} precision
-   * @property {number} scanLines
-   * @property {number} samplesPerLine
-   * @property {Object.<string, JpegComponent>} components
-   * @property {number[]} componentsOrder
-   * @property {number} maxH
-   * @property {number} maxV
-   * @property {number} mcusPerLine
-   * @property {number} mcusPerColumn
-   */
-  /**
-   * @param {Uint8Array<ArrayBuffer>} codeLengths
-   * @param {Uint8Array<ArrayBuffer>} values
-   * @returns {HuffmanNode}
-   */
+  const dctCos1 = 4017;
+  const dctSin1 = 799;
+  const dctCos3 = 3406;
+  const dctSin3 = 2276;
+  const dctCos6 = 1567;
+  const dctSin6 = 3784;
+  const dctSqrt2 = 5793;
+  const dctSqrt1d2 = 2896;
   function buildHuffmanTable(codeLengths, values) {
       let k = 0;
-      /** @type {Array<Code>} */
       const code = [];
       let length = 16;
       while (length > 0 && !codeLengths[length - 1]) {
           --length;
       }
       code.push({ children: [], index: 0 });
-      /** @type {Code|undefined} */
       let p = code[0];
-      /** @type {Code|undefined} */
       let q;
       for (let i = 0; i < length; i++) {
           for (let j = 0; j < codeLengths[i]; j++) {
@@ -15746,7 +12709,6 @@
               k++;
           }
           if (i + 1 < length) {
-              // p here points to last code
               code.push(q = { children: [], index: 0 });
               p.children[p.index] = q.children;
               p = q;
@@ -15754,17 +12716,6 @@
       }
       return code[0].children;
   }
-  /**
-   * @param {Uint8Array} data
-   * @param {number} initialOffset
-   * @param {JpegFrame} frame
-   * @param {JpegComponent[]} components
-   * @param {number} resetInterval
-   * @param {number} spectralStart
-   * @param {number} spectralEnd
-   * @param {number} successivePrev
-   * @param {number} successive
-   */
   function decodeScan(data, initialOffset, frame, components, resetInterval, spectralStart, spectralEnd, successivePrev, successive) {
       const { mcusPerLine, progressive } = frame;
       if (components.length > 1 && (mcusPerLine === undefined || frame.mcusPerColumn === undefined)) {
@@ -15788,19 +12739,17 @@
               if (nextByte) {
                   throw new Error(`unexpected marker: ${((bitsData << 8) | nextByte).toString(16)}`);
               }
-              // unstuff 0
           }
           bitsCount = 7;
           return bitsData >>> 7;
       }
-      /** @param {HuffmanNode|undefined} tree */
       function decodeHuffman(tree) {
           if (!tree) {
               throw new Error('Huffman table not found');
           }
           let node = tree;
           let bit;
-          while ((bit = readBit()) !== null) { // eslint-disable-line no-cond-assign
+          while ((bit = readBit()) !== null) {
               const next = node[bit];
               if (typeof next === 'number') {
                   return next;
@@ -15812,7 +12761,6 @@
           }
           return null;
       }
-      /** @param {number} initialLength */
       function receive(initialLength) {
           let length = initialLength;
           let n = 0;
@@ -15826,7 +12774,6 @@
           }
           return n;
       }
-      /** @param {number} length */
       function receiveAndExtend(length) {
           const n = receive(length);
           if (n === undefined) {
@@ -15837,10 +12784,6 @@
           }
           return n + (-1 << length) + 1;
       }
-      /**
-       * @param {JpegComponent} component
-       * @param {Int32Array} zz
-       */
       function decodeBaseline(component, zz) {
           const t = decodeHuffman(component.huffmanTableDC);
           if (t === null) {
@@ -15881,10 +12824,6 @@
               }
           }
       }
-      /**
-       * @param {JpegComponent} component
-       * @param {Int32Array} zz
-       */
       function decodeDCFirst(component, zz) {
           const t = decodeHuffman(component.huffmanTableDC);
           if (t === null) {
@@ -15901,10 +12840,6 @@
           component.pred += diff;
           zz[0] = component.pred;
       }
-      /**
-       * @param {JpegComponent} _
-       * @param {Int32Array} zz
-       */
       function decodeDCSuccessive(_, zz) {
           const bit = readBit();
           if (bit === null) {
@@ -15913,10 +12848,6 @@
           zz[0] |= bit << successive;
       }
       let eobrun = 0;
-      /**
-       * @param {JpegComponent} component
-       * @param {Int32Array} zz
-       */
       function decodeACFirst(component, zz) {
           if (eobrun > 0) {
               eobrun--;
@@ -15955,12 +12886,7 @@
           }
       }
       let successiveACState = 0;
-      /** @type {number} */
       let successiveACNextValue;
-      /**
-       * @param {JpegComponent} component
-       * @param {Int32Array} zz
-       */
       function decodeACSuccessive(component, zz) {
           let k = spectralStart;
           const e = spectralEnd;
@@ -15969,7 +12895,7 @@
               const z = dctZigZag[k];
               const direction = zz[z] < 0 ? -1 : 1;
               switch (successiveACState) {
-                  case 0: { // initial state
+                  case 0: {
                       const rs = decodeHuffman(component.huffmanTableAC);
                       if (rs === null) {
                           throw new Error('Unexpected end of data in AC coefficient decoding');
@@ -16001,9 +12927,9 @@
                           successiveACNextValue = nextVal;
                           successiveACState = r ? 2 : 3;
                       }
-                      continue; // eslint-disable-line no-continue
+                      continue;
                   }
-                  case 1: // skipping r zero items
+                  case 1:
                   case 2:
                       if (zz[z]) {
                           const bit = readBit();
@@ -16019,7 +12945,7 @@
                           }
                       }
                       break;
-                  case 3: // set value for a zero item
+                  case 3:
                       if (zz[z]) {
                           const bit = readBit();
                           if (bit === null) {
@@ -16032,7 +12958,7 @@
                           successiveACState = 0;
                       }
                       break;
-                  case 4: // eob
+                  case 4:
                       if (zz[z]) {
                           const bit = readBit();
                           if (bit === null) {
@@ -16053,13 +12979,6 @@
               }
           }
       }
-      /**
-       * @param {JpegComponent} component
-       * @param {function} decodeFunction
-       * @param {number} mcu
-       * @param {number} row
-       * @param {number} col
-       */
       function decodeMcu(component, decodeFunction, mcu, row, col) {
           const mcuRow = (mcu / mcusPerLine) | 0;
           const mcuCol = mcu % mcusPerLine;
@@ -16070,11 +12989,6 @@
           }
           decodeFunction(component, component.blocks[blockRow][blockCol]);
       }
-      /**
-       * @param {JpegComponent} component
-       * @param {function} decodeFunction
-       * @param {number} mcu
-       */
       function decodeBlock(component, decodeFunction, mcu) {
           const blockRow = (mcu / component.blocksPerLine) | 0;
           const blockCol = mcu % component.blocksPerLine;
@@ -16112,7 +13026,6 @@
       }
       const usedResetInterval = resetInterval || mcuExpected;
       while (mcu < mcuExpected) {
-          // reset interval stuff
           for (i = 0; i < componentsLength; i++) {
               components[i].pred = 0;
           }
@@ -16136,19 +13049,17 @@
                       }
                   }
                   mcu++;
-                  // If we've reached our expected MCU's, stop decoding
                   if (mcu === mcuExpected) {
                       break;
                   }
               }
           }
-          // find marker
           bitsCount = 0;
           marker = (data[offset] << 8) | data[offset + 1];
           if (marker < 0xFF00) {
               throw new Error('marker was not found');
           }
-          if (marker >= 0xFFD0 && marker <= 0xFFD7) { // RSTx
+          if (marker >= 0xFFD0 && marker <= 0xFFD7) {
               offset += 2;
           }
           else {
@@ -16157,9 +13068,6 @@
       }
       return offset - startOffset;
   }
-  /**
-   * @param {JpegComponent} component
-   */
   function buildComponentData(component) {
       const lines = [];
       const { blocksPerLine, blocksPerColumn } = component;
@@ -16169,16 +13077,6 @@
       const samplesPerLine = blocksPerLine << 3;
       const R = new Int32Array(64);
       const r = new Uint8Array(64);
-      // A port of poppler's IDCT method which in turn is taken from:
-      //   Christoph Loeffler, Adriaan Ligtenberg, George S. Moschytz,
-      //   "Practical Fast 1-D DCT Algorithms with 11 Multiplications",
-      //   IEEE Intl. Conf. on Acoustics, Speech & Signal Processing, 1989,
-      //   988-991.
-      /**
-       * @param {Int32Array} zz
-       * @param {Uint8Array} dataOut
-       * @param {Int32Array} dataIn
-       */
       function quantizeAndInverse(zz, dataOut, dataIn) {
           const qt = component.quantizationTable;
           if (!qt) {
@@ -16195,14 +13093,11 @@
           let t;
           const p = dataIn;
           let i;
-          // dequant
           for (i = 0; i < 64; i++) {
               p[i] = zz[i] * qt[i];
           }
-          // inverse DCT on rows
           for (i = 0; i < 8; ++i) {
               const row = 8 * i;
-              // check for all-zero AC coefficients
               if (p[1 + row] === 0 && p[2 + row] === 0 && p[3 + row] === 0
                   && p[4 + row] === 0 && p[5 + row] === 0 && p[6 + row] === 0
                   && p[7 + row] === 0) {
@@ -16215,9 +13110,8 @@
                   p[5 + row] = t;
                   p[6 + row] = t;
                   p[7 + row] = t;
-                  continue; // eslint-disable-line no-continue
+                  continue;
               }
-              // stage 4
               v0 = ((dctSqrt2 * p[0 + row]) + 128) >> 8;
               v1 = ((dctSqrt2 * p[4 + row]) + 128) >> 8;
               v2 = p[2 + row];
@@ -16226,7 +13120,6 @@
               v7 = ((dctSqrt1d2 * (p[1 + row] + p[7 + row])) + 128) >> 8;
               v5 = p[3 + row] << 4;
               v6 = p[5 + row] << 4;
-              // stage 3
               t = (v0 - v1 + 1) >> 1;
               v0 = (v0 + v1 + 1) >> 1;
               v1 = t;
@@ -16239,7 +13132,6 @@
               t = (v7 + v5 + 1) >> 1;
               v5 = (v7 - v5 + 1) >> 1;
               v7 = t;
-              // stage 2
               t = (v0 - v3 + 1) >> 1;
               v0 = (v0 + v3 + 1) >> 1;
               v3 = t;
@@ -16252,7 +13144,6 @@
               t = ((v5 * dctSin1) + (v6 * dctCos1) + 2048) >> 12;
               v5 = ((v5 * dctCos1) - (v6 * dctSin1) + 2048) >> 12;
               v6 = t;
-              // stage 1
               p[0 + row] = v0 + v7;
               p[7 + row] = v0 - v7;
               p[1 + row] = v1 + v6;
@@ -16262,10 +13153,8 @@
               p[3 + row] = v3 + v4;
               p[4 + row] = v3 - v4;
           }
-          // inverse DCT on columns
           for (i = 0; i < 8; ++i) {
               const col = i;
-              // check for all-zero AC coefficients
               if (p[(1 * 8) + col] === 0 && p[(2 * 8) + col] === 0 && p[(3 * 8) + col] === 0
                   && p[(4 * 8) + col] === 0 && p[(5 * 8) + col] === 0 && p[(6 * 8) + col] === 0
                   && p[(7 * 8) + col] === 0) {
@@ -16278,9 +13167,8 @@
                   p[(5 * 8) + col] = t;
                   p[(6 * 8) + col] = t;
                   p[(7 * 8) + col] = t;
-                  continue; // eslint-disable-line no-continue
+                  continue;
               }
-              // stage 4
               v0 = ((dctSqrt2 * p[(0 * 8) + col]) + 2048) >> 12;
               v1 = ((dctSqrt2 * p[(4 * 8) + col]) + 2048) >> 12;
               v2 = p[(2 * 8) + col];
@@ -16289,7 +13177,6 @@
               v7 = ((dctSqrt1d2 * (p[(1 * 8) + col] + p[(7 * 8) + col])) + 2048) >> 12;
               v5 = p[(3 * 8) + col];
               v6 = p[(5 * 8) + col];
-              // stage 3
               t = (v0 - v1 + 1) >> 1;
               v0 = (v0 + v1 + 1) >> 1;
               v1 = t;
@@ -16302,7 +13189,6 @@
               t = (v7 + v5 + 1) >> 1;
               v5 = (v7 - v5 + 1) >> 1;
               v7 = t;
-              // stage 2
               t = (v0 - v3 + 1) >> 1;
               v0 = (v0 + v3 + 1) >> 1;
               v3 = t;
@@ -16315,7 +13201,6 @@
               t = ((v5 * dctSin1) + (v6 * dctCos1) + 2048) >> 12;
               v5 = ((v5 * dctCos1) - (v6 * dctSin1) + 2048) >> 12;
               v6 = t;
-              // stage 1
               p[(0 * 8) + col] = v0 + v7;
               p[(7 * 8) + col] = v0 - v7;
               p[(1 * 8) + col] = v1 + v6;
@@ -16325,7 +13210,6 @@
               p[(3 * 8) + col] = v3 + v4;
               p[(4 * 8) + col] = v3 - v4;
           }
-          // convert to 8-bit integers
           for (i = 0; i < 64; ++i) {
               const sample = 128 + ((p[i] + 8) >> 4);
               if (sample < 0) {
@@ -16362,24 +13246,17 @@
       constructor() {
           this.jfif = null;
           this.adobe = null;
-          /** @type {number} */
           this.resetInterval = 0;
-          /** @type {Int32Array[]} */
           this.quantizationTables = [];
-          /** @type {HuffmanNode[]} */
           this.huffmanTablesAC = [];
-          /** @type {HuffmanNode[]} */
           this.huffmanTablesDC = [];
-          /** @type {JpegFrame[]} */
           this.frames = [];
       }
       resetFrames() {
           this.frames = [];
       }
-      /** @param {Uint8Array} data */
       parse(data) {
           let offset = 0;
-          // const { length } = data;
           function readUint16() {
               const value = (data[offset] << 8) | data[offset + 1];
               offset += 2;
@@ -16391,7 +13268,6 @@
               offset += array.length;
               return array;
           }
-          /** @param {JpegFrame} frame */
           function prepareComponents(frame) {
               let maxH = 0;
               let maxV = 0;
@@ -16436,34 +13312,34 @@
               frame.mcusPerColumn = mcusPerColumn;
           }
           let fileMarker = readUint16();
-          if (fileMarker !== 0xFFD8) { // SOI (Start of Image)
+          if (fileMarker !== 0xFFD8) {
               throw new Error('SOI not found');
           }
           fileMarker = readUint16();
-          while (fileMarker !== 0xFFD9) { // EOI (End of image)
+          while (fileMarker !== 0xFFD9) {
               switch (fileMarker) {
                   case 0xFF00: break;
-                  case 0xFFE0: // APP0 (Application Specific)
-                  case 0xFFE1: // APP1
-                  case 0xFFE2: // APP2
-                  case 0xFFE3: // APP3
-                  case 0xFFE4: // APP4
-                  case 0xFFE5: // APP5
-                  case 0xFFE6: // APP6
-                  case 0xFFE7: // APP7
-                  case 0xFFE8: // APP8
-                  case 0xFFE9: // APP9
-                  case 0xFFEA: // APP10
-                  case 0xFFEB: // APP11
-                  case 0xFFEC: // APP12
-                  case 0xFFED: // APP13
-                  case 0xFFEE: // APP14
-                  case 0xFFEF: // APP15
-                  case 0xFFFE: { // COM (Comment)
+                  case 0xFFE0:
+                  case 0xFFE1:
+                  case 0xFFE2:
+                  case 0xFFE3:
+                  case 0xFFE4:
+                  case 0xFFE5:
+                  case 0xFFE6:
+                  case 0xFFE7:
+                  case 0xFFE8:
+                  case 0xFFE9:
+                  case 0xFFEA:
+                  case 0xFFEB:
+                  case 0xFFEC:
+                  case 0xFFED:
+                  case 0xFFEE:
+                  case 0xFFEF:
+                  case 0xFFFE: {
                       const appData = readDataBlock();
                       if (fileMarker === 0xFFE0) {
                           if (appData[0] === 0x4A && appData[1] === 0x46 && appData[2] === 0x49
-                              && appData[3] === 0x46 && appData[4] === 0) { // 'JFIF\x00'
+                              && appData[3] === 0x46 && appData[4] === 0) {
                               this.jfif = {
                                   version: { major: appData[5], minor: appData[6] },
                                   densityUnits: appData[7],
@@ -16475,10 +13351,9 @@
                               };
                           }
                       }
-                      // TODO APP1 - Exif
                       if (fileMarker === 0xFFEE) {
                           if (appData[0] === 0x41 && appData[1] === 0x64 && appData[2] === 0x6F
-                              && appData[3] === 0x62 && appData[4] === 0x65 && appData[5] === 0) { // 'Adobe\x00'
+                              && appData[3] === 0x62 && appData[4] === 0x65 && appData[5] === 0) {
                               this.adobe = {
                                   version: appData[6],
                                   flags0: (appData[7] << 8) | appData[8],
@@ -16489,19 +13364,19 @@
                       }
                       break;
                   }
-                  case 0xFFDB: { // DQT (Define Quantization Tables)
+                  case 0xFFDB: {
                       const quantizationTablesLength = readUint16();
                       const quantizationTablesEnd = quantizationTablesLength + offset - 2;
                       while (offset < quantizationTablesEnd) {
                           const quantizationTableSpec = data[offset++];
                           const tableData = new Int32Array(64);
-                          if ((quantizationTableSpec >> 4) === 0) { // 8 bit values
+                          if ((quantizationTableSpec >> 4) === 0) {
                               for (let j = 0; j < 64; j++) {
                                   const z = dctZigZag[j];
                                   tableData[z] = data[offset++];
                               }
                           }
-                          else if ((quantizationTableSpec >> 4) === 1) { // 16 bit
+                          else if ((quantizationTableSpec >> 4) === 1) {
                               for (let j = 0; j < 64; j++) {
                                   const z = dctZigZag[j];
                                   tableData[z] = readUint16();
@@ -16514,20 +13389,17 @@
                       }
                       break;
                   }
-                  case 0xFFC0: // SOF0 (Start of Frame, Baseline DCT)
-                  case 0xFFC1: // SOF1 (Start of Frame, Extended DCT)
-                  case 0xFFC2: { // SOF2 (Start of Frame, Progressive DCT)
-                      readUint16(); // skip data length
-                      /** @type {JpegFrame} */
+                  case 0xFFC0:
+                  case 0xFFC1:
+                  case 0xFFC2: {
+                      readUint16();
                       const frame = {
                           extended: (fileMarker === 0xFFC1),
                           progressive: (fileMarker === 0xFFC2),
                           precision: data[offset++],
                           scanLines: readUint16(),
                           samplesPerLine: readUint16(),
-                          /** @type {Object.<string, JpegComponent>} */
                           components: {},
-                          /** @type {number[]} */
                           componentsOrder: [],
                           maxH: 0,
                           maxV: 0,
@@ -16536,8 +13408,6 @@
                       };
                       const componentsCount = data[offset++];
                       let componentId;
-                      // let maxH = 0;
-                      // let maxV = 0;
                       for (let i = 0; i < componentsCount; i++) {
                           componentId = data[offset];
                           const h = data[offset + 1] >> 4;
@@ -16558,7 +13428,7 @@
                       this.frames.push(frame);
                       break;
                   }
-                  case 0xFFC4: { // DHT (Define Huffman Tables)
+                  case 0xFFC4: {
                       const huffmanLength = readUint16();
                       for (let i = 2; i < huffmanLength;) {
                           const huffmanTableSpec = data[offset++];
@@ -16582,12 +13452,12 @@
                       }
                       break;
                   }
-                  case 0xFFDD: // DRI (Define Restart Interval)
-                      readUint16(); // skip data length
+                  case 0xFFDD:
+                      readUint16();
                       this.resetInterval = readUint16();
                       break;
-                  case 0xFFDA: { // SOS (Start of Scan)
-                      readUint16(); // skip length
+                  case 0xFFDA: {
+                      readUint16();
                       const selectorsCount = data[offset++];
                       const components = [];
                       const frame = this.frames[0];
@@ -16605,16 +13475,14 @@
                       offset += processed;
                       break;
                   }
-                  case 0xFFFF: // Fill bytes
-                      if (data[offset] !== 0xFF) { // Avoid skipping a valid marker.
+                  case 0xFFFF:
+                      if (data[offset] !== 0xFF) {
                           offset--;
                       }
                       break;
                   default:
                       if (data[offset - 3] === 0xFF
                           && data[offset - 2] >= 0xC0 && data[offset - 2] <= 0xFE) {
-                          // could be incorrect encoding -- last 0xFF byte of the previous
-                          // block was eaten by the encoder
                           offset -= 3;
                           break;
                       }
@@ -16631,7 +13499,6 @@
           else if (this.frames.length > 1) {
               console.warn('more than one frame is not supported');
           }
-          // set each frame's components quantization table
           for (let i = 0; i < this.frames.length; i++) {
               const cp = this.frames[i].components;
               for (const j of Object.keys(cp)) {
@@ -16673,9 +13540,6 @@
       }
   }
   class JpegDecoder extends BaseDecoder {
-      /**
-       * @param {import('./basedecoder.js').BaseDecoderParameters & { JPEGTables?: Uint8Array }} parameters
-       */
       constructor(parameters) {
           super(parameters);
           this.reader = new JpegStreamReader();
@@ -16683,7 +13547,6 @@
               this.reader.parse(parameters.JPEGTables);
           }
       }
-      /** @param {ArrayBuffer} buffer */
       decodeBlock(buffer) {
           this.reader.resetFrames();
           this.reader.parse(new Uint8Array(buffer));
@@ -16697,178 +13560,101 @@
   });
 
   /*! pako 2.1.0 https://github.com/nodeca/pako @license (MIT AND Zlib) */
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
-
-  /* eslint-disable space-unary-ops */
-
-  /* Public constants ==========================================================*/
-  /* ===========================================================================*/
 
 
-  //const Z_FILTERED          = 1;
-  //const Z_HUFFMAN_ONLY      = 2;
-  //const Z_RLE               = 3;
+
+
   const Z_FIXED$1               = 4;
-  //const Z_DEFAULT_STRATEGY  = 0;
 
-  /* Possible values of the data_type field (though see inflate()) */
   const Z_BINARY              = 0;
   const Z_TEXT                = 1;
-  //const Z_ASCII             = 1; // = Z_TEXT
   const Z_UNKNOWN$1             = 2;
 
-  /*============================================================================*/
 
 
   function zero$1(buf) { let len = buf.length; while (--len >= 0) { buf[len] = 0; } }
 
-  // From zutil.h
 
   const STORED_BLOCK = 0;
   const STATIC_TREES = 1;
   const DYN_TREES    = 2;
-  /* The three kinds of block type */
 
   const MIN_MATCH$1    = 3;
   const MAX_MATCH$1    = 258;
-  /* The minimum and maximum match lengths */
 
-  // From deflate.h
-  /* ===========================================================================
-   * Internal compression state.
-   */
 
   const LENGTH_CODES$1  = 29;
-  /* number of length codes, not counting the special END_BLOCK code */
 
   const LITERALS$1      = 256;
-  /* number of literal bytes 0..255 */
 
   const L_CODES$1       = LITERALS$1 + 1 + LENGTH_CODES$1;
-  /* number of Literal or Length codes, including the END_BLOCK code */
 
   const D_CODES$1       = 30;
-  /* number of distance codes */
 
   const BL_CODES$1      = 19;
-  /* number of codes used to transfer the bit lengths */
 
   const HEAP_SIZE$1     = 2 * L_CODES$1 + 1;
-  /* maximum heap size */
 
   const MAX_BITS$1      = 15;
-  /* All codes must not exceed MAX_BITS bits */
 
   const Buf_size      = 16;
-  /* size of bit buffer in bi_buf */
 
 
-  /* ===========================================================================
-   * Constants
-   */
 
   const MAX_BL_BITS = 7;
-  /* Bit length codes must not exceed MAX_BL_BITS bits */
 
   const END_BLOCK   = 256;
-  /* end of block literal code */
 
   const REP_3_6     = 16;
-  /* repeat previous bit length 3-6 times (2 bits of repeat count) */
 
   const REPZ_3_10   = 17;
-  /* repeat a zero length 3-10 times  (3 bits of repeat count) */
 
   const REPZ_11_138 = 18;
-  /* repeat a zero length 11-138 times  (7 bits of repeat count) */
 
-  /* eslint-disable comma-spacing,array-bracket-spacing */
-  const extra_lbits =   /* extra bits for each length code */
+  const extra_lbits = 
     new Uint8Array([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0]);
 
-  const extra_dbits =   /* extra bits for each distance code */
+  const extra_dbits = 
     new Uint8Array([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13]);
 
-  const extra_blbits =  /* extra bits for each bit length code */
+  const extra_blbits = 
     new Uint8Array([0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,7]);
 
   const bl_order =
     new Uint8Array([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]);
-  /* eslint-enable comma-spacing,array-bracket-spacing */
 
-  /* The lengths of the bit length codes are sent in order of decreasing
-   * probability, to avoid transmitting the lengths for unused bit length codes.
-   */
 
-  /* ===========================================================================
-   * Local data. These are initialized only once.
-   */
 
-  // We pre-fill arrays with 0 to avoid uninitialized gaps
 
-  const DIST_CODE_LEN = 512; /* see definition of array dist_code below */
+  const DIST_CODE_LEN = 512; 
 
-  // !!!! Use flat array instead of structure, Freq = i*2, Len = i*2+1
   const static_ltree  = new Array((L_CODES$1 + 2) * 2);
   zero$1(static_ltree);
-  /* The static literal tree. Since the bit lengths are imposed, there is no
-   * need for the L_CODES extra codes used during heap construction. However
-   * The codes 286 and 287 are needed to build a canonical tree (see _tr_init
-   * below).
-   */
 
   const static_dtree  = new Array(D_CODES$1 * 2);
   zero$1(static_dtree);
-  /* The static distance tree. (Actually a trivial tree since all codes use
-   * 5 bits.)
-   */
 
   const _dist_code    = new Array(DIST_CODE_LEN);
   zero$1(_dist_code);
-  /* Distance codes. The first 256 values correspond to the distances
-   * 3 .. 258, the last 256 values correspond to the top 8 bits of
-   * the 15 bit distances.
-   */
 
   const _length_code  = new Array(MAX_MATCH$1 - MIN_MATCH$1 + 1);
   zero$1(_length_code);
-  /* length code for each normalized match length (0 == MIN_MATCH) */
 
   const base_length   = new Array(LENGTH_CODES$1);
   zero$1(base_length);
-  /* First normalized length for each code (0 = MIN_MATCH) */
 
   const base_dist     = new Array(D_CODES$1);
   zero$1(base_dist);
-  /* First normalized distance for each code (0 = distance of 1) */
 
 
   function StaticTreeDesc(static_tree, extra_bits, extra_base, elems, max_length) {
 
-    this.static_tree  = static_tree;  /* static tree or NULL */
-    this.extra_bits   = extra_bits;   /* extra bits for each code or NULL */
-    this.extra_base   = extra_base;   /* base index for extra_bits */
-    this.elems        = elems;        /* max number of elements in the tree */
-    this.max_length   = max_length;   /* max bit length for the codes */
+    this.static_tree  = static_tree; 
+    this.extra_bits   = extra_bits; 
+    this.extra_base   = extra_base; 
+    this.elems        = elems; 
+    this.max_length   = max_length; 
 
-    // show if `static_tree` has data or dummy - needed for monomorphic objects
     this.has_stree    = static_tree && static_tree.length;
   }
 
@@ -16879,9 +13665,9 @@
 
 
   function TreeDesc(dyn_tree, stat_desc) {
-    this.dyn_tree = dyn_tree;     /* the dynamic tree */
-    this.max_code = 0;            /* largest code with non zero frequency */
-    this.stat_desc = stat_desc;   /* the corresponding static tree */
+    this.dyn_tree = dyn_tree; 
+    this.max_code = 0; 
+    this.stat_desc = stat_desc; 
   }
 
 
@@ -16892,22 +13678,12 @@
   };
 
 
-  /* ===========================================================================
-   * Output a short LSB first on the stream.
-   * IN assertion: there is enough room in pendingBuf.
-   */
   const put_short = (s, w) => {
-  //    put_byte(s, (uch)((w) & 0xff));
-  //    put_byte(s, (uch)((ush)(w) >> 8));
     s.pending_buf[s.pending++] = (w) & 0xff;
     s.pending_buf[s.pending++] = (w >>> 8) & 0xff;
   };
 
 
-  /* ===========================================================================
-   * Send a value on a given number of bits.
-   * IN assertion: length <= 16 and value fits in length bits.
-   */
   const send_bits = (s, value, length) => {
 
     if (s.bi_valid > (Buf_size - length)) {
@@ -16924,15 +13700,10 @@
 
   const send_code = (s, c, tree) => {
 
-    send_bits(s, tree[c * 2]/*.Code*/, tree[c * 2 + 1]/*.Len*/);
+    send_bits(s, tree[c * 2] , tree[c * 2 + 1] );
   };
 
 
-  /* ===========================================================================
-   * Reverse the first len bits of a code, using straightforward code (a faster
-   * method would use a table)
-   * IN assertion: 1 <= len <= 15
-   */
   const bi_reverse = (code, len) => {
 
     let res = 0;
@@ -16945,9 +13716,6 @@
   };
 
 
-  /* ===========================================================================
-   * Flush the bit buffer, keeping at most 7 bits in it.
-   */
   const bi_flush = (s) => {
 
     if (s.bi_valid === 16) {
@@ -16963,19 +13731,7 @@
   };
 
 
-  /* ===========================================================================
-   * Compute the optimal bit lengths for a tree and update the total bit length
-   * for the current block.
-   * IN assertion: the fields freq and dad are set, heap[heap_max] and
-   *    above are the tree nodes sorted by increasing frequency.
-   * OUT assertions: the field len is set to the optimal bit length, the
-   *     array bl_count contains the frequencies for each bit length.
-   *     The length opt_len is updated; static_len is also updated if stree is
-   *     not null.
-   */
   const gen_bitlen = (s, desc) => {
-  //    deflate_state *s;
-  //    tree_desc *desc;    /* the tree descriptor */
 
     const tree            = desc.dyn_tree;
     const max_code        = desc.max_code;
@@ -16984,77 +13740,61 @@
     const extra           = desc.stat_desc.extra_bits;
     const base            = desc.stat_desc.extra_base;
     const max_length      = desc.stat_desc.max_length;
-    let h;              /* heap index */
-    let n, m;           /* iterate over the tree elements */
-    let bits;           /* bit length */
-    let xbits;          /* extra bits */
-    let f;              /* frequency */
-    let overflow = 0;   /* number of elements with bit length too large */
+    let h; 
+    let n, m; 
+    let bits; 
+    let xbits; 
+    let f; 
+    let overflow = 0; 
 
     for (bits = 0; bits <= MAX_BITS$1; bits++) {
       s.bl_count[bits] = 0;
     }
 
-    /* In a first pass, compute the optimal bit lengths (which may
-     * overflow in the case of the bit length tree).
-     */
-    tree[s.heap[s.heap_max] * 2 + 1]/*.Len*/ = 0; /* root of the heap */
+    tree[s.heap[s.heap_max] * 2 + 1]  = 0; 
 
     for (h = s.heap_max + 1; h < HEAP_SIZE$1; h++) {
       n = s.heap[h];
-      bits = tree[tree[n * 2 + 1]/*.Dad*/ * 2 + 1]/*.Len*/ + 1;
+      bits = tree[tree[n * 2 + 1]  * 2 + 1]  + 1;
       if (bits > max_length) {
         bits = max_length;
         overflow++;
       }
-      tree[n * 2 + 1]/*.Len*/ = bits;
-      /* We overwrite tree[n].Dad which is no longer needed */
+      tree[n * 2 + 1]  = bits;
 
-      if (n > max_code) { continue; } /* not a leaf node */
+      if (n > max_code) { continue; } 
 
       s.bl_count[bits]++;
       xbits = 0;
       if (n >= base) {
         xbits = extra[n - base];
       }
-      f = tree[n * 2]/*.Freq*/;
+      f = tree[n * 2] ;
       s.opt_len += f * (bits + xbits);
       if (has_stree) {
-        s.static_len += f * (stree[n * 2 + 1]/*.Len*/ + xbits);
+        s.static_len += f * (stree[n * 2 + 1]  + xbits);
       }
     }
     if (overflow === 0) { return; }
 
-    // Tracev((stderr,"\nbit length overflow\n"));
-    /* This happens for example on obj2 and pic of the Calgary corpus */
 
-    /* Find the first bit length which could increase: */
     do {
       bits = max_length - 1;
       while (s.bl_count[bits] === 0) { bits--; }
-      s.bl_count[bits]--;      /* move one leaf down the tree */
-      s.bl_count[bits + 1] += 2; /* move one overflow item as its brother */
+      s.bl_count[bits]--; 
+      s.bl_count[bits + 1] += 2; 
       s.bl_count[max_length]--;
-      /* The brother of the overflow item also moves one step up,
-       * but this does not affect bl_count[max_length]
-       */
       overflow -= 2;
     } while (overflow > 0);
 
-    /* Now recompute all bit lengths, scanning in increasing frequency.
-     * h is still equal to HEAP_SIZE. (It is simpler to reconstruct all
-     * lengths instead of fixing only the wrong ones. This idea is taken
-     * from 'ar' written by Haruhiko Okumura.)
-     */
     for (bits = max_length; bits !== 0; bits--) {
       n = s.bl_count[bits];
       while (n !== 0) {
         m = s.heap[--h];
         if (m > max_code) { continue; }
-        if (tree[m * 2 + 1]/*.Len*/ !== bits) {
-          // Tracev((stderr,"code %d bits %d->%d\n", m, tree[m].Len, bits));
-          s.opt_len += (bits - tree[m * 2 + 1]/*.Len*/) * tree[m * 2]/*.Freq*/;
-          tree[m * 2 + 1]/*.Len*/ = bits;
+        if (tree[m * 2 + 1]  !== bits) {
+          s.opt_len += (bits - tree[m * 2 + 1] ) * tree[m * 2] ;
+          tree[m * 2 + 1]  = bits;
         }
         n--;
       }
@@ -17062,76 +13802,38 @@
   };
 
 
-  /* ===========================================================================
-   * Generate the codes for a given tree and bit counts (which need not be
-   * optimal).
-   * IN assertion: the array bl_count contains the bit length statistics for
-   * the given tree and the field len is set for all tree elements.
-   * OUT assertion: the field code is set for all tree elements of non
-   *     zero code length.
-   */
   const gen_codes = (tree, max_code, bl_count) => {
-  //    ct_data *tree;             /* the tree to decorate */
-  //    int max_code;              /* largest code with non zero frequency */
-  //    ushf *bl_count;            /* number of codes at each bit length */
 
-    const next_code = new Array(MAX_BITS$1 + 1); /* next code value for each bit length */
-    let code = 0;              /* running code value */
-    let bits;                  /* bit index */
-    let n;                     /* code index */
+    const next_code = new Array(MAX_BITS$1 + 1); 
+    let code = 0; 
+    let bits; 
+    let n; 
 
-    /* The distribution counts are first used to generate the code values
-     * without bit reversal.
-     */
     for (bits = 1; bits <= MAX_BITS$1; bits++) {
       code = (code + bl_count[bits - 1]) << 1;
       next_code[bits] = code;
     }
-    /* Check that the bit counts in bl_count are consistent. The last code
-     * must be all ones.
-     */
-    //Assert (code + bl_count[MAX_BITS]-1 == (1<<MAX_BITS)-1,
-    //        "inconsistent bit counts");
-    //Tracev((stderr,"\ngen_codes: max_code %d ", max_code));
 
     for (n = 0;  n <= max_code; n++) {
-      let len = tree[n * 2 + 1]/*.Len*/;
+      let len = tree[n * 2 + 1] ;
       if (len === 0) { continue; }
-      /* Now reverse the bits */
-      tree[n * 2]/*.Code*/ = bi_reverse(next_code[len]++, len);
+      tree[n * 2]  = bi_reverse(next_code[len]++, len);
 
-      //Tracecv(tree != static_ltree, (stderr,"\nn %3d %c l %2d c %4x (%x) ",
-      //     n, (isgraph(n) ? n : ' '), len, tree[n].Code, next_code[len]-1));
     }
   };
 
 
-  /* ===========================================================================
-   * Initialize the various 'constant' tables.
-   */
   const tr_static_init = () => {
 
-    let n;        /* iterates over tree elements */
-    let bits;     /* bit counter */
-    let length;   /* length value */
-    let code;     /* code value */
-    let dist;     /* distance index */
+    let n; 
+    let bits; 
+    let length; 
+    let code; 
+    let dist; 
     const bl_count = new Array(MAX_BITS$1 + 1);
-    /* number of codes at each bit length for an optimal tree */
 
-    // do check in _tr_init()
-    //if (static_init_done) return;
 
-    /* For some embedded targets, global variables are not initialized: */
-  /*#ifdef NO_INIT_GLOBAL_POINTERS
-    static_l_desc.static_tree = static_ltree;
-    static_l_desc.extra_bits = extra_lbits;
-    static_d_desc.static_tree = static_dtree;
-    static_d_desc.extra_bits = extra_dbits;
-    static_bl_desc.extra_bits = extra_blbits;
-  #endif*/
 
-    /* Initialize the mapping length (0..255) -> length code (0..28) */
     length = 0;
     for (code = 0; code < LENGTH_CODES$1 - 1; code++) {
       base_length[code] = length;
@@ -17139,14 +13841,8 @@
         _length_code[length++] = code;
       }
     }
-    //Assert (length == 256, "tr_static_init: length != 256");
-    /* Note that the length 255 (match length 258) can be represented
-     * in two different ways: code 284 + 5 bits or code 285, so we
-     * overwrite length_code[255] to use the best encoding:
-     */
     _length_code[length - 1] = code;
 
-    /* Initialize the mapping dist (0..32K) -> dist code (0..29) */
     dist = 0;
     for (code = 0; code < 16; code++) {
       base_dist[code] = dist;
@@ -17154,157 +13850,114 @@
         _dist_code[dist++] = code;
       }
     }
-    //Assert (dist == 256, "tr_static_init: dist != 256");
-    dist >>= 7; /* from now on, all distances are divided by 128 */
+    dist >>= 7; 
     for (; code < D_CODES$1; code++) {
       base_dist[code] = dist << 7;
       for (n = 0; n < (1 << (extra_dbits[code] - 7)); n++) {
         _dist_code[256 + dist++] = code;
       }
     }
-    //Assert (dist == 256, "tr_static_init: 256+dist != 512");
 
-    /* Construct the codes of the static literal tree */
     for (bits = 0; bits <= MAX_BITS$1; bits++) {
       bl_count[bits] = 0;
     }
 
     n = 0;
     while (n <= 143) {
-      static_ltree[n * 2 + 1]/*.Len*/ = 8;
+      static_ltree[n * 2 + 1]  = 8;
       n++;
       bl_count[8]++;
     }
     while (n <= 255) {
-      static_ltree[n * 2 + 1]/*.Len*/ = 9;
+      static_ltree[n * 2 + 1]  = 9;
       n++;
       bl_count[9]++;
     }
     while (n <= 279) {
-      static_ltree[n * 2 + 1]/*.Len*/ = 7;
+      static_ltree[n * 2 + 1]  = 7;
       n++;
       bl_count[7]++;
     }
     while (n <= 287) {
-      static_ltree[n * 2 + 1]/*.Len*/ = 8;
+      static_ltree[n * 2 + 1]  = 8;
       n++;
       bl_count[8]++;
     }
-    /* Codes 286 and 287 do not exist, but we must include them in the
-     * tree construction to get a canonical Huffman tree (longest code
-     * all ones)
-     */
     gen_codes(static_ltree, L_CODES$1 + 1, bl_count);
 
-    /* The static distance tree is trivial: */
     for (n = 0; n < D_CODES$1; n++) {
-      static_dtree[n * 2 + 1]/*.Len*/ = 5;
-      static_dtree[n * 2]/*.Code*/ = bi_reverse(n, 5);
+      static_dtree[n * 2 + 1]  = 5;
+      static_dtree[n * 2]  = bi_reverse(n, 5);
     }
 
-    // Now data ready and we can init static trees
     static_l_desc = new StaticTreeDesc(static_ltree, extra_lbits, LITERALS$1 + 1, L_CODES$1, MAX_BITS$1);
     static_d_desc = new StaticTreeDesc(static_dtree, extra_dbits, 0,          D_CODES$1, MAX_BITS$1);
     static_bl_desc = new StaticTreeDesc(new Array(0), extra_blbits, 0,         BL_CODES$1, MAX_BL_BITS);
 
-    //static_init_done = true;
   };
 
 
-  /* ===========================================================================
-   * Initialize a new block.
-   */
   const init_block = (s) => {
 
-    let n; /* iterates over tree elements */
+    let n; 
 
-    /* Initialize the trees. */
-    for (n = 0; n < L_CODES$1;  n++) { s.dyn_ltree[n * 2]/*.Freq*/ = 0; }
-    for (n = 0; n < D_CODES$1;  n++) { s.dyn_dtree[n * 2]/*.Freq*/ = 0; }
-    for (n = 0; n < BL_CODES$1; n++) { s.bl_tree[n * 2]/*.Freq*/ = 0; }
+    for (n = 0; n < L_CODES$1;  n++) { s.dyn_ltree[n * 2]  = 0; }
+    for (n = 0; n < D_CODES$1;  n++) { s.dyn_dtree[n * 2]  = 0; }
+    for (n = 0; n < BL_CODES$1; n++) { s.bl_tree[n * 2]  = 0; }
 
-    s.dyn_ltree[END_BLOCK * 2]/*.Freq*/ = 1;
+    s.dyn_ltree[END_BLOCK * 2]  = 1;
     s.opt_len = s.static_len = 0;
     s.sym_next = s.matches = 0;
   };
 
 
-  /* ===========================================================================
-   * Flush the bit buffer and align the output on a byte boundary
-   */
   const bi_windup = (s) =>
   {
     if (s.bi_valid > 8) {
       put_short(s, s.bi_buf);
     } else if (s.bi_valid > 0) {
-      //put_byte(s, (Byte)s->bi_buf);
       s.pending_buf[s.pending++] = s.bi_buf;
     }
     s.bi_buf = 0;
     s.bi_valid = 0;
   };
 
-  /* ===========================================================================
-   * Compares to subtrees, using the tree depth as tie breaker when
-   * the subtrees have equal frequency. This minimizes the worst case length.
-   */
   const smaller = (tree, n, m, depth) => {
 
     const _n2 = n * 2;
     const _m2 = m * 2;
-    return (tree[_n2]/*.Freq*/ < tree[_m2]/*.Freq*/ ||
-           (tree[_n2]/*.Freq*/ === tree[_m2]/*.Freq*/ && depth[n] <= depth[m]));
+    return (tree[_n2]  < tree[_m2]  ||
+           (tree[_n2]  === tree[_m2]  && depth[n] <= depth[m]));
   };
 
-  /* ===========================================================================
-   * Restore the heap property by moving down the tree starting at node k,
-   * exchanging a node with the smallest of its two sons if necessary, stopping
-   * when the heap property is re-established (each father smaller than its
-   * two sons).
-   */
   const pqdownheap = (s, tree, k) => {
-  //    deflate_state *s;
-  //    ct_data *tree;  /* the tree to restore */
-  //    int k;               /* node to move down */
 
     const v = s.heap[k];
-    let j = k << 1;  /* left son of k */
+    let j = k << 1; 
     while (j <= s.heap_len) {
-      /* Set j to the smallest of the two sons: */
       if (j < s.heap_len &&
         smaller(tree, s.heap[j + 1], s.heap[j], s.depth)) {
         j++;
       }
-      /* Exit if v is smaller than both sons */
       if (smaller(tree, v, s.heap[j], s.depth)) { break; }
 
-      /* Exchange v with the smallest son */
       s.heap[k] = s.heap[j];
       k = j;
 
-      /* And continue down the tree, setting j to the left son of k */
       j <<= 1;
     }
     s.heap[k] = v;
   };
 
 
-  // inlined manually
-  // const SMALLEST = 1;
 
-  /* ===========================================================================
-   * Send the block data compressed using the given Huffman trees
-   */
   const compress_block = (s, ltree, dtree) => {
-  //    deflate_state *s;
-  //    const ct_data *ltree; /* literal tree */
-  //    const ct_data *dtree; /* distance tree */
 
-    let dist;           /* distance of matched string */
-    let lc;             /* match length or unmatched char (if dist == 0) */
-    let sx = 0;         /* running index in sym_buf */
-    let code;           /* the code to send */
-    let extra;          /* number of extra bits to send */
+    let dist; 
+    let lc; 
+    let sx = 0; 
+    let code; 
+    let extra; 
 
     if (s.sym_next !== 0) {
       do {
@@ -17312,31 +13965,26 @@
         dist += (s.pending_buf[s.sym_buf + sx++] & 0xff) << 8;
         lc = s.pending_buf[s.sym_buf + sx++];
         if (dist === 0) {
-          send_code(s, lc, ltree); /* send a literal byte */
-          //Tracecv(isgraph(lc), (stderr," '%c' ", lc));
+          send_code(s, lc, ltree); 
         } else {
-          /* Here, lc is the match length - MIN_MATCH */
           code = _length_code[lc];
-          send_code(s, code + LITERALS$1 + 1, ltree); /* send the length code */
+          send_code(s, code + LITERALS$1 + 1, ltree); 
           extra = extra_lbits[code];
           if (extra !== 0) {
             lc -= base_length[code];
-            send_bits(s, lc, extra);       /* send the extra length bits */
+            send_bits(s, lc, extra); 
           }
-          dist--; /* dist is now the match distance - 1 */
+          dist--; 
           code = d_code(dist);
-          //Assert (code < D_CODES, "bad d_code");
 
-          send_code(s, code, dtree);       /* send the distance code */
+          send_code(s, code, dtree); 
           extra = extra_dbits[code];
           if (extra !== 0) {
             dist -= base_dist[code];
-            send_bits(s, dist, extra);   /* send the extra distance bits */
+            send_bits(s, dist, extra); 
           }
-        } /* literal or match pair ? */
+        } 
 
-        /* Check that the overlay between pending_buf and sym_buf is ok: */
-        //Assert(s->pending < s->lit_bufsize + sx, "pendingBuf overflow");
 
       } while (sx < s.sym_next);
     }
@@ -17345,151 +13993,109 @@
   };
 
 
-  /* ===========================================================================
-   * Construct one Huffman tree and assigns the code bit strings and lengths.
-   * Update the total bit length for the current block.
-   * IN assertion: the field freq is set for all tree elements.
-   * OUT assertions: the fields len and code are set to the optimal bit length
-   *     and corresponding code. The length opt_len is updated; static_len is
-   *     also updated if stree is not null. The field max_code is set.
-   */
   const build_tree = (s, desc) => {
-  //    deflate_state *s;
-  //    tree_desc *desc; /* the tree descriptor */
 
     const tree     = desc.dyn_tree;
     const stree    = desc.stat_desc.static_tree;
     const has_stree = desc.stat_desc.has_stree;
     const elems    = desc.stat_desc.elems;
-    let n, m;          /* iterate over heap elements */
-    let max_code = -1; /* largest code with non zero frequency */
-    let node;          /* new node being created */
+    let n, m; 
+    let max_code = -1; 
+    let node; 
 
-    /* Construct the initial heap, with least frequent element in
-     * heap[SMALLEST]. The sons of heap[n] are heap[2*n] and heap[2*n+1].
-     * heap[0] is not used.
-     */
     s.heap_len = 0;
     s.heap_max = HEAP_SIZE$1;
 
     for (n = 0; n < elems; n++) {
-      if (tree[n * 2]/*.Freq*/ !== 0) {
+      if (tree[n * 2]  !== 0) {
         s.heap[++s.heap_len] = max_code = n;
         s.depth[n] = 0;
 
       } else {
-        tree[n * 2 + 1]/*.Len*/ = 0;
+        tree[n * 2 + 1]  = 0;
       }
     }
 
-    /* The pkzip format requires that at least one distance code exists,
-     * and that at least one bit should be sent even if there is only one
-     * possible code. So to avoid special checks later on we force at least
-     * two codes of non zero frequency.
-     */
     while (s.heap_len < 2) {
       node = s.heap[++s.heap_len] = (max_code < 2 ? ++max_code : 0);
-      tree[node * 2]/*.Freq*/ = 1;
+      tree[node * 2]  = 1;
       s.depth[node] = 0;
       s.opt_len--;
 
       if (has_stree) {
-        s.static_len -= stree[node * 2 + 1]/*.Len*/;
+        s.static_len -= stree[node * 2 + 1] ;
       }
-      /* node is 0 or 1 so it does not have extra bits */
     }
     desc.max_code = max_code;
 
-    /* The elements heap[heap_len/2+1 .. heap_len] are leaves of the tree,
-     * establish sub-heaps of increasing lengths:
-     */
-    for (n = (s.heap_len >> 1/*int /2*/); n >= 1; n--) { pqdownheap(s, tree, n); }
+    for (n = (s.heap_len >> 1 ); n >= 1; n--) { pqdownheap(s, tree, n); }
 
-    /* Construct the Huffman tree by repeatedly combining the least two
-     * frequent nodes.
-     */
-    node = elems;              /* next internal node of the tree */
+    node = elems; 
     do {
-      //pqremove(s, tree, n);  /* n = node of least frequency */
-      /*** pqremove ***/
-      n = s.heap[1/*SMALLEST*/];
-      s.heap[1/*SMALLEST*/] = s.heap[s.heap_len--];
-      pqdownheap(s, tree, 1/*SMALLEST*/);
-      /***/
+      n = s.heap[1 ];
+      s.heap[1 ] = s.heap[s.heap_len--];
+      pqdownheap(s, tree, 1 );
 
-      m = s.heap[1/*SMALLEST*/]; /* m = node of next least frequency */
+      m = s.heap[1 ]; 
 
-      s.heap[--s.heap_max] = n; /* keep the nodes sorted by frequency */
+      s.heap[--s.heap_max] = n; 
       s.heap[--s.heap_max] = m;
 
-      /* Create a new node father of n and m */
-      tree[node * 2]/*.Freq*/ = tree[n * 2]/*.Freq*/ + tree[m * 2]/*.Freq*/;
+      tree[node * 2]  = tree[n * 2]  + tree[m * 2] ;
       s.depth[node] = (s.depth[n] >= s.depth[m] ? s.depth[n] : s.depth[m]) + 1;
-      tree[n * 2 + 1]/*.Dad*/ = tree[m * 2 + 1]/*.Dad*/ = node;
+      tree[n * 2 + 1]  = tree[m * 2 + 1]  = node;
 
-      /* and insert the new node in the heap */
-      s.heap[1/*SMALLEST*/] = node++;
-      pqdownheap(s, tree, 1/*SMALLEST*/);
+      s.heap[1 ] = node++;
+      pqdownheap(s, tree, 1 );
 
     } while (s.heap_len >= 2);
 
-    s.heap[--s.heap_max] = s.heap[1/*SMALLEST*/];
+    s.heap[--s.heap_max] = s.heap[1 ];
 
-    /* At this point, the fields freq and dad are set. We can now
-     * generate the bit lengths.
-     */
     gen_bitlen(s, desc);
 
-    /* The field len is now set, we can generate the bit codes */
     gen_codes(tree, max_code, s.bl_count);
   };
 
 
-  /* ===========================================================================
-   * Scan a literal or distance tree to determine the frequencies of the codes
-   * in the bit length tree.
-   */
   const scan_tree = (s, tree, max_code) => {
-  //    deflate_state *s;
-  //    ct_data *tree;   /* the tree to be scanned */
-  //    int max_code;    /* and its largest code of non zero frequency */
 
-    let n;                     /* iterates over all tree elements */
-    let prevlen = -1;          /* last emitted length */
-    let curlen;                /* length of current code */
+    let n; 
+    let prevlen = -1; 
+    let curlen; 
 
-    let nextlen = tree[0 * 2 + 1]/*.Len*/; /* length of next code */
+    let nextlen = tree[0 * 2 + 1] ; 
 
-    let count = 0;             /* repeat count of the current code */
-    let max_count = 7;         /* max repeat count */
-    let min_count = 4;         /* min repeat count */
+    let count = 0; 
+    let max_count = 7; 
+    let min_count = 4; 
 
     if (nextlen === 0) {
       max_count = 138;
       min_count = 3;
     }
-    tree[(max_code + 1) * 2 + 1]/*.Len*/ = 0xffff; /* guard */
+    tree[(max_code + 1) * 2 + 1]  = 0xffff; 
 
     for (n = 0; n <= max_code; n++) {
       curlen = nextlen;
-      nextlen = tree[(n + 1) * 2 + 1]/*.Len*/;
+      nextlen = tree[(n + 1) * 2 + 1] ;
 
       if (++count < max_count && curlen === nextlen) {
         continue;
 
       } else if (count < min_count) {
-        s.bl_tree[curlen * 2]/*.Freq*/ += count;
+        s.bl_tree[curlen * 2]  += count;
 
       } else if (curlen !== 0) {
 
-        if (curlen !== prevlen) { s.bl_tree[curlen * 2]/*.Freq*/++; }
-        s.bl_tree[REP_3_6 * 2]/*.Freq*/++;
+        if (curlen !== prevlen) { s.bl_tree[curlen * 2] ++; }
+        s.bl_tree[REP_3_6 * 2] ++;
 
       } else if (count <= 10) {
-        s.bl_tree[REPZ_3_10 * 2]/*.Freq*/++;
+        s.bl_tree[REPZ_3_10 * 2] ++;
 
       } else {
-        s.bl_tree[REPZ_11_138 * 2]/*.Freq*/++;
+        s.bl_tree[REPZ_11_138 * 2] ++;
       }
 
       count = 0;
@@ -17511,26 +14117,19 @@
   };
 
 
-  /* ===========================================================================
-   * Send a literal or distance tree in compressed form, using the codes in
-   * bl_tree.
-   */
   const send_tree = (s, tree, max_code) => {
-  //    deflate_state *s;
-  //    ct_data *tree; /* the tree to be scanned */
-  //    int max_code;       /* and its largest code of non zero frequency */
 
-    let n;                     /* iterates over all tree elements */
-    let prevlen = -1;          /* last emitted length */
-    let curlen;                /* length of current code */
+    let n; 
+    let prevlen = -1; 
+    let curlen; 
 
-    let nextlen = tree[0 * 2 + 1]/*.Len*/; /* length of next code */
+    let nextlen = tree[0 * 2 + 1] ; 
 
-    let count = 0;             /* repeat count of the current code */
-    let max_count = 7;         /* max repeat count */
-    let min_count = 4;         /* min repeat count */
+    let count = 0; 
+    let max_count = 7; 
+    let min_count = 4; 
 
-    /* tree[max_code+1].Len = -1; */  /* guard already set */
+     
     if (nextlen === 0) {
       max_count = 138;
       min_count = 3;
@@ -17538,7 +14137,7 @@
 
     for (n = 0; n <= max_code; n++) {
       curlen = nextlen;
-      nextlen = tree[(n + 1) * 2 + 1]/*.Len*/;
+      nextlen = tree[(n + 1) * 2 + 1] ;
 
       if (++count < max_count && curlen === nextlen) {
         continue;
@@ -17551,7 +14150,6 @@
           send_code(s, curlen, s.bl_tree);
           count--;
         }
-        //Assert(count >= 3 && count <= 6, " 3_6?");
         send_code(s, REP_3_6, s.bl_tree);
         send_bits(s, count - 3, 2);
 
@@ -17582,125 +14180,69 @@
   };
 
 
-  /* ===========================================================================
-   * Construct the Huffman tree for the bit lengths and return the index in
-   * bl_order of the last bit length code to send.
-   */
   const build_bl_tree = (s) => {
 
-    let max_blindex;  /* index of last bit length code of non zero freq */
+    let max_blindex; 
 
-    /* Determine the bit length frequencies for literal and distance trees */
     scan_tree(s, s.dyn_ltree, s.l_desc.max_code);
     scan_tree(s, s.dyn_dtree, s.d_desc.max_code);
 
-    /* Build the bit length tree: */
     build_tree(s, s.bl_desc);
-    /* opt_len now includes the length of the tree representations, except
-     * the lengths of the bit lengths codes and the 5+5+4 bits for the counts.
-     */
 
-    /* Determine the number of bit length codes to send. The pkzip format
-     * requires that at least 4 bit length codes be sent. (appnote.txt says
-     * 3 but the actual value used is 4.)
-     */
     for (max_blindex = BL_CODES$1 - 1; max_blindex >= 3; max_blindex--) {
-      if (s.bl_tree[bl_order[max_blindex] * 2 + 1]/*.Len*/ !== 0) {
+      if (s.bl_tree[bl_order[max_blindex] * 2 + 1]  !== 0) {
         break;
       }
     }
-    /* Update opt_len to include the bit length tree and counts */
     s.opt_len += 3 * (max_blindex + 1) + 5 + 5 + 4;
-    //Tracev((stderr, "\ndyn trees: dyn %ld, stat %ld",
-    //        s->opt_len, s->static_len));
 
     return max_blindex;
   };
 
 
-  /* ===========================================================================
-   * Send the header for a block using dynamic Huffman trees: the counts, the
-   * lengths of the bit length codes, the literal tree and the distance tree.
-   * IN assertion: lcodes >= 257, dcodes >= 1, blcodes >= 4.
-   */
   const send_all_trees = (s, lcodes, dcodes, blcodes) => {
-  //    deflate_state *s;
-  //    int lcodes, dcodes, blcodes; /* number of codes for each tree */
 
-    let rank;                    /* index in bl_order */
+    let rank; 
 
-    //Assert (lcodes >= 257 && dcodes >= 1 && blcodes >= 4, "not enough codes");
-    //Assert (lcodes <= L_CODES && dcodes <= D_CODES && blcodes <= BL_CODES,
-    //        "too many codes");
-    //Tracev((stderr, "\nbl counts: "));
-    send_bits(s, lcodes - 257, 5); /* not +255 as stated in appnote.txt */
+    send_bits(s, lcodes - 257, 5); 
     send_bits(s, dcodes - 1,   5);
-    send_bits(s, blcodes - 4,  4); /* not -3 as stated in appnote.txt */
+    send_bits(s, blcodes - 4,  4); 
     for (rank = 0; rank < blcodes; rank++) {
-      //Tracev((stderr, "\nbl code %2d ", bl_order[rank]));
-      send_bits(s, s.bl_tree[bl_order[rank] * 2 + 1]/*.Len*/, 3);
+      send_bits(s, s.bl_tree[bl_order[rank] * 2 + 1] , 3);
     }
-    //Tracev((stderr, "\nbl tree: sent %ld", s->bits_sent));
 
-    send_tree(s, s.dyn_ltree, lcodes - 1); /* literal tree */
-    //Tracev((stderr, "\nlit tree: sent %ld", s->bits_sent));
+    send_tree(s, s.dyn_ltree, lcodes - 1); 
 
-    send_tree(s, s.dyn_dtree, dcodes - 1); /* distance tree */
-    //Tracev((stderr, "\ndist tree: sent %ld", s->bits_sent));
+    send_tree(s, s.dyn_dtree, dcodes - 1); 
   };
 
 
-  /* ===========================================================================
-   * Check if the data type is TEXT or BINARY, using the following algorithm:
-   * - TEXT if the two conditions below are satisfied:
-   *    a) There are no non-portable control characters belonging to the
-   *       "block list" (0..6, 14..25, 28..31).
-   *    b) There is at least one printable character belonging to the
-   *       "allow list" (9 {TAB}, 10 {LF}, 13 {CR}, 32..255).
-   * - BINARY otherwise.
-   * - The following partially-portable control characters form a
-   *   "gray list" that is ignored in this detection algorithm:
-   *   (7 {BEL}, 8 {BS}, 11 {VT}, 12 {FF}, 26 {SUB}, 27 {ESC}).
-   * IN assertion: the fields Freq of dyn_ltree are set.
-   */
   const detect_data_type = (s) => {
-    /* block_mask is the bit mask of block-listed bytes
-     * set bits 0..6, 14..25, and 28..31
-     * 0xf3ffc07f = binary 11110011111111111100000001111111
-     */
     let block_mask = 0xf3ffc07f;
     let n;
 
-    /* Check for non-textual ("block-listed") bytes. */
     for (n = 0; n <= 31; n++, block_mask >>>= 1) {
-      if ((block_mask & 1) && (s.dyn_ltree[n * 2]/*.Freq*/ !== 0)) {
+      if ((block_mask & 1) && (s.dyn_ltree[n * 2]  !== 0)) {
         return Z_BINARY;
       }
     }
 
-    /* Check for textual ("allow-listed") bytes. */
-    if (s.dyn_ltree[9 * 2]/*.Freq*/ !== 0 || s.dyn_ltree[10 * 2]/*.Freq*/ !== 0 ||
-        s.dyn_ltree[13 * 2]/*.Freq*/ !== 0) {
+    if (s.dyn_ltree[9 * 2]  !== 0 || s.dyn_ltree[10 * 2]  !== 0 ||
+        s.dyn_ltree[13 * 2]  !== 0) {
       return Z_TEXT;
     }
     for (n = 32; n < LITERALS$1; n++) {
-      if (s.dyn_ltree[n * 2]/*.Freq*/ !== 0) {
+      if (s.dyn_ltree[n * 2]  !== 0) {
         return Z_TEXT;
       }
     }
 
-    /* There are no "block-listed" or "allow-listed" bytes:
-     * this stream either is empty or has tolerated ("gray-listed") bytes only.
-     */
     return Z_BINARY;
   };
 
 
   let static_init_done = false;
 
-  /* ===========================================================================
-   * Initialize the tree data structures for a new zlib stream.
-   */
   const _tr_init$1 = (s) =>
   {
 
@@ -17716,22 +14258,14 @@
     s.bi_buf = 0;
     s.bi_valid = 0;
 
-    /* Initialize the first block of the first file: */
     init_block(s);
   };
 
 
-  /* ===========================================================================
-   * Send a stored block
-   */
   const _tr_stored_block$1 = (s, buf, stored_len, last) => {
-  //DeflateState *s;
-  //charf *buf;       /* input block */
-  //ulg stored_len;   /* length of input block */
-  //int last;         /* one if this is the last block for a file */
 
-    send_bits(s, (STORED_BLOCK << 1) + (last ? 1 : 0), 3);    /* send block type */
-    bi_windup(s);        /* align on byte boundary */
+    send_bits(s, (STORED_BLOCK << 1) + (last ? 1 : 0), 3); 
+    bi_windup(s); 
     put_short(s, stored_len);
     put_short(s, ~stored_len);
     if (stored_len) {
@@ -17741,10 +14275,6 @@
   };
 
 
-  /* ===========================================================================
-   * Send one empty static block to give enough lookahead for inflate.
-   * This takes 10 bits, of which 7 may remain in the bit buffer.
-   */
   const _tr_align$1 = (s) => {
     send_bits(s, STATIC_TREES << 1, 3);
     send_code(s, END_BLOCK, static_ltree);
@@ -17752,68 +14282,35 @@
   };
 
 
-  /* ===========================================================================
-   * Determine the best encoding for the current block: dynamic trees, static
-   * trees or store, and write out the encoded block.
-   */
   const _tr_flush_block$1 = (s, buf, stored_len, last) => {
-  //DeflateState *s;
-  //charf *buf;       /* input block, or NULL if too old */
-  //ulg stored_len;   /* length of input block */
-  //int last;         /* one if this is the last block for a file */
 
-    let opt_lenb, static_lenb;  /* opt_len and static_len in bytes */
-    let max_blindex = 0;        /* index of last bit length code of non zero freq */
+    let opt_lenb, static_lenb; 
+    let max_blindex = 0; 
 
-    /* Build the Huffman trees unless a stored block is forced */
     if (s.level > 0) {
 
-      /* Check if the file is binary or text */
       if (s.strm.data_type === Z_UNKNOWN$1) {
         s.strm.data_type = detect_data_type(s);
       }
 
-      /* Construct the literal and distance trees */
       build_tree(s, s.l_desc);
-      // Tracev((stderr, "\nlit data: dyn %ld, stat %ld", s->opt_len,
-      //        s->static_len));
 
       build_tree(s, s.d_desc);
-      // Tracev((stderr, "\ndist data: dyn %ld, stat %ld", s->opt_len,
-      //        s->static_len));
-      /* At this point, opt_len and static_len are the total bit lengths of
-       * the compressed block data, excluding the tree representations.
-       */
 
-      /* Build the bit length tree for the above two trees, and get the index
-       * in bl_order of the last bit length code to send.
-       */
       max_blindex = build_bl_tree(s);
 
-      /* Determine the best encoding. Compute the block lengths in bytes. */
       opt_lenb = (s.opt_len + 3 + 7) >>> 3;
       static_lenb = (s.static_len + 3 + 7) >>> 3;
 
-      // Tracev((stderr, "\nopt %lu(%lu) stat %lu(%lu) stored %lu lit %u ",
-      //        opt_lenb, s->opt_len, static_lenb, s->static_len, stored_len,
-      //        s->sym_next / 3));
 
       if (static_lenb <= opt_lenb) { opt_lenb = static_lenb; }
 
     } else {
-      // Assert(buf != (char*)0, "lost buf");
-      opt_lenb = static_lenb = stored_len + 5; /* force a stored block */
+      opt_lenb = static_lenb = stored_len + 5; 
     }
 
     if ((stored_len + 4 <= opt_lenb) && (buf !== -1)) {
-      /* 4: two words for the lengths */
 
-      /* The test buf != NULL is only necessary if LIT_BUFSIZE > WSIZE.
-       * Otherwise we can't have processed more than WSIZE input bytes since
-       * the last block flush, because compression would have been
-       * successful. If LIT_BUFSIZE <= WSIZE, it is never too late to
-       * transform a block into a stored block.
-       */
       _tr_stored_block$1(s, buf, stored_len, last);
 
     } else if (s.strategy === Z_FIXED$1 || static_lenb === opt_lenb) {
@@ -17826,44 +14323,26 @@
       send_all_trees(s, s.l_desc.max_code + 1, s.d_desc.max_code + 1, max_blindex + 1);
       compress_block(s, s.dyn_ltree, s.dyn_dtree);
     }
-    // Assert (s->compressed_len == s->bits_sent, "bad compressed size");
-    /* The above check is made mod 2^32, for files larger than 512 MB
-     * and uLong implemented on 32 bits.
-     */
     init_block(s);
 
     if (last) {
       bi_windup(s);
     }
-    // Tracev((stderr,"\ncomprlen %lu(%lu) ", s->compressed_len>>3,
-    //       s->compressed_len-7*last));
   };
 
-  /* ===========================================================================
-   * Save the match info and tally the frequency counts. Return true if
-   * the current block must be flushed.
-   */
   const _tr_tally$1 = (s, dist, lc) => {
-  //    deflate_state *s;
-  //    unsigned dist;  /* distance of matched string */
-  //    unsigned lc;    /* match length-MIN_MATCH or unmatched char (if dist==0) */
 
     s.pending_buf[s.sym_buf + s.sym_next++] = dist;
     s.pending_buf[s.sym_buf + s.sym_next++] = dist >> 8;
     s.pending_buf[s.sym_buf + s.sym_next++] = lc;
     if (dist === 0) {
-      /* lc is the unmatched char */
-      s.dyn_ltree[lc * 2]/*.Freq*/++;
+      s.dyn_ltree[lc * 2] ++;
     } else {
       s.matches++;
-      /* Here, lc is the match length - MIN_MATCH */
-      dist--;             /* dist = match distance - 1 */
-      //Assert((ush)dist < (ush)MAX_DIST(s) &&
-      //       (ush)lc <= (ush)(MAX_MATCH-MIN_MATCH) &&
-      //       (ush)d_code(dist) < (ush)D_CODES,  "_tr_tally: bad match");
+      dist--; 
 
-      s.dyn_ltree[(_length_code[lc] + LITERALS$1 + 1) * 2]/*.Freq*/++;
-      s.dyn_dtree[d_code(dist) * 2]/*.Freq*/++;
+      s.dyn_ltree[(_length_code[lc] + LITERALS$1 + 1) * 2] ++;
+      s.dyn_dtree[d_code(dist) * 2] ++;
     }
 
     return (s.sym_next === s.sym_end);
@@ -17883,28 +14362,7 @@
   	_tr_align: _tr_align_1
   };
 
-  // Note: adler32 takes 12% for level 0 and 2% for level 6.
-  // It isn't worth it to make additional optimizations as in original.
-  // Small size is preferable.
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
   const adler32 = (adler, buf, len, pos) => {
     let s1 = (adler & 0xffff) |0,
@@ -17912,9 +14370,6 @@
         n = 0;
 
     while (len !== 0) {
-      // Set limit ~ twice less than 5552, to keep
-      // s2 in 31-bits, because we force signed ints.
-      // in other case %= will fail.
       n = len > 2000 ? 2000 : len;
       len -= n;
 
@@ -17933,30 +14388,8 @@
 
   var adler32_1 = adler32;
 
-  // Note: we can't get significant speed boost here.
-  // So write code to minimize size - no pregenerated tables
-  // and array tools dependencies.
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
-  // Use ordinary array, since untyped makes no boost here
   const makeTable = () => {
     let c, table = [];
 
@@ -17971,7 +14404,6 @@
     return table;
   };
 
-  // Create table on load. Just 255 signed longs. Not a problem.
   const crcTable = new Uint32Array(makeTable());
 
 
@@ -17985,65 +14417,28 @@
       crc = (crc >>> 8) ^ t[(crc ^ buf[i]) & 0xFF];
     }
 
-    return (crc ^ (-1)); // >>> 0;
+    return (crc ^ (-1));
   };
 
 
   var crc32_1 = crc32;
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
   var messages = {
-    2:      'need dictionary',     /* Z_NEED_DICT       2  */
-    1:      'stream end',          /* Z_STREAM_END      1  */
-    0:      '',                    /* Z_OK              0  */
-    '-1':   'file error',          /* Z_ERRNO         (-1) */
-    '-2':   'stream error',        /* Z_STREAM_ERROR  (-2) */
-    '-3':   'data error',          /* Z_DATA_ERROR    (-3) */
-    '-4':   'insufficient memory', /* Z_MEM_ERROR     (-4) */
-    '-5':   'buffer error',        /* Z_BUF_ERROR     (-5) */
-    '-6':   'incompatible version' /* Z_VERSION_ERROR (-6) */
+    2:      'need dictionary', 
+    1:      'stream end', 
+    0:      '', 
+    '-1':   'file error', 
+    '-2':   'stream error', 
+    '-3':   'data error', 
+    '-4':   'insufficient memory', 
+    '-5':   'buffer error', 
+    '-6':   'incompatible version' 
   };
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
   var constants$2 = {
 
-    /* Allowed flush values; see deflate() and inflate() below for details */
     Z_NO_FLUSH:         0,
     Z_PARTIAL_FLUSH:    1,
     Z_SYNC_FLUSH:       2,
@@ -18052,9 +14447,6 @@
     Z_BLOCK:            5,
     Z_TREES:            6,
 
-    /* Return codes for the compression/decompression functions. Negative values
-    * are errors, positive values are used for special but normal events.
-    */
     Z_OK:               0,
     Z_STREAM_END:       1,
     Z_NEED_DICT:        2,
@@ -18063,9 +14455,7 @@
     Z_DATA_ERROR:      -3,
     Z_MEM_ERROR:       -4,
     Z_BUF_ERROR:       -5,
-    //Z_VERSION_ERROR: -6,
 
-    /* compression levels */
     Z_NO_COMPRESSION:         0,
     Z_BEST_SPEED:             1,
     Z_BEST_COMPRESSION:       9,
@@ -18078,43 +14468,19 @@
     Z_FIXED:                  4,
     Z_DEFAULT_STRATEGY:       0,
 
-    /* Possible values of the data_type field (though see inflate()) */
     Z_BINARY:                 0,
     Z_TEXT:                   1,
-    //Z_ASCII:                1, // = Z_TEXT (deprecated)
     Z_UNKNOWN:                2,
 
-    /* The deflate compression method */
     Z_DEFLATED:               8
-    //Z_NULL:                 null // Use -1 or null inline, depending on var type
   };
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
   const { _tr_init, _tr_stored_block, _tr_flush_block, _tr_tally, _tr_align } = trees;
 
 
 
 
-  /* Public constants ==========================================================*/
-  /* ===========================================================================*/
 
   const {
     Z_NO_FLUSH: Z_NO_FLUSH$2, Z_PARTIAL_FLUSH, Z_FULL_FLUSH: Z_FULL_FLUSH$1, Z_FINISH: Z_FINISH$3, Z_BLOCK: Z_BLOCK$1,
@@ -18125,30 +14491,20 @@
     Z_DEFLATED: Z_DEFLATED$2
   } = constants$2;
 
-  /*============================================================================*/
 
 
   const MAX_MEM_LEVEL = 9;
-  /* Maximum value for memLevel in deflateInit2 */
   const MAX_WBITS$1 = 15;
-  /* 32K LZ77 window */
   const DEF_MEM_LEVEL = 8;
 
 
   const LENGTH_CODES  = 29;
-  /* number of length codes, not counting the special END_BLOCK code */
   const LITERALS      = 256;
-  /* number of literal bytes 0..255 */
   const L_CODES       = LITERALS + 1 + LENGTH_CODES;
-  /* number of Literal or Length codes, including the END_BLOCK code */
   const D_CODES       = 30;
-  /* number of distance codes */
   const BL_CODES      = 19;
-  /* number of codes used to transfer the bit lengths */
   const HEAP_SIZE     = 2 * L_CODES + 1;
-  /* maximum heap size */
   const MAX_BITS  = 15;
-  /* All codes must not exceed MAX_BITS bits */
 
   const MIN_MATCH = 3;
   const MAX_MATCH = 258;
@@ -18156,23 +14512,21 @@
 
   const PRESET_DICT = 0x20;
 
-  const INIT_STATE    =  42;    /* zlib header -> BUSY_STATE */
-  //#ifdef GZIP
-  const GZIP_STATE    =  57;    /* gzip header -> BUSY_STATE | EXTRA_STATE */
-  //#endif
-  const EXTRA_STATE   =  69;    /* gzip extra block -> NAME_STATE */
-  const NAME_STATE    =  73;    /* gzip file name -> COMMENT_STATE */
-  const COMMENT_STATE =  91;    /* gzip comment -> HCRC_STATE */
-  const HCRC_STATE    = 103;    /* gzip header CRC -> BUSY_STATE */
-  const BUSY_STATE    = 113;    /* deflate -> FINISH_STATE */
-  const FINISH_STATE  = 666;    /* stream complete */
+  const INIT_STATE    =  42; 
+  const GZIP_STATE    =  57; 
+  const EXTRA_STATE   =  69; 
+  const NAME_STATE    =  73; 
+  const COMMENT_STATE =  91; 
+  const HCRC_STATE    = 103; 
+  const BUSY_STATE    = 113; 
+  const FINISH_STATE  = 666; 
 
-  const BS_NEED_MORE      = 1; /* block not completed, need more input or more output */
-  const BS_BLOCK_DONE     = 2; /* block flush performed */
-  const BS_FINISH_STARTED = 3; /* finish started, need only more output at next deflate */
-  const BS_FINISH_DONE    = 4; /* finish done, accept no more input or output */
+  const BS_NEED_MORE      = 1; 
+  const BS_BLOCK_DONE     = 2; 
+  const BS_FINISH_STARTED = 3; 
+  const BS_FINISH_DONE    = 4; 
 
-  const OS_CODE = 0x03; // Unix :) . Don't detect, use this default.
+  const OS_CODE = 0x03;
 
   const err = (strm, errorCode) => {
     strm.msg = messages[errorCode];
@@ -18187,11 +14541,6 @@
     let len = buf.length; while (--len >= 0) { buf[len] = 0; }
   };
 
-  /* ===========================================================================
-   * Slide the hash table when sliding the window down (could be avoided with 32
-   * bit values at the expense of memory usage). We slide even when level == 0 to
-   * keep the hash table consistent if we switch back to level > 0 later.
-   */
   const slide_hash = (s) => {
     let n, m;
     let p;
@@ -18204,36 +14553,20 @@
       s.head[p] = (m >= wsize ? m - wsize : 0);
     } while (--n);
     n = wsize;
-  //#ifndef FASTEST
     p = n;
     do {
       m = s.prev[--p];
       s.prev[p] = (m >= wsize ? m - wsize : 0);
-      /* If n is not on any hash chain, prev[n] is garbage but
-       * its value will never be used.
-       */
     } while (--n);
-  //#endif
   };
 
-  /* eslint-disable new-cap */
   let HASH_ZLIB = (s, prev, data) => ((prev << s.hash_shift) ^ data) & s.hash_mask;
-  // This hash causes less collisions, https://github.com/nodeca/pako/issues/135
-  // But breaks binary compatibility
-  //let HASH_FAST = (s, prev, data) => ((prev << 8) + (prev >> 8) + (data << 4)) & s.hash_mask;
   let HASH = HASH_ZLIB;
 
 
-  /* =========================================================================
-   * Flush as much pending output as possible. All deflate() output, except for
-   * some deflate_stored() output, goes through this function so some
-   * applications may wish to modify it to avoid allocating a large
-   * strm->next_out buffer and copying into it. (See also read_buf()).
-   */
   const flush_pending = (strm) => {
     const s = strm.state;
 
-    //_tr_flush_bits(s);
     let len = s.pending;
     if (len > strm.avail_out) {
       len = strm.avail_out;
@@ -18264,27 +14597,13 @@
   };
 
 
-  /* =========================================================================
-   * Put a short in the pending buffer. The 16-bit value is put in MSB order.
-   * IN assertion: the stream state is correct and there is enough room in
-   * pending_buf.
-   */
   const putShortMSB = (s, b) => {
 
-    //  put_byte(s, (Byte)(b >> 8));
-  //  put_byte(s, (Byte)(b & 0xff));
     s.pending_buf[s.pending++] = (b >>> 8) & 0xff;
     s.pending_buf[s.pending++] = b & 0xff;
   };
 
 
-  /* ===========================================================================
-   * Read a new buffer from the current input stream, update the adler32
-   * and total number of bytes read.  All deflate() input goes through
-   * this function so some applications may wish to modify it to avoid
-   * allocating a large strm->input buffer and copying from it.
-   * (See also flush_pending()).
-   */
   const read_buf = (strm, buf, start, size) => {
 
     let len = strm.avail_in;
@@ -18294,7 +14613,6 @@
 
     strm.avail_in -= len;
 
-    // zmemcpy(buf, strm->next_in, len);
     buf.set(strm.input.subarray(strm.next_in, strm.next_in + len), start);
     if (strm.state.wrap === 1) {
       strm.adler = adler32_1(strm.adler, buf, len, start);
@@ -18311,67 +14629,37 @@
   };
 
 
-  /* ===========================================================================
-   * Set match_start to the longest match starting at the given string and
-   * return its length. Matches shorter or equal to prev_length are discarded,
-   * in which case the result is equal to prev_length and match_start is
-   * garbage.
-   * IN assertions: cur_match is the head of the hash chain for the current
-   *   string (strstart) and its distance is <= MAX_DIST, and prev_length >= 1
-   * OUT assertion: the match length is not greater than s->lookahead.
-   */
   const longest_match = (s, cur_match) => {
 
-    let chain_length = s.max_chain_length;      /* max hash chain length */
-    let scan = s.strstart; /* current string */
-    let match;                       /* matched string */
-    let len;                           /* length of current match */
-    let best_len = s.prev_length;              /* best match length so far */
-    let nice_match = s.nice_match;             /* stop if match long enough */
+    let chain_length = s.max_chain_length; 
+    let scan = s.strstart; 
+    let match; 
+    let len; 
+    let best_len = s.prev_length; 
+    let nice_match = s.nice_match; 
     const limit = (s.strstart > (s.w_size - MIN_LOOKAHEAD)) ?
-        s.strstart - (s.w_size - MIN_LOOKAHEAD) : 0/*NIL*/;
+        s.strstart - (s.w_size - MIN_LOOKAHEAD) : 0 ;
 
-    const _win = s.window; // shortcut
+    const _win = s.window;
 
     const wmask = s.w_mask;
     const prev  = s.prev;
 
-    /* Stop when cur_match becomes <= limit. To simplify the code,
-     * we prevent matches with the string of window index 0.
-     */
 
     const strend = s.strstart + MAX_MATCH;
     let scan_end1  = _win[scan + best_len - 1];
     let scan_end   = _win[scan + best_len];
 
-    /* The code is optimized for HASH_BITS >= 8 and MAX_MATCH-2 multiple of 16.
-     * It is easy to get rid of this optimization if necessary.
-     */
-    // Assert(s->hash_bits >= 8 && MAX_MATCH == 258, "Code too clever");
 
-    /* Do not waste too much time if we already have a good match: */
     if (s.prev_length >= s.good_match) {
       chain_length >>= 2;
     }
-    /* Do not look for matches beyond the end of the input. This is necessary
-     * to make deflate deterministic.
-     */
     if (nice_match > s.lookahead) { nice_match = s.lookahead; }
 
-    // Assert((ulg)s->strstart <= s->window_size-MIN_LOOKAHEAD, "need lookahead");
 
     do {
-      // Assert(cur_match < s->strstart, "no future");
       match = cur_match;
 
-      /* Skip to next match if the match length cannot increase
-       * or if the match length is less than 2.  Note that the checks below
-       * for insufficient lookahead only occur occasionally for performance
-       * reasons.  Therefore uninitialized memory will be accessed, and
-       * conditional jumps will be made that depend on those values.
-       * However the length of the match is limited to the lookahead, so
-       * the output of deflate is not affected by the uninitialized values.
-       */
 
       if (_win[match + best_len]     !== scan_end  ||
           _win[match + best_len - 1] !== scan_end1 ||
@@ -18380,28 +14668,16 @@
         continue;
       }
 
-      /* The check at best_len-1 can be removed because it will be made
-       * again later. (This heuristic is not always a win.)
-       * It is not necessary to compare scan[2] and match[2] since they
-       * are always equal when the other bytes match, given that
-       * the hash keys are equal and that HASH_BITS >= 8.
-       */
       scan += 2;
       match++;
-      // Assert(*scan == *match, "match[2]?");
 
-      /* We check for insufficient lookahead only every 8th comparison;
-       * the 256th check will be made at strstart+258.
-       */
       do {
-        /*jshint noempty:false*/
       } while (_win[++scan] === _win[++match] && _win[++scan] === _win[++match] &&
                _win[++scan] === _win[++match] && _win[++scan] === _win[++match] &&
                _win[++scan] === _win[++match] && _win[++scan] === _win[++match] &&
                _win[++scan] === _win[++match] && _win[++scan] === _win[++match] &&
                scan < strend);
 
-      // Assert(scan <= s->window+(unsigned)(s->window_size-1), "wild scan");
 
       len = MAX_MATCH - (strend - scan);
       scan = strend - MAX_MATCH;
@@ -18424,50 +14700,22 @@
   };
 
 
-  /* ===========================================================================
-   * Fill the window when the lookahead becomes insufficient.
-   * Updates strstart and lookahead.
-   *
-   * IN assertion: lookahead < MIN_LOOKAHEAD
-   * OUT assertions: strstart <= window_size-MIN_LOOKAHEAD
-   *    At least one byte has been read, or avail_in == 0; reads are
-   *    performed for at least two bytes (required for the zip translate_eol
-   *    option -- not supported here).
-   */
   const fill_window = (s) => {
 
     const _w_size = s.w_size;
     let n, more, str;
 
-    //Assert(s->lookahead < MIN_LOOKAHEAD, "already enough lookahead");
 
     do {
       more = s.window_size - s.lookahead - s.strstart;
 
-      // JS ints have 32 bit, block below not needed
-      /* Deal with !@#$% 64K limit: */
-      //if (sizeof(int) <= 2) {
-      //    if (more == 0 && s->strstart == 0 && s->lookahead == 0) {
-      //        more = wsize;
-      //
-      //  } else if (more == (unsigned)(-1)) {
-      //        /* Very unlikely, but possible on 16 bit machine if
-      //         * strstart == 0 && lookahead == 1 (input done a byte at time)
-      //         */
-      //        more--;
-      //    }
-      //}
 
 
-      /* If the window is almost full and there is insufficient lookahead,
-       * move the upper half to the lower one to make room in the upper half.
-       */
       if (s.strstart >= _w_size + (_w_size - MIN_LOOKAHEAD)) {
 
         s.window.set(s.window.subarray(_w_size, _w_size + _w_size - more), 0);
         s.match_start -= _w_size;
         s.strstart -= _w_size;
-        /* we now have strstart >= MAX_DIST */
         s.block_start -= _w_size;
         if (s.insert > s.strstart) {
           s.insert = s.strstart;
@@ -18479,33 +14727,15 @@
         break;
       }
 
-      /* If there was no sliding:
-       *    strstart <= WSIZE+MAX_DIST-1 && lookahead <= MIN_LOOKAHEAD - 1 &&
-       *    more == window_size - lookahead - strstart
-       * => more >= window_size - (MIN_LOOKAHEAD-1 + WSIZE + MAX_DIST-1)
-       * => more >= window_size - 2*WSIZE + 2
-       * In the BIG_MEM or MMAP case (not yet supported),
-       *   window_size == input_size + MIN_LOOKAHEAD  &&
-       *   strstart + s->lookahead <= input_size => more >= MIN_LOOKAHEAD.
-       * Otherwise, window_size == 2*WSIZE so more >= 2.
-       * If there was sliding, more >= WSIZE. So in all cases, more >= 2.
-       */
-      //Assert(more >= 2, "more < 2");
       n = read_buf(s.strm, s.window, s.strstart + s.lookahead, more);
       s.lookahead += n;
 
-      /* Initialize the hash value now that we have some input: */
       if (s.lookahead + s.insert >= MIN_MATCH) {
         str = s.strstart - s.insert;
         s.ins_h = s.window[str];
 
-        /* UPDATE_HASH(s, s->ins_h, s->window[str + 1]); */
         s.ins_h = HASH(s, s.ins_h, s.window[str + 1]);
-  //#if MIN_MATCH != 3
-  //        Call update_hash() MIN_MATCH-3 more times
-  //#endif
         while (s.insert) {
-          /* UPDATE_HASH(s, s->ins_h, s->window[str + MIN_MATCH-1]); */
           s.ins_h = HASH(s, s.ins_h, s.window[str + MIN_MATCH - 1]);
 
           s.prev[str & s.w_mask] = s.head[s.ins_h];
@@ -18517,137 +14747,53 @@
           }
         }
       }
-      /* If the whole input has less than MIN_MATCH bytes, ins_h is garbage,
-       * but this is not important since only literal bytes will be emitted.
-       */
 
     } while (s.lookahead < MIN_LOOKAHEAD && s.strm.avail_in !== 0);
 
-    /* If the WIN_INIT bytes after the end of the current data have never been
-     * written, then zero those bytes in order to avoid memory check reports of
-     * the use of uninitialized (or uninitialised as Julian writes) bytes by
-     * the longest match routines.  Update the high water mark for the next
-     * time through here.  WIN_INIT is set to MAX_MATCH since the longest match
-     * routines allow scanning to strstart + MAX_MATCH, ignoring lookahead.
-     */
-  //  if (s.high_water < s.window_size) {
-  //    const curr = s.strstart + s.lookahead;
-  //    let init = 0;
-  //
-  //    if (s.high_water < curr) {
-  //      /* Previous high water mark below current data -- zero WIN_INIT
-  //       * bytes or up to end of window, whichever is less.
-  //       */
-  //      init = s.window_size - curr;
-  //      if (init > WIN_INIT)
-  //        init = WIN_INIT;
-  //      zmemzero(s->window + curr, (unsigned)init);
-  //      s->high_water = curr + init;
-  //    }
-  //    else if (s->high_water < (ulg)curr + WIN_INIT) {
-  //      /* High water mark at or above current data, but below current data
-  //       * plus WIN_INIT -- zero out to current data plus WIN_INIT, or up
-  //       * to end of window, whichever is less.
-  //       */
-  //      init = (ulg)curr + WIN_INIT - s->high_water;
-  //      if (init > s->window_size - s->high_water)
-  //        init = s->window_size - s->high_water;
-  //      zmemzero(s->window + s->high_water, (unsigned)init);
-  //      s->high_water += init;
-  //    }
-  //  }
-  //
-  //  Assert((ulg)s->strstart <= s->window_size - MIN_LOOKAHEAD,
-  //    "not enough room for search");
   };
 
-  /* ===========================================================================
-   * Copy without compression as much as possible from the input stream, return
-   * the current block state.
-   *
-   * In case deflateParams() is used to later switch to a non-zero compression
-   * level, s->matches (otherwise unused when storing) keeps track of the number
-   * of hash table slides to perform. If s->matches is 1, then one hash table
-   * slide will be done when switching. If s->matches is 2, the maximum value
-   * allowed here, then the hash table will be cleared, since two or more slides
-   * is the same as a clear.
-   *
-   * deflate_stored() is written to minimize the number of times an input byte is
-   * copied. It is most efficient with large input and output buffers, which
-   * maximizes the opportunites to have a single copy from next_in to next_out.
-   */
   const deflate_stored = (s, flush) => {
 
-    /* Smallest worthy block size when not flushing or finishing. By default
-     * this is 32K. This can be as small as 507 bytes for memLevel == 1. For
-     * large input and output buffers, the stored block size will be larger.
-     */
     let min_block = s.pending_buf_size - 5 > s.w_size ? s.w_size : s.pending_buf_size - 5;
 
-    /* Copy as many min_block or larger stored blocks directly to next_out as
-     * possible. If flushing, copy the remaining available input to next_out as
-     * stored blocks, if there is enough space.
-     */
     let len, left, have, last = 0;
     let used = s.strm.avail_in;
     do {
-      /* Set len to the maximum size block that we can copy directly with the
-       * available input data and output space. Set left to how much of that
-       * would be copied from what's left in the window.
-       */
-      len = 65535/* MAX_STORED */;     /* maximum deflate stored block length */
-      have = (s.bi_valid + 42) >> 3;     /* number of header bytes */
-      if (s.strm.avail_out < have) {         /* need room for header */
+      len = 65535 ; 
+      have = (s.bi_valid + 42) >> 3; 
+      if (s.strm.avail_out < have) { 
         break;
       }
-        /* maximum stored block length that will fit in avail_out: */
       have = s.strm.avail_out - have;
-      left = s.strstart - s.block_start;  /* bytes left in window */
+      left = s.strstart - s.block_start; 
       if (len > left + s.strm.avail_in) {
-        len = left + s.strm.avail_in;   /* limit len to the input */
+        len = left + s.strm.avail_in; 
       }
       if (len > have) {
-        len = have;             /* limit len to the output */
+        len = have; 
       }
 
-      /* If the stored block would be less than min_block in length, or if
-       * unable to copy all of the available input when flushing, then try
-       * copying to the window and the pending buffer instead. Also don't
-       * write an empty block when flushing -- deflate() does that.
-       */
       if (len < min_block && ((len === 0 && flush !== Z_FINISH$3) ||
                           flush === Z_NO_FLUSH$2 ||
                           len !== left + s.strm.avail_in)) {
         break;
       }
 
-      /* Make a dummy stored block in pending to get the header bytes,
-       * including any pending bits. This also updates the debugging counts.
-       */
       last = flush === Z_FINISH$3 && len === left + s.strm.avail_in ? 1 : 0;
       _tr_stored_block(s, 0, 0, last);
 
-      /* Replace the lengths in the dummy stored block with len. */
       s.pending_buf[s.pending - 4] = len;
       s.pending_buf[s.pending - 3] = len >> 8;
       s.pending_buf[s.pending - 2] = ~len;
       s.pending_buf[s.pending - 1] = ~len >> 8;
 
-      /* Write the stored block header bytes. */
       flush_pending(s.strm);
 
-  //#ifdef ZLIB_DEBUG
-  //    /* Update debugging counts for the data about to be copied. */
-  //    s->compressed_len += len << 3;
-  //    s->bits_sent += len << 3;
-  //#endif
 
-      /* Copy uncompressed bytes from the window to next_out. */
       if (left) {
         if (left > len) {
           left = len;
         }
-        //zmemcpy(s->strm->next_out, s->window + s->block_start, left);
         s.strm.output.set(s.window.subarray(s.block_start, s.block_start + left), s.strm.next_out);
         s.strm.next_out += left;
         s.strm.avail_out -= left;
@@ -18656,9 +14802,6 @@
         len -= left;
       }
 
-      /* Copy uncompressed bytes directly from next_in to next_out, updating
-       * the check value.
-       */
       if (len) {
         read_buf(s.strm, s.strm.output, s.strm.next_out, len);
         s.strm.next_out += len;
@@ -18667,38 +14810,25 @@
       }
     } while (last === 0);
 
-    /* Update the sliding window with the last s->w_size bytes of the copied
-     * data, or append all of the copied data to the existing window if less
-     * than s->w_size bytes were copied. Also update the number of bytes to
-     * insert in the hash tables, in the event that deflateParams() switches to
-     * a non-zero compression level.
-     */
-    used -= s.strm.avail_in;    /* number of input bytes directly copied */
+    used -= s.strm.avail_in; 
     if (used) {
-      /* If any input was used, then no unused input remains in the window,
-       * therefore s->block_start == s->strstart.
-       */
-      if (used >= s.w_size) {  /* supplant the previous history */
-        s.matches = 2;     /* clear hash */
-        //zmemcpy(s->window, s->strm->next_in - s->w_size, s->w_size);
+      if (used >= s.w_size) { 
+        s.matches = 2; 
         s.window.set(s.strm.input.subarray(s.strm.next_in - s.w_size, s.strm.next_in), 0);
         s.strstart = s.w_size;
         s.insert = s.strstart;
       }
       else {
         if (s.window_size - s.strstart <= used) {
-          /* Slide the window down. */
           s.strstart -= s.w_size;
-          //zmemcpy(s->window, s->window + s->w_size, s->strstart);
           s.window.set(s.window.subarray(s.w_size, s.w_size + s.strstart), 0);
           if (s.matches < 2) {
-            s.matches++;   /* add a pending slide_hash() */
+            s.matches++; 
           }
           if (s.insert > s.strstart) {
             s.insert = s.strstart;
           }
         }
-        //zmemcpy(s->window + s->strstart, s->strm->next_in - used, used);
         s.window.set(s.strm.input.subarray(s.strm.next_in - used, s.strm.next_in), s.strstart);
         s.strstart += used;
         s.insert += used > s.w_size - s.insert ? s.w_size - s.insert : used;
@@ -18709,29 +14839,24 @@
       s.high_water = s.strstart;
     }
 
-    /* If the last block was written to next_out, then done. */
     if (last) {
       return BS_FINISH_DONE;
     }
 
-    /* If flushing and all input has been consumed, then done. */
     if (flush !== Z_NO_FLUSH$2 && flush !== Z_FINISH$3 &&
       s.strm.avail_in === 0 && s.strstart === s.block_start) {
       return BS_BLOCK_DONE;
     }
 
-    /* Fill the window with any remaining input. */
     have = s.window_size - s.strstart;
     if (s.strm.avail_in > have && s.block_start >= s.w_size) {
-      /* Slide the window down. */
       s.block_start -= s.w_size;
       s.strstart -= s.w_size;
-      //zmemcpy(s->window, s->window + s->w_size, s->strstart);
       s.window.set(s.window.subarray(s.w_size, s.w_size + s.strstart), 0);
       if (s.matches < 2) {
-        s.matches++;       /* add a pending slide_hash() */
+        s.matches++; 
       }
-      have += s.w_size;      /* more space now */
+      have += s.w_size; 
       if (s.insert > s.strstart) {
         s.insert = s.strstart;
       }
@@ -18748,14 +14873,8 @@
       s.high_water = s.strstart;
     }
 
-    /* There was not enough avail_out to write a complete worthy or flushed
-     * stored block to next_out. Write a stored block to pending instead, if we
-     * have enough input for a worthy block, or if flushing and there is enough
-     * room for the remaining input as a stored block in the pending buffer.
-     */
-    have = (s.bi_valid + 42) >> 3;     /* number of header bytes */
-      /* maximum stored block length that will fit in pending: */
-    have = s.pending_buf_size - have > 65535/* MAX_STORED */ ? 65535/* MAX_STORED */ : s.pending_buf_size - have;
+    have = (s.bi_valid + 42) >> 3; 
+    have = s.pending_buf_size - have > 65535  ? 65535  : s.pending_buf_size - have;
     min_block = have > s.w_size ? s.w_size : have;
     left = s.strstart - s.block_start;
     if (left >= min_block ||
@@ -18769,86 +14888,49 @@
       flush_pending(s.strm);
     }
 
-    /* We've done all we can with the available input and output. */
     return last ? BS_FINISH_STARTED : BS_NEED_MORE;
   };
 
 
-  /* ===========================================================================
-   * Compress as much as possible from the input stream, return the current
-   * block state.
-   * This function does not perform lazy evaluation of matches and inserts
-   * new strings in the dictionary only for unmatched strings or for short
-   * matches. It is used only for the fast compression options.
-   */
   const deflate_fast = (s, flush) => {
 
-    let hash_head;        /* head of the hash chain */
-    let bflush;           /* set if current block must be flushed */
+    let hash_head; 
+    let bflush; 
 
     for (;;) {
-      /* Make sure that we always have enough lookahead, except
-       * at the end of the input file. We need MAX_MATCH bytes
-       * for the next match, plus MIN_MATCH bytes to insert the
-       * string following the next match.
-       */
       if (s.lookahead < MIN_LOOKAHEAD) {
         fill_window(s);
         if (s.lookahead < MIN_LOOKAHEAD && flush === Z_NO_FLUSH$2) {
           return BS_NEED_MORE;
         }
         if (s.lookahead === 0) {
-          break; /* flush the current block */
+          break; 
         }
       }
 
-      /* Insert the string window[strstart .. strstart+2] in the
-       * dictionary, and set hash_head to the head of the hash chain:
-       */
-      hash_head = 0/*NIL*/;
+      hash_head = 0 ;
       if (s.lookahead >= MIN_MATCH) {
-        /*** INSERT_STRING(s, s.strstart, hash_head); ***/
         s.ins_h = HASH(s, s.ins_h, s.window[s.strstart + MIN_MATCH - 1]);
         hash_head = s.prev[s.strstart & s.w_mask] = s.head[s.ins_h];
         s.head[s.ins_h] = s.strstart;
-        /***/
       }
 
-      /* Find the longest match, discarding those <= prev_length.
-       * At this point we have always match_length < MIN_MATCH
-       */
-      if (hash_head !== 0/*NIL*/ && ((s.strstart - hash_head) <= (s.w_size - MIN_LOOKAHEAD))) {
-        /* To simplify the code, we prevent matches with the string
-         * of window index 0 (in particular we have to avoid a match
-         * of the string with itself at the start of the input file).
-         */
+      if (hash_head !== 0  && ((s.strstart - hash_head) <= (s.w_size - MIN_LOOKAHEAD))) {
         s.match_length = longest_match(s, hash_head);
-        /* longest_match() sets match_start */
       }
       if (s.match_length >= MIN_MATCH) {
-        // check_match(s, s.strstart, s.match_start, s.match_length); // for debug only
 
-        /*** _tr_tally_dist(s, s.strstart - s.match_start,
-                       s.match_length - MIN_MATCH, bflush); ***/
         bflush = _tr_tally(s, s.strstart - s.match_start, s.match_length - MIN_MATCH);
 
         s.lookahead -= s.match_length;
 
-        /* Insert new strings in the hash table only if the match length
-         * is not too large. This saves time but degrades compression.
-         */
-        if (s.match_length <= s.max_lazy_match/*max_insert_length*/ && s.lookahead >= MIN_MATCH) {
-          s.match_length--; /* string at strstart already in table */
+        if (s.match_length <= s.max_lazy_match  && s.lookahead >= MIN_MATCH) {
+          s.match_length--; 
           do {
             s.strstart++;
-            /*** INSERT_STRING(s, s.strstart, hash_head); ***/
             s.ins_h = HASH(s, s.ins_h, s.window[s.strstart + MIN_MATCH - 1]);
             hash_head = s.prev[s.strstart & s.w_mask] = s.head[s.ins_h];
             s.head[s.ins_h] = s.strstart;
-            /***/
-            /* strstart never exceeds WSIZE-MAX_MATCH, so there are
-             * always MIN_MATCH bytes ahead.
-             */
           } while (--s.match_length !== 0);
           s.strstart++;
         } else
@@ -18856,144 +14938,88 @@
           s.strstart += s.match_length;
           s.match_length = 0;
           s.ins_h = s.window[s.strstart];
-          /* UPDATE_HASH(s, s.ins_h, s.window[s.strstart+1]); */
           s.ins_h = HASH(s, s.ins_h, s.window[s.strstart + 1]);
 
-  //#if MIN_MATCH != 3
-  //                Call UPDATE_HASH() MIN_MATCH-3 more times
-  //#endif
-          /* If lookahead < MIN_MATCH, ins_h is garbage, but it does not
-           * matter since it will be recomputed at next deflate call.
-           */
         }
       } else {
-        /* No match, output a literal byte */
-        //Tracevv((stderr,"%c", s.window[s.strstart]));
-        /*** _tr_tally_lit(s, s.window[s.strstart], bflush); ***/
         bflush = _tr_tally(s, 0, s.window[s.strstart]);
 
         s.lookahead--;
         s.strstart++;
       }
       if (bflush) {
-        /*** FLUSH_BLOCK(s, 0); ***/
         flush_block_only(s, false);
         if (s.strm.avail_out === 0) {
           return BS_NEED_MORE;
         }
-        /***/
       }
     }
     s.insert = ((s.strstart < (MIN_MATCH - 1)) ? s.strstart : MIN_MATCH - 1);
     if (flush === Z_FINISH$3) {
-      /*** FLUSH_BLOCK(s, 1); ***/
       flush_block_only(s, true);
       if (s.strm.avail_out === 0) {
         return BS_FINISH_STARTED;
       }
-      /***/
       return BS_FINISH_DONE;
     }
     if (s.sym_next) {
-      /*** FLUSH_BLOCK(s, 0); ***/
       flush_block_only(s, false);
       if (s.strm.avail_out === 0) {
         return BS_NEED_MORE;
       }
-      /***/
     }
     return BS_BLOCK_DONE;
   };
 
-  /* ===========================================================================
-   * Same as above, but achieves better compression. We use a lazy
-   * evaluation for matches: a match is finally adopted only if there is
-   * no better match at the next window position.
-   */
   const deflate_slow = (s, flush) => {
 
-    let hash_head;          /* head of hash chain */
-    let bflush;              /* set if current block must be flushed */
+    let hash_head; 
+    let bflush; 
 
     let max_insert;
 
-    /* Process the input block. */
     for (;;) {
-      /* Make sure that we always have enough lookahead, except
-       * at the end of the input file. We need MAX_MATCH bytes
-       * for the next match, plus MIN_MATCH bytes to insert the
-       * string following the next match.
-       */
       if (s.lookahead < MIN_LOOKAHEAD) {
         fill_window(s);
         if (s.lookahead < MIN_LOOKAHEAD && flush === Z_NO_FLUSH$2) {
           return BS_NEED_MORE;
         }
-        if (s.lookahead === 0) { break; } /* flush the current block */
+        if (s.lookahead === 0) { break; } 
       }
 
-      /* Insert the string window[strstart .. strstart+2] in the
-       * dictionary, and set hash_head to the head of the hash chain:
-       */
-      hash_head = 0/*NIL*/;
+      hash_head = 0 ;
       if (s.lookahead >= MIN_MATCH) {
-        /*** INSERT_STRING(s, s.strstart, hash_head); ***/
         s.ins_h = HASH(s, s.ins_h, s.window[s.strstart + MIN_MATCH - 1]);
         hash_head = s.prev[s.strstart & s.w_mask] = s.head[s.ins_h];
         s.head[s.ins_h] = s.strstart;
-        /***/
       }
 
-      /* Find the longest match, discarding those <= prev_length.
-       */
       s.prev_length = s.match_length;
       s.prev_match = s.match_start;
       s.match_length = MIN_MATCH - 1;
 
-      if (hash_head !== 0/*NIL*/ && s.prev_length < s.max_lazy_match &&
-          s.strstart - hash_head <= (s.w_size - MIN_LOOKAHEAD)/*MAX_DIST(s)*/) {
-        /* To simplify the code, we prevent matches with the string
-         * of window index 0 (in particular we have to avoid a match
-         * of the string with itself at the start of the input file).
-         */
+      if (hash_head !== 0  && s.prev_length < s.max_lazy_match &&
+          s.strstart - hash_head <= (s.w_size - MIN_LOOKAHEAD) ) {
         s.match_length = longest_match(s, hash_head);
-        /* longest_match() sets match_start */
 
         if (s.match_length <= 5 &&
-           (s.strategy === Z_FILTERED || (s.match_length === MIN_MATCH && s.strstart - s.match_start > 4096/*TOO_FAR*/))) {
+           (s.strategy === Z_FILTERED || (s.match_length === MIN_MATCH && s.strstart - s.match_start > 4096 ))) {
 
-          /* If prev_match is also MIN_MATCH, match_start is garbage
-           * but we will ignore the current match anyway.
-           */
           s.match_length = MIN_MATCH - 1;
         }
       }
-      /* If there was a match at the previous step and the current
-       * match is not better, output the previous match:
-       */
       if (s.prev_length >= MIN_MATCH && s.match_length <= s.prev_length) {
         max_insert = s.strstart + s.lookahead - MIN_MATCH;
-        /* Do not insert strings in hash table beyond this. */
 
-        //check_match(s, s.strstart-1, s.prev_match, s.prev_length);
 
-        /***_tr_tally_dist(s, s.strstart - 1 - s.prev_match,
-                       s.prev_length - MIN_MATCH, bflush);***/
         bflush = _tr_tally(s, s.strstart - 1 - s.prev_match, s.prev_length - MIN_MATCH);
-        /* Insert in hash table all strings up to the end of the match.
-         * strstart-1 and strstart are already inserted. If there is not
-         * enough lookahead, the last two strings are not inserted in
-         * the hash table.
-         */
         s.lookahead -= s.prev_length - 1;
         s.prev_length -= 2;
         do {
           if (++s.strstart <= max_insert) {
-            /*** INSERT_STRING(s, s.strstart, hash_head); ***/
             s.ins_h = HASH(s, s.ins_h, s.window[s.strstart + MIN_MATCH - 1]);
             hash_head = s.prev[s.strstart & s.w_mask] = s.head[s.ins_h];
             s.head[s.ins_h] = s.strstart;
-            /***/
           }
         } while (--s.prev_length !== 0);
         s.match_available = 0;
@@ -19001,27 +15027,17 @@
         s.strstart++;
 
         if (bflush) {
-          /*** FLUSH_BLOCK(s, 0); ***/
           flush_block_only(s, false);
           if (s.strm.avail_out === 0) {
             return BS_NEED_MORE;
           }
-          /***/
         }
 
       } else if (s.match_available) {
-        /* If there was no match at the previous position, output a
-         * single literal. If there was a match but the current match
-         * is longer, truncate the previous match to a single literal.
-         */
-        //Tracevv((stderr,"%c", s->window[s->strstart-1]));
-        /*** _tr_tally_lit(s, s.window[s.strstart-1], bflush); ***/
         bflush = _tr_tally(s, 0, s.window[s.strstart - 1]);
 
         if (bflush) {
-          /*** FLUSH_BLOCK_ONLY(s, 0) ***/
           flush_block_only(s, false);
-          /***/
         }
         s.strstart++;
         s.lookahead--;
@@ -19029,72 +15045,52 @@
           return BS_NEED_MORE;
         }
       } else {
-        /* There is no previous match to compare with, wait for
-         * the next step to decide.
-         */
         s.match_available = 1;
         s.strstart++;
         s.lookahead--;
       }
     }
-    //Assert (flush != Z_NO_FLUSH, "no flush?");
     if (s.match_available) {
-      //Tracevv((stderr,"%c", s->window[s->strstart-1]));
-      /*** _tr_tally_lit(s, s.window[s.strstart-1], bflush); ***/
       bflush = _tr_tally(s, 0, s.window[s.strstart - 1]);
 
       s.match_available = 0;
     }
     s.insert = s.strstart < MIN_MATCH - 1 ? s.strstart : MIN_MATCH - 1;
     if (flush === Z_FINISH$3) {
-      /*** FLUSH_BLOCK(s, 1); ***/
       flush_block_only(s, true);
       if (s.strm.avail_out === 0) {
         return BS_FINISH_STARTED;
       }
-      /***/
       return BS_FINISH_DONE;
     }
     if (s.sym_next) {
-      /*** FLUSH_BLOCK(s, 0); ***/
       flush_block_only(s, false);
       if (s.strm.avail_out === 0) {
         return BS_NEED_MORE;
       }
-      /***/
     }
 
     return BS_BLOCK_DONE;
   };
 
 
-  /* ===========================================================================
-   * For Z_RLE, simply look for runs of bytes, generate matches only of distance
-   * one.  Do not maintain a hash table.  (It will be regenerated if this run of
-   * deflate switches away from Z_RLE.)
-   */
   const deflate_rle = (s, flush) => {
 
-    let bflush;            /* set if current block must be flushed */
-    let prev;              /* byte at distance one to match */
-    let scan, strend;      /* scan goes up to strend for length of run */
+    let bflush; 
+    let prev; 
+    let scan, strend; 
 
     const _win = s.window;
 
     for (;;) {
-      /* Make sure that we always have enough lookahead, except
-       * at the end of the input file. We need MAX_MATCH bytes
-       * for the longest run, plus one for the unrolled loop.
-       */
       if (s.lookahead <= MAX_MATCH) {
         fill_window(s);
         if (s.lookahead <= MAX_MATCH && flush === Z_NO_FLUSH$2) {
           return BS_NEED_MORE;
         }
-        if (s.lookahead === 0) { break; } /* flush the current block */
+        if (s.lookahead === 0) { break; } 
       }
 
-      /* See how many times the previous byte repeats */
       s.match_length = 0;
       if (s.lookahead >= MIN_MATCH && s.strstart > 0) {
         scan = s.strstart - 1;
@@ -19102,7 +15098,6 @@
         if (prev === _win[++scan] && prev === _win[++scan] && prev === _win[++scan]) {
           strend = s.strstart + MAX_MATCH;
           do {
-            /*jshint noempty:false*/
           } while (prev === _win[++scan] && prev === _win[++scan] &&
                    prev === _win[++scan] && prev === _win[++scan] &&
                    prev === _win[++scan] && prev === _win[++scan] &&
@@ -19113,120 +15108,88 @@
             s.match_length = s.lookahead;
           }
         }
-        //Assert(scan <= s->window+(uInt)(s->window_size-1), "wild scan");
       }
 
-      /* Emit match if have run of MIN_MATCH or longer, else emit literal */
       if (s.match_length >= MIN_MATCH) {
-        //check_match(s, s.strstart, s.strstart - 1, s.match_length);
 
-        /*** _tr_tally_dist(s, 1, s.match_length - MIN_MATCH, bflush); ***/
         bflush = _tr_tally(s, 1, s.match_length - MIN_MATCH);
 
         s.lookahead -= s.match_length;
         s.strstart += s.match_length;
         s.match_length = 0;
       } else {
-        /* No match, output a literal byte */
-        //Tracevv((stderr,"%c", s->window[s->strstart]));
-        /*** _tr_tally_lit(s, s.window[s.strstart], bflush); ***/
         bflush = _tr_tally(s, 0, s.window[s.strstart]);
 
         s.lookahead--;
         s.strstart++;
       }
       if (bflush) {
-        /*** FLUSH_BLOCK(s, 0); ***/
         flush_block_only(s, false);
         if (s.strm.avail_out === 0) {
           return BS_NEED_MORE;
         }
-        /***/
       }
     }
     s.insert = 0;
     if (flush === Z_FINISH$3) {
-      /*** FLUSH_BLOCK(s, 1); ***/
       flush_block_only(s, true);
       if (s.strm.avail_out === 0) {
         return BS_FINISH_STARTED;
       }
-      /***/
       return BS_FINISH_DONE;
     }
     if (s.sym_next) {
-      /*** FLUSH_BLOCK(s, 0); ***/
       flush_block_only(s, false);
       if (s.strm.avail_out === 0) {
         return BS_NEED_MORE;
       }
-      /***/
     }
     return BS_BLOCK_DONE;
   };
 
-  /* ===========================================================================
-   * For Z_HUFFMAN_ONLY, do not look for matches.  Do not maintain a hash table.
-   * (It will be regenerated if this run of deflate switches away from Huffman.)
-   */
   const deflate_huff = (s, flush) => {
 
-    let bflush;             /* set if current block must be flushed */
+    let bflush; 
 
     for (;;) {
-      /* Make sure that we have a literal to write. */
       if (s.lookahead === 0) {
         fill_window(s);
         if (s.lookahead === 0) {
           if (flush === Z_NO_FLUSH$2) {
             return BS_NEED_MORE;
           }
-          break;      /* flush the current block */
+          break; 
         }
       }
 
-      /* Output a literal byte */
       s.match_length = 0;
-      //Tracevv((stderr,"%c", s->window[s->strstart]));
-      /*** _tr_tally_lit(s, s.window[s.strstart], bflush); ***/
       bflush = _tr_tally(s, 0, s.window[s.strstart]);
       s.lookahead--;
       s.strstart++;
       if (bflush) {
-        /*** FLUSH_BLOCK(s, 0); ***/
         flush_block_only(s, false);
         if (s.strm.avail_out === 0) {
           return BS_NEED_MORE;
         }
-        /***/
       }
     }
     s.insert = 0;
     if (flush === Z_FINISH$3) {
-      /*** FLUSH_BLOCK(s, 1); ***/
       flush_block_only(s, true);
       if (s.strm.avail_out === 0) {
         return BS_FINISH_STARTED;
       }
-      /***/
       return BS_FINISH_DONE;
     }
     if (s.sym_next) {
-      /*** FLUSH_BLOCK(s, 0); ***/
       flush_block_only(s, false);
       if (s.strm.avail_out === 0) {
         return BS_NEED_MORE;
       }
-      /***/
     }
     return BS_BLOCK_DONE;
   };
 
-  /* Values for max_lazy_match, good_match and max_chain_length, depending on
-   * the desired pack level (0..9). The values given below have been tuned to
-   * exclude worst case performance for pathological files. Better values may be
-   * found for specific files.
-   */
   function Config(good_length, max_lazy, nice_length, max_chain, func) {
 
     this.good_length = good_length;
@@ -19237,33 +15200,26 @@
   }
 
   const configuration_table = [
-    /*      good lazy nice chain */
-    new Config(0, 0, 0, 0, deflate_stored),          /* 0 store only */
-    new Config(4, 4, 8, 4, deflate_fast),            /* 1 max speed, no lazy matches */
-    new Config(4, 5, 16, 8, deflate_fast),           /* 2 */
-    new Config(4, 6, 32, 32, deflate_fast),          /* 3 */
+    new Config(0, 0, 0, 0, deflate_stored), 
+    new Config(4, 4, 8, 4, deflate_fast), 
+    new Config(4, 5, 16, 8, deflate_fast), 
+    new Config(4, 6, 32, 32, deflate_fast), 
 
-    new Config(4, 4, 16, 16, deflate_slow),          /* 4 lazy matches */
-    new Config(8, 16, 32, 32, deflate_slow),         /* 5 */
-    new Config(8, 16, 128, 128, deflate_slow),       /* 6 */
-    new Config(8, 32, 128, 256, deflate_slow),       /* 7 */
-    new Config(32, 128, 258, 1024, deflate_slow),    /* 8 */
-    new Config(32, 258, 258, 4096, deflate_slow)     /* 9 max compression */
+    new Config(4, 4, 16, 16, deflate_slow), 
+    new Config(8, 16, 32, 32, deflate_slow), 
+    new Config(8, 16, 128, 128, deflate_slow), 
+    new Config(8, 32, 128, 256, deflate_slow), 
+    new Config(32, 128, 258, 1024, deflate_slow), 
+    new Config(32, 258, 258, 4096, deflate_slow) 
   ];
 
 
-  /* ===========================================================================
-   * Initialize the "longest match" routines for a new zlib stream
-   */
   const lm_init = (s) => {
 
     s.window_size = 2 * s.w_size;
 
-    /*** CLEAR_HASH(s); ***/
-    zero(s.head); // Fill with NIL (= 0);
+    zero(s.head);
 
-    /* Set the default configuration parameters:
-     */
     s.max_lazy_match = configuration_table[s.level].max_lazy;
     s.good_match = configuration_table[s.level].good_length;
     s.nice_match = configuration_table[s.level].nice_length;
@@ -19280,108 +15236,62 @@
 
 
   function DeflateState() {
-    this.strm = null;            /* pointer back to this zlib stream */
-    this.status = 0;            /* as the name implies */
-    this.pending_buf = null;      /* output still pending */
-    this.pending_buf_size = 0;  /* size of pending_buf */
-    this.pending_out = 0;       /* next pending byte to output to the stream */
-    this.pending = 0;           /* nb of bytes in the pending buffer */
-    this.wrap = 0;              /* bit 0 true for zlib, bit 1 true for gzip */
-    this.gzhead = null;         /* gzip header information to write */
-    this.gzindex = 0;           /* where in extra, name, or comment */
-    this.method = Z_DEFLATED$2; /* can only be DEFLATED */
-    this.last_flush = -1;   /* value of flush param for previous deflate call */
+    this.strm = null; 
+    this.status = 0; 
+    this.pending_buf = null; 
+    this.pending_buf_size = 0; 
+    this.pending_out = 0; 
+    this.pending = 0; 
+    this.wrap = 0; 
+    this.gzhead = null; 
+    this.gzindex = 0; 
+    this.method = Z_DEFLATED$2; 
+    this.last_flush = -1; 
 
-    this.w_size = 0;  /* LZ77 window size (32K by default) */
-    this.w_bits = 0;  /* log2(w_size)  (8..16) */
-    this.w_mask = 0;  /* w_size - 1 */
+    this.w_size = 0; 
+    this.w_bits = 0; 
+    this.w_mask = 0; 
 
     this.window = null;
-    /* Sliding window. Input bytes are read into the second half of the window,
-     * and move to the first half later to keep a dictionary of at least wSize
-     * bytes. With this organization, matches are limited to a distance of
-     * wSize-MAX_MATCH bytes, but this ensures that IO is always
-     * performed with a length multiple of the block size.
-     */
 
     this.window_size = 0;
-    /* Actual size of window: 2*wSize, except when the user input buffer
-     * is directly used as sliding window.
-     */
 
     this.prev = null;
-    /* Link to older string with same hash index. To limit the size of this
-     * array to 64K, this link is maintained only for the last 32K strings.
-     * An index in this array is thus a window index modulo 32K.
-     */
 
-    this.head = null;   /* Heads of the hash chains or NIL. */
+    this.head = null; 
 
-    this.ins_h = 0;       /* hash index of string to be inserted */
-    this.hash_size = 0;   /* number of elements in hash table */
-    this.hash_bits = 0;   /* log2(hash_size) */
-    this.hash_mask = 0;   /* hash_size-1 */
+    this.ins_h = 0; 
+    this.hash_size = 0; 
+    this.hash_bits = 0; 
+    this.hash_mask = 0; 
 
     this.hash_shift = 0;
-    /* Number of bits by which ins_h must be shifted at each input
-     * step. It must be such that after MIN_MATCH steps, the oldest
-     * byte no longer takes part in the hash key, that is:
-     *   hash_shift * MIN_MATCH >= hash_bits
-     */
 
     this.block_start = 0;
-    /* Window position at the beginning of the current output block. Gets
-     * negative when the window is moved backwards.
-     */
 
-    this.match_length = 0;      /* length of best match */
-    this.prev_match = 0;        /* previous match */
-    this.match_available = 0;   /* set if previous match exists */
-    this.strstart = 0;          /* start of string to insert */
-    this.match_start = 0;       /* start of matching string */
-    this.lookahead = 0;         /* number of valid bytes ahead in window */
+    this.match_length = 0; 
+    this.prev_match = 0; 
+    this.match_available = 0; 
+    this.strstart = 0; 
+    this.match_start = 0; 
+    this.lookahead = 0; 
 
     this.prev_length = 0;
-    /* Length of the best match at previous step. Matches not greater than this
-     * are discarded. This is used in the lazy match evaluation.
-     */
 
     this.max_chain_length = 0;
-    /* To speed up deflation, hash chains are never searched beyond this
-     * length.  A higher limit improves compression ratio but degrades the
-     * speed.
-     */
 
     this.max_lazy_match = 0;
-    /* Attempt to find a better match only when the current match is strictly
-     * smaller than this value. This mechanism is used only for compression
-     * levels >= 4.
-     */
-    // That's alias to max_lazy_match, don't use directly
-    //this.max_insert_length = 0;
-    /* Insert new strings in the hash table only if the match length is not
-     * greater than this length. This saves time but degrades compression.
-     * max_insert_length is used only for compression levels <= 3.
-     */
 
-    this.level = 0;     /* compression level (1..9) */
-    this.strategy = 0;  /* favor or force Huffman coding*/
+    this.level = 0; 
+    this.strategy = 0; 
 
     this.good_match = 0;
-    /* Use a faster search when the previous match is longer than this */
 
-    this.nice_match = 0; /* Stop searching when current match exceeds this */
+    this.nice_match = 0; 
 
-                /* used by trees.c: */
 
-    /* Didn't use ct_data typedef below to suppress compiler warning */
 
-    // struct ct_data_s dyn_ltree[HEAP_SIZE];   /* literal and length tree */
-    // struct ct_data_s dyn_dtree[2*D_CODES+1]; /* distance tree */
-    // struct ct_data_s bl_tree[2*BL_CODES+1];  /* Huffman tree for bit lengths */
 
-    // Use flat array of DOUBLE size, with interleaved fata,
-    // because JS does not support effective
     this.dyn_ltree  = new Uint16Array(HEAP_SIZE * 2);
     this.dyn_dtree  = new Uint16Array((2 * D_CODES + 1) * 2);
     this.bl_tree    = new Uint16Array((2 * BL_CODES + 1) * 2);
@@ -19389,83 +15299,40 @@
     zero(this.dyn_dtree);
     zero(this.bl_tree);
 
-    this.l_desc   = null;         /* desc. for literal tree */
-    this.d_desc   = null;         /* desc. for distance tree */
-    this.bl_desc  = null;         /* desc. for bit length tree */
+    this.l_desc   = null; 
+    this.d_desc   = null; 
+    this.bl_desc  = null; 
 
-    //ush bl_count[MAX_BITS+1];
     this.bl_count = new Uint16Array(MAX_BITS + 1);
-    /* number of codes at each bit length for an optimal tree */
 
-    //int heap[2*L_CODES+1];      /* heap used to build the Huffman trees */
-    this.heap = new Uint16Array(2 * L_CODES + 1);  /* heap used to build the Huffman trees */
+    this.heap = new Uint16Array(2 * L_CODES + 1); 
     zero(this.heap);
 
-    this.heap_len = 0;               /* number of elements in the heap */
-    this.heap_max = 0;               /* element of largest frequency */
-    /* The sons of heap[n] are heap[2*n] and heap[2*n+1]. heap[0] is not used.
-     * The same heap array is used to build all trees.
-     */
+    this.heap_len = 0; 
+    this.heap_max = 0; 
 
-    this.depth = new Uint16Array(2 * L_CODES + 1); //uch depth[2*L_CODES+1];
+    this.depth = new Uint16Array(2 * L_CODES + 1);
     zero(this.depth);
-    /* Depth of each subtree used as tie breaker for trees of equal frequency
-     */
 
-    this.sym_buf = 0;        /* buffer for distances and literals/lengths */
+    this.sym_buf = 0; 
 
     this.lit_bufsize = 0;
-    /* Size of match buffer for literals/lengths.  There are 4 reasons for
-     * limiting lit_bufsize to 64K:
-     *   - frequencies can be kept in 16 bit counters
-     *   - if compression is not successful for the first block, all input
-     *     data is still in the window so we can still emit a stored block even
-     *     when input comes from standard input.  (This can also be done for
-     *     all blocks if lit_bufsize is not greater than 32K.)
-     *   - if compression is not successful for a file smaller than 64K, we can
-     *     even emit a stored file instead of a stored block (saving 5 bytes).
-     *     This is applicable only for zip (not gzip or zlib).
-     *   - creating new Huffman trees less frequently may not provide fast
-     *     adaptation to changes in the input data statistics. (Take for
-     *     example a binary file with poorly compressible code followed by
-     *     a highly compressible string table.) Smaller buffer sizes give
-     *     fast adaptation but have of course the overhead of transmitting
-     *     trees more frequently.
-     *   - I can't count above 4
-     */
 
-    this.sym_next = 0;      /* running index in sym_buf */
-    this.sym_end = 0;       /* symbol table full when sym_next reaches this */
+    this.sym_next = 0; 
+    this.sym_end = 0; 
 
-    this.opt_len = 0;       /* bit length of current block with optimal trees */
-    this.static_len = 0;    /* bit length of current block with static trees */
-    this.matches = 0;       /* number of string matches in current block */
-    this.insert = 0;        /* bytes at end of window left to insert */
+    this.opt_len = 0; 
+    this.static_len = 0; 
+    this.matches = 0; 
+    this.insert = 0; 
 
 
     this.bi_buf = 0;
-    /* Output buffer. bits are inserted starting at the bottom (least
-     * significant bits).
-     */
     this.bi_valid = 0;
-    /* Number of valid bits in bi_buf.  All bits above the last valid bit
-     * are always zero.
-     */
 
-    // Used for window memory init. We safely ignore it for JS. That makes
-    // sense only for pointers and memory check tools.
-    //this.high_water = 0;
-    /* High water mark offset in window for initialized bytes -- bytes above
-     * this are set to zero in order to avoid memory check warnings when
-     * longest match routines access bytes past the input.  This is then
-     * updated to the new high water mark.
-     */
   }
 
 
-  /* =========================================================================
-   * Check for a valid deflate stream state. Return 0 if ok, 1 if not.
-   */
   const deflateStateCheck = (strm) => {
 
     if (!strm) {
@@ -19473,9 +15340,7 @@
     }
     const s = strm.state;
     if (!s || s.strm !== strm || (s.status !== INIT_STATE &&
-  //#ifdef GZIP
                                   s.status !== GZIP_STATE &&
-  //#endif
                                   s.status !== EXTRA_STATE &&
                                   s.status !== NAME_STATE &&
                                   s.status !== COMMENT_STATE &&
@@ -19503,17 +15368,14 @@
 
     if (s.wrap < 0) {
       s.wrap = -s.wrap;
-      /* was made negative by deflate(..., Z_FINISH); */
     }
     s.status =
-  //#ifdef GZIP
       s.wrap === 2 ? GZIP_STATE :
-  //#endif
       s.wrap ? INIT_STATE : BUSY_STATE;
     strm.adler = (s.wrap === 2) ?
-      0  // crc32(0, Z_NULL, 0)
+      0
     :
-      1; // adler32(0, Z_NULL, 0)
+      1;
     s.last_flush = -2;
     _tr_init(s);
     return Z_OK$3;
@@ -19542,7 +15404,7 @@
 
   const deflateInit2 = (strm, level, method, windowBits, memLevel, strategy) => {
 
-    if (!strm) { // === Z_NULL
+    if (!strm) {
       return Z_STREAM_ERROR$2;
     }
     let wrap = 1;
@@ -19551,13 +15413,13 @@
       level = 6;
     }
 
-    if (windowBits < 0) { /* suppress zlib wrapper */
+    if (windowBits < 0) { 
       wrap = 0;
       windowBits = -windowBits;
     }
 
     else if (windowBits > 15) {
-      wrap = 2;           /* write gzip wrapper instead */
+      wrap = 2; 
       windowBits -= 16;
     }
 
@@ -19572,13 +15434,12 @@
     if (windowBits === 8) {
       windowBits = 9;
     }
-    /* until 256-byte window bug fixed */
 
     const s = new DeflateState();
 
     strm.state = s;
     s.strm = strm;
-    s.status = INIT_STATE;     /* to pass state test in deflateReset() */
+    s.status = INIT_STATE; 
 
     s.wrap = wrap;
     s.gzhead = null;
@@ -19595,63 +15456,16 @@
     s.head = new Uint16Array(s.hash_size);
     s.prev = new Uint16Array(s.w_size);
 
-    // Don't need mem init magic for JS.
-    //s.high_water = 0;  /* nothing written to s->window yet */
 
-    s.lit_bufsize = 1 << (memLevel + 6); /* 16K elements by default */
+    s.lit_bufsize = 1 << (memLevel + 6); 
 
-    /* We overlay pending_buf and sym_buf. This works since the average size
-     * for length/distance pairs over any compressed block is assured to be 31
-     * bits or less.
-     *
-     * Analysis: The longest fixed codes are a length code of 8 bits plus 5
-     * extra bits, for lengths 131 to 257. The longest fixed distance codes are
-     * 5 bits plus 13 extra bits, for distances 16385 to 32768. The longest
-     * possible fixed-codes length/distance pair is then 31 bits total.
-     *
-     * sym_buf starts one-fourth of the way into pending_buf. So there are
-     * three bytes in sym_buf for every four bytes in pending_buf. Each symbol
-     * in sym_buf is three bytes -- two for the distance and one for the
-     * literal/length. As each symbol is consumed, the pointer to the next
-     * sym_buf value to read moves forward three bytes. From that symbol, up to
-     * 31 bits are written to pending_buf. The closest the written pending_buf
-     * bits gets to the next sym_buf symbol to read is just before the last
-     * code is written. At that time, 31*(n-2) bits have been written, just
-     * after 24*(n-2) bits have been consumed from sym_buf. sym_buf starts at
-     * 8*n bits into pending_buf. (Note that the symbol buffer fills when n-1
-     * symbols are written.) The closest the writing gets to what is unread is
-     * then n+14 bits. Here n is lit_bufsize, which is 16384 by default, and
-     * can range from 128 to 32768.
-     *
-     * Therefore, at a minimum, there are 142 bits of space between what is
-     * written and what is read in the overlain buffers, so the symbols cannot
-     * be overwritten by the compressed data. That space is actually 139 bits,
-     * due to the three-bit fixed-code block header.
-     *
-     * That covers the case where either Z_FIXED is specified, forcing fixed
-     * codes, or when the use of fixed codes is chosen, because that choice
-     * results in a smaller compressed block than dynamic codes. That latter
-     * condition then assures that the above analysis also covers all dynamic
-     * blocks. A dynamic-code block will only be chosen to be emitted if it has
-     * fewer bits than a fixed-code block would for the same set of symbols.
-     * Therefore its average symbol length is assured to be less than 31. So
-     * the compressed data for a dynamic block also cannot overwrite the
-     * symbols from which it is being constructed.
-     */
 
     s.pending_buf_size = s.lit_bufsize * 4;
     s.pending_buf = new Uint8Array(s.pending_buf_size);
 
-    // It is offset from `s.pending_buf` (size is `s.lit_bufsize * 2`)
-    //s->sym_buf = s->pending_buf + s->lit_bufsize;
     s.sym_buf = s.lit_bufsize;
 
-    //s->sym_end = (s->lit_bufsize - 1) * 3;
     s.sym_end = (s.lit_bufsize - 1) * 3;
-    /* We avoid equality with lit_bufsize*3 because of wraparound at 64K
-     * on 16 bit machines and because stored blocks are restricted to
-     * 64K-1 bytes.
-     */
 
     s.level = level;
     s.strategy = strategy;
@@ -19666,7 +15480,6 @@
   };
 
 
-  /* ========================================================================= */
   const deflate$2 = (strm, flush) => {
 
     if (deflateStateCheck(strm) || flush > Z_BLOCK$1 || flush < 0) {
@@ -19684,40 +15497,26 @@
     const old_flush = s.last_flush;
     s.last_flush = flush;
 
-    /* Flush as much pending output as possible */
     if (s.pending !== 0) {
       flush_pending(strm);
       if (strm.avail_out === 0) {
-        /* Since avail_out is 0, deflate will be called again with
-         * more output space, but possibly with both pending and
-         * avail_in equal to zero. There won't be anything to do,
-         * but this is not an error situation so make sure we
-         * return OK instead of BUF_ERROR at next call of deflate:
-         */
         s.last_flush = -1;
         return Z_OK$3;
       }
 
-      /* Make sure there is something to do and avoid duplicate consecutive
-       * flushes. For repeated and useless calls with Z_FINISH, we keep
-       * returning Z_STREAM_END instead of Z_BUF_ERROR.
-       */
     } else if (strm.avail_in === 0 && rank(flush) <= rank(old_flush) &&
       flush !== Z_FINISH$3) {
       return err(strm, Z_BUF_ERROR$1);
     }
 
-    /* User must not provide more input after the first FINISH: */
     if (s.status === FINISH_STATE && strm.avail_in !== 0) {
       return err(strm, Z_BUF_ERROR$1);
     }
 
-    /* Write the header */
     if (s.status === INIT_STATE && s.wrap === 0) {
       s.status = BUSY_STATE;
     }
     if (s.status === INIT_STATE) {
-      /* zlib header */
       let header = (Z_DEFLATED$2 + ((s.w_bits - 8) << 4)) << 8;
       let level_flags = -1;
 
@@ -19736,29 +15535,25 @@
 
       putShortMSB(s, header);
 
-      /* Save the adler32 of the preset dictionary: */
       if (s.strstart !== 0) {
         putShortMSB(s, strm.adler >>> 16);
         putShortMSB(s, strm.adler & 0xffff);
       }
-      strm.adler = 1; // adler32(0L, Z_NULL, 0);
+      strm.adler = 1;
       s.status = BUSY_STATE;
 
-      /* Compression must start with an empty pending buffer */
       flush_pending(strm);
       if (s.pending !== 0) {
         s.last_flush = -1;
         return Z_OK$3;
       }
     }
-  //#ifdef GZIP
     if (s.status === GZIP_STATE) {
-      /* gzip header */
-      strm.adler = 0;  //crc32(0L, Z_NULL, 0);
+      strm.adler = 0;
       put_byte(s, 31);
       put_byte(s, 139);
       put_byte(s, 8);
-      if (!s.gzhead) { // s->gzhead == Z_NULL
+      if (!s.gzhead) {
         put_byte(s, 0);
         put_byte(s, 0);
         put_byte(s, 0);
@@ -19770,7 +15565,6 @@
         put_byte(s, OS_CODE);
         s.status = BUSY_STATE;
 
-        /* Compression must start with an empty pending buffer */
         flush_pending(strm);
         if (s.pending !== 0) {
           s.last_flush = -1;
@@ -19804,20 +15598,16 @@
       }
     }
     if (s.status === EXTRA_STATE) {
-      if (s.gzhead.extra/* != Z_NULL*/) {
-        let beg = s.pending;   /* start of bytes to update crc */
+      if (s.gzhead.extra ) {
+        let beg = s.pending; 
         let left = (s.gzhead.extra.length & 0xffff) - s.gzindex;
         while (s.pending + left > s.pending_buf_size) {
           let copy = s.pending_buf_size - s.pending;
-          // zmemcpy(s.pending_buf + s.pending,
-          //    s.gzhead.extra + s.gzindex, copy);
           s.pending_buf.set(s.gzhead.extra.subarray(s.gzindex, s.gzindex + copy), s.pending);
           s.pending = s.pending_buf_size;
-          //--- HCRC_UPDATE(beg) ---//
           if (s.gzhead.hcrc && s.pending > beg) {
             strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
           }
-          //---//
           s.gzindex += copy;
           flush_pending(strm);
           if (s.pending !== 0) {
@@ -19827,33 +15617,25 @@
           beg = 0;
           left -= copy;
         }
-        // JS specific: s.gzhead.extra may be TypedArray or Array for backward compatibility
-        //              TypedArray.slice and TypedArray.from don't exist in IE10-IE11
         let gzhead_extra = new Uint8Array(s.gzhead.extra);
-        // zmemcpy(s->pending_buf + s->pending,
-        //     s->gzhead->extra + s->gzindex, left);
         s.pending_buf.set(gzhead_extra.subarray(s.gzindex, s.gzindex + left), s.pending);
         s.pending += left;
-        //--- HCRC_UPDATE(beg) ---//
         if (s.gzhead.hcrc && s.pending > beg) {
           strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
         }
-        //---//
         s.gzindex = 0;
       }
       s.status = NAME_STATE;
     }
     if (s.status === NAME_STATE) {
-      if (s.gzhead.name/* != Z_NULL*/) {
-        let beg = s.pending;   /* start of bytes to update crc */
+      if (s.gzhead.name ) {
+        let beg = s.pending; 
         let val;
         do {
           if (s.pending === s.pending_buf_size) {
-            //--- HCRC_UPDATE(beg) ---//
             if (s.gzhead.hcrc && s.pending > beg) {
               strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
             }
-            //---//
             flush_pending(strm);
             if (s.pending !== 0) {
               s.last_flush = -1;
@@ -19861,7 +15643,6 @@
             }
             beg = 0;
           }
-          // JS specific: little magic to add zero terminator to end of string
           if (s.gzindex < s.gzhead.name.length) {
             val = s.gzhead.name.charCodeAt(s.gzindex++) & 0xff;
           } else {
@@ -19869,26 +15650,22 @@
           }
           put_byte(s, val);
         } while (val !== 0);
-        //--- HCRC_UPDATE(beg) ---//
         if (s.gzhead.hcrc && s.pending > beg) {
           strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
         }
-        //---//
         s.gzindex = 0;
       }
       s.status = COMMENT_STATE;
     }
     if (s.status === COMMENT_STATE) {
-      if (s.gzhead.comment/* != Z_NULL*/) {
-        let beg = s.pending;   /* start of bytes to update crc */
+      if (s.gzhead.comment ) {
+        let beg = s.pending; 
         let val;
         do {
           if (s.pending === s.pending_buf_size) {
-            //--- HCRC_UPDATE(beg) ---//
             if (s.gzhead.hcrc && s.pending > beg) {
               strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
             }
-            //---//
             flush_pending(strm);
             if (s.pending !== 0) {
               s.last_flush = -1;
@@ -19896,7 +15673,6 @@
             }
             beg = 0;
           }
-          // JS specific: little magic to add zero terminator to end of string
           if (s.gzindex < s.gzhead.comment.length) {
             val = s.gzhead.comment.charCodeAt(s.gzindex++) & 0xff;
           } else {
@@ -19904,11 +15680,9 @@
           }
           put_byte(s, val);
         } while (val !== 0);
-        //--- HCRC_UPDATE(beg) ---//
         if (s.gzhead.hcrc && s.pending > beg) {
           strm.adler = crc32_1(strm.adler, s.pending_buf, s.pending - beg, beg);
         }
-        //---//
       }
       s.status = HCRC_STATE;
     }
@@ -19923,21 +15697,17 @@
         }
         put_byte(s, strm.adler & 0xff);
         put_byte(s, (strm.adler >> 8) & 0xff);
-        strm.adler = 0; //crc32(0L, Z_NULL, 0);
+        strm.adler = 0;
       }
       s.status = BUSY_STATE;
 
-      /* Compression must start with an empty pending buffer */
       flush_pending(strm);
       if (s.pending !== 0) {
         s.last_flush = -1;
         return Z_OK$3;
       }
     }
-  //#endif
 
-    /* Start a new block or continue the current one.
-     */
     if (strm.avail_in !== 0 || s.lookahead !== 0 ||
       (flush !== Z_NO_FLUSH$2 && s.status !== FINISH_STATE)) {
       let bstate = s.level === 0 ? deflate_stored(s, flush) :
@@ -19951,30 +15721,19 @@
       if (bstate === BS_NEED_MORE || bstate === BS_FINISH_STARTED) {
         if (strm.avail_out === 0) {
           s.last_flush = -1;
-          /* avoid BUF_ERROR next call, see above */
         }
         return Z_OK$3;
-        /* If flush != Z_NO_FLUSH && avail_out == 0, the next call
-         * of deflate should use the same flush parameter to make sure
-         * that the flush is complete. So we don't have to output an
-         * empty block here, this will be done at next call. This also
-         * ensures that for a very small output buffer, we emit at most
-         * one empty block.
-         */
       }
       if (bstate === BS_BLOCK_DONE) {
         if (flush === Z_PARTIAL_FLUSH) {
           _tr_align(s);
         }
-        else if (flush !== Z_BLOCK$1) { /* FULL_FLUSH or SYNC_FLUSH */
+        else if (flush !== Z_BLOCK$1) { 
 
           _tr_stored_block(s, 0, 0, false);
-          /* For a full flush, this empty block will be recognized
-           * as a special marker by inflate_sync().
-           */
           if (flush === Z_FULL_FLUSH$1) {
-            /*** CLEAR_HASH(s); ***/             /* forget history */
-            zero(s.head); // Fill with NIL (= 0);
+             
+            zero(s.head);
 
             if (s.lookahead === 0) {
               s.strstart = 0;
@@ -19985,7 +15744,7 @@
         }
         flush_pending(strm);
         if (strm.avail_out === 0) {
-          s.last_flush = -1; /* avoid BUF_ERROR at next call, see above */
+          s.last_flush = -1; 
           return Z_OK$3;
         }
       }
@@ -19994,7 +15753,6 @@
     if (flush !== Z_FINISH$3) { return Z_OK$3; }
     if (s.wrap <= 0) { return Z_STREAM_END$3; }
 
-    /* Write the trailer */
     if (s.wrap === 2) {
       put_byte(s, strm.adler & 0xff);
       put_byte(s, (strm.adler >> 8) & 0xff);
@@ -20012,11 +15770,7 @@
     }
 
     flush_pending(strm);
-    /* If avail_out is zero, the application will call deflate again
-     * to flush the rest.
-     */
     if (s.wrap > 0) { s.wrap = -s.wrap; }
-    /* write the trailer only once! */
     return s.pending !== 0 ? Z_OK$3 : Z_STREAM_END$3;
   };
 
@@ -20035,10 +15789,6 @@
   };
 
 
-  /* =========================================================================
-   * Initializes the compression dictionary from the given byte
-   * sequence without producing any compressed output.
-   */
   const deflateSetDictionary = (strm, dictionary) => {
 
     let dictLength = dictionary.length;
@@ -20054,31 +15804,24 @@
       return Z_STREAM_ERROR$2;
     }
 
-    /* when using zlib wrappers, compute Adler-32 for provided dictionary */
     if (wrap === 1) {
-      /* adler32(strm->adler, dictionary, dictLength); */
       strm.adler = adler32_1(strm.adler, dictionary, dictLength, 0);
     }
 
-    s.wrap = 0;   /* avoid computing Adler-32 in read_buf */
+    s.wrap = 0; 
 
-    /* if dictionary would fill window, just replace the history */
     if (dictLength >= s.w_size) {
-      if (wrap === 0) {            /* already empty otherwise */
-        /*** CLEAR_HASH(s); ***/
-        zero(s.head); // Fill with NIL (= 0);
+      if (wrap === 0) { 
+        zero(s.head);
         s.strstart = 0;
         s.block_start = 0;
         s.insert = 0;
       }
-      /* use the tail */
-      // dictionary = dictionary.slice(dictLength - s.w_size);
       let tmpDict = new Uint8Array(s.w_size);
       tmpDict.set(dictionary.subarray(dictLength - s.w_size, dictLength), 0);
       dictionary = tmpDict;
       dictLength = s.w_size;
     }
-    /* insert dictionary into window and hash */
     const avail = strm.avail_in;
     const next = strm.next_in;
     const input = strm.input;
@@ -20090,7 +15833,6 @@
       let str = s.strstart;
       let n = s.lookahead - (MIN_MATCH - 1);
       do {
-        /* UPDATE_HASH(s, s->ins_h, s->window[str + MIN_MATCH-1]); */
         s.ins_h = HASH(s, s.ins_h, s.window[str + MIN_MATCH - 1]);
 
         s.prev[str & s.w_mask] = s.head[s.ins_h];
@@ -20126,15 +15868,6 @@
   var deflateSetDictionary_1 = deflateSetDictionary;
   var deflateInfo = 'pako deflate (from Nodeca project)';
 
-  /* Not implemented
-  module.exports.deflateBound = deflateBound;
-  module.exports.deflateCopy = deflateCopy;
-  module.exports.deflateGetDictionary = deflateGetDictionary;
-  module.exports.deflateParams = deflateParams;
-  module.exports.deflatePending = deflatePending;
-  module.exports.deflatePrime = deflatePrime;
-  module.exports.deflateTune = deflateTune;
-  */
 
   var deflate_1$2 = {
   	deflateInit: deflateInit_1,
@@ -20152,7 +15885,7 @@
     return Object.prototype.hasOwnProperty.call(obj, key);
   };
 
-  var assign = function (obj /*from1, from2, from3, ...*/) {
+  var assign = function (obj ) {
     const sources = Array.prototype.slice.call(arguments, 1);
     while (sources.length) {
       const source = sources.shift();
@@ -20173,16 +15906,13 @@
   };
 
 
-  // Join array of chunks to single array.
   var flattenChunks = (chunks) => {
-    // calculate data length
     let len = 0;
 
     for (let i = 0, l = chunks.length; i < l; i++) {
       len += chunks[i].length;
     }
 
-    // join chunks
     const result = new Uint8Array(len);
 
     for (let i = 0, pos = 0, l = chunks.length; i < l; i++) {
@@ -20199,30 +15929,20 @@
   	flattenChunks: flattenChunks
   };
 
-  // String encode/decode helpers
 
 
-  // Quick check if we can use fast array to bin string conversion
-  //
-  // - apply(Array) can fail on Android 2.2
-  // - apply(Uint8Array) can fail on iOS 5.1 Safari
-  //
   let STR_APPLY_UIA_OK = true;
 
   try { String.fromCharCode.apply(null, new Uint8Array(1)); } catch (__) { STR_APPLY_UIA_OK = false; }
 
 
-  // Table with utf8 lengths (calculated by first byte of sequence)
-  // Note, that 5 & 6-byte values and some 4-byte values can not be represented in JS,
-  // because max possible codepoint is 0x10ffff
   const _utf8len = new Uint8Array(256);
   for (let q = 0; q < 256; q++) {
     _utf8len[q] = (q >= 252 ? 6 : q >= 248 ? 5 : q >= 240 ? 4 : q >= 224 ? 3 : q >= 192 ? 2 : 1);
   }
-  _utf8len[254] = _utf8len[254] = 1; // Invalid sequence start
+  _utf8len[254] = _utf8len[254] = 1;
 
 
-  // convert string to array (typed, when possible)
   var string2buf = (str) => {
     if (typeof TextEncoder === 'function' && TextEncoder.prototype.encode) {
       return new TextEncoder().encode(str);
@@ -20230,7 +15950,6 @@
 
     let buf, c, c2, m_pos, i, str_len = str.length, buf_len = 0;
 
-    // count binary size
     for (m_pos = 0; m_pos < str_len; m_pos++) {
       c = str.charCodeAt(m_pos);
       if ((c & 0xfc00) === 0xd800 && (m_pos + 1 < str_len)) {
@@ -20243,10 +15962,8 @@
       buf_len += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
     }
 
-    // allocate buffer
     buf = new Uint8Array(buf_len);
 
-    // convert
     for (i = 0, m_pos = 0; i < buf_len; m_pos++) {
       c = str.charCodeAt(m_pos);
       if ((c & 0xfc00) === 0xd800 && (m_pos + 1 < str_len)) {
@@ -20257,19 +15974,15 @@
         }
       }
       if (c < 0x80) {
-        /* one byte */
         buf[i++] = c;
       } else if (c < 0x800) {
-        /* two bytes */
         buf[i++] = 0xC0 | (c >>> 6);
         buf[i++] = 0x80 | (c & 0x3f);
       } else if (c < 0x10000) {
-        /* three bytes */
         buf[i++] = 0xE0 | (c >>> 12);
         buf[i++] = 0x80 | (c >>> 6 & 0x3f);
         buf[i++] = 0x80 | (c & 0x3f);
       } else {
-        /* four bytes */
         buf[i++] = 0xf0 | (c >>> 18);
         buf[i++] = 0x80 | (c >>> 12 & 0x3f);
         buf[i++] = 0x80 | (c >>> 6 & 0x3f);
@@ -20280,11 +15993,7 @@
     return buf;
   };
 
-  // Helper
   const buf2binstring = (buf, len) => {
-    // On Chrome, the arguments in a function call that are allowed is `65534`.
-    // If the length of the buffer is smaller than that, we can use this optimization,
-    // otherwise we will take a slower path.
     if (len < 65534) {
       if (buf.subarray && STR_APPLY_UIA_OK) {
         return String.fromCharCode.apply(null, buf.length === len ? buf : buf.subarray(0, len));
@@ -20299,7 +16008,6 @@
   };
 
 
-  // convert array to string
   var buf2string = (buf, max) => {
     const len = max || buf.length;
 
@@ -20309,29 +16017,21 @@
 
     let i, out;
 
-    // Reserve max possible length (2 words per char)
-    // NB: by unknown reasons, Array is significantly faster for
-    //     String.fromCharCode.apply than Uint16Array.
     const utf16buf = new Array(len * 2);
 
     for (out = 0, i = 0; i < len;) {
       let c = buf[i++];
-      // quick process ascii
       if (c < 0x80) { utf16buf[out++] = c; continue; }
 
       let c_len = _utf8len[c];
-      // skip 5 & 6 byte codes
       if (c_len > 4) { utf16buf[out++] = 0xfffd; i += c_len - 1; continue; }
 
-      // apply mask on first byte
       c &= c_len === 2 ? 0x1f : c_len === 3 ? 0x0f : 0x07;
-      // join the rest
       while (c_len > 1 && i < len) {
         c = (c << 6) | (buf[i++] & 0x3f);
         c_len--;
       }
 
-      // terminated by end of string?
       if (c_len > 1) { utf16buf[out++] = 0xfffd; continue; }
 
       if (c < 0x10000) {
@@ -20347,27 +16047,16 @@
   };
 
 
-  // Calculate max possible position in utf8 buffer,
-  // that will not break sequence. If that's not possible
-  // - (very small limits) return max size as is.
-  //
-  // buf[] - utf8 bytes array
-  // max   - length limit (mandatory);
   var utf8border = (buf, max) => {
 
     max = max || buf.length;
     if (max > buf.length) { max = buf.length; }
 
-    // go back from last position, until start of sequence found
     let pos = max - 1;
     while (pos >= 0 && (buf[pos] & 0xC0) === 0x80) { pos--; }
 
-    // Very small and broken sequence,
-    // return max, because we should return something anyway.
     if (pos < 0) { return max; }
 
-    // If we came to start of buffer - that means buffer is too small,
-    // return max too.
     if (pos === 0) { return max; }
 
     return (pos + _utf8len[buf[pos]] > max) ? pos : max;
@@ -20379,47 +16068,19 @@
   	utf8border: utf8border
   };
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
   function ZStream() {
-    /* next input byte */
-    this.input = null; // JS specific, because we have no pointers
+    this.input = null;
     this.next_in = 0;
-    /* number of bytes available at input */
     this.avail_in = 0;
-    /* total number of input bytes read so far */
     this.total_in = 0;
-    /* next output byte should be put there */
-    this.output = null; // JS specific, because we have no pointers
+    this.output = null;
     this.next_out = 0;
-    /* remaining free space at output */
     this.avail_out = 0;
-    /* total number of bytes output so far */
     this.total_out = 0;
-    /* last error message, NULL if no error */
-    this.msg = ''/*Z_NULL*/;
-    /* not visible by applications */
+    this.msg = '' ;
     this.state = null;
-    /* best guess about the data type: binary or text */
-    this.data_type = 2/*Z_UNKNOWN*/;
-    /* adler32 value of the uncompressed data */
+    this.data_type = 2 ;
     this.adler = 0;
   }
 
@@ -20427,8 +16088,6 @@
 
   const toString$1 = Object.prototype.toString;
 
-  /* Public constants ==========================================================*/
-  /* ===========================================================================*/
 
   const {
     Z_NO_FLUSH: Z_NO_FLUSH$1, Z_SYNC_FLUSH, Z_FULL_FLUSH, Z_FINISH: Z_FINISH$2,
@@ -20438,94 +16097,14 @@
     Z_DEFLATED: Z_DEFLATED$1
   } = constants$2;
 
-  /* ===========================================================================*/
 
 
-  /**
-   * class Deflate
-   *
-   * Generic JS-style wrapper for zlib calls. If you don't need
-   * streaming behaviour - use more simple functions: [[deflate]],
-   * [[deflateRaw]] and [[gzip]].
-   **/
-
-  /* internal
-   * Deflate.chunks -> Array
-   *
-   * Chunks of output data, if [[Deflate#onData]] not overridden.
-   **/
-
-  /**
-   * Deflate.result -> Uint8Array
-   *
-   * Compressed result, generated by default [[Deflate#onData]]
-   * and [[Deflate#onEnd]] handlers. Filled after you push last chunk
-   * (call [[Deflate#push]] with `Z_FINISH` / `true` param).
-   **/
-
-  /**
-   * Deflate.err -> Number
-   *
-   * Error code after deflate finished. 0 (Z_OK) on success.
-   * You will not need it in real life, because deflate errors
-   * are possible only on wrong options or bad `onData` / `onEnd`
-   * custom handlers.
-   **/
-
-  /**
-   * Deflate.msg -> String
-   *
-   * Error message, if [[Deflate.err]] != 0
-   **/
 
 
-  /**
-   * new Deflate(options)
-   * - options (Object): zlib deflate options.
-   *
-   * Creates new deflator instance with specified params. Throws exception
-   * on bad params. Supported options:
-   *
-   * - `level`
-   * - `windowBits`
-   * - `memLevel`
-   * - `strategy`
-   * - `dictionary`
-   *
-   * [http://zlib.net/manual.html#Advanced](http://zlib.net/manual.html#Advanced)
-   * for more information on these.
-   *
-   * Additional options, for internal needs:
-   *
-   * - `chunkSize` - size of generated data chunks (16K by default)
-   * - `raw` (Boolean) - do raw deflate
-   * - `gzip` (Boolean) - create gzip wrapper
-   * - `header` (Object) - custom header for gzip
-   *   - `text` (Boolean) - true if compressed data believed to be text
-   *   - `time` (Number) - modification time, unix timestamp
-   *   - `os` (Number) - operation system code
-   *   - `extra` (Array) - array of bytes with extra data (max 65536)
-   *   - `name` (String) - file name (binary string)
-   *   - `comment` (String) - comment (binary string)
-   *   - `hcrc` (Boolean) - true if header crc should be added
-   *
-   * ##### Example:
-   *
-   * ```javascript
-   * const pako = require('pako')
-   *   , chunk1 = new Uint8Array([1,2,3,4,5,6,7,8,9])
-   *   , chunk2 = new Uint8Array([10,11,12,13,14,15,16,17,18,19]);
-   *
-   * const deflate = new pako.Deflate({ level: 3});
-   *
-   * deflate.push(chunk1, false);
-   * deflate.push(chunk2, true);  // true -> last chunk
-   *
-   * if (deflate.err) { throw new Error(deflate.err); }
-   *
-   * console.log(deflate.result);
-   * ```
-   **/
+
+
+
+
   function Deflate$1(options) {
     this.options = common.assign({
       level: Z_DEFAULT_COMPRESSION,
@@ -20546,10 +16125,10 @@
       opt.windowBits += 16;
     }
 
-    this.err    = 0;      // error code, if happens (0 = Z_OK)
-    this.msg    = '';     // error message
-    this.ended  = false;  // used to avoid multiple onEnd() calls
-    this.chunks = [];     // chunks of compressed data
+    this.err    = 0;
+    this.msg    = '';
+    this.ended  = false;
+    this.chunks = [];
 
     this.strm = new zstream();
     this.strm.avail_out = 0;
@@ -20573,9 +16152,7 @@
 
     if (opt.dictionary) {
       let dict;
-      // Convert data if needed
       if (typeof opt.dictionary === 'string') {
-        // If we need to compress text, change encoding to utf8.
         dict = strings.string2buf(opt.dictionary);
       } else if (toString$1.call(opt.dictionary) === '[object ArrayBuffer]') {
         dict = new Uint8Array(opt.dictionary);
@@ -20593,28 +16170,6 @@
     }
   }
 
-  /**
-   * Deflate#push(data[, flush_mode]) -> Boolean
-   * - data (Uint8Array|ArrayBuffer|String): input data. Strings will be
-   *   converted to utf8 byte sequence.
-   * - flush_mode (Number|Boolean): 0..6 for corresponding Z_NO_FLUSH..Z_TREE modes.
-   *   See constants. Skipped or `false` means Z_NO_FLUSH, `true` means Z_FINISH.
-   *
-   * Sends input data to deflate pipe, generating [[Deflate#onData]] calls with
-   * new compressed chunks. Returns `true` on success. The last data block must
-   * have `flush_mode` Z_FINISH (or `true`). That will flush internal pending
-   * buffers and call [[Deflate#onEnd]].
-   *
-   * On fail call [[Deflate#onEnd]] with error code and return false.
-   *
-   * ##### Example
-   *
-   * ```javascript
-   * push(chunk, false); // push one of data chunks
-   * ...
-   * push(chunk, true);  // push last chunk
-   * ```
-   **/
   Deflate$1.prototype.push = function (data, flush_mode) {
     const strm = this.strm;
     const chunkSize = this.options.chunkSize;
@@ -20625,9 +16180,7 @@
     if (flush_mode === ~~flush_mode) _flush_mode = flush_mode;
     else _flush_mode = flush_mode === true ? Z_FINISH$2 : Z_NO_FLUSH$1;
 
-    // Convert data if needed
     if (typeof data === 'string') {
-      // If we need to compress text, change encoding to utf8.
       strm.input = strings.string2buf(data);
     } else if (toString$1.call(data) === '[object ArrayBuffer]') {
       strm.input = new Uint8Array(data);
@@ -20645,7 +16198,6 @@
         strm.avail_out = chunkSize;
       }
 
-      // Make sure avail_out > 6 to avoid repeating markers
       if ((_flush_mode === Z_SYNC_FLUSH || _flush_mode === Z_FULL_FLUSH) && strm.avail_out <= 6) {
         this.onData(strm.output.subarray(0, strm.next_out));
         strm.avail_out = 0;
@@ -20654,7 +16206,6 @@
 
       status = deflate_1$2.deflate(strm, _flush_mode);
 
-      // Ended => flush and finish
       if (status === Z_STREAM_END$2) {
         if (strm.next_out > 0) {
           this.onData(strm.output.subarray(0, strm.next_out));
@@ -20665,13 +16216,11 @@
         return status === Z_OK$2;
       }
 
-      // Flush if out buffer full
       if (strm.avail_out === 0) {
         this.onData(strm.output);
         continue;
       }
 
-      // Flush if requested and has data
       if (_flush_mode > 0 && strm.next_out > 0) {
         this.onData(strm.output.subarray(0, strm.next_out));
         strm.avail_out = 0;
@@ -20685,29 +16234,12 @@
   };
 
 
-  /**
-   * Deflate#onData(chunk) -> Void
-   * - chunk (Uint8Array): output data.
-   *
-   * By default, stores data blocks in `chunks[]` property and glue
-   * those in `onEnd`. Override this handler, if you need another behaviour.
-   **/
   Deflate$1.prototype.onData = function (chunk) {
     this.chunks.push(chunk);
   };
 
 
-  /**
-   * Deflate#onEnd(status) -> Void
-   * - status (Number): deflate status. 0 (Z_OK) on success,
-   *   other if not.
-   *
-   * Called once after you tell deflate that the input stream is
-   * complete (Z_FINISH). By default - join collected chunks,
-   * free memory and fill `results` / `err` properties.
-   **/
   Deflate$1.prototype.onEnd = function (status) {
-    // On success - join
     if (status === Z_OK$2) {
       this.result = common.flattenChunks(this.chunks);
     }
@@ -20717,58 +16249,17 @@
   };
 
 
-  /**
-   * deflate(data[, options]) -> Uint8Array
-   * - data (Uint8Array|ArrayBuffer|String): input data to compress.
-   * - options (Object): zlib deflate options.
-   *
-   * Compress `data` with deflate algorithm and `options`.
-   *
-   * Supported options are:
-   *
-   * - level
-   * - windowBits
-   * - memLevel
-   * - strategy
-   * - dictionary
-   *
-   * [http://zlib.net/manual.html#Advanced](http://zlib.net/manual.html#Advanced)
-   * for more information on these.
-   *
-   * Sugar (options):
-   *
-   * - `raw` (Boolean) - say that we work with raw stream, if you don't wish to specify
-   *   negative windowBits implicitly.
-   *
-   * ##### Example:
-   *
-   * ```javascript
-   * const pako = require('pako')
-   * const data = new Uint8Array([1,2,3,4,5,6,7,8,9]);
-   *
-   * console.log(pako.deflate(data));
-   * ```
-   **/
   function deflate$1(input, options) {
     const deflator = new Deflate$1(options);
 
     deflator.push(input, true);
 
-    // That will never happens, if you don't cheat with options :)
     if (deflator.err) { throw deflator.msg || messages[deflator.err]; }
 
     return deflator.result;
   }
 
 
-  /**
-   * deflateRaw(data[, options]) -> Uint8Array
-   * - data (Uint8Array|ArrayBuffer|String): input data to compress.
-   * - options (Object): zlib deflate options.
-   *
-   * The same as [[deflate]], but creates raw data, without wrapper
-   * (header and adler32 crc).
-   **/
   function deflateRaw$1(input, options) {
     options = options || {};
     options.raw = true;
@@ -20776,14 +16267,6 @@
   }
 
 
-  /**
-   * gzip(data[, options]) -> Uint8Array
-   * - data (Uint8Array|ArrayBuffer|String): input data to compress.
-   * - options (Object): zlib deflate options.
-   *
-   * The same as [[deflate]], but create gzip wrapper instead of
-   * deflate one.
-   **/
   function gzip$1(input, options) {
     options = options || {};
     options.gzip = true;
@@ -20805,98 +16288,38 @@
   	constants: constants$1
   };
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
-  // See state defs from inflate.js
-  const BAD$1 = 16209;       /* got a data error -- remain here until reset */
-  const TYPE$1 = 16191;      /* i: waiting for type bits, including last-flag bit */
+  const BAD$1 = 16209; 
+  const TYPE$1 = 16191; 
 
-  /*
-     Decode literal, length, and distance codes and write out the resulting
-     literal and match bytes until either not enough input or output is
-     available, an end-of-block is encountered, or a data error is encountered.
-     When large enough input and output buffers are supplied to inflate(), for
-     example, a 16K input buffer and a 64K output buffer, more than 95% of the
-     inflate execution time is spent in this routine.
-
-     Entry assumptions:
-
-          state.mode === LEN
-          strm.avail_in >= 6
-          strm.avail_out >= 258
-          start >= strm.avail_out
-          state.bits < 8
-
-     On return, state.mode is one of:
-
-          LEN -- ran out of enough output space or enough available input
-          TYPE -- reached end of block code, inflate() to interpret next block
-          BAD -- error in block data
-
-     Notes:
-
-      - The maximum input bits used by a length/distance pair is 15 bits for the
-        length code, 5 bits for the length extra, 15 bits for the distance code,
-        and 13 bits for the distance extra.  This totals 48 bits, or six bytes.
-        Therefore if strm.avail_in >= 6, then there is enough input to avoid
-        checking for available input while decoding.
-
-      - The maximum bytes that a single length/distance pair can output is 258
-        bytes, which is the maximum length that can be coded.  inflate_fast()
-        requires strm.avail_out >= 258 for each loop to avoid checking for
-        output space.
-   */
   var inffast = function inflate_fast(strm, start) {
-    let _in;                    /* local strm.input */
-    let last;                   /* have enough input while in < last */
-    let _out;                   /* local strm.output */
-    let beg;                    /* inflate()'s initial strm.output */
-    let end;                    /* while out < end, enough space available */
-  //#ifdef INFLATE_STRICT
-    let dmax;                   /* maximum distance from zlib header */
-  //#endif
-    let wsize;                  /* window size or zero if not using window */
-    let whave;                  /* valid bytes in the window */
-    let wnext;                  /* window write index */
-    // Use `s_window` instead `window`, avoid conflict with instrumentation tools
-    let s_window;               /* allocated sliding window, if wsize != 0 */
-    let hold;                   /* local strm.hold */
-    let bits;                   /* local strm.bits */
-    let lcode;                  /* local strm.lencode */
-    let dcode;                  /* local strm.distcode */
-    let lmask;                  /* mask for first level of length codes */
-    let dmask;                  /* mask for first level of distance codes */
-    let here;                   /* retrieved table entry */
-    let op;                     /* code bits, operation, extra bits, or */
-                                /*  window position, window bytes to copy */
-    let len;                    /* match length, unused bytes */
-    let dist;                   /* match distance */
-    let from;                   /* where to copy match from */
+    let _in; 
+    let last; 
+    let _out; 
+    let beg; 
+    let end; 
+    let dmax; 
+    let wsize; 
+    let whave; 
+    let wnext; 
+    let s_window; 
+    let hold; 
+    let bits; 
+    let lcode; 
+    let dcode; 
+    let lmask; 
+    let dmask; 
+    let here; 
+    let op; 
+    let len; 
+    let dist; 
+    let from; 
     let from_source;
 
 
-    let input, output; // JS specific, because we have no pointers
+    let input, output;
 
-    /* copy state to local variables */
     const state = strm.state;
-    //here = state.here;
     _in = strm.next_in;
     input = strm.input;
     last = _in + (strm.avail_in - 5);
@@ -20904,9 +16327,7 @@
     output = strm.output;
     beg = _out - (start - strm.avail_out);
     end = _out + (strm.avail_out - 257);
-  //#ifdef INFLATE_STRICT
     dmax = state.dmax;
-  //#endif
     wsize = state.wsize;
     whave = state.whave;
     wnext = state.wnext;
@@ -20919,8 +16340,6 @@
     dmask = (1 << state.distbits) - 1;
 
 
-    /* decode literals and length/distances until end-of-block or not enough
-       input data or output space */
 
     top:
     do {
@@ -20934,20 +16353,17 @@
       here = lcode[hold & lmask];
 
       dolen:
-      for (;;) { // Goto emulation
-        op = here >>> 24/*here.bits*/;
+      for (;;) {
+        op = here >>> 24 ;
         hold >>>= op;
         bits -= op;
-        op = (here >>> 16) & 0xff/*here.op*/;
-        if (op === 0) {                          /* literal */
-          //Tracevv((stderr, here.val >= 0x20 && here.val < 0x7f ?
-          //        "inflate:         literal '%c'\n" :
-          //        "inflate:         literal 0x%02x\n", here.val));
-          output[_out++] = here & 0xffff/*here.val*/;
+        op = (here >>> 16) & 0xff ;
+        if (op === 0) { 
+          output[_out++] = here & 0xffff ;
         }
-        else if (op & 16) {                     /* length base */
-          len = here & 0xffff/*here.val*/;
-          op &= 15;                           /* number of extra bits */
+        else if (op & 16) { 
+          len = here & 0xffff ;
+          op &= 15; 
           if (op) {
             if (bits < op) {
               hold += input[_in++] << bits;
@@ -20957,7 +16373,6 @@
             hold >>>= op;
             bits -= op;
           }
-          //Tracevv((stderr, "inflate:         length %u\n", len));
           if (bits < 15) {
             hold += input[_in++] << bits;
             bits += 8;
@@ -20967,15 +16382,15 @@
           here = dcode[hold & dmask];
 
           dodist:
-          for (;;) { // goto emulation
-            op = here >>> 24/*here.bits*/;
+          for (;;) {
+            op = here >>> 24 ;
             hold >>>= op;
             bits -= op;
-            op = (here >>> 16) & 0xff/*here.op*/;
+            op = (here >>> 16) & 0xff ;
 
-            if (op & 16) {                      /* distance base */
-              dist = here & 0xffff/*here.val*/;
-              op &= 15;                       /* number of extra bits */
+            if (op & 16) { 
+              dist = here & 0xffff ;
+              op &= 15; 
               if (bits < op) {
                 hold += input[_in++] << bits;
                 bits += 8;
@@ -20985,19 +16400,16 @@
                 }
               }
               dist += hold & ((1 << op) - 1);
-  //#ifdef INFLATE_STRICT
               if (dist > dmax) {
                 strm.msg = 'invalid distance too far back';
                 state.mode = BAD$1;
                 break top;
               }
-  //#endif
               hold >>>= op;
               bits -= op;
-              //Tracevv((stderr, "inflate:         distance %u\n", dist));
-              op = _out - beg;                /* max distance in output */
-              if (dist > op) {                /* see if copy from window */
-                op = dist - op;               /* distance back in window */
+              op = _out - beg; 
+              if (dist > op) { 
+                op = dist - op; 
                 if (op > whave) {
                   if (state.sane) {
                     strm.msg = 'invalid distance too far back';
@@ -21005,69 +16417,48 @@
                     break top;
                   }
 
-  // (!) This block is disabled in zlib defaults,
-  // don't enable it for binary compatibility
-  //#ifdef INFLATE_ALLOW_INVALID_DISTANCE_TOOFAR_ARRR
-  //                if (len <= op - whave) {
-  //                  do {
-  //                    output[_out++] = 0;
-  //                  } while (--len);
-  //                  continue top;
-  //                }
-  //                len -= op - whave;
-  //                do {
-  //                  output[_out++] = 0;
-  //                } while (--op > whave);
-  //                if (op === 0) {
-  //                  from = _out - dist;
-  //                  do {
-  //                    output[_out++] = output[from++];
-  //                  } while (--len);
-  //                  continue top;
-  //                }
-  //#endif
                 }
-                from = 0; // window index
+                from = 0;
                 from_source = s_window;
-                if (wnext === 0) {           /* very common case */
+                if (wnext === 0) { 
                   from += wsize - op;
-                  if (op < len) {         /* some from window */
+                  if (op < len) { 
                     len -= op;
                     do {
                       output[_out++] = s_window[from++];
                     } while (--op);
-                    from = _out - dist;  /* rest from output */
+                    from = _out - dist; 
                     from_source = output;
                   }
                 }
-                else if (wnext < op) {      /* wrap around window */
+                else if (wnext < op) { 
                   from += wsize + wnext - op;
                   op -= wnext;
-                  if (op < len) {         /* some from end of window */
+                  if (op < len) { 
                     len -= op;
                     do {
                       output[_out++] = s_window[from++];
                     } while (--op);
                     from = 0;
-                    if (wnext < len) {  /* some from start of window */
+                    if (wnext < len) { 
                       op = wnext;
                       len -= op;
                       do {
                         output[_out++] = s_window[from++];
                       } while (--op);
-                      from = _out - dist;      /* rest from output */
+                      from = _out - dist; 
                       from_source = output;
                     }
                   }
                 }
-                else {                      /* contiguous in window */
+                else { 
                   from += wnext - op;
-                  if (op < len) {         /* some from window */
+                  if (op < len) { 
                     len -= op;
                     do {
                       output[_out++] = s_window[from++];
                     } while (--op);
-                    from = _out - dist;  /* rest from output */
+                    from = _out - dist; 
                     from_source = output;
                   }
                 }
@@ -21085,8 +16476,8 @@
                 }
               }
               else {
-                from = _out - dist;          /* copy direct from output */
-                do {                        /* minimum length is three */
+                from = _out - dist; 
+                do { 
                   output[_out++] = output[from++];
                   output[_out++] = output[from++];
                   output[_out++] = output[from++];
@@ -21100,8 +16491,8 @@
                 }
               }
             }
-            else if ((op & 64) === 0) {          /* 2nd level distance code */
-              here = dcode[(here & 0xffff)/*here.val*/ + (hold & ((1 << op) - 1))];
+            else if ((op & 64) === 0) { 
+              here = dcode[(here & 0xffff)  + (hold & ((1 << op) - 1))];
               continue dodist;
             }
             else {
@@ -21110,15 +16501,14 @@
               break top;
             }
 
-            break; // need to emulate goto via "continue"
+            break;
           }
         }
-        else if ((op & 64) === 0) {              /* 2nd level length code */
-          here = lcode[(here & 0xffff)/*here.val*/ + (hold & ((1 << op) - 1))];
+        else if ((op & 64) === 0) { 
+          here = lcode[(here & 0xffff)  + (hold & ((1 << op) - 1))];
           continue dolen;
         }
-        else if (op & 32) {                     /* end-of-block */
-          //Tracevv((stderr, "inflate:         end of block\n"));
+        else if (op & 32) { 
           state.mode = TYPE$1;
           break top;
         }
@@ -21128,17 +16518,15 @@
           break top;
         }
 
-        break; // need to emulate goto via "continue"
+        break;
       }
     } while (_in < last && _out < end);
 
-    /* return unused bytes (on entry, bits < 8, so in won't go too far back) */
     len = bits >> 3;
     _in -= len;
     bits -= len << 3;
     hold &= (1 << bits) - 1;
 
-    /* update state and return */
     strm.next_in = _in;
     strm.next_out = _out;
     strm.avail_in = (_in < last ? 5 + (last - _in) : 5 - (_in - last));
@@ -21148,51 +16536,32 @@
     return;
   };
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
   const MAXBITS = 15;
   const ENOUGH_LENS$1 = 852;
   const ENOUGH_DISTS$1 = 592;
-  //const ENOUGH = (ENOUGH_LENS+ENOUGH_DISTS);
 
   const CODES$1 = 0;
   const LENS$1 = 1;
   const DISTS$1 = 2;
 
-  const lbase = new Uint16Array([ /* Length codes 257..285 base */
+  const lbase = new Uint16Array([ 
     3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
     35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258, 0, 0
   ]);
 
-  const lext = new Uint8Array([ /* Length codes 257..285 extra */
+  const lext = new Uint8Array([ 
     16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 18, 18, 18, 18,
     19, 19, 19, 19, 20, 20, 20, 20, 21, 21, 21, 21, 16, 72, 78
   ]);
 
-  const dbase = new Uint16Array([ /* Distance codes 0..29 base */
+  const dbase = new Uint16Array([ 
     1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
     257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145,
     8193, 12289, 16385, 24577, 0, 0
   ]);
 
-  const dext = new Uint8Array([ /* Distance codes 0..29 extra */
+  const dext = new Uint8Array([ 
     16, 16, 16, 16, 17, 17, 18, 18, 19, 19, 20, 20, 21, 21, 22, 22,
     23, 23, 24, 24, 25, 25, 26, 26, 27, 27,
     28, 28, 29, 29, 64, 64
@@ -21201,63 +16570,30 @@
   const inflate_table = (type, lens, lens_index, codes, table, table_index, work, opts) =>
   {
     const bits = opts.bits;
-        //here = opts.here; /* table entry for duplication */
 
-    let len = 0;               /* a code's length in bits */
-    let sym = 0;               /* index of code symbols */
-    let min = 0, max = 0;          /* minimum and maximum code lengths */
-    let root = 0;              /* number of index bits for root table */
-    let curr = 0;              /* number of index bits for current table */
-    let drop = 0;              /* code bits to drop for sub-table */
-    let left = 0;                   /* number of prefix codes available */
-    let used = 0;              /* code entries in table used */
-    let huff = 0;              /* Huffman code */
-    let incr;              /* for incrementing code, index */
-    let fill;              /* index for replicating entries */
-    let low;               /* low bits for current root entry */
-    let mask;              /* mask for low root bits */
-    let next;             /* next available space in table */
-    let base = null;     /* base value table to use */
-  //  let shoextra;    /* extra bits table to use */
-    let match;                  /* use base and extra for symbol >= match */
-    const count = new Uint16Array(MAXBITS + 1); //[MAXBITS+1];    /* number of codes of each length */
-    const offs = new Uint16Array(MAXBITS + 1); //[MAXBITS+1];     /* offsets in table for each length */
+    let len = 0; 
+    let sym = 0; 
+    let min = 0, max = 0; 
+    let root = 0; 
+    let curr = 0; 
+    let drop = 0; 
+    let left = 0; 
+    let used = 0; 
+    let huff = 0; 
+    let incr; 
+    let fill; 
+    let low; 
+    let mask; 
+    let next; 
+    let base = null; 
+    let match; 
+    const count = new Uint16Array(MAXBITS + 1);
+    const offs = new Uint16Array(MAXBITS + 1);
     let extra = null;
 
     let here_bits, here_op, here_val;
 
-    /*
-     Process a set of code lengths to create a canonical Huffman code.  The
-     code lengths are lens[0..codes-1].  Each length corresponds to the
-     symbols 0..codes-1.  The Huffman code is generated by first sorting the
-     symbols by length from short to long, and retaining the symbol order
-     for codes with equal lengths.  Then the code starts with all zero bits
-     for the first code of the shortest length, and the codes are integer
-     increments for the same length, and zeros are appended as the length
-     increases.  For the deflate format, these bits are stored backwards
-     from their more natural integer increment ordering, and so when the
-     decoding tables are built in the large loop below, the integer codes
-     are incremented backwards.
 
-     This routine assumes, but does not check, that all of the entries in
-     lens[] are in the range 0..MAXBITS.  The caller must assure this.
-     1..MAXBITS is interpreted as that code length.  zero means that that
-     symbol does not occur in this code.
-
-     The codes are sorted by computing a count of codes for each length,
-     creating from that a table of starting indices for each length in the
-     sorted table, and then entering the symbols in order in the sorted
-     table.  The sorted table is work[], with that space being provided by
-     the caller.
-
-     The length counts are used for other purposes as well, i.e. finding
-     the minimum and maximum length codes, determining if there are any
-     codes at all, checking for a valid set of lengths, and looking ahead
-     at length counts to determine sub-table sizes when building the
-     decoding tables.
-     */
-
-    /* accumulate lengths for codes (assumes lens[] all in 0..MAXBITS) */
     for (len = 0; len <= MAXBITS; len++) {
       count[len] = 0;
     }
@@ -21265,7 +16601,6 @@
       count[lens[lens_index + sym]]++;
     }
 
-    /* bound code lengths, force root to be within code lengths */
     root = bits;
     for (max = MAXBITS; max >= 1; max--) {
       if (count[max] !== 0) { break; }
@@ -21273,20 +16608,14 @@
     if (root > max) {
       root = max;
     }
-    if (max === 0) {                     /* no symbols to code at all */
-      //table.op[opts.table_index] = 64;  //here.op = (var char)64;    /* invalid code marker */
-      //table.bits[opts.table_index] = 1;   //here.bits = (var char)1;
-      //table.val[opts.table_index++] = 0;   //here.val = (var short)0;
+    if (max === 0) { 
       table[table_index++] = (1 << 24) | (64 << 16) | 0;
 
 
-      //table.op[opts.table_index] = 64;
-      //table.bits[opts.table_index] = 1;
-      //table.val[opts.table_index++] = 0;
       table[table_index++] = (1 << 24) | (64 << 16) | 0;
 
       opts.bits = 1;
-      return 0;     /* no symbols, but wait for decoding to report error */
+      return 0; 
     }
     for (min = 1; min < max; min++) {
       if (count[min] !== 0) { break; }
@@ -21295,68 +16624,32 @@
       root = min;
     }
 
-    /* check for an over-subscribed or incomplete set of lengths */
     left = 1;
     for (len = 1; len <= MAXBITS; len++) {
       left <<= 1;
       left -= count[len];
       if (left < 0) {
         return -1;
-      }        /* over-subscribed */
+      } 
     }
     if (left > 0 && (type === CODES$1 || max !== 1)) {
-      return -1;                      /* incomplete set */
+      return -1; 
     }
 
-    /* generate offsets into symbol table for each length for sorting */
     offs[1] = 0;
     for (len = 1; len < MAXBITS; len++) {
       offs[len + 1] = offs[len] + count[len];
     }
 
-    /* sort symbols by length, by symbol order within each length */
     for (sym = 0; sym < codes; sym++) {
       if (lens[lens_index + sym] !== 0) {
         work[offs[lens[lens_index + sym]]++] = sym;
       }
     }
 
-    /*
-     Create and fill in decoding tables.  In this loop, the table being
-     filled is at next and has curr index bits.  The code being used is huff
-     with length len.  That code is converted to an index by dropping drop
-     bits off of the bottom.  For codes where len is less than drop + curr,
-     those top drop + curr - len bits are incremented through all values to
-     fill the table with replicated entries.
 
-     root is the number of index bits for the root table.  When len exceeds
-     root, sub-tables are created pointed to by the root entry with an index
-     of the low root bits of huff.  This is saved in low to check for when a
-     new sub-table should be started.  drop is zero when the root table is
-     being filled, and drop is root when sub-tables are being filled.
-
-     When a new sub-table is needed, it is necessary to look ahead in the
-     code lengths to determine what size sub-table is needed.  The length
-     counts are used for this, and so count[] is decremented as codes are
-     entered in the tables.
-
-     used keeps track of how many table entries have been allocated from the
-     provided *table space.  It is checked for LENS and DIST tables against
-     the constants ENOUGH_LENS and ENOUGH_DISTS to guard against changes in
-     the initial root table size constants.  See the comments in inftrees.h
-     for more information.
-
-     sym increments through all symbols, and the loop terminates when
-     all codes of length max, i.e. all codes, have been processed.  This
-     routine permits incomplete codes, so another loop after this one fills
-     in the rest of the decoding tables with invalid code markers.
-     */
-
-    /* set up for code type */
-    // poor man optimization - use if-else instead of switch,
-    // to avoid deopts in old v8
     if (type === CODES$1) {
-      base = extra = work;    /* dummy value--not used */
+      base = extra = work; 
       match = 20;
 
     } else if (type === LENS$1) {
@@ -21364,32 +16657,28 @@
       extra = lext;
       match = 257;
 
-    } else {                    /* DISTS */
+    } else { 
       base = dbase;
       extra = dext;
       match = 0;
     }
 
-    /* initialize opts for loop */
-    huff = 0;                   /* starting code */
-    sym = 0;                    /* starting code symbol */
-    len = min;                  /* starting code length */
-    next = table_index;              /* current table to fill in */
-    curr = root;                /* current table index bits */
-    drop = 0;                   /* current bits to drop from code for index */
-    low = -1;                   /* trigger new sub-table when len > root */
-    used = 1 << root;          /* use root table entries */
-    mask = used - 1;            /* mask for comparing low */
+    huff = 0; 
+    sym = 0; 
+    len = min; 
+    next = table_index; 
+    curr = root; 
+    drop = 0; 
+    low = -1; 
+    used = 1 << root; 
+    mask = used - 1; 
 
-    /* check available table space */
     if ((type === LENS$1 && used > ENOUGH_LENS$1) ||
       (type === DISTS$1 && used > ENOUGH_DISTS$1)) {
       return 1;
     }
 
-    /* process all codes and make table entries */
     for (;;) {
-      /* create table entry */
       here_bits = len - drop;
       if (work[sym] + 1 < match) {
         here_op = 0;
@@ -21400,20 +16689,18 @@
         here_val = base[work[sym] - match];
       }
       else {
-        here_op = 32 + 64;         /* end of block */
+        here_op = 32 + 64; 
         here_val = 0;
       }
 
-      /* replicate for those indices with low len bits equal to huff */
       incr = 1 << (len - drop);
       fill = 1 << curr;
-      min = fill;                 /* save offset to next table */
+      min = fill; 
       do {
         fill -= incr;
         table[next + (huff >> drop) + fill] = (here_bits << 24) | (here_op << 16) | here_val |0;
       } while (fill !== 0);
 
-      /* backwards increment the len-bit code huff */
       incr = 1 << (len - 1);
       while (huff & incr) {
         incr >>= 1;
@@ -21425,24 +16712,19 @@
         huff = 0;
       }
 
-      /* go to next symbol, update count, len */
       sym++;
       if (--count[len] === 0) {
         if (len === max) { break; }
         len = lens[lens_index + work[sym]];
       }
 
-      /* create new sub-table if needed */
       if (len > root && (huff & mask) !== low) {
-        /* if first time, transition to sub-tables */
         if (drop === 0) {
           drop = root;
         }
 
-        /* increment past last table */
-        next += min;            /* here min is 1 << curr */
+        next += min; 
 
-        /* determine length of next table */
         curr = len - drop;
         left = 1 << curr;
         while (curr + drop < max) {
@@ -21452,34 +16734,21 @@
           left <<= 1;
         }
 
-        /* check for enough space */
         used += 1 << curr;
         if ((type === LENS$1 && used > ENOUGH_LENS$1) ||
           (type === DISTS$1 && used > ENOUGH_DISTS$1)) {
           return 1;
         }
 
-        /* point entry in root table to sub-table */
         low = huff & mask;
-        /*table.op[low] = curr;
-        table.bits[low] = root;
-        table.val[low] = next - opts.table_index;*/
         table[low] = (root << 24) | (curr << 16) | (next - table_index) |0;
       }
     }
 
-    /* fill in remaining table entry if code is incomplete (guaranteed to have
-     at most one remaining entry, since if the code is incomplete, the
-     maximum code length that was allowed to get this far is one bit) */
     if (huff !== 0) {
-      //table.op[next + huff] = 64;            /* invalid code marker */
-      //table.bits[next + huff] = len - drop;
-      //table.val[next + huff] = 0;
       table[next + huff] = ((len - drop) << 24) | (64 << 16) |0;
     }
 
-    /* set return parameters */
-    //opts.table_index += used;
     opts.bits = root;
     return 0;
   };
@@ -21487,24 +16756,6 @@
 
   var inftrees = inflate_table;
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
 
 
@@ -21515,8 +16766,6 @@
   const LENS = 1;
   const DISTS = 2;
 
-  /* Public constants ==========================================================*/
-  /* ===========================================================================*/
 
   const {
     Z_FINISH: Z_FINISH$1, Z_BLOCK, Z_TREES,
@@ -21525,53 +16774,48 @@
   } = constants$2;
 
 
-  /* STATES ====================================================================*/
-  /* ===========================================================================*/
 
 
-  const    HEAD = 16180;       /* i: waiting for magic header */
-  const    FLAGS = 16181;      /* i: waiting for method and flags (gzip) */
-  const    TIME = 16182;       /* i: waiting for modification time (gzip) */
-  const    OS = 16183;         /* i: waiting for extra flags and operating system (gzip) */
-  const    EXLEN = 16184;      /* i: waiting for extra length (gzip) */
-  const    EXTRA = 16185;      /* i: waiting for extra bytes (gzip) */
-  const    NAME = 16186;       /* i: waiting for end of file name (gzip) */
-  const    COMMENT = 16187;    /* i: waiting for end of comment (gzip) */
-  const    HCRC = 16188;       /* i: waiting for header crc (gzip) */
-  const    DICTID = 16189;    /* i: waiting for dictionary check value */
-  const    DICT = 16190;      /* waiting for inflateSetDictionary() call */
-  const        TYPE = 16191;      /* i: waiting for type bits, including last-flag bit */
-  const        TYPEDO = 16192;    /* i: same, but skip check to exit inflate on new block */
-  const        STORED = 16193;    /* i: waiting for stored size (length and complement) */
-  const        COPY_ = 16194;     /* i/o: same as COPY below, but only first time in */
-  const        COPY = 16195;      /* i/o: waiting for input or output to copy stored block */
-  const        TABLE = 16196;     /* i: waiting for dynamic block table lengths */
-  const        LENLENS = 16197;   /* i: waiting for code length code lengths */
-  const        CODELENS = 16198;  /* i: waiting for length/lit and distance code lengths */
-  const            LEN_ = 16199;      /* i: same as LEN below, but only first time in */
-  const            LEN = 16200;       /* i: waiting for length/lit/eob code */
-  const            LENEXT = 16201;    /* i: waiting for length extra bits */
-  const            DIST = 16202;      /* i: waiting for distance code */
-  const            DISTEXT = 16203;   /* i: waiting for distance extra bits */
-  const            MATCH = 16204;     /* o: waiting for output space to copy string */
-  const            LIT = 16205;       /* o: waiting for output space to write literal */
-  const    CHECK = 16206;     /* i: waiting for 32-bit check value */
-  const    LENGTH = 16207;    /* i: waiting for 32-bit length (gzip) */
-  const    DONE = 16208;      /* finished check, done -- remain here until reset */
-  const    BAD = 16209;       /* got a data error -- remain here until reset */
-  const    MEM = 16210;       /* got an inflate() memory error -- remain here until reset */
-  const    SYNC = 16211;      /* looking for synchronization bytes to restart inflate() */
+  const    HEAD = 16180; 
+  const    FLAGS = 16181; 
+  const    TIME = 16182; 
+  const    OS = 16183; 
+  const    EXLEN = 16184; 
+  const    EXTRA = 16185; 
+  const    NAME = 16186; 
+  const    COMMENT = 16187; 
+  const    HCRC = 16188; 
+  const    DICTID = 16189; 
+  const    DICT = 16190; 
+  const        TYPE = 16191; 
+  const        TYPEDO = 16192; 
+  const        STORED = 16193; 
+  const        COPY_ = 16194; 
+  const        COPY = 16195; 
+  const        TABLE = 16196; 
+  const        LENLENS = 16197; 
+  const        CODELENS = 16198; 
+  const            LEN_ = 16199; 
+  const            LEN = 16200; 
+  const            LENEXT = 16201; 
+  const            DIST = 16202; 
+  const            DISTEXT = 16203; 
+  const            MATCH = 16204; 
+  const            LIT = 16205; 
+  const    CHECK = 16206; 
+  const    LENGTH = 16207; 
+  const    DONE = 16208; 
+  const    BAD = 16209; 
+  const    MEM = 16210; 
+  const    SYNC = 16211; 
 
-  /* ===========================================================================*/
 
 
 
   const ENOUGH_LENS = 852;
   const ENOUGH_DISTS = 592;
-  //const ENOUGH =  (ENOUGH_LENS+ENOUGH_DISTS);
 
   const MAX_WBITS = 15;
-  /* 32K LZ77 window */
   const DEF_WBITS = MAX_WBITS;
 
 
@@ -21585,64 +16829,52 @@
 
 
   function InflateState() {
-    this.strm = null;           /* pointer back to this zlib stream */
-    this.mode = 0;              /* current inflate mode */
-    this.last = false;          /* true if processing last block */
-    this.wrap = 0;              /* bit 0 true for zlib, bit 1 true for gzip,
-                                   bit 2 true to validate check value */
-    this.havedict = false;      /* true if dictionary provided */
-    this.flags = 0;             /* gzip header method and flags (0 if zlib), or
-                                   -1 if raw or no header yet */
-    this.dmax = 0;              /* zlib header max distance (INFLATE_STRICT) */
-    this.check = 0;             /* protected copy of check value */
-    this.total = 0;             /* protected copy of output count */
-    // TODO: may be {}
-    this.head = null;           /* where to save gzip header information */
+    this.strm = null; 
+    this.mode = 0; 
+    this.last = false; 
+    this.wrap = 0;
 
-    /* sliding window */
-    this.wbits = 0;             /* log base 2 of requested window size */
-    this.wsize = 0;             /* window size or zero if not using window */
-    this.whave = 0;             /* valid bytes in the window */
-    this.wnext = 0;             /* window write index */
-    this.window = null;         /* allocated sliding window, if needed */
+    this.havedict = false; 
+    this.flags = 0;
 
-    /* bit accumulator */
-    this.hold = 0;              /* input bit accumulator */
-    this.bits = 0;              /* number of bits in "in" */
+    this.dmax = 0; 
+    this.check = 0; 
+    this.total = 0; 
+    this.head = null; 
 
-    /* for string and stored block copying */
-    this.length = 0;            /* literal or length of data to copy */
-    this.offset = 0;            /* distance back to copy string from */
+    this.wbits = 0; 
+    this.wsize = 0; 
+    this.whave = 0; 
+    this.wnext = 0; 
+    this.window = null; 
 
-    /* for table and code decoding */
-    this.extra = 0;             /* extra bits needed */
+    this.hold = 0; 
+    this.bits = 0; 
 
-    /* fixed and dynamic code tables */
-    this.lencode = null;          /* starting table for length/literal codes */
-    this.distcode = null;         /* starting table for distance codes */
-    this.lenbits = 0;           /* index bits for lencode */
-    this.distbits = 0;          /* index bits for distcode */
+    this.length = 0; 
+    this.offset = 0; 
 
-    /* dynamic table building */
-    this.ncode = 0;             /* number of code length code lengths */
-    this.nlen = 0;              /* number of length code lengths */
-    this.ndist = 0;             /* number of distance code lengths */
-    this.have = 0;              /* number of code lengths in lens[] */
-    this.next = null;              /* next available space in codes[] */
+    this.extra = 0; 
 
-    this.lens = new Uint16Array(320); /* temporary storage for code lengths */
-    this.work = new Uint16Array(288); /* work area for code table building */
+    this.lencode = null; 
+    this.distcode = null; 
+    this.lenbits = 0; 
+    this.distbits = 0; 
 
-    /*
-     because we don't have pointers in js, we use lencode and distcode directly
-     as buffers so we don't need codes
-    */
-    //this.codes = new Int32Array(ENOUGH);       /* space for code tables */
-    this.lendyn = null;              /* dynamic table for length/literal codes (JS specific) */
-    this.distdyn = null;             /* dynamic table for distance codes (JS specific) */
-    this.sane = 0;                   /* if false, allow invalid distance too far */
-    this.back = 0;                   /* bits back of last unprocessed length/lit */
-    this.was = 0;                    /* initial length of match */
+    this.ncode = 0; 
+    this.nlen = 0; 
+    this.ndist = 0; 
+    this.have = 0; 
+    this.next = null; 
+
+    this.lens = new Uint16Array(320); 
+    this.work = new Uint16Array(288); 
+
+    this.lendyn = null; 
+    this.distdyn = null; 
+    this.sane = 0; 
+    this.back = 0; 
+    this.was = 0; 
   }
 
 
@@ -21665,8 +16897,8 @@
     if (inflateStateCheck(strm)) { return Z_STREAM_ERROR$1; }
     const state = strm.state;
     strm.total_in = strm.total_out = state.total = 0;
-    strm.msg = ''; /*Z_NULL*/
-    if (state.wrap) {       /* to support ill-conceived Java test suite */
+    strm.msg = ''; 
+    if (state.wrap) { 
       strm.adler = state.wrap & 1;
     }
     state.mode = HEAD;
@@ -21674,16 +16906,14 @@
     state.havedict = 0;
     state.flags = -1;
     state.dmax = 32768;
-    state.head = null/*Z_NULL*/;
+    state.head = null ;
     state.hold = 0;
     state.bits = 0;
-    //state.lencode = state.distcode = state.next = state.codes;
     state.lencode = state.lendyn = new Int32Array(ENOUGH_LENS);
     state.distcode = state.distdyn = new Int32Array(ENOUGH_DISTS);
 
     state.sane = 1;
     state.back = -1;
-    //Tracev((stderr, "inflate: reset\n"));
     return Z_OK$1;
   };
 
@@ -21703,11 +16933,9 @@
   const inflateReset2 = (strm, windowBits) => {
     let wrap;
 
-    /* get the state */
     if (inflateStateCheck(strm)) { return Z_STREAM_ERROR$1; }
     const state = strm.state;
 
-    /* extract wrap request from windowBits parameter */
     if (windowBits < 0) {
       wrap = 0;
       windowBits = -windowBits;
@@ -21719,7 +16947,6 @@
       }
     }
 
-    /* set number of window bits, free window if different */
     if (windowBits && (windowBits < 8 || windowBits > 15)) {
       return Z_STREAM_ERROR$1;
     }
@@ -21727,7 +16954,6 @@
       state.window = null;
     }
 
-    /* update state and reset the rest of it */
     state.wrap = wrap;
     state.wbits = windowBits;
     return inflateReset(strm);
@@ -21737,19 +16963,16 @@
   const inflateInit2 = (strm, windowBits) => {
 
     if (!strm) { return Z_STREAM_ERROR$1; }
-    //strm.msg = Z_NULL;                 /* in case we return an error */
 
     const state = new InflateState();
 
-    //if (state === Z_NULL) return Z_MEM_ERROR;
-    //Tracev((stderr, "inflate: allocated\n"));
     strm.state = state;
     state.strm = strm;
-    state.window = null/*Z_NULL*/;
-    state.mode = HEAD;     /* to pass state test in inflateReset2() */
+    state.window = null ;
+    state.mode = HEAD; 
     const ret = inflateReset2(strm, windowBits);
     if (ret !== Z_OK$1) {
-      strm.state = null/*Z_NULL*/;
+      strm.state = null ;
     }
     return ret;
   };
@@ -21761,29 +16984,17 @@
   };
 
 
-  /*
-   Return state with length and distance decoding tables and index sizes set to
-   fixed code decoding.  Normally this returns fixed tables from inffixed.h.
-   If BUILDFIXED is defined, then instead this routine builds the tables the
-   first time it's called, and returns those tables the first time and
-   thereafter.  This reduces the size of the code by about 2K bytes, in
-   exchange for a little execution time.  However, BUILDFIXED should not be
-   used for threaded applications, since the rewriting of the tables and virgin
-   may not be thread-safe.
-   */
   let virgin = true;
 
-  let lenfix, distfix; // We have no pointers in JS, so keep tables separate
+  let lenfix, distfix;
 
 
   const fixedtables = (state) => {
 
-    /* build fixed huffman tables if first call (may not be thread safe) */
     if (virgin) {
       lenfix = new Int32Array(512);
       distfix = new Int32Array(32);
 
-      /* literal/length table */
       let sym = 0;
       while (sym < 144) { state.lens[sym++] = 8; }
       while (sym < 256) { state.lens[sym++] = 9; }
@@ -21792,13 +17003,11 @@
 
       inftrees(LENS,  state.lens, 0, 288, lenfix,   0, state.work, { bits: 9 });
 
-      /* distance table */
       sym = 0;
       while (sym < 32) { state.lens[sym++] = 5; }
 
       inftrees(DISTS, state.lens, 0, 32,   distfix, 0, state.work, { bits: 5 });
 
-      /* do this just once */
       virgin = false;
     }
 
@@ -21809,26 +17018,11 @@
   };
 
 
-  /*
-   Update the window with the last wsize (normally 32K) bytes written before
-   returning.  If window does not exist yet, create it.  This is only called
-   when a window is already in use, or when output has been written during this
-   inflate call, but the end of the deflate stream has not been reached yet.
-   It is also called to create a window for dictionary data when a dictionary
-   is loaded.
-
-   Providing output buffers larger than 32K to inflate() should provide a speed
-   advantage, since only the last 32K of output is copied to the sliding window
-   upon return from inflate(), and since all distances after the first 32K of
-   output will fall in the output data, making match copies simpler and faster.
-   The advantage may be dependent on the size of the processor's data caches.
-   */
   const updatewindow = (strm, src, end, copy) => {
 
     let dist;
     const state = strm.state;
 
-    /* if it hasn't been done already, allocate space for the window */
     if (state.window === null) {
       state.wsize = 1 << state.wbits;
       state.wnext = 0;
@@ -21837,7 +17031,6 @@
       state.window = new Uint8Array(state.wsize);
     }
 
-    /* copy state->wsize or less output bytes into the circular window */
     if (copy >= state.wsize) {
       state.window.set(src.subarray(end - state.wsize, end), 0);
       state.wnext = 0;
@@ -21848,11 +17041,9 @@
       if (dist > copy) {
         dist = copy;
       }
-      //zmemcpy(state->window + state->wnext, end - copy, dist);
       state.window.set(src.subarray(end - copy, end - copy + dist), state.wnext);
       copy -= dist;
       if (copy) {
-        //zmemcpy(state->window, end - copy, copy);
         state.window.set(src.subarray(end - copy, end), 0);
         state.wnext = copy;
         state.whave = state.wsize;
@@ -21870,28 +17061,27 @@
   const inflate$2 = (strm, flush) => {
 
     let state;
-    let input, output;          // input/output buffers
-    let next;                   /* next input INDEX */
-    let put;                    /* next output INDEX */
-    let have, left;             /* available input and output */
-    let hold;                   /* bit buffer */
-    let bits;                   /* bits in bit buffer */
-    let _in, _out;              /* save starting available input and output */
-    let copy;                   /* number of stored or match bytes to copy */
-    let from;                   /* where to copy match bytes from */
+    let input, output;
+    let next; 
+    let put; 
+    let have, left; 
+    let hold; 
+    let bits; 
+    let _in, _out; 
+    let copy; 
+    let from; 
     let from_source;
-    let here = 0;               /* current decoding table entry */
-    let here_bits, here_op, here_val; // paked "here" denormalized (JS specific)
-    //let last;                   /* parent table entry */
-    let last_bits, last_op, last_val; // paked "last" denormalized (JS specific)
-    let len;                    /* length to copy for repeats, bits to drop */
-    let ret;                    /* return code */
-    const hbuf = new Uint8Array(4);    /* buffer for gzip header crc calculation */
+    let here = 0; 
+    let here_bits, here_op, here_val;
+    let last_bits, last_op, last_val;
+    let len; 
+    let ret; 
+    const hbuf = new Uint8Array(4); 
     let opts;
 
-    let n; // temporary variable for NEED_BITS
+    let n;
 
-    const order = /* permutation of code lengths */
+    const order = 
       new Uint8Array([ 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 ]);
 
 
@@ -21901,10 +17091,9 @@
     }
 
     state = strm.state;
-    if (state.mode === TYPE) { state.mode = TYPEDO; }    /* skip check */
+    if (state.mode === TYPE) { state.mode = TYPEDO; } 
 
 
-    //--- LOAD() ---
     put = strm.next_out;
     output = strm.output;
     left = strm.avail_out;
@@ -21913,13 +17102,12 @@
     have = strm.avail_in;
     hold = state.hold;
     bits = state.bits;
-    //---
 
     _in = have;
     _out = left;
     ret = Z_OK$1;
 
-    inf_leave: // goto emulation
+    inf_leave:
     for (;;) {
       switch (state.mode) {
         case HEAD:
@@ -21927,51 +17115,43 @@
             state.mode = TYPEDO;
             break;
           }
-          //=== NEEDBITS(16);
           while (bits < 16) {
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
           }
-          //===//
-          if ((state.wrap & 2) && hold === 0x8b1f) {  /* gzip header */
+          if ((state.wrap & 2) && hold === 0x8b1f) { 
             if (state.wbits === 0) {
               state.wbits = 15;
             }
-            state.check = 0/*crc32(0L, Z_NULL, 0)*/;
-            //=== CRC2(state.check, hold);
+            state.check = 0 ;
             hbuf[0] = hold & 0xff;
             hbuf[1] = (hold >>> 8) & 0xff;
             state.check = crc32_1(state.check, hbuf, 2, 0);
-            //===//
 
-            //=== INITBITS();
             hold = 0;
             bits = 0;
-            //===//
             state.mode = FLAGS;
             break;
           }
           if (state.head) {
             state.head.done = false;
           }
-          if (!(state.wrap & 1) ||   /* check if zlib header allowed */
-            (((hold & 0xff)/*BITS(8)*/ << 8) + (hold >> 8)) % 31) {
+          if (!(state.wrap & 1) || 
+            (((hold & 0xff)  << 8) + (hold >> 8)) % 31) {
             strm.msg = 'incorrect header check';
             state.mode = BAD;
             break;
           }
-          if ((hold & 0x0f)/*BITS(4)*/ !== Z_DEFLATED) {
+          if ((hold & 0x0f)  !== Z_DEFLATED) {
             strm.msg = 'unknown compression method';
             state.mode = BAD;
             break;
           }
-          //--- DROPBITS(4) ---//
           hold >>>= 4;
           bits -= 4;
-          //---//
-          len = (hold & 0x0f)/*BITS(4)*/ + 8;
+          len = (hold & 0x0f)  + 8;
           if (state.wbits === 0) {
             state.wbits = len;
           }
@@ -21981,29 +17161,21 @@
             break;
           }
 
-          // !!! pako patch. Force use `options.windowBits` if passed.
-          // Required to always use max window size by default.
           state.dmax = 1 << state.wbits;
-          //state.dmax = 1 << len;
 
-          state.flags = 0;               /* indicate zlib header */
-          //Tracev((stderr, "inflate:   zlib header ok\n"));
-          strm.adler = state.check = 1/*adler32(0L, Z_NULL, 0)*/;
+          state.flags = 0; 
+          strm.adler = state.check = 1 ;
           state.mode = hold & 0x200 ? DICTID : TYPE;
-          //=== INITBITS();
           hold = 0;
           bits = 0;
-          //===//
           break;
         case FLAGS:
-          //=== NEEDBITS(16); */
           while (bits < 16) {
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
           }
-          //===//
           state.flags = hold;
           if ((state.flags & 0xff) !== Z_DEFLATED) {
             strm.msg = 'unknown compression method';
@@ -22019,102 +17191,76 @@
             state.head.text = ((hold >> 8) & 1);
           }
           if ((state.flags & 0x0200) && (state.wrap & 4)) {
-            //=== CRC2(state.check, hold);
             hbuf[0] = hold & 0xff;
             hbuf[1] = (hold >>> 8) & 0xff;
             state.check = crc32_1(state.check, hbuf, 2, 0);
-            //===//
           }
-          //=== INITBITS();
           hold = 0;
           bits = 0;
-          //===//
           state.mode = TIME;
-          /* falls through */
         case TIME:
-          //=== NEEDBITS(32); */
           while (bits < 32) {
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
           }
-          //===//
           if (state.head) {
             state.head.time = hold;
           }
           if ((state.flags & 0x0200) && (state.wrap & 4)) {
-            //=== CRC4(state.check, hold)
             hbuf[0] = hold & 0xff;
             hbuf[1] = (hold >>> 8) & 0xff;
             hbuf[2] = (hold >>> 16) & 0xff;
             hbuf[3] = (hold >>> 24) & 0xff;
             state.check = crc32_1(state.check, hbuf, 4, 0);
-            //===
           }
-          //=== INITBITS();
           hold = 0;
           bits = 0;
-          //===//
           state.mode = OS;
-          /* falls through */
         case OS:
-          //=== NEEDBITS(16); */
           while (bits < 16) {
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
           }
-          //===//
           if (state.head) {
             state.head.xflags = (hold & 0xff);
             state.head.os = (hold >> 8);
           }
           if ((state.flags & 0x0200) && (state.wrap & 4)) {
-            //=== CRC2(state.check, hold);
             hbuf[0] = hold & 0xff;
             hbuf[1] = (hold >>> 8) & 0xff;
             state.check = crc32_1(state.check, hbuf, 2, 0);
-            //===//
           }
-          //=== INITBITS();
           hold = 0;
           bits = 0;
-          //===//
           state.mode = EXLEN;
-          /* falls through */
         case EXLEN:
           if (state.flags & 0x0400) {
-            //=== NEEDBITS(16); */
             while (bits < 16) {
               if (have === 0) { break inf_leave; }
               have--;
               hold += input[next++] << bits;
               bits += 8;
             }
-            //===//
             state.length = hold;
             if (state.head) {
               state.head.extra_len = hold;
             }
             if ((state.flags & 0x0200) && (state.wrap & 4)) {
-              //=== CRC2(state.check, hold);
               hbuf[0] = hold & 0xff;
               hbuf[1] = (hold >>> 8) & 0xff;
               state.check = crc32_1(state.check, hbuf, 2, 0);
-              //===//
             }
-            //=== INITBITS();
             hold = 0;
             bits = 0;
-            //===//
           }
           else if (state.head) {
-            state.head.extra = null/*Z_NULL*/;
+            state.head.extra = null ;
           }
           state.mode = EXTRA;
-          /* falls through */
         case EXTRA:
           if (state.flags & 0x0400) {
             copy = state.length;
@@ -22123,22 +17269,15 @@
               if (state.head) {
                 len = state.head.extra_len - state.length;
                 if (!state.head.extra) {
-                  // Use untyped array for more convenient processing later
                   state.head.extra = new Uint8Array(state.head.extra_len);
                 }
                 state.head.extra.set(
                   input.subarray(
                     next,
-                    // extra field is limited to 65536 bytes
-                    // - no need for additional size check
                     next + copy
                   ),
-                  /*len + copy > state.head.extra_max - len ? state.head.extra_max : copy,*/
                   len
                 );
-                //zmemcpy(state.head.extra + len, next,
-                //        len + copy > state.head.extra_max ?
-                //        state.head.extra_max - len : copy);
               }
               if ((state.flags & 0x0200) && (state.wrap & 4)) {
                 state.check = crc32_1(state.check, input, copy, next);
@@ -22151,17 +17290,14 @@
           }
           state.length = 0;
           state.mode = NAME;
-          /* falls through */
         case NAME:
           if (state.flags & 0x0800) {
             if (have === 0) { break inf_leave; }
             copy = 0;
             do {
-              // TODO: 2 or 1 bytes?
               len = input[next + copy++];
-              /* use constant limit because in js we should not preallocate memory */
               if (state.head && len &&
-                  (state.length < 65536 /*state.head.name_max*/)) {
+                  (state.length < 65536 )) {
                 state.head.name += String.fromCharCode(len);
               }
             } while (len && copy < have);
@@ -22178,16 +17314,14 @@
           }
           state.length = 0;
           state.mode = COMMENT;
-          /* falls through */
         case COMMENT:
           if (state.flags & 0x1000) {
             if (have === 0) { break inf_leave; }
             copy = 0;
             do {
               len = input[next + copy++];
-              /* use constant limit because in js we should not preallocate memory */
               if (state.head && len &&
-                  (state.length < 65536 /*state.head.comm_max*/)) {
+                  (state.length < 65536 )) {
                 state.head.comment += String.fromCharCode(len);
               }
             } while (len && copy < have);
@@ -22202,26 +17336,21 @@
             state.head.comment = null;
           }
           state.mode = HCRC;
-          /* falls through */
         case HCRC:
           if (state.flags & 0x0200) {
-            //=== NEEDBITS(16); */
             while (bits < 16) {
               if (have === 0) { break inf_leave; }
               have--;
               hold += input[next++] << bits;
               bits += 8;
             }
-            //===//
             if ((state.wrap & 4) && hold !== (state.check & 0xffff)) {
               strm.msg = 'header crc mismatch';
               state.mode = BAD;
               break;
             }
-            //=== INITBITS();
             hold = 0;
             bits = 0;
-            //===//
           }
           if (state.head) {
             state.head.hcrc = ((state.flags >> 9) & 1);
@@ -22231,135 +17360,98 @@
           state.mode = TYPE;
           break;
         case DICTID:
-          //=== NEEDBITS(32); */
           while (bits < 32) {
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
           }
-          //===//
           strm.adler = state.check = zswap32(hold);
-          //=== INITBITS();
           hold = 0;
           bits = 0;
-          //===//
           state.mode = DICT;
-          /* falls through */
         case DICT:
           if (state.havedict === 0) {
-            //--- RESTORE() ---
             strm.next_out = put;
             strm.avail_out = left;
             strm.next_in = next;
             strm.avail_in = have;
             state.hold = hold;
             state.bits = bits;
-            //---
             return Z_NEED_DICT$1;
           }
-          strm.adler = state.check = 1/*adler32(0L, Z_NULL, 0)*/;
+          strm.adler = state.check = 1 ;
           state.mode = TYPE;
-          /* falls through */
         case TYPE:
           if (flush === Z_BLOCK || flush === Z_TREES) { break inf_leave; }
-          /* falls through */
         case TYPEDO:
           if (state.last) {
-            //--- BYTEBITS() ---//
             hold >>>= bits & 7;
             bits -= bits & 7;
-            //---//
             state.mode = CHECK;
             break;
           }
-          //=== NEEDBITS(3); */
           while (bits < 3) {
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
           }
-          //===//
-          state.last = (hold & 0x01)/*BITS(1)*/;
-          //--- DROPBITS(1) ---//
+          state.last = (hold & 0x01) ;
           hold >>>= 1;
           bits -= 1;
-          //---//
 
-          switch ((hold & 0x03)/*BITS(2)*/) {
-            case 0:                             /* stored block */
-              //Tracev((stderr, "inflate:     stored block%s\n",
-              //        state.last ? " (last)" : ""));
+          switch ((hold & 0x03) ) {
+            case 0: 
               state.mode = STORED;
               break;
-            case 1:                             /* fixed block */
+            case 1: 
               fixedtables(state);
-              //Tracev((stderr, "inflate:     fixed codes block%s\n",
-              //        state.last ? " (last)" : ""));
-              state.mode = LEN_;             /* decode codes */
+              state.mode = LEN_; 
               if (flush === Z_TREES) {
-                //--- DROPBITS(2) ---//
                 hold >>>= 2;
                 bits -= 2;
-                //---//
                 break inf_leave;
               }
               break;
-            case 2:                             /* dynamic block */
-              //Tracev((stderr, "inflate:     dynamic codes block%s\n",
-              //        state.last ? " (last)" : ""));
+            case 2: 
               state.mode = TABLE;
               break;
             case 3:
               strm.msg = 'invalid block type';
               state.mode = BAD;
           }
-          //--- DROPBITS(2) ---//
           hold >>>= 2;
           bits -= 2;
-          //---//
           break;
         case STORED:
-          //--- BYTEBITS() ---// /* go to byte boundary */
           hold >>>= bits & 7;
           bits -= bits & 7;
-          //---//
-          //=== NEEDBITS(32); */
           while (bits < 32) {
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
           }
-          //===//
           if ((hold & 0xffff) !== ((hold >>> 16) ^ 0xffff)) {
             strm.msg = 'invalid stored block lengths';
             state.mode = BAD;
             break;
           }
           state.length = hold & 0xffff;
-          //Tracev((stderr, "inflate:       stored length %u\n",
-          //        state.length));
-          //=== INITBITS();
           hold = 0;
           bits = 0;
-          //===//
           state.mode = COPY_;
           if (flush === Z_TREES) { break inf_leave; }
-          /* falls through */
         case COPY_:
           state.mode = COPY;
-          /* falls through */
         case COPY:
           copy = state.length;
           if (copy) {
             if (copy > have) { copy = have; }
             if (copy > left) { copy = left; }
             if (copy === 0) { break inf_leave; }
-            //--- zmemcpy(put, next, copy); ---
             output.set(input.subarray(next, next + copy), put);
-            //---//
             have -= copy;
             next += copy;
             left -= copy;
@@ -22367,67 +17459,46 @@
             state.length -= copy;
             break;
           }
-          //Tracev((stderr, "inflate:       stored end\n"));
           state.mode = TYPE;
           break;
         case TABLE:
-          //=== NEEDBITS(14); */
           while (bits < 14) {
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
           }
-          //===//
-          state.nlen = (hold & 0x1f)/*BITS(5)*/ + 257;
-          //--- DROPBITS(5) ---//
+          state.nlen = (hold & 0x1f)  + 257;
           hold >>>= 5;
           bits -= 5;
-          //---//
-          state.ndist = (hold & 0x1f)/*BITS(5)*/ + 1;
-          //--- DROPBITS(5) ---//
+          state.ndist = (hold & 0x1f)  + 1;
           hold >>>= 5;
           bits -= 5;
-          //---//
-          state.ncode = (hold & 0x0f)/*BITS(4)*/ + 4;
-          //--- DROPBITS(4) ---//
+          state.ncode = (hold & 0x0f)  + 4;
           hold >>>= 4;
           bits -= 4;
-          //---//
-  //#ifndef PKZIP_BUG_WORKAROUND
           if (state.nlen > 286 || state.ndist > 30) {
             strm.msg = 'too many length or distance symbols';
             state.mode = BAD;
             break;
           }
-  //#endif
-          //Tracev((stderr, "inflate:       table sizes ok\n"));
           state.have = 0;
           state.mode = LENLENS;
-          /* falls through */
         case LENLENS:
           while (state.have < state.ncode) {
-            //=== NEEDBITS(3);
             while (bits < 3) {
               if (have === 0) { break inf_leave; }
               have--;
               hold += input[next++] << bits;
               bits += 8;
             }
-            //===//
-            state.lens[order[state.have++]] = (hold & 0x07);//BITS(3);
-            //--- DROPBITS(3) ---//
+            state.lens[order[state.have++]] = (hold & 0x07);
             hold >>>= 3;
             bits -= 3;
-            //---//
           }
           while (state.have < 19) {
             state.lens[order[state.have++]] = 0;
           }
-          // We have separate tables & no pointers. 2 commented lines below not needed.
-          //state.next = state.codes;
-          //state.lencode = state.next;
-          // Switch to use dynamic table
           state.lencode = state.lendyn;
           state.lenbits = 7;
 
@@ -22440,36 +17511,29 @@
             state.mode = BAD;
             break;
           }
-          //Tracev((stderr, "inflate:       code lengths ok\n"));
           state.have = 0;
           state.mode = CODELENS;
-          /* falls through */
         case CODELENS:
           while (state.have < state.nlen + state.ndist) {
             for (;;) {
-              here = state.lencode[hold & ((1 << state.lenbits) - 1)];/*BITS(state.lenbits)*/
+              here = state.lencode[hold & ((1 << state.lenbits) - 1)]; 
               here_bits = here >>> 24;
               here_op = (here >>> 16) & 0xff;
               here_val = here & 0xffff;
 
               if ((here_bits) <= bits) { break; }
-              //--- PULLBYTE() ---//
               if (have === 0) { break inf_leave; }
               have--;
               hold += input[next++] << bits;
               bits += 8;
-              //---//
             }
             if (here_val < 16) {
-              //--- DROPBITS(here.bits) ---//
               hold >>>= here_bits;
               bits -= here_bits;
-              //---//
               state.lens[state.have++] = here_val;
             }
             else {
               if (here_val === 16) {
-                //=== NEEDBITS(here.bits + 2);
                 n = here_bits + 2;
                 while (bits < n) {
                   if (have === 0) { break inf_leave; }
@@ -22477,25 +17541,19 @@
                   hold += input[next++] << bits;
                   bits += 8;
                 }
-                //===//
-                //--- DROPBITS(here.bits) ---//
                 hold >>>= here_bits;
                 bits -= here_bits;
-                //---//
                 if (state.have === 0) {
                   strm.msg = 'invalid bit length repeat';
                   state.mode = BAD;
                   break;
                 }
                 len = state.lens[state.have - 1];
-                copy = 3 + (hold & 0x03);//BITS(2);
-                //--- DROPBITS(2) ---//
+                copy = 3 + (hold & 0x03);
                 hold >>>= 2;
                 bits -= 2;
-                //---//
               }
               else if (here_val === 17) {
-                //=== NEEDBITS(here.bits + 3);
                 n = here_bits + 3;
                 while (bits < n) {
                   if (have === 0) { break inf_leave; }
@@ -22503,20 +17561,14 @@
                   hold += input[next++] << bits;
                   bits += 8;
                 }
-                //===//
-                //--- DROPBITS(here.bits) ---//
                 hold >>>= here_bits;
                 bits -= here_bits;
-                //---//
                 len = 0;
-                copy = 3 + (hold & 0x07);//BITS(3);
-                //--- DROPBITS(3) ---//
+                copy = 3 + (hold & 0x07);
                 hold >>>= 3;
                 bits -= 3;
-                //---//
               }
               else {
-                //=== NEEDBITS(here.bits + 7);
                 n = here_bits + 7;
                 while (bits < n) {
                   if (have === 0) { break inf_leave; }
@@ -22524,17 +17576,12 @@
                   hold += input[next++] << bits;
                   bits += 8;
                 }
-                //===//
-                //--- DROPBITS(here.bits) ---//
                 hold >>>= here_bits;
                 bits -= here_bits;
-                //---//
                 len = 0;
-                copy = 11 + (hold & 0x7f);//BITS(7);
-                //--- DROPBITS(7) ---//
+                copy = 11 + (hold & 0x7f);
                 hold >>>= 7;
                 bits -= 7;
-                //---//
               }
               if (state.have + copy > state.nlen + state.ndist) {
                 strm.msg = 'invalid bit length repeat';
@@ -22547,27 +17594,19 @@
             }
           }
 
-          /* handle error breaks in while */
           if (state.mode === BAD) { break; }
 
-          /* check for end-of-block code (better have one) */
           if (state.lens[256] === 0) {
             strm.msg = 'invalid code -- missing end-of-block';
             state.mode = BAD;
             break;
           }
 
-          /* build code tables -- note: do not change the lenbits or distbits
-             values here (9 and 6) without reading the comments in inftrees.h
-             concerning the ENOUGH constants, which depend on those values */
           state.lenbits = 9;
 
           opts = { bits: state.lenbits };
           ret = inftrees(LENS, state.lens, 0, state.nlen, state.lencode, 0, state.work, opts);
-          // We have separate tables & no pointers. 2 commented lines below not needed.
-          // state.next_index = opts.table_index;
           state.lenbits = opts.bits;
-          // state.lencode = state.next;
 
           if (ret) {
             strm.msg = 'invalid literal/lengths set';
@@ -22576,40 +17615,29 @@
           }
 
           state.distbits = 6;
-          //state.distcode.copy(state.codes);
-          // Switch to use dynamic table
           state.distcode = state.distdyn;
           opts = { bits: state.distbits };
           ret = inftrees(DISTS, state.lens, state.nlen, state.ndist, state.distcode, 0, state.work, opts);
-          // We have separate tables & no pointers. 2 commented lines below not needed.
-          // state.next_index = opts.table_index;
           state.distbits = opts.bits;
-          // state.distcode = state.next;
 
           if (ret) {
             strm.msg = 'invalid distances set';
             state.mode = BAD;
             break;
           }
-          //Tracev((stderr, 'inflate:       codes ok\n'));
           state.mode = LEN_;
           if (flush === Z_TREES) { break inf_leave; }
-          /* falls through */
         case LEN_:
           state.mode = LEN;
-          /* falls through */
         case LEN:
           if (have >= 6 && left >= 258) {
-            //--- RESTORE() ---
             strm.next_out = put;
             strm.avail_out = left;
             strm.next_in = next;
             strm.avail_in = have;
             state.hold = hold;
             state.bits = bits;
-            //---
             inffast(strm, _out);
-            //--- LOAD() ---
             put = strm.next_out;
             output = strm.output;
             left = strm.avail_out;
@@ -22618,7 +17646,6 @@
             have = strm.avail_in;
             hold = state.hold;
             bits = state.bits;
-            //---
 
             if (state.mode === TYPE) {
               state.back = -1;
@@ -22627,18 +17654,16 @@
           }
           state.back = 0;
           for (;;) {
-            here = state.lencode[hold & ((1 << state.lenbits) - 1)];  /*BITS(state.lenbits)*/
+            here = state.lencode[hold & ((1 << state.lenbits) - 1)]; 
             here_bits = here >>> 24;
             here_op = (here >>> 16) & 0xff;
             here_val = here & 0xffff;
 
             if (here_bits <= bits) { break; }
-            //--- PULLBYTE() ---//
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
-            //---//
           }
           if (here_op && (here_op & 0xf0) === 0) {
             last_bits = here_bits;
@@ -22646,40 +17671,30 @@
             last_val = here_val;
             for (;;) {
               here = state.lencode[last_val +
-                      ((hold & ((1 << (last_bits + last_op)) - 1))/*BITS(last.bits + last.op)*/ >> last_bits)];
+                      ((hold & ((1 << (last_bits + last_op)) - 1))  >> last_bits)];
               here_bits = here >>> 24;
               here_op = (here >>> 16) & 0xff;
               here_val = here & 0xffff;
 
               if ((last_bits + here_bits) <= bits) { break; }
-              //--- PULLBYTE() ---//
               if (have === 0) { break inf_leave; }
               have--;
               hold += input[next++] << bits;
               bits += 8;
-              //---//
             }
-            //--- DROPBITS(last.bits) ---//
             hold >>>= last_bits;
             bits -= last_bits;
-            //---//
             state.back += last_bits;
           }
-          //--- DROPBITS(here.bits) ---//
           hold >>>= here_bits;
           bits -= here_bits;
-          //---//
           state.back += here_bits;
           state.length = here_val;
           if (here_op === 0) {
-            //Tracevv((stderr, here.val >= 0x20 && here.val < 0x7f ?
-            //        "inflate:         literal '%c'\n" :
-            //        "inflate:         literal 0x%02x\n", here.val));
             state.mode = LIT;
             break;
           }
           if (here_op & 32) {
-            //Tracevv((stderr, "inflate:         end of block\n"));
             state.back = -1;
             state.mode = TYPE;
             break;
@@ -22691,10 +17706,8 @@
           }
           state.extra = here_op & 15;
           state.mode = LENEXT;
-          /* falls through */
         case LENEXT:
           if (state.extra) {
-            //=== NEEDBITS(state.extra);
             n = state.extra;
             while (bits < n) {
               if (have === 0) { break inf_leave; }
@@ -22702,32 +17715,25 @@
               hold += input[next++] << bits;
               bits += 8;
             }
-            //===//
-            state.length += hold & ((1 << state.extra) - 1)/*BITS(state.extra)*/;
-            //--- DROPBITS(state.extra) ---//
+            state.length += hold & ((1 << state.extra) - 1) ;
             hold >>>= state.extra;
             bits -= state.extra;
-            //---//
             state.back += state.extra;
           }
-          //Tracevv((stderr, "inflate:         length %u\n", state.length));
           state.was = state.length;
           state.mode = DIST;
-          /* falls through */
         case DIST:
           for (;;) {
-            here = state.distcode[hold & ((1 << state.distbits) - 1)];/*BITS(state.distbits)*/
+            here = state.distcode[hold & ((1 << state.distbits) - 1)]; 
             here_bits = here >>> 24;
             here_op = (here >>> 16) & 0xff;
             here_val = here & 0xffff;
 
             if ((here_bits) <= bits) { break; }
-            //--- PULLBYTE() ---//
             if (have === 0) { break inf_leave; }
             have--;
             hold += input[next++] << bits;
             bits += 8;
-            //---//
           }
           if ((here_op & 0xf0) === 0) {
             last_bits = here_bits;
@@ -22735,29 +17741,23 @@
             last_val = here_val;
             for (;;) {
               here = state.distcode[last_val +
-                      ((hold & ((1 << (last_bits + last_op)) - 1))/*BITS(last.bits + last.op)*/ >> last_bits)];
+                      ((hold & ((1 << (last_bits + last_op)) - 1))  >> last_bits)];
               here_bits = here >>> 24;
               here_op = (here >>> 16) & 0xff;
               here_val = here & 0xffff;
 
               if ((last_bits + here_bits) <= bits) { break; }
-              //--- PULLBYTE() ---//
               if (have === 0) { break inf_leave; }
               have--;
               hold += input[next++] << bits;
               bits += 8;
-              //---//
             }
-            //--- DROPBITS(last.bits) ---//
             hold >>>= last_bits;
             bits -= last_bits;
-            //---//
             state.back += last_bits;
           }
-          //--- DROPBITS(here.bits) ---//
           hold >>>= here_bits;
           bits -= here_bits;
-          //---//
           state.back += here_bits;
           if (here_op & 64) {
             strm.msg = 'invalid distance code';
@@ -22767,10 +17767,8 @@
           state.offset = here_val;
           state.extra = (here_op) & 15;
           state.mode = DISTEXT;
-          /* falls through */
         case DISTEXT:
           if (state.extra) {
-            //=== NEEDBITS(state.extra);
             n = state.extra;
             while (bits < n) {
               if (have === 0) { break inf_leave; }
@@ -22778,28 +17776,21 @@
               hold += input[next++] << bits;
               bits += 8;
             }
-            //===//
-            state.offset += hold & ((1 << state.extra) - 1)/*BITS(state.extra)*/;
-            //--- DROPBITS(state.extra) ---//
+            state.offset += hold & ((1 << state.extra) - 1) ;
             hold >>>= state.extra;
             bits -= state.extra;
-            //---//
             state.back += state.extra;
           }
-  //#ifdef INFLATE_STRICT
           if (state.offset > state.dmax) {
             strm.msg = 'invalid distance too far back';
             state.mode = BAD;
             break;
           }
-  //#endif
-          //Tracevv((stderr, "inflate:         distance %u\n", state.offset));
           state.mode = MATCH;
-          /* falls through */
         case MATCH:
           if (left === 0) { break inf_leave; }
           copy = _out - left;
-          if (state.offset > copy) {         /* copy from window */
+          if (state.offset > copy) { 
             copy = state.offset - copy;
             if (copy > state.whave) {
               if (state.sane) {
@@ -22807,21 +17798,6 @@
                 state.mode = BAD;
                 break;
               }
-  // (!) This block is disabled in zlib defaults,
-  // don't enable it for binary compatibility
-  //#ifdef INFLATE_ALLOW_INVALID_DISTANCE_TOOFAR_ARRR
-  //          Trace((stderr, "inflate.c too far\n"));
-  //          copy -= state.whave;
-  //          if (copy > state.length) { copy = state.length; }
-  //          if (copy > left) { copy = left; }
-  //          left -= copy;
-  //          state.length -= copy;
-  //          do {
-  //            output[put++] = 0;
-  //          } while (--copy);
-  //          if (state.length === 0) { state.mode = LEN; }
-  //          break;
-  //#endif
             }
             if (copy > state.wnext) {
               copy -= state.wnext;
@@ -22833,7 +17809,7 @@
             if (copy > state.length) { copy = state.length; }
             from_source = state.window;
           }
-          else {                              /* copy from output */
+          else { 
             from_source = output;
             from = put - state.offset;
             copy = state.length;
@@ -22854,62 +17830,47 @@
           break;
         case CHECK:
           if (state.wrap) {
-            //=== NEEDBITS(32);
             while (bits < 32) {
               if (have === 0) { break inf_leave; }
               have--;
-              // Use '|' instead of '+' to make sure that result is signed
               hold |= input[next++] << bits;
               bits += 8;
             }
-            //===//
             _out -= left;
             strm.total_out += _out;
             state.total += _out;
             if ((state.wrap & 4) && _out) {
               strm.adler = state.check =
-                  /*UPDATE_CHECK(state.check, put - _out, _out);*/
                   (state.flags ? crc32_1(state.check, output, _out, put - _out) : adler32_1(state.check, output, _out, put - _out));
 
             }
             _out = left;
-            // NB: crc32 stored as signed 32-bit int, zswap32 returns signed too
             if ((state.wrap & 4) && (state.flags ? hold : zswap32(hold)) !== state.check) {
               strm.msg = 'incorrect data check';
               state.mode = BAD;
               break;
             }
-            //=== INITBITS();
             hold = 0;
             bits = 0;
-            //===//
-            //Tracev((stderr, "inflate:   check matches trailer\n"));
           }
           state.mode = LENGTH;
-          /* falls through */
         case LENGTH:
           if (state.wrap && state.flags) {
-            //=== NEEDBITS(32);
             while (bits < 32) {
               if (have === 0) { break inf_leave; }
               have--;
               hold += input[next++] << bits;
               bits += 8;
             }
-            //===//
             if ((state.wrap & 4) && hold !== (state.total & 0xffffffff)) {
               strm.msg = 'incorrect length check';
               state.mode = BAD;
               break;
             }
-            //=== INITBITS();
             hold = 0;
             bits = 0;
-            //===//
-            //Tracev((stderr, "inflate:   length matches trailer\n"));
           }
           state.mode = DONE;
-          /* falls through */
         case DONE:
           ret = Z_STREAM_END$1;
           break inf_leave;
@@ -22919,29 +17880,19 @@
         case MEM:
           return Z_MEM_ERROR$1;
         case SYNC:
-          /* falls through */
         default:
           return Z_STREAM_ERROR$1;
       }
     }
 
-    // inf_leave <- here is real place for "goto inf_leave", emulated via "break inf_leave"
 
-    /*
-       Return from inflate(), updating the total counts and the check value.
-       If there was no progress during the inflate() call, return a buffer
-       error.  Call updatewindow() to create and/or update the window state.
-       Note: a memory error from inflate() is non-recoverable.
-     */
 
-    //--- RESTORE() ---
     strm.next_out = put;
     strm.avail_out = left;
     strm.next_in = next;
     strm.avail_in = have;
     state.hold = hold;
     state.bits = bits;
-    //---
 
     if (state.wsize || (_out !== strm.avail_out && state.mode < BAD &&
                         (state.mode < CHECK || flush !== Z_FINISH$1))) {
@@ -22953,7 +17904,7 @@
     strm.total_out += _out;
     state.total += _out;
     if ((state.wrap & 4) && _out) {
-      strm.adler = state.check = /*UPDATE_CHECK(state.check, strm.next_out - _out, _out);*/
+      strm.adler = state.check = 
         (state.flags ? crc32_1(state.check, output, _out, strm.next_out - _out) : adler32_1(state.check, output, _out, strm.next_out - _out));
     }
     strm.data_type = state.bits + (state.last ? 64 : 0) +
@@ -22983,12 +17934,10 @@
 
   const inflateGetHeader = (strm, head) => {
 
-    /* check state */
     if (inflateStateCheck(strm)) { return Z_STREAM_ERROR$1; }
     const state = strm.state;
     if ((state.wrap & 2) === 0) { return Z_STREAM_ERROR$1; }
 
-    /* save header structure */
     state.head = head;
     head.done = false;
     return Z_OK$1;
@@ -23002,7 +17951,6 @@
     let dictid;
     let ret;
 
-    /* check state */
     if (inflateStateCheck(strm)) { return Z_STREAM_ERROR$1; }
     state = strm.state;
 
@@ -23010,24 +17958,19 @@
       return Z_STREAM_ERROR$1;
     }
 
-    /* check for correct dictionary identifier */
     if (state.mode === DICT) {
-      dictid = 1; /* adler32(0, null, 0)*/
-      /* dictid = adler32(dictid, dictionary, dictLength); */
+      dictid = 1; 
       dictid = adler32_1(dictid, dictionary, dictLength, 0);
       if (dictid !== state.check) {
         return Z_DATA_ERROR$1;
       }
     }
-    /* copy dictionary to window using updatewindow(), which will amend the
-     existing dictionary if appropriate */
     ret = updatewindow(strm, dictionary, dictLength, dictLength);
     if (ret) {
       state.mode = MEM;
       return Z_MEM_ERROR$1;
     }
     state.havedict = 1;
-    // Tracev((stderr, "inflate:   dictionary set\n"));
     return Z_OK$1;
   };
 
@@ -23043,17 +17986,6 @@
   var inflateSetDictionary_1 = inflateSetDictionary;
   var inflateInfo = 'pako inflate (from Nodeca project)';
 
-  /* Not implemented
-  module.exports.inflateCodesUsed = inflateCodesUsed;
-  module.exports.inflateCopy = inflateCopy;
-  module.exports.inflateGetDictionary = inflateGetDictionary;
-  module.exports.inflateMark = inflateMark;
-  module.exports.inflatePrime = inflatePrime;
-  module.exports.inflateSync = inflateSync;
-  module.exports.inflateSyncPoint = inflateSyncPoint;
-  module.exports.inflateUndermine = inflateUndermine;
-  module.exports.inflateValidate = inflateValidate;
-  */
 
   var inflate_1$2 = {
   	inflateReset: inflateReset_1,
@@ -23068,58 +18000,19 @@
   	inflateInfo: inflateInfo
   };
 
-  // (C) 1995-2013 Jean-loup Gailly and Mark Adler
-  // (C) 2014-2017 Vitaly Puzrin and Andrey Tupitsin
-  //
-  // This software is provided 'as-is', without any express or implied
-  // warranty. In no event will the authors be held liable for any damages
-  // arising from the use of this software.
-  //
-  // Permission is granted to anyone to use this software for any purpose,
-  // including commercial applications, and to alter it and redistribute it
-  // freely, subject to the following restrictions:
-  //
-  // 1. The origin of this software must not be misrepresented; you must not
-  //   claim that you wrote the original software. If you use this software
-  //   in a product, an acknowledgment in the product documentation would be
-  //   appreciated but is not required.
-  // 2. Altered source versions must be plainly marked as such, and must not be
-  //   misrepresented as being the original software.
-  // 3. This notice may not be removed or altered from any source distribution.
 
   function GZheader() {
-    /* true if compressed data believed to be text */
     this.text       = 0;
-    /* modification time */
     this.time       = 0;
-    /* extra flags (not used when writing a gzip file) */
     this.xflags     = 0;
-    /* operating system */
     this.os         = 0;
-    /* pointer to extra field or Z_NULL if none */
     this.extra      = null;
-    /* extra field length (valid if extra != Z_NULL) */
-    this.extra_len  = 0; // Actually, we don't need it in JS,
-                         // but leave for few code modifications
+    this.extra_len  = 0;
 
-    //
-    // Setup limits is not necessary because in js we should not preallocate memory
-    // for inflate use constant limit in 65536 bytes
-    //
 
-    /* space at extra (only when reading header) */
-    // this.extra_max  = 0;
-    /* pointer to zero-terminated file name or Z_NULL */
     this.name       = '';
-    /* space at name (only when reading header) */
-    // this.name_max   = 0;
-    /* pointer to zero-terminated comment or Z_NULL */
     this.comment    = '';
-    /* space at comment (only when reading header) */
-    // this.comm_max   = 0;
-    /* true if there was or will be a header crc */
     this.hcrc       = 0;
-    /* true when done reading gzip header (not used when writing a gzip file) */
     this.done       = false;
   }
 
@@ -23127,94 +18020,20 @@
 
   const toString = Object.prototype.toString;
 
-  /* Public constants ==========================================================*/
-  /* ===========================================================================*/
 
   const {
     Z_NO_FLUSH, Z_FINISH,
     Z_OK, Z_STREAM_END, Z_NEED_DICT, Z_STREAM_ERROR, Z_DATA_ERROR, Z_MEM_ERROR
   } = constants$2;
 
-  /* ===========================================================================*/
 
 
-  /**
-   * class Inflate
-   *
-   * Generic JS-style wrapper for zlib calls. If you don't need
-   * streaming behaviour - use more simple functions: [[inflate]]
-   * and [[inflateRaw]].
-   **/
-
-  /* internal
-   * inflate.chunks -> Array
-   *
-   * Chunks of output data, if [[Inflate#onData]] not overridden.
-   **/
-
-  /**
-   * Inflate.result -> Uint8Array|String
-   *
-   * Uncompressed result, generated by default [[Inflate#onData]]
-   * and [[Inflate#onEnd]] handlers. Filled after you push last chunk
-   * (call [[Inflate#push]] with `Z_FINISH` / `true` param).
-   **/
-
-  /**
-   * Inflate.err -> Number
-   *
-   * Error code after inflate finished. 0 (Z_OK) on success.
-   * Should be checked if broken data possible.
-   **/
-
-  /**
-   * Inflate.msg -> String
-   *
-   * Error message, if [[Inflate.err]] != 0
-   **/
 
 
-  /**
-   * new Inflate(options)
-   * - options (Object): zlib inflate options.
-   *
-   * Creates new inflator instance with specified params. Throws exception
-   * on bad params. Supported options:
-   *
-   * - `windowBits`
-   * - `dictionary`
-   *
-   * [http://zlib.net/manual.html#Advanced](http://zlib.net/manual.html#Advanced)
-   * for more information on these.
-   *
-   * Additional options, for internal needs:
-   *
-   * - `chunkSize` - size of generated data chunks (16K by default)
-   * - `raw` (Boolean) - do raw inflate
-   * - `to` (String) - if equal to 'string', then result will be converted
-   *   from utf8 to utf16 (javascript) string. When string output requested,
-   *   chunk length can differ from `chunkSize`, depending on content.
-   *
-   * By default, when no options set, autodetect deflate/gzip data format via
-   * wrapper header.
-   *
-   * ##### Example:
-   *
-   * ```javascript
-   * const pako = require('pako')
-   * const chunk1 = new Uint8Array([1,2,3,4,5,6,7,8,9])
-   * const chunk2 = new Uint8Array([10,11,12,13,14,15,16,17,18,19]);
-   *
-   * const inflate = new pako.Inflate({ level: 3});
-   *
-   * inflate.push(chunk1, false);
-   * inflate.push(chunk2, true);  // true -> last chunk
-   *
-   * if (inflate.err) { throw new Error(inflate.err); }
-   *
-   * console.log(inflate.result);
-   * ```
-   **/
+
+
+
+
   function Inflate$1(options) {
     this.options = common.assign({
       chunkSize: 1024 * 64,
@@ -23224,33 +18043,26 @@
 
     const opt = this.options;
 
-    // Force window size for `raw` data, if not set directly,
-    // because we have no header for autodetect.
     if (opt.raw && (opt.windowBits >= 0) && (opt.windowBits < 16)) {
       opt.windowBits = -opt.windowBits;
       if (opt.windowBits === 0) { opt.windowBits = -15; }
     }
 
-    // If `windowBits` not defined (and mode not raw) - set autodetect flag for gzip/deflate
     if ((opt.windowBits >= 0) && (opt.windowBits < 16) &&
         !(options && options.windowBits)) {
       opt.windowBits += 32;
     }
 
-    // Gzip header has no info about windows size, we can do autodetect only
-    // for deflate. So, if window size not set, force it to max when gzip possible
     if ((opt.windowBits > 15) && (opt.windowBits < 48)) {
-      // bit 3 (16) -> gzipped data
-      // bit 4 (32) -> autodetect gzip/deflate
       if ((opt.windowBits & 15) === 0) {
         opt.windowBits |= 15;
       }
     }
 
-    this.err    = 0;      // error code, if happens (0 = Z_OK)
-    this.msg    = '';     // error message
-    this.ended  = false;  // used to avoid multiple onEnd() calls
-    this.chunks = [];     // chunks of compressed data
+    this.err    = 0;
+    this.msg    = '';
+    this.ended  = false;
+    this.chunks = [];
 
     this.strm   = new zstream();
     this.strm.avail_out = 0;
@@ -23268,15 +18080,13 @@
 
     inflate_1$2.inflateGetHeader(this.strm, this.header);
 
-    // Setup dictionary
     if (opt.dictionary) {
-      // Convert data if needed
       if (typeof opt.dictionary === 'string') {
         opt.dictionary = strings.string2buf(opt.dictionary);
       } else if (toString.call(opt.dictionary) === '[object ArrayBuffer]') {
         opt.dictionary = new Uint8Array(opt.dictionary);
       }
-      if (opt.raw) { //In raw mode we need to set the dictionary early
+      if (opt.raw) {
         status = inflate_1$2.inflateSetDictionary(this.strm, opt.dictionary);
         if (status !== Z_OK) {
           throw new Error(messages[status]);
@@ -23285,31 +18095,6 @@
     }
   }
 
-  /**
-   * Inflate#push(data[, flush_mode]) -> Boolean
-   * - data (Uint8Array|ArrayBuffer): input data
-   * - flush_mode (Number|Boolean): 0..6 for corresponding Z_NO_FLUSH..Z_TREE
-   *   flush modes. See constants. Skipped or `false` means Z_NO_FLUSH,
-   *   `true` means Z_FINISH.
-   *
-   * Sends input data to inflate pipe, generating [[Inflate#onData]] calls with
-   * new output chunks. Returns `true` on success. If end of stream detected,
-   * [[Inflate#onEnd]] will be called.
-   *
-   * `flush_mode` is not needed for normal operation, because end of stream
-   * detected automatically. You may try to use it for advanced things, but
-   * this functionality was not tested.
-   *
-   * On fail call [[Inflate#onEnd]] with error code and return false.
-   *
-   * ##### Example
-   *
-   * ```javascript
-   * push(chunk, false); // push one of data chunks
-   * ...
-   * push(chunk, true);  // push last chunk
-   * ```
-   **/
   Inflate$1.prototype.push = function (data, flush_mode) {
     const strm = this.strm;
     const chunkSize = this.options.chunkSize;
@@ -23321,7 +18106,6 @@
     if (flush_mode === ~~flush_mode) _flush_mode = flush_mode;
     else _flush_mode = flush_mode === true ? Z_FINISH : Z_NO_FLUSH;
 
-    // Convert data if needed
     if (toString.call(data) === '[object ArrayBuffer]') {
       strm.input = new Uint8Array(data);
     } else {
@@ -23346,12 +18130,10 @@
         if (status === Z_OK) {
           status = inflate_1$2.inflate(strm, _flush_mode);
         } else if (status === Z_DATA_ERROR) {
-          // Replace code with more verbose
           status = Z_NEED_DICT;
         }
       }
 
-      // Skip snyc markers if more data follows and not raw mode
       while (strm.avail_in > 0 &&
              status === Z_STREAM_END &&
              strm.state.wrap > 0 &&
@@ -23371,8 +18153,6 @@
           return false;
       }
 
-      // Remember real `avail_out` value, because we may patch out buffer content
-      // to align utf8 strings boundaries.
       last_avail_out = strm.avail_out;
 
       if (strm.next_out) {
@@ -23385,7 +18165,6 @@
             let tail = strm.next_out - next_out_utf8;
             let utf8str = strings.buf2string(strm.output, next_out_utf8);
 
-            // move tail & realign counters
             strm.next_out = tail;
             strm.avail_out = chunkSize - tail;
             if (tail) strm.output.set(strm.output.subarray(next_out_utf8, next_out_utf8 + tail), 0);
@@ -23398,10 +18177,8 @@
         }
       }
 
-      // Must repeat iteration if out buffer is full
       if (status === Z_OK && last_avail_out === 0) continue;
 
-      // Finalize if end of stream reached.
       if (status === Z_STREAM_END) {
         status = inflate_1$2.inflateEnd(this.strm);
         this.onEnd(status);
@@ -23416,30 +18193,12 @@
   };
 
 
-  /**
-   * Inflate#onData(chunk) -> Void
-   * - chunk (Uint8Array|String): output data. When string output requested,
-   *   each chunk will be string.
-   *
-   * By default, stores data blocks in `chunks[]` property and glue
-   * those in `onEnd`. Override this handler, if you need another behaviour.
-   **/
   Inflate$1.prototype.onData = function (chunk) {
     this.chunks.push(chunk);
   };
 
 
-  /**
-   * Inflate#onEnd(status) -> Void
-   * - status (Number): inflate status. 0 (Z_OK) on success,
-   *   other if not.
-   *
-   * Called either after you tell inflate that the input stream is
-   * complete (Z_FINISH). By default - join collected chunks,
-   * free memory and fill `results` / `err` properties.
-   **/
   Inflate$1.prototype.onEnd = function (status) {
-    // On success - join
     if (status === Z_OK) {
       if (this.options.to === 'string') {
         this.result = this.chunks.join('');
@@ -23453,65 +18212,17 @@
   };
 
 
-  /**
-   * inflate(data[, options]) -> Uint8Array|String
-   * - data (Uint8Array|ArrayBuffer): input data to decompress.
-   * - options (Object): zlib inflate options.
-   *
-   * Decompress `data` with inflate/ungzip and `options`. Autodetect
-   * format via wrapper header by default. That's why we don't provide
-   * separate `ungzip` method.
-   *
-   * Supported options are:
-   *
-   * - windowBits
-   *
-   * [http://zlib.net/manual.html#Advanced](http://zlib.net/manual.html#Advanced)
-   * for more information.
-   *
-   * Sugar (options):
-   *
-   * - `raw` (Boolean) - say that we work with raw stream, if you don't wish to specify
-   *   negative windowBits implicitly.
-   * - `to` (String) - if equal to 'string', then result will be converted
-   *   from utf8 to utf16 (javascript) string. When string output requested,
-   *   chunk length can differ from `chunkSize`, depending on content.
-   *
-   *
-   * ##### Example:
-   *
-   * ```javascript
-   * const pako = require('pako');
-   * const input = pako.deflate(new Uint8Array([1,2,3,4,5,6,7,8,9]));
-   * let output;
-   *
-   * try {
-   *   output = pako.inflate(input);
-   * } catch (err) {
-   *   console.log(err);
-   * }
-   * ```
-   **/
   function inflate$1(input, options) {
     const inflator = new Inflate$1(options);
 
     inflator.push(input);
 
-    // That will never happens, if you don't cheat with options :)
     if (inflator.err) throw inflator.msg || messages[inflator.err];
 
     return inflator.result;
   }
 
 
-  /**
-   * inflateRaw(data[, options]) -> Uint8Array|String
-   * - data (Uint8Array|ArrayBuffer): input data to decompress.
-   * - options (Object): zlib inflate options.
-   *
-   * The same as [[inflate]], but creates raw data, without wrapper
-   * (header and adler32 crc).
-   **/
   function inflateRaw$1(input, options) {
     options = options || {};
     options.raw = true;
@@ -23519,14 +18230,6 @@
   }
 
 
-  /**
-   * ungzip(data[, options]) -> Uint8Array|String
-   * - data (Uint8Array|ArrayBuffer): input data to decompress.
-   * - options (Object): zlib inflate options.
-   *
-   * Just shortcut to [[inflate]], because it autodetects format
-   * by header.content. Done for convenience.
-   **/
 
 
   var Inflate_1$1 = Inflate$1;
@@ -23572,7 +18275,6 @@
   };
 
   class DeflateDecoder extends BaseDecoder {
-      /** @param {ArrayBuffer} buffer */
       decodeBlock(buffer) {
           return inflate_1(new Uint8Array(buffer)).buffer;
       }
@@ -23584,7 +18286,6 @@
   });
 
   class PackbitsDecoder extends BaseDecoder {
-      /** @param {ArrayBuffer} buffer */
       decodeBlock(buffer) {
           const dataView = new DataView(buffer);
           const out = [];
@@ -23659,7 +18360,6 @@
 
   var LercDecode$1 = {exports: {}};
 
-  /* jshint forin: false, bitwise: false */
   var LercDecode = LercDecode$1.exports;
 
   var hasRequiredLercDecode;
@@ -23695,55 +18395,15 @@
 
   		/* Copyright 2015-2021 Esri. Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0 @preserve */
 
-  		/**
-  		 * a module for decoding LERC blobs
-  		 * @module Lerc
-  		 */
   		(function() {
-  		  //this decoder supports all lerc versions, each version has its own class (LercDecode and Lerc2Decode). 
-  		  //the exported module handles format variation autoamtically.
 
-  		  //the original LercDecode for Version 1
   		  var LercDecode = (function() {
 
-  		    // Note: currently, this module only has an implementation for decoding LERC data, not encoding. The name of
-  		    // the class was chosen to be future proof.
 
   		    var CntZImage = {};
 
-  		    CntZImage.defaultNoDataValue = -3.4027999387901484e+38; // smallest Float32 value
+  		    CntZImage.defaultNoDataValue = -3.4027999387901484e+38;
 
-  		    /**
-  		     * Decode a LERC byte stream and return an object containing the pixel data and some required and optional
-  		     * information about it, such as the image's width and height.
-  		     *
-  		     * @param {ArrayBuffer} input The LERC input byte stream
-  		     * @param {object} [options] Decoding options, containing any of the following properties:
-  		     * @config {number} [inputOffset = 0]
-  		     *        Skip the first inputOffset bytes of the input byte stream. A valid LERC file is expected at that position.
-  		     * @config {Uint8Array} [encodedMask = null]
-  		     *        If specified, the decoder will not read mask information from the input and use the specified encoded
-  		     *        mask data instead. Mask header/data must not be present in the LERC byte stream in this case.
-  		     * @config {number} [noDataValue = LercCode.defaultNoDataValue]
-  		     *        Pixel value to use for masked pixels.
-  		     * @config {ArrayBufferView|Array} [pixelType = Float32Array]
-  		     *        The desired type of the pixelData array in the return value. Note that it is the caller's responsibility to
-  		     *        provide an appropriate noDataValue if the default pixelType is overridden.
-  		     * @config {boolean} [returnMask = false]
-  		     *        If true, the return value will contain a maskData property of type Uint8Array which has one element per
-  		     *        pixel, the value of which is 1 or 0 depending on whether that pixel's data is present or masked. If the
-  		     *        input LERC data does not contain a mask, maskData will not be returned.
-  		     * @config {boolean} [returnEncodedMask = false]
-  		     *        If true, the return value will contain a encodedMaskData property, which can be passed into encode() as
-  		     *        encodedMask.
-  		     * @config {boolean} [returnFileInfo = false]
-  		     *        If true, the return value will have a fileInfo property that contains metadata obtained from the
-  		     *        LERC headers and the decoding process.
-  		     * @config {boolean} [computeUsedBitDepths = false]
-  		     *        If true, the fileInfo property in the return value will contain the set of all block bit depths
-  		     *        encountered during decoding. Will only have an effect if returnFileInfo option is true.
-  		     * @returns {{width, height, pixelData, minValue, maxValue, noDataValue, maskData, encodedMaskData, fileInfo}}
-  		     */
   		    CntZImage.decode = function(input, options) {
   		      options = options || {};
 
@@ -23818,23 +18478,18 @@
 
   		          var blockData, blockPtr, constValue;
   		          if (block.encoding < 2) {
-  		            // block is either uncompressed or bit-stuffed (encodings 0 and 1)
   		            if (block.encoding === 0) {
-  		              // block is uncompressed
   		              blockData = block.rawData;
   		            } else {
-  		              // block is bit-stuffed
   		              unstuff(block.stuffedData, block.bitsPerPixel, block.numValidPixels, block.offset, scale, blockDataBuffer, data.pixels.maxValue);
   		              blockData = blockDataBuffer;
   		            }
   		            blockPtr = 0;
   		          }
   		          else if (block.encoding === 2) {
-  		            // block is all 0
   		            constValue = 0;
   		          }
   		          else {
-  		            // block has constant value (encoding === 3)
   		            constValue = block.offset;
   		          }
 
@@ -23842,17 +18497,14 @@
   		          if (maskBitset) {
   		            for (yy = 0; yy < thisBlockHeight; yy++) {
   		              if (outPtr & 7) {
-  		                //
   		                maskByte = maskBitset[outPtr >> 3];
   		                maskByte <<= outPtr & 7;
   		              }
   		              for (xx = 0; xx < thisBlockWidth; xx++) {
   		                if (!(outPtr & 7)) {
-  		                  // read next byte from mask
   		                  maskByte = maskBitset[outPtr >> 3];
   		                }
   		                if (maskByte & 128) {
-  		                  // pixel data present
   		                  if (resultMask) {
   		                    resultMask[outPtr] = 1;
   		                  }
@@ -23860,7 +18512,6 @@
   		                  minValue = minValue > currentValue ? currentValue : minValue;
   		                  resultPixels[outPtr++] = currentValue;
   		                } else {
-  		                  // pixel data not present
   		                  if (resultMask) {
   		                    resultMask[outPtr] = 0;
   		                  }
@@ -23871,10 +18522,7 @@
   		              outPtr += outStride;
   		            }
   		          } else {
-  		            // mask not present, simply copy block over
   		            if (block.encoding < 2) {
-  		              // duplicating this code block for performance reasons
-  		              // blockData case:
   		              for (yy = 0; yy < thisBlockHeight; yy++) {
   		                for (xx = 0; xx < thisBlockWidth; xx++) {
   		                  currentValue = blockData[blockPtr++];
@@ -23885,7 +18533,6 @@
   		              }
   		            }
   		            else {
-  		              // constValue case:
   		              minValue = minValue > constValue ? constValue : minValue;
   		              for (yy = 0; yy < thisBlockHeight; yy++) {
   		                for (xx = 0; xx < thisBlockWidth; xx++) {
@@ -23954,7 +18601,6 @@
   		    var parse = function(input, fp, skipMask) {
   		      var data = {};
 
-  		      // File header
   		      var fileIdView = new Uint8Array(input, fp, 10);
   		      data.fileIdentifierString = String.fromCharCode.apply(null, fileIdView);
   		      if (data.fileIdentifierString.trim() !== "CntZImage") {
@@ -23969,7 +18615,6 @@
   		      data.maxZError = view.getFloat64(16, true);
   		      fp += 24;
 
-  		      // Mask Header
   		      if (!skipMask) {
   		        view = new DataView(input, fp, 16);
   		        data.mask = {};
@@ -23979,7 +18624,6 @@
   		        data.mask.maxValue = view.getFloat32(12, true);
   		        fp += 16;
 
-  		        // Mask Data
   		        if (data.mask.numBytes > 0) {
   		          var bitset = new Uint8Array(Math.ceil(data.width * data.height / 8));
   		          view = new DataView(input, fp, data.mask.numBytes);
@@ -24002,12 +18646,11 @@
   		          data.mask.bitset = bitset;
   		          fp += data.mask.numBytes;
   		        }
-  		        else if ((data.mask.numBytes | data.mask.numBlocksY | data.mask.maxValue) === 0) {  // Special case, all nodata
+  		        else if ((data.mask.numBytes | data.mask.numBlocksY | data.mask.maxValue) === 0) {
   		          data.mask.bitset = new Uint8Array(Math.ceil(data.width * data.height / 8));
   		        }
   		      }
 
-  		      // Pixel Header
   		      view = new DataView(input, fp, 16);
   		      data.pixels = {};
   		      data.pixels.numBlocksY = view.getUint32(0, true);
@@ -24018,9 +18661,6 @@
 
   		      var numBlocksX = data.pixels.numBlocksX;
   		      var numBlocksY = data.pixels.numBlocksY;
-  		      // the number of blocks specified in the header does not take into account the blocks at the end of
-  		      // each row/column with a special width/height that make the image complete in case the width is not
-  		      // evenly divisible by the number of blocks.
   		      var actualNumBlocksX = numBlocksX + ((data.width % numBlocksX) > 0 ? 1 : 0);
   		      var actualNumBlocksY = numBlocksY + ((data.height % numBlocksY) > 0 ? 1 : 0);
   		      data.pixels.blocks = new Array(actualNumBlocksX * actualNumBlocksY);
@@ -24028,7 +18668,6 @@
   		      for (var blockY = 0; blockY < actualNumBlocksY; blockY++) {
   		        for (var blockX = 0; blockX < actualNumBlocksX; blockX++) {
 
-  		          // Block
   		          var size = 0;
   		          var bytesLeft = input.byteLength - fp;
   		          view = new DataView(input, fp, Math.min(10, bytesLeft));
@@ -24111,7 +18750,6 @@
   		      var bitsLeft = 0;
   		      var n, buffer;
   		      var nmax = Math.ceil((maxValue - offset) / scale);
-  		      // get rid of trailing bytes that are already part of next block
   		      var numInvalidTailBytes = src.length * 4 - Math.ceil(bitsPerPixel * numPixels / 8);
   		      src[src.length - 1] <<= 8 * numInvalidTailBytes;
 
@@ -24130,7 +18768,6 @@
   		          bitsLeft = 32 - missingBits;
   		          n += (buffer >>> bitsLeft);
   		        }
-  		        //pixel values may exceed max due to quantization
   		        dest[o] = n < nmax ? offset + n * scale : maxValue;
   		      }
   		      return dest;
@@ -24139,25 +18776,16 @@
   		    return CntZImage;
   		  })();
 
-  		  //version 2. Supports 2.1, 2.2, 2.3
   		  var Lerc2Decode = (function() {
   		    "use strict";
-  		    // Note: currently, this module only has an implementation for decoding LERC data, not encoding. The name of
-  		    // the class was chosen to be future proof, following LercDecode.
 
-  		    /*****************************************
-  		    * private static class bitsutffer used by Lerc2Decode
-  		    *******************************************/
   		    var BitStuffer = {
-  		      //methods ending with 2 are for the new byte order used by Lerc2.3 and above.
-  		      //originalUnstuff is used to unpack Huffman code table. code is duplicated to unstuffx for performance reasons.
   		      unstuff: function(src, dest, bitsPerPixel, numPixels, lutArr, offset, scale, maxValue) {
   		        var bitMask = (1 << bitsPerPixel) - 1;
   		        var i = 0, o;
   		        var bitsLeft = 0;
   		        var n, buffer, missingBits, nmax;
 
-  		        // get rid of trailing bytes that are already part of next block
   		        var numInvalidTailBytes = src.length * 4 - Math.ceil(bitsPerPixel * numPixels / 8);
   		        src[src.length - 1] <<= 8 * numInvalidTailBytes;
   		        if (lutArr) {
@@ -24177,7 +18805,7 @@
   		              bitsLeft = 32 - missingBits;
   		              n += (buffer >>> bitsLeft);
   		            }
-  		            dest[o] = lutArr[n];//offset + lutArr[n] * scale;
+  		            dest[o] = lutArr[n];
   		          }
   		        }
   		        else {
@@ -24198,7 +18826,6 @@
   		              bitsLeft = 32 - missingBits;
   		              n += (buffer >>> bitsLeft);
   		            }
-  		            //pixel values may exceed max due to quantization
   		            dest[o] = n < nmax ? offset + n * scale : maxValue;
   		          }
   		        }
@@ -24210,7 +18837,6 @@
   		        var buffer;
   		        var dest = [];
 
-  		        // get rid of trailing bytes that are already part of next block
   		        var numInvalidTailBytes = src.length * 4 - Math.ceil(bitsPerPixel * numPixels / 8);
   		        src[src.length - 1] <<= 8 * numInvalidTailBytes;
 
@@ -24230,10 +18856,9 @@
   		            bitsLeft = 32 - missingBits;
   		            n += (buffer >>> bitsLeft);
   		          }
-  		          //dest.push(n);
   		          dest[o] = n < nmax ? offset + n * scale : maxValue;
   		        }
-  		        dest.unshift(offset);//1st one
+  		        dest.unshift(offset);
   		        return dest;
   		      },
 
@@ -24273,19 +18898,17 @@
   		              bitPos = 0;
   		            }
   		            if (bitsLeft >= bitsPerPixel) {
-  		              //no unsigned left shift
   		              n = ((buffer >>> bitPos) & bitMask);
   		              bitsLeft -= bitsPerPixel;
   		              bitPos += bitsPerPixel;
   		            } else {
   		              missingBits = (bitsPerPixel - bitsLeft);
-  		              n = (buffer >>> bitPos) & bitMask;//((buffer & bitMask) << missingBits) & bitMask;
+  		              n = (buffer >>> bitPos) & bitMask;
   		              buffer = src[i++];
   		              bitsLeft = 32 - missingBits;
   		              n |= (buffer & ((1 << missingBits) - 1)) << (bitsPerPixel - missingBits);
   		              bitPos = missingBits;
   		            }
-  		            //pixel values may exceed max due to quantization
   		            dest[o] = n < nmax ? offset + n * scale : maxValue;
   		          }
   		        }
@@ -24305,19 +18928,17 @@
   		            bitPos = 0;
   		          }
   		          if (bitsLeft >= bitsPerPixel) {
-  		            //no unsigned left shift
   		            n = ((buffer >>> bitPos) & bitMask);
   		            bitsLeft -= bitsPerPixel;
   		            bitPos += bitsPerPixel;
   		          } else {
   		            missingBits = (bitsPerPixel - bitsLeft);
-  		            n = (buffer >>> bitPos) & bitMask;//((buffer & bitMask) << missingBits) & bitMask;
+  		            n = (buffer >>> bitPos) & bitMask;
   		            buffer = src[i++];
   		            bitsLeft = 32 - missingBits;
   		            n |= (buffer & ((1 << missingBits) - 1)) << (bitsPerPixel - missingBits);
   		            bitPos = missingBits;
   		          }
-  		          //dest.push(n);
   		          dest[o] = n < nmax ? offset + n * scale : maxValue;
   		        }
   		        dest.unshift(offset);
@@ -24330,7 +18951,6 @@
   		        var bitsLeft = 0;
   		        var n, buffer, missingBits;
 
-  		        // get rid of trailing bytes that are already part of next block
   		        var numInvalidTailBytes = src.length * 4 - Math.ceil(bitsPerPixel * numPixels / 8);
   		        src[src.length - 1] <<= 8 * numInvalidTailBytes;
 
@@ -24360,7 +18980,6 @@
   		        var i = 0, o;
   		        var bitsLeft = 0, bitPos = 0;
   		        var n, buffer, missingBits;
-  		        //micro-optimizations
   		        for (o = 0; o < numPixels; o++) {
   		          if (bitsLeft === 0) {
   		            buffer = src[i++];
@@ -24368,13 +18987,12 @@
   		            bitPos = 0;
   		          }
   		          if (bitsLeft >= bitsPerPixel) {
-  		            //no unsigned left shift
   		            n = ((buffer >>> bitPos) & bitMask);
   		            bitsLeft -= bitsPerPixel;
   		            bitPos += bitsPerPixel;
   		          } else {
   		            missingBits = (bitsPerPixel - bitsLeft);
-  		            n = (buffer >>> bitPos) & bitMask;//((buffer & bitMask) << missingBits) & bitMask;
+  		            n = (buffer >>> bitPos) & bitMask;
   		            buffer = src[i++];
   		            bitsLeft = 32 - missingBits;
   		            n |= (buffer & ((1 << missingBits) - 1)) << (bitsPerPixel - missingBits);
@@ -24386,11 +19004,8 @@
   		      }
   		    };
 
-  		    /*****************************************
-  		    *private static class used by Lerc2Decode
-  		    ******************************************/
   		    var Lerc2Helpers = {
-  		      HUFFMAN_LUT_BITS_MAX: 12, //use 2^12 lut, treat it like constant
+  		      HUFFMAN_LUT_BITS_MAX: 12,
   		      computeChecksumFletcher32: function(input) {
 
   		        var sum1 = 0xffff, sum2 = 0xffff;
@@ -24409,11 +19024,9 @@
   		          sum2 = (sum2 & 0xffff) + (sum2 >>> 16);
   		        }
 
-  		        // add the straggler byte if it exists
   		        if (len & 1) {
   		          sum2 += sum1 += (input[i] << 8);
   		        }
-  		        // second reduction step to reduce sums to 16 bits
   		        sum1 = (sum1 & 0xffff) + (sum1 >>> 16);
   		        sum2 = (sum2 & 0xffff) + (sum2 >>> 16);
 
@@ -24434,14 +19047,13 @@
   		        headerInfo.fileVersion = fileVersion;
   		        ptr += 4;
   		        if (fileVersion >= 3) {
-  		          headerInfo.checksum = view.getUint32(4, true); //nrows
+  		          headerInfo.checksum = view.getUint32(4, true);
   		          ptr += 4;
   		        }
 
-  		        //keys start from here
   		        view = new DataView(input, ptr, 12);
-  		        headerInfo.height = view.getUint32(0, true); //nrows
-  		        headerInfo.width = view.getUint32(4, true); //ncols
+  		        headerInfo.height = view.getUint32(0, true);
+  		        headerInfo.width = view.getUint32(4, true);
   		        ptr += 8;
   		        if (fileVersion >= 4) {
   		          headerInfo.numDims = view.getUint32(8, true);
@@ -24519,7 +19131,6 @@
   		        mask.numBytes = view.getUint32(0, true);
   		        ptr += 4;
 
-  		        // Mask Data
   		        if ((0 === numValidPixel || numPixels === numValidPixel) && 0 !== mask.numBytes) {
   		          throw ("invalid mask");
   		        }
@@ -24530,7 +19141,7 @@
   		          resultMask = new Uint8Array(numPixels);
   		          data.pixels.resultMask = resultMask;
   		          ptr += mask.numBytes;
-  		        }// ????? else if (data.mask.numBytes > 0 && data.mask.numBytes< data.numValidPixel) {
+  		        }
   		        else if (mask.numBytes > 0) {
   		          bitset = new Uint8Array(Math.ceil(numPixels / 8));
   		          view = new DataView(input, ptr, mask.numBytes);
@@ -24583,7 +19194,6 @@
   		        var numPixels = headerInfo.width * headerInfo.height;
   		        var imageType = headerInfo.imageType;
   		        var numBytes = headerInfo.numValidPixel * Lerc2Helpers.getDataTypeSize(imageType) * numDims;
-  		        //data.pixels.numBytes = numBytes;
   		        var rawData;
   		        var mask = data.pixels.resultMask;
   		        if (OutPixelTypeArray === Uint8Array) {
@@ -24603,7 +19213,7 @@
   		            data.pixels.resultPixels = rawData;
   		          }
   		        }
-  		        else  //mask
+  		        else
   		        {
   		          data.pixels.resultPixels = new OutPixelTypeArray(numPixels * numDims);
   		          var z = 0, k = 0, i = 0, nStart = 0;
@@ -24638,16 +19248,12 @@
   		          }
   		        }
   		        ptr += numBytes;
-  		        data.ptr = ptr;       //return data;
+  		        data.ptr = ptr;
   		        return true;
   		      },
 
   		      readHuffmanTree: function(input, data) {
-  		        var BITS_MAX = this.HUFFMAN_LUT_BITS_MAX; //8 is slow for the large test image
-  		        //var size_max = 1 << BITS_MAX;
-  		        /* ************************
-  		        * reading code table
-  		        *************************/
+  		        var BITS_MAX = this.HUFFMAN_LUT_BITS_MAX;
   		        var view = new DataView(input, data.ptr, 16);
   		        data.ptr += 16;
   		        var version = view.getInt32(0, true);
@@ -24662,11 +19268,11 @@
   		        }
   		        var blockDataBuffer = new Uint32Array(i1 - i0);
   		        Lerc2Helpers.decodeBits(input, data, blockDataBuffer);
-  		        var codeTable = []; //size
+  		        var codeTable = [];
   		        var i, j, k, len;
 
   		        for (i = i0; i < i1; i++) {
-  		          j = i - (i < size ? 0 : size);//wrap around
+  		          j = i - (i < size ? 0 : size);
   		          codeTable[j] = { first: blockDataBuffer[i - i0], second: null };
   		        }
 
@@ -24675,11 +19281,11 @@
   		        var arrayBuf = new ArrayBuffer(dataWords * 4);
   		        var store8 = new Uint8Array(arrayBuf);
   		        store8.set(new Uint8Array(input, data.ptr, dataBytes));
-  		        var stuffedData = new Uint32Array(arrayBuf); //must start from x*4
+  		        var stuffedData = new Uint32Array(arrayBuf);
   		        var bitPos = 0, word, srcPtr = 0;
   		        word = stuffedData[0];
   		        for (i = i0; i < i1; i++) {
-  		          j = i - (i < size ? 0 : size);//wrap around
+  		          j = i - (i < size ? 0 : size);
   		          len = codeTable[j].first;
   		          if (len > 0) {
   		            codeTable[j].second = (word << bitPos) >>> (32 - len);
@@ -24701,11 +19307,7 @@
   		          }
   		        }
 
-  		        //finished reading code table
 
-  		        /* ************************
-  		        * building lut
-  		        *************************/
   		        var numBitsLUT = 0, numBitsLUTQick = 0;
   		        var tree = new TreeNode();
   		        for (i = 0; i < codeTable.length; i++) {
@@ -24719,13 +19321,9 @@
   		        else {
   		          numBitsLUTQick = numBitsLUT;
   		        }
-  		        // for debugging purpose
-  		        // if (numBitsLUT >= 30) {
-  		        //   console.log("WARning, large NUM LUT BITS IS " + numBitsLUT);
-  		        // }
   		        var decodeLut = [], entry, code, numEntries, jj, currentBit, node;
   		        for (i = i0; i < i1; i++) {
-  		          j = i - (i < size ? 0 : size);//wrap around
+  		          j = i - (i < size ? 0 : size);
   		          len = codeTable[j].first;
   		          if (len > 0) {
   		            entry = [len, j];
@@ -24737,11 +19335,10 @@
   		              }
   		            }
   		            else {
-  		              //build tree
   		              code = codeTable[j].second;
   		              node = tree;
   		              for (jj = len - 1; jj >= 0; jj--) {
-  		                currentBit = code >>> jj & 1; //no left shift as length could be 30,31
+  		                currentBit = code >>> jj & 1;
   		                if (currentBit) {
   		                  if (!node.right) {
   		                    node.right = new TreeNode();
@@ -24778,23 +19375,15 @@
   		        var height = data.headerInfo.height;
   		        var width = data.headerInfo.width;
   		        var numPixels = width * height;
-  		        //var size_max = 1 << BITS_MAX;
-  		        /* ************************
-  		        * reading huffman structure info
-  		        *************************/
   		        var huffmanInfo = this.readHuffmanTree(input, data);
   		        var decodeLut = huffmanInfo.decodeLut;
   		        var tree = huffmanInfo.tree;
-  		        //stuffedData includes huffman headers
   		        var stuffedData = huffmanInfo.stuffedData;
   		        var srcPtr = huffmanInfo.srcPtr;
   		        var bitPos = huffmanInfo.bitPos;
   		        var numBitsLUTQick = huffmanInfo.numBitsLUTQick;
   		        var numBitsLUT = huffmanInfo.numBitsLUT;
   		        var offset = data.headerInfo.imageType === 0 ? 128 : 0;
-  		        /*************************
-  		        *  decode
-  		        ***************************/
   		        var node, val, delta, mask = data.pixels.resultMask, valTmp, valTmpQuick, currentBit;
   		        var i, j, k, ii;
   		        var prevVal = 0;
@@ -24807,35 +19396,33 @@
   		        var resultPixelsAllDim = new OutPixelTypeArray(numPixels * numDims);
   		        var resultPixels = resultPixelsAllDim;
   		        var iDim;
-  		        // TODO: reevaluate the need to keep inlined decoding code as IE support is phasing out
   		        if (numDims < 2 || deltaEncode) {
   		          for (iDim = 0; iDim < numDims; iDim++) {
   		            if (numDims > 1) {
-  		              //get the mem block of current dimension
   		              resultPixels = new OutPixelTypeArray(resultPixelsAllDim.buffer, numPixels * iDim, numPixels);
   		              prevVal = 0;
   		            }
-  		            if (data.headerInfo.numValidPixel === width * height) { //all valid
+  		            if (data.headerInfo.numValidPixel === width * height) {
   		              for (k = 0, i = 0; i < height; i++) {
   		                for (j = 0; j < width; j++, k++) {
   		                  val = 0;
   		                  valTmp = (word << bitPos) >>> (32 - numBitsLUTQick);
-  		                  valTmpQuick = valTmp;// >>> deltaBits;
+  		                  valTmpQuick = valTmp;
   		                  if (32 - bitPos < numBitsLUTQick) {
   		                    valTmp |= ((stuffedData[srcPtr + 1]) >>> (64 - bitPos - numBitsLUTQick));
-  		                    valTmpQuick = valTmp;// >>> deltaBits;
+  		                    valTmpQuick = valTmp;
   		                  }
-  		                  if (decodeLut[valTmpQuick])    // if there, move the correct number of bits and done
+  		                  if (decodeLut[valTmpQuick])
   		                  {
   		                    val = decodeLut[valTmpQuick][1];
   		                    bitPos += decodeLut[valTmpQuick][0];
   		                  }
   		                  else {
   		                    valTmp = (word << bitPos) >>> (32 - numBitsLUT);
-  		                    valTmpQuick = valTmp;// >>> deltaBits;
+  		                    valTmpQuick = valTmp;
   		                    if (32 - bitPos < numBitsLUT) {
   		                      valTmp |= ((stuffedData[srcPtr + 1]) >>> (64 - bitPos - numBitsLUT));
-  		                      valTmpQuick = valTmp;// >>> deltaBits;
+  		                      valTmpQuick = valTmp;
   		                    }
   		                    node = tree;
   		                    for (ii = 0; ii < numBitsLUT; ii++) {
@@ -24858,7 +19445,7 @@
   		                  delta = val - offset;
   		                  if (deltaEncode) {
   		                    if (j > 0) {
-  		                      delta += prevVal;    // use overflow
+  		                      delta += prevVal;
   		                    }
   		                    else if (i > 0) {
   		                      delta += resultPixels[k - width];
@@ -24866,8 +19453,8 @@
   		                    else {
   		                      delta += prevVal;
   		                    }
-  		                    delta &= 0xFF; //overflow
-  		                    resultPixels[k] = delta;//overflow
+  		                    delta &= 0xFF;
+  		                    resultPixels[k] = delta;
   		                    prevVal = delta;
   		                  }
   		                  else {
@@ -24876,28 +19463,28 @@
   		                }
   		              }
   		            }
-  		            else { //not all valid, use mask
+  		            else {
   		              for (k = 0, i = 0; i < height; i++) {
   		                for (j = 0; j < width; j++, k++) {
   		                  if (mask[k]) {
   		                    val = 0;
   		                    valTmp = (word << bitPos) >>> (32 - numBitsLUTQick);
-  		                    valTmpQuick = valTmp;// >>> deltaBits;
+  		                    valTmpQuick = valTmp;
   		                    if (32 - bitPos < numBitsLUTQick) {
   		                      valTmp |= ((stuffedData[srcPtr + 1]) >>> (64 - bitPos - numBitsLUTQick));
-  		                      valTmpQuick = valTmp;// >>> deltaBits;
+  		                      valTmpQuick = valTmp;
   		                    }
-  		                    if (decodeLut[valTmpQuick])    // if there, move the correct number of bits and done
+  		                    if (decodeLut[valTmpQuick])
   		                    {
   		                      val = decodeLut[valTmpQuick][1];
   		                      bitPos += decodeLut[valTmpQuick][0];
   		                    }
   		                    else {
   		                      valTmp = (word << bitPos) >>> (32 - numBitsLUT);
-  		                      valTmpQuick = valTmp;// >>> deltaBits;
+  		                      valTmpQuick = valTmp;
   		                      if (32 - bitPos < numBitsLUT) {
   		                        valTmp |= ((stuffedData[srcPtr + 1]) >>> (64 - bitPos - numBitsLUT));
-  		                        valTmpQuick = valTmp;// >>> deltaBits;
+  		                        valTmpQuick = valTmp;
   		                      }
   		                      node = tree;
   		                      for (ii = 0; ii < numBitsLUT; ii++) {
@@ -24920,7 +19507,7 @@
   		                    delta = val - offset;
   		                    if (deltaEncode) {
   		                      if (j > 0 && mask[k - 1]) {
-  		                        delta += prevVal;    // use overflow
+  		                        delta += prevVal;
   		                      }
   		                      else if (i > 0 && mask[k - width]) {
   		                        delta += resultPixels[k - width];
@@ -24929,8 +19516,8 @@
   		                        delta += prevVal;
   		                      }
   		    
-  		                      delta &= 0xFF; //overflow
-  		                      resultPixels[k] = delta;//overflow
+  		                      delta &= 0xFF;
+  		                      resultPixels[k] = delta;
   		                      prevVal = delta;
   		                    }
   		                    else {
@@ -24994,7 +19581,6 @@
   		        }
   		        data.ptr = data.ptr + (srcPtr + 1) * 4 + (bitPos > 0 ? 4 : 0);
   		        data.pixels.resultPixels = resultPixelsAllDim;
-  		        //swap for BIP layout
   		        if (numDims > 1 && !useBSQForOutputDim) {
   		          data.pixels.resultPixels = Lerc2Helpers.swapDimensionOrder(resultPixelsAllDim, numPixels, numDims, OutPixelTypeArray);
   		        }
@@ -25002,10 +19588,8 @@
 
   		      decodeBits: function(input, data, blockDataBuffer, offset, iDim) {
   		        {
-  		          //bitstuff encoding is 3
   		          var headerInfo = data.headerInfo;
   		          var fileVersion = headerInfo.fileVersion;
-  		          //var block = {};
   		          var blockPtr = 0;
   		          var viewByteLength = ((input.byteLength - data.ptr) >= 5) ? 5 : (input.byteLength - data.ptr);
   		          var view = new DataView(input, data.ptr, viewByteLength);
@@ -25013,7 +19597,7 @@
   		          blockPtr++;
   		          var bits67 = headerByte >> 6;
   		          var n = (bits67 === 0) ? 4 : 3 - bits67;
-  		          var doLut = (headerByte & 32) > 0 ? true : false;//5th bit
+  		          var doLut = (headerByte & 32) > 0 ? true : false;
   		          var numBits = headerByte & 31;
   		          var numElements = 0;
   		          if (n === 1) {
@@ -25025,8 +19609,6 @@
   		          } else {
   		            throw "Invalid valid pixel count type";
   		          }
-  		          //fix: huffman codes are bit stuffed, but not bound by data's max value, so need to use originalUnstuff
-  		          //offset = offset || 0;
   		          var scale = 2 * headerInfo.maxZError;
   		          var stuffedData, arrayBuf, store8, dataBytes, dataWords;
   		          var lutArr, lutData, lutBytes, lutBitsPerElement, bitsPerPixel;
@@ -25064,9 +19646,7 @@
   		            else {
   		              lutArr = BitStuffer.unstuffLUT(lutData, numBits, lutBytes - 1, offset, scale, zMax);
   		            }
-  		            //lutArr.unshift(0);
   		            if (fileVersion >= 3) {
-  		              //BitStuffer.unstuff2(block, blockDataBuffer, headerInfo.zMax);
   		              BitStuffer.unstuff2(stuffedData, blockDataBuffer, bitsPerPixel, numElements, lutArr);
   		            }
   		            else {
@@ -25074,7 +19654,6 @@
   		            }
   		          }
   		          else {
-  		            //console.debug("bitstuffer");
   		            data.counter.bitstuffer++;
   		            bitsPerPixel = numBits;
   		            data.ptr += blockPtr;
@@ -25135,12 +19714,10 @@
   		        var fileVersionCheckNum = fileVersion >= 5 ? 14 : 15;
   		        var isDiffEncoding;
   		        var zMax = headerInfo.zMax;
-  		        //var resultPixelsAllDim = resultPixels;
   		        var resultPixelsPrevDim;
   		        for (blockY = 0; blockY < numBlocksY; blockY++) {
   		          thisBlockHeight = (blockY !== numBlocksY - 1) ? microBlockSize : lastBlockHeight;
   		          for (blockX = 0; blockX < numBlocksX; blockX++) {
-  		            //console.debug("y" + blockY + " x" + blockX);
   		            thisBlockWidth = (blockX !== numBlocksX - 1) ? microBlockSize : lastBlockWidth;
 
   		            outPtr = blockY * width * microBlockSize + blockX * microBlockSize;
@@ -25163,7 +19740,7 @@
   		              blockPtr++;
   		              isDiffEncoding = headerInfo.fileVersion >= 5 ? headerByte & 4 : 0;
   		              bits67 = (headerByte >> 6) & 0xFF;
-  		              testCode = (headerByte >> 2) & fileVersionCheckNum;    // use bits 2345 for integrity check
+  		              testCode = (headerByte >> 2) & fileVersionCheckNum;
   		              if (testCode !== (((blockX * microBlockSize) >> 3) & fileVersionCheckNum)) {
   		                throw "integrity issue";
   		              }
@@ -25177,7 +19754,7 @@
   		                data.ptr += blockPtr;
   		                throw "Invalid block encoding (" + blockEncoding + ")";
   		              }
-  		              else if (blockEncoding === 2) { //constant 0
+  		              else if (blockEncoding === 2) {
   		                if (isDiffEncoding) {
   		                  if (mask) {
   		                    for (row = 0; row < thisBlockHeight; row++) {
@@ -25202,9 +19779,8 @@
   		                data.ptr += blockPtr;
   		                continue;
   		              }
-  		              else if (blockEncoding === 0) {  //uncompressed
+  		              else if (blockEncoding === 0) {
   		                if (isDiffEncoding) {
-  		                  // doesn't make sense, should not happen
   		                  throw "integrity issue";
   		                }
   		                data.counter.uncompressed++;
@@ -25212,7 +19788,6 @@
   		                numBytes = thisBlockHeight * thisBlockWidth * dataTypeSize;
   		                bytesleft = input.byteLength - data.ptr;
   		                numBytes = numBytes < bytesleft ? numBytes : bytesleft;
-  		                //bit alignment
   		                arrayBuf = new ArrayBuffer((numBytes % dataTypeSize) === 0 ? numBytes : (numBytes + dataTypeSize - numBytes % dataTypeSize));
   		                store8 = new Uint8Array(arrayBuf);
   		                store8.set(new Uint8Array(input, data.ptr, numBytes));
@@ -25229,7 +19804,7 @@
   		                    outPtr += outStride;
   		                  }
   		                }
-  		                else {//all valid
+  		                else {
   		                  for (row = 0; row < thisBlockHeight; row++) {
   		                    for (col = 0; col < thisBlockWidth; col++) {
   		                      resultPixels[outPtr++] = rawData[z++];
@@ -25239,16 +19814,14 @@
   		                }
   		                data.ptr += z * dataTypeSize;
   		              }
-  		              else { //1 or 3
+  		              else {
   		                offsetType = Lerc2Helpers.getDataTypeUsed((isDiffEncoding && imageType < 6) ? 4 : imageType, bits67);
   		                offset = Lerc2Helpers.getOnePixel(block, blockPtr, offsetType, view);
   		                blockPtr += Lerc2Helpers.getDataTypeSize(offsetType);
-  		                if (blockEncoding === 3) //constant offset value
+  		                if (blockEncoding === 3)
   		                {
   		                  data.ptr += blockPtr;
   		                  data.counter.constantoffset++;
-  		                  //you can delete the following resultMask case in favor of performance because val is constant and users use nodata mask, otherwise nodatavalue post processing handles it too.
-  		                  //while the above statement is true, we're not doing it as we want to keep invalid pixel value at 0 rather than arbitrary values
   		                  if (mask) {
   		                    for (row = 0; row < thisBlockHeight; row++) {
   		                      for (col = 0; col < thisBlockWidth; col++) {
@@ -25270,12 +19843,10 @@
   		                    }
   		                  }
   		                }
-  		                else { //bitstuff encoding is 3
+  		                else {
   		                  data.ptr += blockPtr;
-  		                  //heavy lifting
   		                  Lerc2Helpers.decodeBits(input, data, blockDataBuffer, offset, iDim);
   		                  blockPtr = 0;
-  		                  // duplicate code to favor performance, diff encoding is for multidimension only
   		                  if (isDiffEncoding) {
   		                    if (mask) {
   		                      for (row = 0; row < thisBlockHeight; row++) {
@@ -25322,15 +19893,11 @@
   		            }
   		          }
   		        }
-  		        //swap for BIP: it's always easier for clients to handle BSQ so we keep existing logic and introduce a swap here to minimze changes
   		        if (numDims > 1 && !useBSQForOutputDim) {
   		          data.pixels.resultPixels = Lerc2Helpers.swapDimensionOrder(data.pixels.resultPixels, numPixels, numDims, OutPixelTypeArray);
   		        }
   		      },
 
-  		      /*****************
-  		      *  private methods (helper methods)
-  		      *****************/
 
   		      formatFileInfo: function(data) {
   		        return {
@@ -25351,7 +19918,6 @@
   		          "pixels": {
   		            "numBlocksX": data.pixels.numBlocksX,
   		            "numBlocksY": data.pixels.numBlocksY,
-  		            //"numBytes": data.pixels.numBytes,
   		            "maxValue": data.headerInfo.zMax,
   		            "minValue": data.headerInfo.zMin,
   		            "noDataValue": data.noDataValue
@@ -25432,16 +19998,16 @@
   		      getDataTypeArray: function(t) {
   		        var tp;
   		        switch (t) {
-  		          case 0: //char
+  		          case 0:
   		            tp = Int8Array;
   		            break;
-  		          case 1: //byte
+  		          case 1:
   		            tp = Uint8Array;
   		            break;
-  		          case 2: //short
+  		          case 2:
   		            tp = Int16Array;
   		            break;
-  		          case 3: //ushort
+  		          case 3:
   		            tp = Uint16Array;
   		            break;
   		          case 4:
@@ -25465,16 +20031,16 @@
   		      getPixelType: function(t) {
   		        var tp;
   		        switch (t) {
-  		          case 0: //char
+  		          case 0:
   		            tp = "S8";
   		            break;
-  		          case 1: //byte
+  		          case 1:
   		            tp = "U8";
   		            break;
-  		          case 2: //short
+  		          case 2:
   		            tp = "S16";
   		            break;
-  		          case 3: //ushort
+  		          case 3:
   		            tp = "U16";
   		            break;
   		          case 4:
@@ -25501,22 +20067,22 @@
   		        }
   		        var isValid;
   		        switch (t) {
-  		          case 0: //char
+  		          case 0:
   		            isValid = val >= -128 && val <= 127;
   		            break;
-  		          case 1: //byte  (unsigned char)
+  		          case 1:
   		            isValid = val >= 0 && val <= 255;
   		            break;
-  		          case 2: //short
+  		          case 2:
   		            isValid = val >= -32768 && val <= 32767;
   		            break;
-  		          case 3: //ushort
+  		          case 3:
   		            isValid = val >= 0 && val <= 65536;
   		            break;
-  		          case 4: //int 32
+  		          case 4:
   		            isValid = val >= -2147483648 && val <= 2147483647;
   		            break;
-  		          case 5: //uinit 32
+  		          case 5:
   		            isValid = val >= 0 && val <= 4294967296;
   		            break;
   		          case 6:
@@ -25534,12 +20100,12 @@
   		      getDataTypeSize: function(t) {
   		        var s = 0;
   		        switch (t) {
-  		          case 0: //ubyte
-  		          case 1: //byte
+  		          case 0:
+  		          case 1:
   		            s = 1;
   		            break;
-  		          case 2: //short
-  		          case 3: //ushort
+  		          case 2:
+  		          case 3:
   		            s = 2;
   		            break;
   		          case 4:
@@ -25559,15 +20125,15 @@
   		      getDataTypeUsed: function(dt, tc) {
   		        var t = dt;
   		        switch (dt) {
-  		          case 2: //short
-  		          case 4: //long
+  		          case 2:
+  		          case 4:
   		            t = dt - tc;
   		            break;
-  		          case 3: //ushort
-  		          case 5: //ulong
+  		          case 3:
+  		          case 5:
   		            t = dt - 2 * tc;
   		            break;
-  		          case 6: //float
+  		          case 6:
   		            if (0 === tc) {
   		              t = dt;
   		            }
@@ -25575,10 +20141,10 @@
   		              t = 2;
   		            }
   		            else {
-  		              t = 1;//byte
+  		              t = 1;
   		            }
   		            break;
-  		          case 7: //double
+  		          case 7:
   		            if (0 === tc) {
   		              t = dt;
   		            }
@@ -25596,10 +20162,10 @@
   		      getOnePixel: function(block, blockPtr, offsetType, view) {
   		        var temp = 0;
   		        switch (offsetType) {
-  		          case 0: //char
+  		          case 0:
   		            temp = view.getInt8(blockPtr);
   		            break;
-  		          case 1: //byte
+  		          case 1:
   		            temp = view.getUint8(blockPtr);
   		            break;
   		          case 2:
@@ -25651,9 +20217,6 @@
   		      }
   		    };
 
-  		    /***************************************************
-  		    *private class for a tree node. Huffman code is in Lerc2Helpers
-  		    ****************************************************/
   		    var TreeNode = function(val, left, right) {
   		      this.val = val;
   		      this.left = left;
@@ -25661,52 +20224,16 @@
   		    };
 
   		    var Lerc2Decode = {
-  		      /*
-  		      * ********removed options compared to LERC1. We can bring some of them back if needed.
-  		       * removed pixel type. LERC2 is typed and doesn't require user to give pixel type
-  		       * changed encodedMaskData to maskData. LERC2 's js version make it faster to use maskData directly.
-  		       * removed returnMask. mask is used by LERC2 internally and is cost free. In case of user input mask, it's returned as well and has neglible cost.
-  		       * removed nodatavalue. Because LERC2 pixels are typed, nodatavalue will sacrify a useful value for many types (8bit, 16bit) etc,
-  		       *       user has to be knowledgable enough about raster and their data to avoid usability issues. so nodata value is simply removed now.
-  		       *       We can add it back later if their's a clear requirement.
-  		       * removed encodedMask. This option was not implemented in LercDecode. It can be done after decoding (less efficient)
-  		       * removed computeUsedBitDepths.
-  		       *
-  		       *
-  		       * response changes compared to LERC1
-  		       * 1. encodedMaskData is not available
-  		       * 2. noDataValue is optional (returns only if user's noDataValue is with in the valid data type range)
-  		       * 3. maskData is always available
-  		      */
-  		      /*****************
-  		      *  public properties
-  		      ******************/
-  		      //HUFFMAN_LUT_BITS_MAX: 12, //use 2^12 lut, not configurable
 
-  		      /*****************
-  		      *  public methods
-  		      *****************/
 
-  		      /**
-  		       * Decode a LERC2 byte stream and return an object containing the pixel data and optional metadata.
-  		       *
-  		       * @param {ArrayBuffer} input The LERC input byte stream
-  		       * @param {object} [options] options Decoding options
-  		       * @param {number} [options.inputOffset] The number of bytes to skip in the input byte stream. A valid LERC file is expected at that position
-  		       * @param {boolean} [options.returnFileInfo] If true, the return value will have a fileInfo property that contains metadata obtained from the LERC headers and the decoding process
-  		       * @param {boolean} [options.returnPixelInterleavedDims]  If true, returned dimensions are pixel-interleaved, a.k.a [p1_dim0, p1_dim1, p1_dimn, p2_dim0...], default is [p1_dim0, p2_dim0, ..., p1_dim1, p2_dim1...]
-  		       */
-  		      decode: function(/*byte array*/ input, /*object*/ options) {
-  		        //currently there's a bug in the sparse array, so please do not set to false
+  		      decode: function(  input,  options) {
   		        options = options || {};
   		        var noDataValue = options.noDataValue;
 
-  		        //initialize
   		        var i = 0, data = {};
   		        data.ptr = options.inputOffset || 0;
   		        data.pixels = {};
 
-  		        // File header
   		        if (!Lerc2Helpers.readHeaderInfo(input, data)) {
   		          return;
   		        }
@@ -25715,12 +20242,10 @@
   		        var fileVersion = headerInfo.fileVersion;
   		        var OutPixelTypeArray = Lerc2Helpers.getDataTypeArray(headerInfo.imageType);
 
-  		        // version check
   		        if (fileVersion > 5) {
   		          throw "unsupported lerc version 2." + fileVersion;
   		        }
 
-  		        // Mask Header
   		        Lerc2Helpers.readMask(input, data);
   		        if (headerInfo.numValidPixel !== headerInfo.width * headerInfo.height && !data.pixels.resultMask) {
   		          data.pixels.resultMask = options.maskData;
@@ -25739,8 +20264,7 @@
   		        };
   		        var useBSQForOutputDim = !options.returnPixelInterleavedDims;
   		        if (headerInfo.numValidPixel !== 0) {
-  		          //not tested
-  		          if (headerInfo.zMax === headerInfo.zMin) //constant surface
+  		          if (headerInfo.zMax === headerInfo.zMin)
   		          {
   		            Lerc2Helpers.constructConstantSurface(data, useBSQForOutputDim);
   		          }
@@ -25752,32 +20276,24 @@
   		            var bReadDataOneSweep = view.getUint8(0);
   		            data.ptr++;
   		            if (bReadDataOneSweep) {
-  		              //console.debug("OneSweep");
   		              Lerc2Helpers.readDataOneSweep(input, data, OutPixelTypeArray, useBSQForOutputDim);
   		            }
   		            else {
-  		              //lerc2.1: //bitstuffing + lut
-  		              //lerc2.2: //bitstuffing + lut + huffman
-  		              //lerc2.3: new bitstuffer
   		              if (fileVersion > 1 && headerInfo.imageType <= 1 && Math.abs(headerInfo.maxZError - 0.5) < 0.00001) {
-  		                //this is 2.x plus 8 bit (unsigned and signed) data, possiblity of Huffman
   		                var flagHuffman = view.getUint8(1);
   		                data.ptr++;
   		                data.encodeMode = flagHuffman;
   		                if (flagHuffman > 2 || (fileVersion < 4 && flagHuffman > 1)) {
   		                  throw "Invalid Huffman flag " + flagHuffman;
   		                }
-  		                if (flagHuffman) {//1 - delta Huffman, 2 - Huffman
-  		                  //console.log("Huffman");
+  		                if (flagHuffman) {
   		                  Lerc2Helpers.readHuffman(input, data, OutPixelTypeArray, useBSQForOutputDim);
   		                }
   		                else {
-  		                  //console.log("Tiles");
   		                  Lerc2Helpers.readTiles(input, data, OutPixelTypeArray, useBSQForOutputDim);
   		                }
   		              }
-  		              else { //lerc2.x non-8 bit data
-  		                //console.log("Tiles");
+  		              else {
   		                Lerc2Helpers.readTiles(input, data, OutPixelTypeArray, useBSQForOutputDim);
   		              }
   		            }
@@ -25789,14 +20305,12 @@
   		        if (options.inputOffset) {
   		          diff = data.headerInfo.blobSize + options.inputOffset - data.ptr;
   		          if (Math.abs(diff) >= 1) {
-  		            //console.debug("incorrect eof: dataptr " + data.ptr + " offset " + options.inputOffset + " blobsize " + data.headerInfo.blobSize + " diff: " + diff);
   		            data.eofOffset = options.inputOffset + data.headerInfo.blobSize;
   		          }
   		        }
   		        else {
   		          diff = data.headerInfo.blobSize - data.ptr;
   		          if (Math.abs(diff) >= 1) {
-  		            //console.debug("incorrect first band eof: dataptr " + data.ptr + " blobsize " + data.headerInfo.blobSize + " diff: " + diff);
   		            data.eofOffset = data.headerInfo.blobSize;
   		          }
   		        }
@@ -25814,11 +20328,8 @@
   		            maxValues: headerInfo.maxValues
   		          },
   		          maskData: data.pixels.resultMask
-  		          //noDataValue: noDataValue
   		        };
 
-  		        //we should remove this if there's no existing client
-  		        //optional noDataValue processing, it's user's responsiblity
   		        if (data.pixels.resultMask && Lerc2Helpers.isValidPixelValue(headerInfo.imageType, noDataValue)) {
   		          var mask = data.pixels.resultMask;
   		          for (i = 0; i < numPixels; i++) {
@@ -25835,7 +20346,7 @@
   		        return result;
   		      },
 
-  		      getBandCount: function(/*byte array*/ input) {
+  		      getBandCount: function(  input) {
   		        var count = 0;
   		        var i = 0;
   		        var temp = {};
@@ -25863,25 +20374,6 @@
   		  })();
 
   		  var Lerc = {
-  		    /************wrapper**********************************************/
-  		    /**
-  		     * A wrapper for decoding both LERC1 and LERC2 byte streams capable of handling multiband pixel blocks for various pixel types.
-  		     *
-  		     * @alias module:Lerc
-  		     * @param {ArrayBuffer} input The LERC input byte stream
-  		     * @param {object} [options] The decoding options below are optional.
-  		     * @param {number} [options.inputOffset] The number of bytes to skip in the input byte stream. A valid Lerc file is expected at that position.
-  		     * @param {string} [options.pixelType] (LERC1 only) Default value is F32. Valid pixel types for input are U8/S8/S16/U16/S32/U32/F32.
-  		     * @param {number} [options.noDataValue] (LERC1 only). It is recommended to use the returned mask instead of setting this value.
-  		     * @param {boolean} [options.returnPixelInterleavedDims] (nDim LERC2 only) If true, returned dimensions are pixel-interleaved, a.k.a [p1_dim0, p1_dim1, p1_dimn, p2_dim0...], default is [p1_dim0, p2_dim0, ..., p1_dim1, p2_dim1...]
-  		     * @returns {{width, height, pixels, pixelType, mask, statistics}}
-  		       * @property {number} width Width of decoded image.
-  		       * @property {number} height Height of decoded image.
-  		       * @property {array} pixels [band1, band2, …] Each band is a typed array of width*height.
-  		       * @property {string} pixelType The type of pixels represented in the output.
-  		       * @property {mask} mask Typed array with a size of width*height, or null if all pixels are valid.
-  		       * @property {array} statistics [statistics_band1, statistics_band2, …] Each element is a statistics object representing min and max values
-  		    **/
   		    decode: function(encodedData, options) {
   		      if (!isPlatformLittleEndian) {
   		        throw "Big endian system is not supported.";
@@ -25916,25 +20408,24 @@
 
   		      while (inputOffset < eof) {
   		        var result = lerc.decode(encodedData, {
-  		          inputOffset: inputOffset,//for both lerc1 and lerc2
-  		          encodedMaskData: encodedMaskData,//lerc1 only
-  		          maskData: maskData,//lerc2 only
-  		          returnMask: iPlane === 0 ? true : false,//lerc1 only
-  		          returnEncodedMask: iPlane === 0 ? true : false,//lerc1 only
-  		          returnFileInfo: true,//for both lerc1 and lerc2
-  		          returnPixelInterleavedDims: options.returnPixelInterleavedDims,//for ndim lerc2 only
-  		          pixelType: options.pixelType || null,//lerc1 only
-  		          noDataValue: options.noDataValue || null//lerc1 only
+  		          inputOffset: inputOffset,
+  		          encodedMaskData: encodedMaskData,
+  		          maskData: maskData,
+  		          returnMask: iPlane === 0 ? true : false,
+  		          returnEncodedMask: iPlane === 0 ? true : false,
+  		          returnFileInfo: true,
+  		          returnPixelInterleavedDims: options.returnPixelInterleavedDims,
+  		          pixelType: options.pixelType || null,
+  		          noDataValue: options.noDataValue || null
   		        });
 
   		        inputOffset = result.fileInfo.eofOffset;
-  		        maskData = result.maskData;//lerc2
+  		        maskData = result.maskData;
   		        if (iPlane === 0) {
-  		          encodedMaskData = result.encodedMaskData;//lerc1
+  		          encodedMaskData = result.encodedMaskData;
   		          decodedPixelBlock.width = result.width;
   		          decodedPixelBlock.height = result.height;
   		          decodedPixelBlock.dimCount = result.dimCount || 1;
-  		          //decodedPixelBlock.dimStats = decodedPixelBlock.dimStats;
   		          decodedPixelBlock.pixelType = result.pixelType || result.fileInfo.pixelType;
   		          decodedPixelBlock.mask = maskData;
   		        }
@@ -25975,18 +20466,13 @@
   		    }
   		  };
 
-  		  if (typeof undefined === "function" && undefined.amd) {/* jshint ignore:line */
-  		    //amd loaders such as dojo and requireJS
-  		    //http://wiki.commonjs.org/wiki/Modules/AsynchronousDefinition
-  		    undefined([], function() { return Lerc; });/* jshint ignore:line */
+  		  if (typeof undefined === "function" && undefined.amd) { 
+  		    undefined([], function() { return Lerc; }); 
   		  }
-  		  else if ('object' !== "undefined" && module.exports) {/* jshint ignore:line */
-  		    //commonJS module 1.0/1.1/1.1.1 systems, such as nodeJS
-  		    //http://wiki.commonjs.org/wiki/Modules
-  		    module.exports = Lerc;/* jshint ignore:line */
+  		  else if ('object' !== "undefined" && module.exports) { 
+  		    module.exports = Lerc; 
   		  }
   		  else {
-  		    //assign to this, most likely window
   		    this.Lerc = Lerc;
   		  }
 
@@ -26008,36 +20494,28 @@
       }
     }
   };
-  /**
-   * ZSTD (Zstandard) decoder.
-   */
   let ZSTDDecoder$1 = class ZSTDDecoder {
     init() {
       if (init$1) return init$1;
       if (typeof fetch !== 'undefined') {
-        // Web.
         init$1 = fetch(`data:application/wasm;base64,${wasm$1}`).then(response => response.arrayBuffer()).then(arrayBuffer => WebAssembly.instantiate(arrayBuffer, IMPORT_OBJECT$1)).then(this._init);
       } else {
-        // Node.js.
         init$1 = WebAssembly.instantiate(Buffer.from(wasm$1, 'base64'), IMPORT_OBJECT$1).then(this._init);
       }
       return init$1;
     }
     _init(result) {
       instance$1 = result.instance;
-      IMPORT_OBJECT$1.env.emscripten_notify_memory_growth(0); // initialize heap.
+      IMPORT_OBJECT$1.env.emscripten_notify_memory_growth(0);
     }
     decode(array, uncompressedSize = 0) {
       if (!instance$1) throw new Error('ZSTDDecoder: Await .init() before decoding.');
-      // Write compressed data into WASM memory.
       const compressedSize = array.byteLength;
       const compressedPtr = instance$1.exports.malloc(compressedSize);
       heap$1.set(array, compressedPtr);
-      // Decompress into WASM memory.
       uncompressedSize = uncompressedSize || Number(instance$1.exports.ZSTD_findDecompressedSize(compressedPtr, compressedSize));
       const uncompressedPtr = instance$1.exports.malloc(uncompressedSize);
       const actualSize = instance$1.exports.ZSTD_decompress(uncompressedPtr, uncompressedSize, compressedPtr, compressedSize);
-      // Read decompressed data and free WASM memory.
       const dec = heap$1.slice(uncompressedPtr, uncompressedPtr + actualSize);
       instance$1.exports.free(compressedPtr);
       instance$1.exports.free(uncompressedPtr);
@@ -26076,22 +20554,13 @@
    * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
    * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    */
-  // wasm:begin
   const wasm$1 = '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AikACDcACCAHIDo3AAAgEUEZSA0BIARBGGohBANAIAIpABAhOiAEIAIpABg3AAggBCA6NwAAIAIpACAhOiAEIAIpACg3ABggBCA6NwAQIAJBIGohAiAEQSBqIgQgCkkNAAsMAQsCQAJAIAUoAswCIhEgBUHgAWogJUEHcUEMbGoiDygCACICaiIHIBxLDQAgCSAPKAIEIgogAmoiBmogG0sNACAGQSBqIBQgCWtNDQELIAUgDygCCDYCoAEgBSAPKQIANwOYASAJIBQgBUGYAWogBUHMAmogHCALIBcgIhAgIQYMAQsgAiAJaiEEIA8oAgghFSARKQAAITogCSARKQAINwAIIAkgOjcAAAJAIAJBEUkNACARKQAQITogCSARKQAYNwAYIAkgOjcAECACQRBrQRFIDQAgEUEQaiECIAlBIGohEgNAIAIpABAhOiASIAIpABg3AAggEiA6NwAAIAIpACAhOiASIAIpACg3ABggEiA6NwAQIAJBIGohAiASQSBqIhIgBEkNAAsLIAQgFWshAiAFIAc2AswCIAQgC2sgFUkEQCAVIAQgF2tLDQwgIiAiIAIgC2siD2oiByAKak8EQCAKRQ0CIAQgByAK/AoAAAwCC0EAIA9rIgIEQCAEIAcgAvwKAAALIAogD2ohCiAEIA9rIQQgCyECCyAVQRBPBEAgAikAACE6IAQgAikACDcACCAEIDo3AAAgCkERSA0BIAQgCmohByAEQRBqIQQDQCACKQAQITogBCACKQAYNwAIIAQgOjcAACACKQAgITogBCACKQAoNwAYIAQgOjcAECACQSBqIQIgBEEgaiIEIAdJDQALDAELAkAgFUEHTQRAIAQgAi0AADoAACAEIAItAAE6AAEgBCACLQACOgACIAQgAi0AAzoAAyAEIAIgFUECdCIHQeAaaigCAGoiAigAADYABCACIAdBgBtqKAIAayECDAELIAQgAikAADcAAAsgCkEJSQ0AIAQgCmohDyAEQQhqIgcgAkEIaiICa0EPTARAA0AgByACKQAANwAAIAJBCGohAiAHQQhqIgcgD0kNAAwCCwALIAIpAAAhOiAHIAIpAAg3AAggByA6NwAAIApBGUgNACAEQRhqIQQDQCACKQAQITogBCACKQAYNwAIIAQgOjcAACACKQAgITogBCACKQAoNwAYIAQgOjcAECACQSBqIQIgBEEgaiIEIA9JDQALCyAGQYh/SwRAIAYhAwwLCyAFQeABaiAlQQdxQQxsaiICIA02AgggAiAMNgIEIAIgEDYCAAsgBiAJaiEJICVBAWohJSAQIC1qIAxqIS0MAQsLIAUoArABIAUoArQBRw0HIAUoAqwBQSBHDQcgDiAoayEQA0ACQCAOIBBMBEBBACECA0AgAkEDRg0CIDIgAkECdCIDaiADICZqKAIANgIAIAJBAWohAgwACwALIAVB4AFqIBBBB3FBDGxqIQoCfwJAIAgoAoTsAUECRgRAIAUoAswCIg8gCigCACIEaiIHIAgoAoDsASICSwRAIAIgD0cEQCACIA9rIgIgFCAJa0sNCyAJIA8gAhAfIAogBCACayIENgIAIAIgCWohCQsgBSAWNgLMAiAIQQA2AoTsAQJAAkACQCAEQYCABEoNACAJIAooAgQiDSAEaiIGaiAbSw0AIAZBIGogFCAJa00NAQsgBSAKKAIINgJQIAUgCikCADcDSCAJIBQgBUHIAGogBUHMAmogGSALIBcgIhAgIQYMAQsgBCAWaiEHIAQgCWohDCAKKAIIIQogFikAACE6IAkgFikACDcACCAJIDo3AAACQCAEQRFJDQAgHikAACE6IAkgHikACDcAGCAJIDo3ABAgBEEQa0ERSA0AIAlBIGohAiAeIQQDQCAEKQAQITogAiAEKQAYNwAIIAIgOjcAACAEKQAgITogAiAEKQAoNwAYIAIgOjcAECAEQSBqIQQgAkEgaiICIAxJDQALCyAMIAprIQIgBSAHNgLMAiAMIAtrIApJBEAgCiAMIBdrSw0PICIgIiACIAtrIgdqIgQgDWpPBEAgDUUNAiAMIAQgDfwKAAAMAgtBACAHayICBEAgDCAEIAL8CgAACyAHIA1qIQ0gDCAHayEMIAshAgsgCkEQTwRAIAIpAAAhOiAMIAIpAAg3AAggDCA6NwAAIA1BEUgNASAMIA1qIQcgDEEQaiEEA0AgAikAECE6IAQgAikAGDcACCAEIDo3AAAgAikAICE6IAQgAikAKDcAGCAEIDo3ABAgAkEgaiECIARBIGoiBCAHSQ0ACwwBCwJAIApBB00EQCAMIAItAAA6AAAgDCACLQABOgABIAwgAi0AAjoAAiAMIAItAAM6AAMgDCACIApBAnQiBEHgGmooAgBqIgIoAAA2AAQgAiAEQYAbaigCAGshAgwBCyAMIAIpAAA3AAALIA1BCUkNACAMIA1qIQcgDEEIaiIEIAJBCGoiAmtBD0wEQANAIAQgAikAADcAACACQQhqIQIgBEEIaiIEIAdJDQAMAgsACyACKQAAITogBCACKQAINwAIIAQgOjcAACANQRlIDQAgDEEYaiEEA0AgAikAECE6IAQgAikAGDcACCAEIDo3AAAgAikAICE6IAQgAikAKDcAGCAEIDo3ABAgAkEgaiECIARBIGoiBCAHSQ0ACwsgBkGJf08EQCAGIQMMDgsgGSEcIAYgCWoMAwsgB0EgayECAkACQCAHIBxLDQAgCSAKKAIEIhIgBGoiDGogAksNACAMQSBqIBQgCWtNDQELIAUgCigCCDYCYCAFIAopAgA3A1ggCSAUIAIgBUHYAGogBUHMAmogHCALIBcgIhAhIQwMAgsgBCAJaiEGIAooAgghCiAPKQAAITogCSAPKQAINwAIIAkgOjcAAAJAIARBEUkNACAPKQAQITogCSAPKQAYNwAYIAkgOjcAECAEQRBrQRFIDQAgD0EQaiECIAlBIGohBANAIAIpABAhOiAEIAIpABg3AAggBCA6NwAAIAIpACAhOiAEIAIpACg3ABggBCA6NwAQIAJBIGohAiAEQSBqIgQgBkkNAAsLIAYgCmshAiAFIAc2AswCIAYgC2sgCkkEQCAKIAYgF2tLDQ0gIiAiIAIgC2siB2oiBCASak8EQCASRQ0DIAYgBCAS/AoAAAwDC0EAIAdrIgIEQCAGIAQgAvwKAAALIAcgEmohEiAGIAdrIQYgCyECCyAKQRBPBEAgAikAACE6IAYgAikACDcACCAGIDo3AAAgEkERSA0CIAYgEmohByAGQRBqIQQDQCACKQAQITogBCACKQAYNwAIIAQgOjcAACACKQAgITogBCACKQAoNwAYIAQgOjcAECACQSBqIQIgBEEgaiIEIAdJDQALDAILAkAgCkEHTQRAIAYgAi0AADoAACAGIAItAAE6AAEgBiACLQACOgACIAYgAi0AAzoAAyAGIAIgCkECdCIEQeAaaigCAGoiAigAADYABCACIARBgBtqKAIAayECDAELIAYgAikAADcAAAsgEkEJSQ0BIAYgEmohByAGQQhqIgQgAkEIaiICa0EPTARAA0AgBCACKQAANwAAIAJBCGohAiAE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';
 
-  /**
-   * @typedef {import('./basedecoder.js').BaseDecoderParameters & { LercParameters?: any }} LercDecoderParameters
-   */
   const zstd$2 = new ZSTDDecoder$1();
   class LercDecoder extends BaseDecoder {
-      /**
-       * @param {ArrayBufferLike} buffer
-       * @returns {ArrayBufferLike}
-       */
       decodeBlock(buffer) {
-          const params = /** @type {LercDecoderParameters} */ (this.parameters);
+          const params =  (this.parameters);
           const addCompression = params.LercParameters?.[LercParameters.AddCompression];
-          /** @type {ArrayBufferLike} */
           let decoded = buffer;
           switch (addCompression) {
               case LercAddCompression.None:
@@ -26117,20 +20586,6 @@
     zstd: zstd$2
   });
 
-  /**
-   * Some C structs for reference:
-      typedef struct ZSTD_inBuffer_s {
-          const void* src;
-          size_t size;
-          size_t pos;
-      } ZSTD_inBuffer;
-
-      typedef struct ZSTD_outBuffer_s {
-          void*  dst;
-          size_t size;
-          size_t pos;
-      } ZSTD_outBuffer;
-   */
   let init;
   let instance;
   let heap;
@@ -26143,32 +20598,25 @@
       }
     }
   };
-  /**
-   * ZSTD (Zstandard) decoder.
-   */
   class ZSTDDecoder {
     init() {
       if (init) return init;
       if (typeof fetch !== 'undefined') {
-        // Web.
         init = fetch(`data:application/wasm;base64,${wasm}`).then(response => response.arrayBuffer()).then(arrayBuffer => WebAssembly.instantiate(arrayBuffer, IMPORT_OBJECT)).then(this._init);
       } else {
-        // Node.js.
         init = WebAssembly.instantiate(Buffer.from(wasm, 'base64'), IMPORT_OBJECT).then(this._init);
       }
       return init;
     }
     _init(result) {
       instance = result.instance;
-      IMPORT_OBJECT.env.emscripten_notify_memory_growth(0); // initialize heap.
+      IMPORT_OBJECT.env.emscripten_notify_memory_growth(0);
     }
     decode(array, uncompressedSize = 0) {
       if (!instance) throw new Error('ZSTDDecoder: Await .init() before decoding.');
-      // Write compressed data into WASM memory.
       const compressedSize = array.byteLength;
       const compressedPtr = instance.exports.malloc(compressedSize);
       heap.set(array, compressedPtr);
-      // Decompress into WASM memory.
       if (uncompressedSize === 0) {
         uncompressedSize = Number(instance.exports.ZSTD_findDecompressedSize(compressedPtr, compressedSize));
       }
@@ -26178,11 +20626,9 @@
         for (const out of this.decodeStreaming([array])) {
           parts.push(out);
         }
-        // if we just received a single part, we can return it directly
         if (parts.length === 1) {
           return parts[0];
         }
-        // we may need to stitch together all the accumulated parts
         const fullByteLength = parts.reduce((acc, arr) => acc + arr.byteLength, 0);
         const result = new Uint8Array(fullByteLength);
         let offset = 0;
@@ -26194,41 +20640,34 @@
       }
       const uncompressedPtr = instance.exports.malloc(uncompressedSize);
       const actualSize = instance.exports.ZSTD_decompress(uncompressedPtr, uncompressedSize, compressedPtr, compressedSize);
-      // Read decompressed data and free WASM memory.
       const dec = heap.slice(uncompressedPtr, uncompressedPtr + actualSize);
       instance.exports.free(compressedPtr);
       instance.exports.free(uncompressedPtr);
       return dec;
     }
     *decodeStreaming(arrays) {
-      // code converted to JS from here https://github.com/facebook/zstd/blob/v1.5.0/examples/streaming_decompression.c
       if (!instance) throw new Error('ZSTDDecoder: Await .init() before decoding.');
       const buffInSize = instance.exports.ZSTD_DStreamInSize();
       const buffIn = instance.exports.malloc(buffInSize);
       const buffOutSize = instance.exports.ZSTD_DStreamOutSize();
       const buffOut = instance.exports.malloc(buffOutSize);
       const dctxPtr = instance.exports.ZSTD_createDCtx();
-      const sizeOfPointer = 4; // in WASM 32, a pointer has 32 bits/4 bytes
-      const sizeOfSizeT = 4; // in WASM 32, a size_t has 32 bits/4 bytes
-      // we cannot create a struct to pass a pointer to. Thus we need to alloc for the input/output structs and set the fields manually
+      const sizeOfPointer = 4;
+      const sizeOfSizeT = 4;
       const inputPtr = instance.exports.malloc(sizeOfPointer + sizeOfSizeT * 2);
       const outputPtr = instance.exports.malloc(sizeOfPointer + sizeOfSizeT * 2);
       let lastRet = 0;
       for (const array of arrays) {
         const compressedPtr = instance.exports.malloc(array.byteLength);
         heap.set(array, compressedPtr);
-        // set input struct fields: src, size, pos
         heapView.setInt32(inputPtr, compressedPtr, true);
         heapView.setInt32(inputPtr + sizeOfPointer, array.byteLength, true);
         heapView.setInt32(inputPtr + sizeOfPointer + sizeOfSizeT, 0, true);
-        // we must repeat as long as ZSTD_inBuffer.size < ZSTD_inBuffer.pos
         while (heapView.getUint32(inputPtr + sizeOfPointer + sizeOfSizeT, true) < heapView.getUint32(inputPtr + sizeOfPointer, true)) {
-          // set output struct fields: src, size, pos
           heapView.setInt32(outputPtr, buffOut, true);
           heapView.setInt32(outputPtr + sizeOfPointer, buffOutSize, true);
           heapView.setInt32(outputPtr + sizeOfPointer + sizeOfSizeT, 0, true);
           lastRet = instance.exports.ZSTD_decompressStream(dctxPtr, outputPtr, inputPtr);
-          // see how many bytes were written to the output buffer
           const outputPos = heapView.getUint32(outputPtr + sizeOfPointer + sizeOfSizeT, true);
           yield heap.slice(buffOut, buffOut + outputPos);
         }
@@ -26276,14 +20715,12 @@
    * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
    * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    */
-  // wasm:begin
   const wasm = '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QQhyIQBBACEDA0AgACADTQ0DIANBQGshAwwACwALQWwhCiAOIA5B/ABqIA5B+ABqIAUgBhAGIgJBiH9LDQEgDigCeCIDIARLDQEgACAOIA4oAnwgByAIIAMgDRAlIAEgADYCACACIQoMAQtBbCEKCyAOQYABaiQAIAoLcAEEfyAAQgA3AgAgAgRAIAFBCmohBiABKAIEIQRBACECQQAhAQNAIAEgBHZFBEAgAiAGIAFBA3RqLQAAIgUgAiAFSxshAiABQQFqIQEgAyAFQRZLaiEDDAELCyAAIAI2AgQgACADQQggBGt0NgIACwuuAQEEfyABIAIoAgQiAyABKAIEaiIENgIEIAAgA0ECdEGwGWooAgAgASgCAEEAIARrdnE2AgACQCAEQSFPBEAgAUGwGjYCCAwBCyABKAIIIgMgASgCEE8EQCABEAwMAQsgAyABKAIMIgVGDQAgASADIAMgBWsgBEEDdiIGIAMgBmsgBUkbIgNrIgU2AgggASAEIANBA3RrNgIEIAEgBSgAADYCAAsgACACQQhqNgIEC40CAgN/AX4gACACaiEEAkACQCACQQhOBEAgACABayICQXlIDQELA0AgACAETw0CIAAgAS0AADoAACAAQQFqIQAgAUEBaiEBDAALAAsCQAJAIAJBb0sNACAAIARBIGsiAksNACABKQAAIQYgACABKQAINwAIIAAgBjcAACACIABrIgVBEU4EQCAAQRBqIQAgASEDA0AgAykAECEGIAAgAykAGDcACCAAIAY3AAAgAykAICEGIAAgAykAKDcAGCAAIAY3ABAgA0EgaiEDIABBIGoiACACSQ0ACwsgASAFaiEBDAELIAAhAgsDQCACIARPDQEgAiABLQAAOgAAIAJBAWohAiABQQFqIQEMAAsACwvfAQEGf0G6fyEKAkAgAigCBCIIIAIoAgAiCWoiDSABIABrSw0AQWwhCiAJIAQgAygCACILa0sNACAAIAlqIgQgAigCCCIMayECIAAgAUEgayIBIAsgCUEAEDMgAyAJIAtqNgIAAkACQCAEIAVrIAxPBEAgAiEFDAELIAwgBCAGa0sNAiAHIAcgAiAFayIDaiICIAhqTwRAIAhFDQIgBCACIAj8CgAADAILQQAgA2siAARAIAQgAiAA/AoAAAsgAyAIaiEIIAQgA2shBAsgBCABIAUgCEEBEDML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';
 
   const zstd = new ZSTDDecoder();
   class ZstdDecoder extends BaseDecoder {
-      /** @param {ArrayBuffer} buffer */
       decodeBlock(buffer) {
-          return /** @type {ArrayBuffer} */ (zstd.decode(new Uint8Array(buffer)).buffer);
+          return  (zstd.decode(new Uint8Array(buffer)).buffer);
       }
   }
 
@@ -26293,16 +20730,7 @@
     zstd: zstd
   });
 
-  /**
-   * class WebImageDecoder
-   *
-   * This decoder uses the browsers image decoding facilities to read image
-   * formats like WebP when supported.
-   */
   class WebImageDecoder extends BaseDecoder {
-      /**
-       * @param {import('./basedecoder.js').BaseDecoderParameters} parameters
-       */
       constructor(parameters) {
           super(parameters);
           if (typeof createImageBitmap === 'undefined') {
@@ -26312,7 +20740,6 @@
               throw new Error('Cannot decode WebImage as neither `document` nor `OffscreenCanvas` is not available');
           }
       }
-      /** @param {ArrayBuffer} buffer */
       async decodeBlock(buffer) {
           const blob = new Blob([buffer]);
           const imageBitmap = await createImageBitmap(blob);
@@ -26325,19 +20752,14 @@
           else {
               canvas = new OffscreenCanvas(imageBitmap.width, imageBitmap.height);
           }
-          // Draw the image onto the canvas to extract the pixel data.
-          // Note: createImageBitmap always returns RGBA data.
-          const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+          const ctx =  (canvas.getContext('2d'));
           ctx.drawImage(imageBitmap, 0, 0);
           const imageData = ctx.getImageData(0, 0, imageBitmap.width, imageBitmap.height).data;
-          // Return the correct channels to the caller
           const samplesPerPixel = this.parameters.samplesPerPixel || 4;
           if (samplesPerPixel === 4) {
-              // RGBA, return as is
               return imageData.buffer;
           }
           else if (samplesPerPixel === 3) {
-              // RGB, remove alpha channel before returning
               const rgb = new Uint8ClampedArray(imageBitmap.width * imageBitmap.height * 3);
               for (let i = 0, j = 0; i < rgb.length; i += 3, j += 4) {
                   rgb[i] = imageData[j];

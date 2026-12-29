@@ -18,7 +18,7 @@
 		try {
 			var s = location.search || '';
 			if (!window.location.hostname.endsWith("mapshaper.org") ||
-				s.indexOf('files=') !== -1 || s.indexOf('catalog=') !== -1) {
+				s.indexOf('files=') !== -1) {
 				// hide spash-screen header links
 				document.documentElement.className += ' mapshaper-preload';
 			}

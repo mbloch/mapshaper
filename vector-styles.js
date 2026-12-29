@@ -1,7 +1,6 @@
 (function () {
 	'use strict';
 
-	// src/reference/v8.json
 	var v8_default = {
 		$version: 8,
 		$root: {
@@ -2903,10 +2902,8 @@
 		}
 	};
 
-	// src/reference/latest.ts
 	const latest = v8_default;
 
-	// src/util/ref_properties.ts
 	const refProperties = [
 		"type",
 		"source",
@@ -2917,7 +2914,6 @@
 		"layout"
 	];
 
-	// src/deref.ts
 	function deref(layer, parent) {
 		const result = {};
 		for (const k in layer) if (k !== "ref") result[k] = layer[k];
@@ -2926,16 +2922,6 @@
 		});
 		return result;
 	}
-	/**
-	*
-	* The input is not modified. The output may contain references to portions
-	* of the input.
-	*
-	* @param layers - array of layers, some of which may contain `ref` properties
-	* whose value is the `id` of another property
-	* @returns a new array where such layers have been augmented with the 'type', 'source', etc. properties
-	* from the parent layer, and the `ref` property has been removed.
-	*/
 	function derefLayers(layers) {
 		layers = layers.slice();
 		const map = Object.create(null);
@@ -2944,12 +2930,6 @@
 		return layers;
 	}
 
-	// src/util/deep_equal.ts
-	/**
-	* Deeply compares two object literals.
-	*
-	* @private
-	*/
 	function deepEqual(a, b) {
 		if (Array.isArray(a)) {
 			if (!Array.isArray(b) || a.length !== b.length) return false;
@@ -2965,12 +2945,6 @@
 		return a === b;
 	}
 
-	// src/diff.ts
-	/**
-	* The main reason for this method is to allow type check when adding a command to the array.
-	* @param commands - The commands array to add to
-	* @param command - The command to add
-	*/
 	function addCommand(commands, command) {
 		commands.push(command);
 	}
@@ -3023,16 +2997,6 @@
 			}
 		}
 	}
-	/**
-	* Adds a paint or layout property command for a single property of a layer.
-	* The property names are taken from a layer's paint/layout object, so they are known to be
-	* valid names for the given command, which a `for ... in` loop over that object can't express.
-	* @param after - The paint or layout object to take the property value from
-	* @param commands - The commands array to add to
-	* @param layerId - The id of the layer the property belongs to
-	* @param prop - The name of the property that changed
-	* @param command - The command to add
-	*/
 	function addPropertyCommand(after, commands, layerId, prop, command) {
 		if (command === "setPaintProperty") addCommand(commands, {
 			command,
@@ -3171,24 +3135,6 @@
 			}
 		}
 	}
-	/**
-	* Diff two stylesheet
-	*
-	* Creates semanticly aware diffs that can easily be applied at runtime.
-	* Operations produced by the diff closely resemble the maplibre-gl-js API. Any
-	* error creating the diff will fall back to the 'setStyle' operation.
-	*
-	* Example diff:
-	* [
-	*     { command: 'setConstant', args: ['@water', '#0000FF'] },
-	*     { command: 'setPaintProperty', args: ['background', 'background-color', 'black'] }
-	* ]
-	*
-	* @private
-	* @param {*} [before] stylesheet to compare from
-	* @param {*} after stylesheet to compare to
-	* @returns Array list of changes
-	*/
 	function diff(before, after) {
 		if (!before) return [{
 			command: "setStyle",
@@ -3288,7 +3234,6 @@
 		return commands;
 	}
 
-	// src/error/validation_error.ts
 	var ValidationError = class {
 		constructor(key, value, message, identifier, severity = "error") {
 			this.message = (key ? `${key}: ` : "") + message;
@@ -3298,7 +3243,6 @@
 		}
 	};
 
-	// src/error/parsing_error.ts
 	var ParsingError = class {
 		constructor(error) {
 			this.error = error;
@@ -3308,7 +3252,6 @@
 		}
 	};
 
-	// src/expression/parsing_error.ts
 	var ExpressionParsingError = class extends Error {
 		constructor(key, message) {
 			super(message);
@@ -3317,11 +3260,6 @@
 		}
 	};
 
-	// src/expression/scope.ts
-	/**
-	* Tracks `let` bindings during expression parsing.
-	* @private
-	*/
 	var Scope = class Scope {
 		constructor(parent, bindings = []) {
 			this.parent = parent;
@@ -3341,7 +3279,6 @@
 		}
 	};
 
-	// src/expression/types.ts
 	const NullType = { kind: "null" };
 	const NumberType = { kind: "number" };
 	const StringType = { kind: "string" };
@@ -3387,11 +3324,6 @@
 		ResolvedImageType,
 		VariableAnchorOffsetCollectionType
 	];
-	/**
-	* Returns null if `t` is a subtype of `expected`; otherwise returns an
-	* error message.
-	* @private
-	*/
 	function checkSubtype(expected, t) {
 		if (t.kind === "error") return null;
 		else if (expected.kind === "array") {
@@ -3413,31 +3345,11 @@
 			else return t === typeof provided;
 		});
 	}
-	/**
-	* Verify whether the specified type is of the same type as the specified sample.
-	*
-	* @param provided Type to verify
-	* @param sample Sample type to reference
-	* @returns `true` if both objects are of the same type, `false` otherwise
-	* @example basic types
-	* if (verifyType(outputType, ValueType)) {
-	*     // type narrowed to:
-	*     outputType.kind; // 'value'
-	* }
-	* @example array types
-	* if (verifyType(outputType, array(NumberType))) {
-	*     // type narrowed to:
-	*     outputType.kind; // 'array'
-	*     outputType.itemType; // NumberTypeT
-	*     outputType.itemType.kind; // 'number'
-	* }
-	*/
 	function verifyType(provided, sample) {
 		if (provided.kind === "array" && sample.kind === "array") return provided.itemType.kind === sample.itemType.kind && typeof provided.N === "number";
 		return provided.kind === sample.kind;
 	}
 
-	// src/expression/types/color_spaces.ts
 	const Xn = .96422;
 	const Yn = 1;
 	const Zn = .82521;
@@ -3793,7 +3705,6 @@
 		];
 	}
 
-	// src/util/get_own.ts
 	const hasOwnProperty = Object.hasOwn || function hasOwnProperty(object, key) {
 		return Object.prototype.hasOwnProperty.call(object, key);
 	};
@@ -3801,44 +3712,6 @@
 		return hasOwnProperty(object, key) ? object[key] : void 0;
 	}
 
-	// src/expression/types/parse_css_color.ts
-	/**
-	* CSS color parser compliant with CSS Color 4 Specification.
-	* Supports: named colors, `transparent` keyword, all rgb hex notations,
-	* rgb(), rgba(), hsl(), hsla(), oklch() and oklab() functions, and color() in Display P3.
-	* Does not round the parsed values to integers from the range 0..255.
-	*
-	* Syntax:
-	*
-	* <alpha-value> = <number> | <percentage>
-	*         <hue> = <number> | <angle>
-	*
-	*         rgb() = rgb( <percentage>{3} [ / <alpha-value> ]? ) | rgb( <number>{3} [ / <alpha-value> ]? )
-	*         rgb() = rgb( <percentage>#{3} , <alpha-value>? )    | rgb( <number>#{3} , <alpha-value>? )
-	*
-	*         hsl() = hsl( <hue> <percentage> <percentage> [ / <alpha-value> ]? )
-	*         hsl() = hsl( <hue>, <percentage>, <percentage>, <alpha-value>? )
-	*
-	*       oklch() = oklch( [ <percentage> | <number> | none ]{2} [ <hue> | none ] [ / [ <alpha-value> | none ] ]? )
-	*
-	*       oklab() = oklab( [ <percentage> | <number> | none ]{3} [ / [ <alpha-value> | none ] ]? )
-	*
-	*       color() = color( display-p3 [ <percentage> | <number> | none ]{3} [ / [ <alpha-value> | none ] ]? )
-	*
-	* Caveats:
-	*   - in rgb() and hsl(), <angle> - <number> with optional `deg` suffix; `grad`, `rad`, `turn` are not supported
-	*   - in rgb() and hsl(), `none` keyword is not supported
-	*   - a color outside sRGB keeps its red, green and blue outside 0..1
-	*   - color() supports only the display-p3 color space
-	*   - comments inside rgb()/hsl()/oklch()/oklab()/color() are not supported
-	*   - legacy color syntax rgba() is supported with an identical grammar and behavior to rgb()
-	*   - legacy color syntax hsla() is supported with an identical grammar and behavior to hsl()
-	*
-	* @param input CSS color string to parse.
-	* @returns Color in sRGB color space, with `red`, `green`, `blue`
-	* and `alpha` channels normalized to the range 0..1 (outside it for a color outside sRGB),
-	* or `undefined` if the input is not a valid color string.
-	*/
 	function parseCssColor(input) {
 		input = input.toLowerCase().trim();
 		if (input === "transparent") return [
@@ -3975,11 +3848,6 @@
 		rad: 180 / Math.PI,
 		turn: 360
 	};
-	/**
-	* @param argument `none`, a number, or a number with a `%` or angle unit.
-	* @param percentReference The value of `100%`.
-	* @returns The value, in degrees within one turn for an angle with a unit, or `0` for `none`.
-	*/
 	function parseColorArgument(argument, percentReference) {
 		if (argument === "none") return 0;
 		const [, value, unit] = argument.match(/^(.+?)(%|[a-z]+)?$/);
@@ -3995,24 +3863,9 @@
 	function clamp(n, min, max) {
 		return Math.min(Math.max(min, n), max);
 	}
-	/**
-	* The regular expression for numeric values is not super specific, and it may
-	* happen that it will accept a value that is not a valid number. In order to
-	* detect and eliminate such values this function exists.
-	*
-	* @param array Array of uncertain numbers.
-	* @returns `true` if the specified array contains only valid numbers, `false` otherwise.
-	*/
 	function validateNumbers(array) {
 		return !array.some(Number.isNaN);
 	}
-	/**
-	* To generate:
-	* - visit {@link https://www.w3.org/TR/css-color-4/#named-colors}
-	* - run in the console:
-	* @example
-	* copy(`{\n${[...document.querySelector('.named-color-table tbody').children].map((tr) => `${tr.cells[2].textContent.trim()}: [${tr.cells[4].textContent.trim().split(/\s+/).join(', ')}],`).join('\n')}\n}`);
-	*/
 	const namedColors = {
 		aliceblue: [
 			240,
@@ -4756,7 +4609,6 @@
 		]
 	};
 
-	// src/util/interpolate-primitives.ts
 	function interpolateNumber(from, to, t) {
 		return from + t * (to - from);
 	}
@@ -4766,34 +4618,10 @@
 		});
 	}
 
-	// src/expression/types/color.ts
-	/**
-	* Checks whether the specified color space is one of the supported interpolation color spaces.
-	*
-	* @param colorSpace Color space key to verify.
-	* @returns `true` if the specified color space is one of the supported
-	* interpolation color spaces, `false` otherwise
-	*/
 	function isSupportedInterpolationColorSpace(colorSpace) {
 		return colorSpace === "rgb" || colorSpace === "hcl" || colorSpace === "lab" || colorSpace === "oklch" || colorSpace === "oklab";
 	}
-	/**
-	* Color representation used by WebGL.
-	* Defined in sRGB color space and pre-blended with alpha.
-	* A color outside sRGB is clipped to it channel by channel, and keeps its
-	* unclipped value for `displayP3` and color interpolation.
-	* @private
-	*/
 	var Color = class Color {
-		/**
-		* @param r Red component premultiplied by `alpha` 0..1
-		* @param g Green component premultiplied by `alpha` 0..1
-		* @param b Blue component premultiplied by `alpha` 0..1
-		* @param [alpha=1] Alpha component 0..1
-		* @param [premultiplied=true] Whether the `r`, `g` and `b` values have already
-		* been multiplied by alpha. If `true` nothing happens if `false` then they will
-		* be multiplied automatically.
-		*/
 		constructor(r, g, b, alpha = 1, premultiplied = true) {
 			if (!premultiplied && (Math.min(r, g, b) < 0 || Math.max(r, g, b) > 1)) {
 				this.overwriteGetter("unclippedRgb", [
@@ -4834,31 +4662,12 @@
 		static {
 			this.red = new Color(1, 0, 0, 1);
 		}
-		/**
-		* Parses CSS color strings and converts colors to sRGB color space if needed.
-		* Officially supported color formats:
-		* - keyword, e.g. 'aquamarine' or 'steelblue'
-		* - hex (with 3, 4, 6 or 8 digits), e.g. '#f0f' or '#e9bebea9'
-		* - rgb and rgba, e.g. 'rgb(0,240,120)' or 'rgba(0%,94%,47%,0.1)' or 'rgb(0 240 120 / .3)'
-		* - hsl and hsla, e.g. 'hsl(0,0%,83%)' or 'hsla(0,0%,83%,.5)' or 'hsl(0 0% 83% / 20%)'
-		* - oklch, e.g. 'oklch(62.8% 0.258 29.23)' or 'oklch(0.7 40% 0.5turn / 50%)'
-		* - oklab, e.g. 'oklab(62.8% 0.225 0.126)' or 'oklab(0.7 -40% 20% / 50%)'
-		* - display-p3, e.g. 'color(display-p3 1 0.5 0)' or 'color(display-p3 100% 50% 0% / 50%)'
-		*
-		* @param input CSS color string to parse.
-		* @returns A `Color` instance, or `undefined` if the input is not a valid color string.
-		*/
 		static parse(input) {
 			if (input instanceof Color) return input;
 			if (typeof input !== "string") return;
 			const rgba = parseCssColor(input);
 			if (rgba) return new Color(...rgba, false);
 		}
-		/**
-		* Used by 'to-rgba' expression.
-		*
-		* @returns Gien color, with reversed alpha blending, in sRGB color space.
-		*/
 		get rgb() {
 			const { r, g, b, a } = this;
 			const f = a || 1e400;
@@ -4869,88 +4678,28 @@
 				a
 			]);
 		}
-		/**
-		* Used in color interpolation.
-		*
-		* @returns Gien color, with reversed alpha blending, in HCL color space.
-		*/
 		get hcl() {
 			return this.overwriteGetter("hcl", rgbToHcl(this.unclippedRgb));
 		}
-		/**
-		* Used in color interpolation.
-		*
-		* @returns Gien color, with reversed alpha blending, in LAB color space.
-		*/
 		get lab() {
 			return this.overwriteGetter("lab", rgbToLab(this.unclippedRgb));
 		}
-		/**
-		* Used in color interpolation.
-		*
-		* @returns Given color, with reversed alpha blending, in OKLCH color space.
-		*/
 		get oklch() {
 			return this.overwriteGetter("oklch", rgbToOklch(this.unclippedRgb));
 		}
-		/**
-		* Used in color interpolation.
-		*
-		* @returns Given color, with reversed alpha blending, in OKLAB color space.
-		*/
 		get oklab() {
 			return this.overwriteGetter("oklab", rgbToOklab(this.unclippedRgb));
 		}
-		/**
-		* Used by a renderer that draws in Display P3.
-		*
-		* @returns Given color, with reversed alpha blending, in Display P3, clipped to it channel by channel.
-		*/
 		get displayP3() {
 			return this.overwriteGetter("displayP3", rgbToDisplayP3(this.unclippedRgb));
 		}
-		/**
-		* @returns Given color, with reversed alpha blending, in sRGB color space,
-		* with channels outside 0..1 for a color outside sRGB.
-		*/
 		get unclippedRgb() {
 			return this.rgb;
 		}
-		/**
-		* Lazy getter pattern. When getter is called for the first time lazy value
-		* is calculated and then overwrites getter function in given object instance.
-		*
-		* @example:
-		* const redColor = Color.parse('red');
-		* let x = redColor.hcl; // this will invoke `get hcl()`, which will calculate
-		* // the value of red in HCL space and invoke this `overwriteGetter` function
-		* // which in turn will set a field with a key 'hcl' in the `redColor` object.
-		* // In other words it will override `get hcl()` from its `Color` prototype
-		* // with its own property: hcl = [calculated red value in hcl].
-		* let y = redColor.hcl; // next call will no longer invoke getter but simply
-		* // return the previously calculated value
-		* x === y; // true - `x` is exactly the same object as `y`
-		*
-		* @param getterKey Getter key
-		* @param lazyValue Lazily calculated value to be memoized by current instance
-		* @private
-		*/
 		overwriteGetter(getterKey, lazyValue) {
 			Object.defineProperty(this, getterKey, { value: lazyValue });
 			return lazyValue;
 		}
-		/**
-		* Used by 'to-string' expression.
-		*
-		* @returns Serialized color in format `rgba(r,g,b,a)`
-		* where r,g,b are numbers within 0..255 and alpha is number within 1..0
-		*
-		* @example
-		* var purple = new Color.parse('purple');
-		* purple.toString; // = "rgba(128,0,128,1)"
-		* var translucentGreen = new Color.parse('rgba(26, 207, 26, .73)');
-		* translucentGreen.toString(); // = "rgba(26,207,26,0.73)"
-		*/
 		toString() {
 			const [r, g, b, a] = this.rgb;
 			return `rgba(${[
@@ -5027,7 +4776,6 @@
 		}
 	};
 
-	// src/expression/types/collator.ts
 	var Collator = class {
 		constructor(caseSensitive, diacriticSensitive, locale) {
 			if (caseSensitive) this.sensitivity = diacriticSensitive ? "variant" : "case";
@@ -5046,7 +4794,6 @@
 		}
 	};
 
-	// src/expression/types/formatted.ts
 	const VERTICAL_ALIGN_OPTIONS = [
 		"bottom",
 		"center",
@@ -5083,21 +4830,10 @@
 		}
 	};
 
-	// src/expression/types/padding.ts
-	/**
-	* A set of four numbers representing padding around a box. Create instances from
-	* bare arrays or numeric values using the static method `Padding.parse`.
-	* @private
-	*/
 	var Padding = class Padding {
 		constructor(values) {
 			this.values = values.slice();
 		}
-		/**
-		* Numeric padding values
-		* @param input A padding value
-		* @returns A `Padding` instance, or `undefined` if the input is not a valid padding value.
-		*/
 		static parse(input) {
 			if (input instanceof Padding) return input;
 			if (typeof input === "number") return new Padding([
@@ -5143,21 +4879,10 @@
 		}
 	};
 
-	// src/expression/types/number_array.ts
-	/**
-	* An array of numbers. Create instances from
-	* bare arrays or numeric values using the static method `NumberArray.parse`.
-	* @private
-	*/
 	var NumberArray = class NumberArray {
 		constructor(values) {
 			this.values = values.slice();
 		}
-		/**
-		* Numeric NumberArray values
-		* @param input A NumberArray value
-		* @returns A `NumberArray` instance, or `undefined` if the input is not a valid NumberArray value.
-		*/
 		static parse(input) {
 			if (input instanceof NumberArray) return input;
 			if (typeof input === "number") return new NumberArray([input]);
@@ -5173,21 +4898,10 @@
 		}
 	};
 
-	// src/expression/types/color_array.ts
-	/**
-	* An array of colors. Create instances from
-	* bare arrays or strings using the static method `ColorArray.parse`.
-	* @private
-	*/
 	var ColorArray = class ColorArray {
 		constructor(values) {
 			this.values = values.slice();
 		}
-		/**
-		* ColorArray values
-		* @param input A ColorArray value
-		* @returns A `ColorArray` instance, or `undefined` if the input is not a valid ColorArray value.
-		*/
 		static parse(input) {
 			if (input instanceof ColorArray) return input;
 			if (typeof input === "string") {
@@ -5216,7 +4930,6 @@
 		}
 	};
 
-	// src/expression/runtime_error.ts
 	var RuntimeError = class extends Error {
 		constructor(message, path) {
 			super(message);
@@ -5228,8 +4941,6 @@
 		}
 	};
 
-	// src/expression/types/variable_anchor_offset_collection.ts
-	/** Set of valid anchor positions, as a set for validation */
 	const anchors = /* @__PURE__ */ new Set([
 		"center",
 		"left",
@@ -5241,11 +4952,6 @@
 		"bottom-left",
 		"bottom-right"
 	]);
-	/**
-	* Utility class to assist managing values for text-variable-anchor-offset property. Create instances from
-	* bare arrays using the static method `VariableAnchorOffsetCollection.parse`.
-	* @private
-	*/
 	var VariableAnchorOffsetCollection = class VariableAnchorOffsetCollection {
 		constructor(values) {
 			this.values = values.slice();
@@ -5280,7 +4986,6 @@
 		}
 	};
 
-	// src/expression/types/resolved_image.ts
 	var ResolvedImage = class ResolvedImage {
 		constructor(options) {
 			this.name = options.name;
@@ -5298,7 +5003,6 @@
 		}
 	};
 
-	// src/expression/types/projection_definition.ts
 	var ProjectionDefinition = class ProjectionDefinition {
 		constructor(from, to, transition) {
 			this.from = from;
@@ -5324,7 +5028,6 @@
 		}
 	};
 
-	// src/expression/values.ts
 	function validateRGBA(r, g, b, a) {
 		if (!(typeof r === "number" && r >= 0 && r <= 255 && typeof g === "number" && g >= 0 && g <= 255 && typeof b === "number" && b >= 0 && b <= 255)) return `Invalid rgba value [${(typeof a === "number" ? [
 		r,
@@ -5391,7 +5094,6 @@
 		else return JSON.stringify(value);
 	}
 
-	// src/expression/definitions/literal.ts
 	var Literal = class Literal {
 		constructor(type, value) {
 			this.type = type;
@@ -5415,7 +5117,6 @@
 		}
 	};
 
-	// src/expression/definitions/assertion.ts
 	const types$1 = {
 		string: StringType,
 		number: NumberType,
@@ -5476,20 +5177,12 @@
 		}
 	};
 
-	// src/expression/definitions/coercion.ts
 	const types = {
 		"to-boolean": BooleanType,
 		"to-color": ColorType,
 		"to-number": NumberType,
 		"to-string": StringType
 	};
-	/**
-	* Special form for error-coalescing coercion expressions "to-number",
-	* "to-color".  Since these coercions can fail at runtime, they accept multiple
-	* arguments, only evaluating one at a time until one succeeds.
-	*
-	* @private
-	*/
 	var Coercion = class Coercion {
 		constructor(type, args, key) {
 			this.type = type;
@@ -5596,7 +5289,6 @@
 		}
 	};
 
-	// src/expression/evaluation_context.ts
 	const geometryTypes = [
 		"Unknown",
 		"Point",
@@ -5638,11 +5330,6 @@
 		}
 	};
 
-	// src/expression/parsing_context.ts
-	/**
-	* State associated parsing at a given point in an expression tree.
-	* @private
-	*/
 	var ParsingContext = class ParsingContext {
 		constructor(registry, isConstantFunc, path = [], expectedType, scope = new Scope(), errors = []) {
 			this.registry = registry;
@@ -5653,13 +5340,6 @@
 			this.expectedType = expectedType;
 			this._isConstant = isConstantFunc;
 		}
-		/**
-		* @param expr the JSON expression to parse
-		* @param index the optional argument index if this expression is an argument of a parent expression that's being parsed
-		* @param options
-		* @param options.omitTypeAnnotations set true to omit inferred type annotations.  Caller beware: with this option set, the parsed expression's type will NOT satisfy `expectedType` if it would normally be wrapped in an inferred annotation.
-		* @private
-		*/
 		parse(expr, index, expectedType, bindings, options = {}) {
 			if (index != null) return this.concat(index, expectedType, bindings)._parse(expr, options);
 			return this._parse(expr, options);
@@ -5722,37 +5402,15 @@
 			else if (typeof expr === "object") return this.error("Bare objects invalid. Use [\"literal\", {...}] instead.");
 			else return this.error(`Expected an array, but found ${typeof expr} instead.`);
 		}
-		/**
-		* Returns a copy of this context suitable for parsing the subexpression at
-		* index `index`, optionally appending to 'let' binding map.
-		*
-		* Note that `errors` property, intended for collecting errors while
-		* parsing, is copied by reference rather than cloned.
-		* @private
-		*/
 		concat(index, expectedType, bindings) {
 			const path = typeof index === "number" ? this.path.concat(index) : this.path;
 			const scope = bindings ? this.scope.concat(bindings) : this.scope;
 			return new ParsingContext(this.registry, this._isConstant, path, expectedType || null, scope, this.errors);
 		}
-		/**
-		* Push a parsing (or type checking) error into the `this.errors`
-		* @param error The message
-		* @param keys Optionally specify the source of the error at a child
-		* of the current expression at `this.key`.
-		* @private
-		*/
 		error(error, ...keys) {
 			const key = `${this.key}${keys.map((k) => `[${k}]`).join("")}`;
 			this.errors.push(new ExpressionParsingError(key, error));
 		}
-		/**
-		* Returns null if `t` is a subtype of `expected`; otherwise returns an
-		* error message and also pushes it to `this.errors`.
-		* @param expected The expected type
-		* @param t The actual type
-		* @returns null if `t` is a subtype of `expected`; otherwise returns an error message
-		*/
 		checkSubtype(expected, t) {
 			const error = checkSubtype(expected, t);
 			if (error) this.error(error);
@@ -5760,7 +5418,6 @@
 		}
 	};
 
-	// src/expression/definitions/let.ts
 	var Let = class Let {
 		constructor(bindings, result) {
 			this.type = result.type;
@@ -5794,7 +5451,6 @@
 		}
 	};
 
-	// src/expression/definitions/var.ts
 	var Var = class Var {
 		constructor(name, boundExpression) {
 			this.type = boundExpression.type;
@@ -5816,7 +5472,6 @@
 		}
 	};
 
-	// src/expression/definitions/at.ts
 	var At = class At {
 		constructor(type, index, input, key) {
 			this.type = type;
@@ -5849,7 +5504,6 @@
 		}
 	};
 
-	// src/expression/definitions/in.ts
 	var In = class In {
 		constructor(needle, haystack, key) {
 			this.needle = needle;
@@ -5893,7 +5547,6 @@
 		}
 	};
 
-	// src/expression/definitions/index_of.ts
 	var IndexOf = class IndexOf {
 		constructor(needle, haystack, key, fromIndex) {
 			this.needle = needle;
@@ -5948,7 +5601,6 @@
 		}
 	};
 
-	// src/expression/definitions/match.ts
 	var Match = class Match {
 		constructor(inputType, outputType, input, cases, outputs, otherwise) {
 			this.inputType = inputType;
@@ -6007,7 +5659,6 @@
 		}
 	};
 
-	// src/expression/definitions/case.ts
 	var Case = class Case {
 		constructor(type, branches, otherwise) {
 			this.type = type;
@@ -6049,7 +5700,6 @@
 		}
 	};
 
-	// src/expression/definitions/slice.ts
 	var Slice = class Slice {
 		constructor(type, input, beginIndex, key, endIndex) {
 			this.type = type;
@@ -6093,11 +5743,6 @@
 		}
 	};
 
-	// src/expression/stops.ts
-	/**
-	* Returns the index of the last stop <= input, or 0 if it doesn't exist.
-	* @private
-	*/
 	function findStopLessThanOrEqualTo(stops, input, key) {
 		const lastIndex = stops.length - 1;
 		let lowerIndex = 0;
@@ -6117,7 +5762,6 @@
 		return 0;
 	}
 
-	// src/expression/definitions/step.ts
 	var Step = class Step {
 		constructor(type, input, stops, key) {
 			this.type = type;
@@ -6171,7 +5815,6 @@
 		}
 	};
 
-	// node_modules/@mapbox/unitbezier/index.js
 	function unitBezier(p1x, p1y, p2x, p2y) {
 		const cx = 3 * p1x;
 		const bx = 3 * (p2x - p1x) - cx;
@@ -6204,15 +5847,6 @@
 		};
 	}
 
-	// src/util/unbundle_jsonlint.ts
-	/**
-	* Checks whether a value is a boxed `Number`, `String` or `Boolean`, as created by jsonlint-lines-primitives.
-	* `instanceof` on its own is not enough: given `{"__proto__": 1}` jsonlint creates an object that merely
-	* inherits from a boxed primitive, on which e.g. `valueOf()` throws.
-	* @param value - the value to check
-	* @param constructor - the constructor of the boxed type to check for
-	* @returns true if the value is a boxed primitive of the given type
-	*/
 	function isBoxed(value, constructor) {
 		if (!(value instanceof constructor)) return false;
 		try {
@@ -6233,21 +5867,11 @@
 		return unbundled;
 	}
 
-	// src/util/to_display_string.ts
-	/**
-	* Formats an untrusted style value for use in an error message.
-	*
-	* Unlike `String(value)` or a template literal, this doesn't throw when the value is an object without
-	* a usable `toString`, e.g. `{"toString": null}` or an object with a null prototype.
-	* @param value - the value to format
-	* @returns the string representation of primitives, JSON for everything else
-	*/
 	function toDisplayString(value) {
 		const unbundled = unbundle(value);
 		return typeof unbundled === "object" && unbundled !== null ? JSON.stringify(unbundled) : String(unbundled);
 	}
 
-	// src/expression/definitions/interpolate.ts
 	var Interpolate = class Interpolate {
 		constructor(type, operator, interpolation, input, stops, key) {
 			this.type = type;
@@ -6365,41 +5989,6 @@
 			return this.outputs.every((out) => out.outputDefined());
 		}
 	};
-	/**
-	* Returns a ratio that can be used to interpolate between exponential function
-	* stops.
-	* How it works: Two consecutive stop values define a (scaled and shifted) exponential function `f(x) = a * base^x + b`, where `base` is the user-specified base,
-	* and `a` and `b` are constants affording sufficient degrees of freedom to fit
-	* the function to the given stops.
-	*
-	* Here's a bit of algebra that lets us compute `f(x)` directly from the stop
-	* values without explicitly solving for `a` and `b`:
-	*
-	* First stop value: `f(x0) = y0 = a * base^x0 + b`
-	* Second stop value: `f(x1) = y1 = a * base^x1 + b`
-	* => `y1 - y0 = a(base^x1 - base^x0)`
-	* => `a = (y1 - y0)/(base^x1 - base^x0)`
-	*
-	* Desired value: `f(x) = y = a * base^x + b`
-	* => `f(x) = y0 + a * (base^x - base^x0)`
-	*
-	* From the above, we can replace the `a` in `a * (base^x - base^x0)` and do a
-	* little algebra:
-	* ```
-	* a * (base^x - base^x0) = (y1 - y0)/(base^x1 - base^x0) * (base^x - base^x0)
-	*                     = (y1 - y0) * (base^x - base^x0) / (base^x1 - base^x0)
-	* ```
-	*
-	* If we let `(base^x - base^x0) / (base^x1 base^x0)`, then we have
-	* `f(x) = y0 + (y1 - y0) * ratio`.  In other words, `ratio` may be treated as
-	* an interpolation factor between the two stops' output values.
-	*
-	* (Note: a slightly different form for `ratio`,
-	* `(base^(x-x0) - 1) / (base^(x1-x0) - 1) `, is equivalent, but requires fewer
-	* expensive `Math.pow()` operations.)
-	*
-	* @private
-	*/
 	function exponentialInterpolation(input, base, lowerValue, upperValue) {
 		const difference = upperValue - lowerValue;
 		const progress = input - lowerValue;
@@ -6417,7 +6006,6 @@
 		array: interpolateArray
 	};
 
-	// src/expression/definitions/coalesce.ts
 	var Coalesce = class Coalesce {
 		constructor(type, args) {
 			this.type = type;
@@ -6462,7 +6050,6 @@
 		}
 	};
 
-	// src/expression/definitions/comparison.ts
 	function isComparableType(op, type) {
 		if (op === "==" || op === "!=") return type.kind === "boolean" || type.kind === "string" || type.kind === "number" || type.kind === "null" || type.kind === "value";
 		else return type.kind === "string" || type.kind === "number" || type.kind === "value";
@@ -6503,23 +6090,6 @@
 	function gteqCollate(ctx, a, b, c) {
 		return c.compare(a, b) >= 0;
 	}
-	/**
-	* Special form for comparison operators, implementing the signatures:
-	* - (T, T, ?Collator) => boolean
-	* - (T, value, ?Collator) => boolean
-	* - (value, T, ?Collator) => boolean
-	*
-	* For inequalities, T must be either value, string, or number. For ==/!=, it
-	* can also be boolean or null.
-	*
-	* Equality semantics are equivalent to Javascript's strict equality (===/!==)
-	* -- i.e., when the arguments' types don't match, == evaluates to false, != to
-	* true.
-	*
-	* When types don't match in an ordering comparison, a runtime error is thrown.
-	*
-	* @private
-	*/
 	function makeComparison(op, compareBasic, compareWithCollator) {
 		const isOrderComparison = op !== "==" && op !== "!=";
 		return class Comparison {
@@ -6585,7 +6155,6 @@
 	const LessThanOrEqual = makeComparison("<=", lteq, lteqCollate);
 	const GreaterThanOrEqual = makeComparison(">=", gteq, gteqCollate);
 
-	// src/expression/definitions/collator.ts
 	var CollatorExpression = class CollatorExpression {
 		constructor(caseSensitive, diacriticSensitive, locale) {
 			this.type = CollatorType;
@@ -6621,7 +6190,6 @@
 		}
 	};
 
-	// src/expression/definitions/number_format.ts
 	var NumberFormat = class NumberFormat {
 		constructor(number, locale, currency, unit, minFractionDigits, maxFractionDigits) {
 			this.type = StringType;
@@ -6688,7 +6256,6 @@
 		}
 	};
 
-	// src/expression/definitions/format.ts
 	var FormatExpression = class FormatExpression {
 		constructor(sections) {
 			this.type = FormattedType;
@@ -6769,7 +6336,6 @@
 		}
 	};
 
-	// src/expression/definitions/image.ts
 	var ImageExpression = class ImageExpression {
 		constructor(input) {
 			this.type = ResolvedImageType;
@@ -6795,7 +6361,6 @@
 		}
 	};
 
-	// src/expression/definitions/length.ts
 	var Length = class Length {
 		constructor(input, key) {
 			this.input = input;
@@ -6823,10 +6388,6 @@
 		}
 	};
 
-	// src/util/geojson.ts
-	/**
-	* How deep positions are nested in the `coordinates` of each geometry type.
-	*/
 	const COORDINATES_DEPTH = {
 		Point: 0,
 		MultiPoint: 1,
@@ -6840,22 +6401,11 @@
 		if (depth === 0) return coordinates.length >= 2 && coordinates.every((c) => typeof c === "number");
 		return coordinates.every((c) => areValidCoordinates(c, depth - 1));
 	}
-	/**
-	* Checks that an untrusted value is a geometry whose `coordinates` have the structure its `type` requires.
-	* @param geometry - the value to check
-	* @returns true if the value is a well-formed geometry. Geometry collections are not supported.
-	*/
 	function isSimpleGeometry(geometry) {
 		if (typeof geometry !== "object" || geometry === null) return false;
 		const { type, coordinates } = geometry;
 		return typeof type === "string" && Object.keys(COORDINATES_DEPTH).includes(type) && areValidCoordinates(coordinates, COORDINATES_DEPTH[type]);
 	}
-	/**
-	* Extracts the geometries of an untrusted value that is expected to be GeoJSON.
-	* Unlocated features (having a `null` geometry) and geometry collections are skipped.
-	* @param geojson - the value to extract geometries from
-	* @returns the geometries, or null if the value isn't well-formed GeoJSON
-	*/
 	function getSimpleGeometries(geojson) {
 		if (typeof geojson !== "object" || geojson === null) return null;
 		const { type, geometry, features } = geojson;
@@ -6875,7 +6425,6 @@
 		return geometries;
 	}
 
-	// src/util/geometry_util.ts
 	const EXTENT = 8192;
 	function getTileCoordinates(p, canonical) {
 		const x = mercatorXfromLng(p[0]);
@@ -6971,7 +6520,6 @@
 		return false;
 	}
 
-	// src/expression/definitions/within.ts
 	function getTilePolygon(coordinates, bbox, canonical) {
 		const polygon = [];
 		for (let i = 0; i < coordinates.length; i++) {
@@ -7133,7 +6681,6 @@
 		}
 	};
 
-	// node_modules/tinyqueue/index.js
 	var TinyQueue = class {
 		constructor(data = [], compare = (a, b) => a < b ? -1 : a > b ? 1 : 0) {
 			this.data = data;
@@ -7186,18 +6733,6 @@
 		}
 	};
 
-	// node_modules/quickselect/index.js
-	/**
-	* Rearranges items so that all items in the [left, k] are the smallest.
-	* The k-th element will have the (k - left + 1)-th smallest value in [left, right].
-	*
-	* @template T
-	* @param {T[]} arr the array to partially sort (in place)
-	* @param {number} k middle index for partial sorting (as defined above)
-	* @param {number} [left=0] left index of the range to sort
-	* @param {number} [right=arr.length-1] right index
-	* @param {(a: T, b: T) => number} [compare = (a, b) => a - b] compare function
-	*/
 	function quickselect(arr, k, left = 0, right = arr.length - 1, compare = defaultCompare) {
 		while (right > left) {
 			if (right - left > 600) {
@@ -7210,7 +6745,6 @@
 			}
 			const t = arr[k];
 			let i = left;
-			/** @type {number} */
 			let j = right;
 			swap(arr, left, k);
 			if (compare(arr[right], t) > 0) swap(arr, left, right);
@@ -7230,34 +6764,15 @@
 			if (k <= j) right = j - 1;
 		}
 	}
-	/**
-	* @template T
-	* @param {T[]} arr
-	* @param {number} i
-	* @param {number} j
-	*/
 	function swap(arr, i, j) {
 		const tmp = arr[i];
 		arr[i] = arr[j];
 		arr[j] = tmp;
 	}
-	/**
-	* @template T
-	* @param {T} a
-	* @param {T} b
-	* @returns {number}
-	*/
 	function defaultCompare(a, b) {
 		return a < b ? -1 : a > b ? 1 : 0;
 	}
 
-	// src/util/classify_rings.ts
-	/**
-	* Classifies an array of rings into polygons with outer rings and holes
-	* @param rings - the rings to classify
-	* @param maxRings - the maximum number of rings to include in a polygon, use 0 to include all rings
-	* @returns an array of polygons with internal rings as holes
-	*/
 	function classifyRings(rings, maxRings) {
 		if (rings.length <= 1) return [rings];
 		const polygons = [];
@@ -7284,14 +6799,6 @@
 	function compareAreas(a, b) {
 		return b.area - a.area;
 	}
-	/**
-	* Returns the signed area for the polygon ring.  Positive areas are exterior rings and
-	* have a clockwise winding.  Negative areas are interior rings and have a counter clockwise
-	* ordering.
-	*
-	* @param ring - Exterior or interior ring
-	* @returns Signed area
-	*/
 	function calculateSignedArea(ring) {
 		let sum = 0;
 		for (let i = 0, len = ring.length, j = len - 1, p1, p2; i < len; j = i++) {
@@ -7302,7 +6809,6 @@
 		return sum;
 	}
 
-	// src/util/cheap_ruler.ts
 	const RE = 6378.137;
 	const E2 = .0066943799901413165;
 	const RAD = Math.PI / 180;
@@ -7315,33 +6821,11 @@
 			this.kx = m * w * coslat;
 			this.ky = m * w * w2 * .9933056200098587;
 		}
-		/**
-		* Given two points of the form [longitude, latitude], returns the distance.
-		*
-		* @param a - point [longitude, latitude]
-		* @param b - point [longitude, latitude]
-		* @returns distance
-		* @example
-		* const distance = ruler.distance([30.5, 50.5], [30.51, 50.49]);
-		* //=distance
-		*/
 		distance(a, b) {
 			const dx = this.wrap(a[0] - b[0]) * this.kx;
 			const dy = (a[1] - b[1]) * this.ky;
 			return Math.sqrt(dx * dx + dy * dy);
 		}
-		/**
-		* Returns an object of the form {point, index, t}, where point is closest point on the line
-		* from the given point, index is the start index of the segment with the closest point,
-		* and t is a parameter from 0 to 1 that indicates where the closest point is on that segment.
-		*
-		* @param line - an array of points that form the line
-		* @param p - point [longitude, latitude]
-		* @returns the nearest point, its index in the array and the proportion along the line
-		* @example
-		* const point = ruler.pointOnLine(line, [-67.04, 50.5]).point;
-		* //=point
-		*/
 		pointOnLine(line, p) {
 			let minDist = 1e400;
 			let minX, minY, minI, minT;
@@ -7385,7 +6869,6 @@
 		}
 	};
 
-	// src/expression/definitions/distance.ts
 	const MinPointsSize = 100;
 	const MinLinePointsSize = 50;
 	function compareDistPair(a, b) {
@@ -7749,7 +7232,6 @@
 		}
 	};
 
-	// src/expression/definitions/semiliteral.ts
 	var Semiliteral = class Semiliteral {
 		constructor(arr) {
 			let elementType = null;
@@ -7790,7 +7272,6 @@
 		}
 	};
 
-	// src/expression/definitions/global_state.ts
 	var GlobalState = class GlobalState {
 		constructor(key) {
 			this.key = key;
@@ -7814,7 +7295,6 @@
 		}
 	};
 
-	// src/expression/definitions/index.ts
 	const expressions$1 = {
 		"==": Equals,
 		"!=": NotEquals,
@@ -7858,11 +7338,6 @@
 		"global-state": GlobalState
 	};
 
-	// src/expression/compound_expression.ts
-	/**
-	* The expressions that read the camera, which only symbol placement can supply: they are supported only in the
-	* filters of symbol layers.
-	*/
 	const cameraExpressions = [
 		"pitch",
 		"bearing",
@@ -8459,7 +7934,6 @@
 		return result;
 	}
 
-	// src/util/result.ts
 	function success(value) {
 		return {
 			result: "success",
@@ -8473,7 +7947,6 @@
 		};
 	}
 
-	// src/util/properties.ts
 	function supportsPropertyExpression(spec) {
 		return spec["property-type"] === "data-driven" || spec["property-type"] === "cross-faded-data-driven";
 	}
@@ -8483,12 +7956,8 @@
 	function supportsInterpolation(spec) {
 		return !!spec.expression && spec.expression.interpolated;
 	}
-	/**
-	* Matches a `<property>-transition` key and captures the property it belongs to.
-	*/
 	const transitionPropertyRegExp = /^(.*)-transition$/;
 
-	// src/util/get_type.ts
 	function getType(val) {
 		if (isBoxed(val, Number)) return "number";
 		else if (isBoxed(val, String)) return "string";
@@ -8498,7 +7967,6 @@
 		else return typeof val;
 	}
 
-	// src/function/index.ts
 	function isFunction$1(value) {
 		return typeof value === "object" && value !== null && !Array.isArray(value) && typeOf(value) === ObjectType;
 	}
@@ -8663,44 +8131,6 @@
 		}
 		return coalesce$1(input, parameters.default, propertySpec.default);
 	}
-	/**
-	* Returns a ratio that can be used to interpolate between exponential function
-	* stops.
-	*
-	* How it works:
-	* Two consecutive stop values define a (scaled and shifted) exponential
-	* function `f(x) = a * base^x + b`, where `base` is the user-specified base,
-	* and `a` and `b` are constants affording sufficient degrees of freedom to fit
-	* the function to the given stops.
-	*
-	* Here's a bit of algebra that lets us compute `f(x)` directly from the stop
-	* values without explicitly solving for `a` and `b`:
-	*
-	* First stop value: `f(x0) = y0 = a * base^x0 + b`
-	* Second stop value: `f(x1) = y1 = a * base^x1 + b`
-	* => `y1 - y0 = a(base^x1 - base^x0)`
-	* => `a = (y1 - y0)/(base^x1 - base^x0)`
-	*
-	* Desired value: `f(x) = y = a * base^x + b`
-	* => `f(x) = y0 + a * (base^x - base^x0)`
-	*
-	* From the above, we can replace the `a` in `a * (base^x - base^x0)` and do a
-	* little algebra:
-	* ```
-	* a * (base^x - base^x0) = (y1 - y0)/(base^x1 - base^x0) * (base^x - base^x0)
-	*                     = (y1 - y0) * (base^x - base^x0) / (base^x1 - base^x0)
-	* ```
-	*
-	* If we let `(base^x - base^x0) / (base^x1 base^x0)`, then we have
-	* `f(x) = y0 + (y1 - y0) * ratio`.  In other words, `ratio` may be treated as
-	* an interpolation factor between the two stops' output values.
-	*
-	* (Note: a slightly different form for `ratio`,
-	* `(base^(x-x0) - 1) / (base^(x1-x0) - 1) `, is equivalent, but requires fewer
-	* expensive `Math.pow()` operations.)
-	*
-	* @private
-	*/
 	function interpolationFactor(input, base, lowerValue, upperValue) {
 		const difference = upperValue - lowerValue;
 		const progress = input - lowerValue;
@@ -8709,7 +8139,6 @@
 		else return (Math.pow(base, progress) - 1) / (Math.pow(base, difference) - 1);
 	}
 
-	// src/expression/index.ts
 	var StyleExpression = class {
 		constructor(expression, rootKey, propertySpec, globalState) {
 			this.expression = expression;
@@ -8754,41 +8183,15 @@
 			}
 		}
 	};
-	/**
-	* Builds the warning logged when an expression or legacy function fails at
-	* evaluation: a `rootKey + index path` location prefix, plus the fallback
-	* value being used.
-	* @param rootKey Caller-supplied location of the expression in the style JSON
-	* @param path Index path of the throwing sub-expression ('' for the root)
-	* @param message The error message from the failed evaluation
-	* @param defaultValue The value being fallen back to
-	* @returns The formatted warning string
-	*/
 	function formatRuntimeWarning(rootKey, path, message, defaultValue) {
 		return `${rootKey}${path}: ${message}${defaultValue == null ? "" : ` Falling back to ${String(defaultValue)}.`}`;
 	}
-	/**
-	* Rejects a missing or empty root key. The location prefix is what makes
-	* runtime warnings actionable, so callers must always supply one; failing
-	* here surfaces the programmer error at style load instead of producing
-	* unattributable warnings at render time.
-	* @param rootKey The root key to check
-	*/
 	function assertRootKey(rootKey) {
 		if (!rootKey) throw new Error("rootKey must identify the location of the expression in the style JSON, e.g. \"layers[3].paint.line-width\".");
 	}
 	function isExpression(expression) {
 		return Array.isArray(expression) && expression.length > 0 && typeof expression[0] === "string" && getOwn(expressions$1, expression[0]) !== void 0;
 	}
-	/**
-	* Parse and typecheck the given style spec JSON expression.  If
-	* options.defaultValue is provided, then the resulting StyleExpression's
-	* `evaluate()` method will handle errors by logging a warning (once per
-	* message) and returning the default value.  Otherwise, it will throw
-	* evaluation errors.
-	*
-	* @private
-	*/
 	function createExpression(expression, rootKey, propertySpec, globalState) {
 		assertRootKey(rootKey);
 		const parser = new ParsingContext(expressions$1, isExpressionConstant, [], propertySpec ? getExpectedType(propertySpec) : void 0);
@@ -8874,14 +8277,6 @@
 			this.interpolationType = fn.interpolationType;
 			this._innerEvaluate = fn.evaluate;
 		}
-		/**
-		* Evaluates the legacy function, handling a runtime throw (e.g. interpolating
-		* mismatched value types) by warning with the property location and falling
-		* back to the spec default, mirroring {@link StyleExpression.evaluate}.
-		* @param globals Global evaluation properties (e.g. zoom)
-		* @param feature The feature being evaluated, if any
-		* @returns The function result, or the spec default if evaluation throws
-		*/
 		evaluate(globals, feature) {
 			try {
 				return this._innerEvaluate(globals, feature);
@@ -9003,7 +8398,6 @@
 		};
 	}
 
-	// src/feature_filter/index.ts
 	function classifyChildren(children) {
 		let sawLegacy = false;
 		for (const child of children) {
@@ -9137,18 +8531,6 @@
 			]
 		}
 	};
-	/**
-	* Given a filter expressed as nested arrays, return a new function
-	* that evaluates whether a given feature (with a .properties or .tags property)
-	* passes its test.
-	*
-	* @private
-	* @param filter MapLibre filter
-	* @param rootKey Location of the filter in the style JSON (e.g. `layers[3].filter`),
-	* used to prefix runtime warnings
-	* @param [globalState] Global state object to be used for evaluating 'global-state' expressions
-	* @returns filter-evaluating function
-	*/
 	function featureFilter(filter, rootKey, globalState) {
 		if (filter === null || filter === void 0) return {
 			filter: () => true,
@@ -9167,16 +8549,6 @@
 			getGlobalStateRefs: () => findGlobalStateRefs(compiled.value.expression)
 		};
 	}
-	/**
-	* Returns the part of a filter that can be applied before the camera is known: the conditions of its top-level `all`
-	* that don't read the camera. A feature that fails it fails the whole filter, so a renderer can drop the feature when
-	* it builds a tile and leave the rest of the filter to symbol placement. Two filters with the same camera-independent
-	* part build the same tiles.
-	* @param filter - the filter, in either syntax
-	* @param rootKey - where the filter is in the style, e.g. `layers[3].filter`
-	* @returns the filter itself when it doesn't read the camera or doesn't compile, the conditions of its top-level `all`
-	* that don't read the camera, or `undefined` when no condition is left
-	*/
 	function getCameraIndependentFilter(filter, rootKey) {
 		if (filter === null || filter === void 0) return void 0;
 		if (!isExpressionFilter(filter)) return filter;
@@ -9245,7 +8617,6 @@
 		return ["!", filter];
 	}
 
-	// src/feature_filter/convert.ts
 	function convertFilter(filter, expectedTypes = {}) {
 		if (isExpressionFilter(filter)) return filter;
 		if (!filter) return true;
@@ -9389,7 +8760,6 @@
 		else return ["has", property];
 	}
 
-	// src/function/convert.ts
 	function convertLiteral(value) {
 		return typeof value === "object" ? ["literal", value] : value;
 	}
@@ -9581,7 +8951,6 @@
 		return result;
 	}
 
-	// src/visit.ts
 	function getPropertyReference(propertyName) {
 		for (let i = 0; i < v8_default.layout.length; i++) for (const key in v8_default[v8_default.layout[i]]) if (key === propertyName) return v8_default[v8_default.layout[i]][key];
 		for (let i = 0; i < v8_default.paint.length; i++) for (const key in v8_default[v8_default.paint[i]]) if (key === propertyName) return v8_default[v8_default.paint[i]][key];
@@ -9619,7 +8988,6 @@
 		});
 	}
 
-	// src/group_by_layout.ts
 	function stringify$1(obj) {
 		const type = typeof obj;
 		if (type === "number" || type === "boolean" || type === "string" || obj === void 0 || obj === null) return JSON.stringify(obj);
@@ -9638,20 +9006,6 @@
 		for (const k of refProperties) key += `/${stringify$1(layer[k])}`;
 		return key;
 	}
-	/**
-	* Groups layers by their layout-affecting properties.
-	* These are the properties that were formerly used by explicit `ref` mechanism
-	* for layers: 'type', 'source', 'source-layer', 'minzoom', 'maxzoom',
-	* 'filter', and 'layout'.
-	*
-	* The input is not modified. The output layers are references to the
-	* input layers.
-	*
-	* @param layers - an array of {@link LayerSpecification}.
-	* @param cachedKeys - an object to keep already calculated keys.
-	* @returns an array of arrays of {@link LayerSpecification} objects, where each inner array
-	* contains layers that share the same layout-affecting properties.
-	*/
 	function groupByLayout(layers, cachedKeys) {
 		const groups = {};
 		for (let i = 0; i < layers.length; i++) {
@@ -9666,7 +9020,6 @@
 		return result;
 	}
 
-	// src/empty.ts
 	function emptyStyle() {
 		const style = {};
 		const version = latest["$version"];
@@ -9683,7 +9036,6 @@
 		return style;
 	}
 
-	// src/validate/validate_constants.ts
 	function validateConstants(options) {
 		const key = options.key;
 		const constants = options.value;
@@ -9691,7 +9043,6 @@
 		else return [];
 	}
 
-	// src/validate/validate_object.ts
 	function validateObject(options) {
 		const key = options.key;
 		const object = options.value;
@@ -9735,7 +9086,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_array.ts
 	function validateArray(options) {
 		const array = options.value;
 		const arraySpec = options.valueSpec;
@@ -9766,7 +9116,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_number.ts
 	function validateNumber(options) {
 		const key = options.key;
 		const value = options.value;
@@ -9779,7 +9128,6 @@
 		return [];
 	}
 
-	// src/validate/validate_function.ts
 	function validateFunction(options) {
 		const functionValueSpec = options.valueSpec;
 		const functionType = unbundle(options.value.type);
@@ -9904,7 +9252,6 @@
 		}
 	}
 
-	// src/validate/validate_expression.ts
 	function validateExpression(options) {
 		const expression = (options.expressionContext === "property" ? createPropertyExpression : createExpression)(deepUnbundle(options.value), options.key, options.valueSpec);
 		if (expression.result === "error") return expression.value.map((error) => {
@@ -9922,7 +9269,6 @@
 		return [];
 	}
 
-	// src/validate/validate_boolean.ts
 	function validateBoolean(options) {
 		const value = options.value;
 		const key = options.key;
@@ -9931,7 +9277,6 @@
 		return [];
 	}
 
-	// src/validate/validate_color.ts
 	function validateColor(options) {
 		const key = options.key;
 		const value = options.value;
@@ -9941,7 +9286,6 @@
 		return [];
 	}
 
-	// src/validate/validate_enum.ts
 	function validateEnum(options) {
 		const key = options.key;
 		const value = options.value;
@@ -9953,18 +9297,11 @@
 		return errors;
 	}
 
-	// src/validate/validate_filter.ts
 	function getValueAtPath(value, path) {
 		let current = value;
 		for (const index of path) current = current[index];
 		return current;
 	}
-	/**
-	* Reports a filter that mixes deprecated syntax into an expression tree as a *warning*.
-	* @param options The validation options, used for the key and the un-unbundled value
-	* @param value The unbundled filter to inspect
-	* @returns A single warning, or an empty array when nothing is mixed
-	*/
 	function validateNoMixedLegacyFilter(options, value) {
 		const diagnostic = findMixedLegacyFilter(value);
 		if (!diagnostic) return [];
@@ -10039,7 +9376,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_property.ts
 	function validateProperty(options, propertyType) {
 		const key = options.key;
 		const validateSpec = options.validateSpec;
@@ -10077,17 +9413,14 @@
 		}));
 	}
 
-	// src/validate/validate_paint_property.ts
 	function validatePaintProperty(options) {
 		return validateProperty(options, "paint");
 	}
 
-	// src/validate/validate_layout_property.ts
 	function validateLayoutProperty(options) {
 		return validateProperty(options, "layout");
 	}
 
-	// src/validate/validate_layer.ts
 	function validateLayer(options) {
 		let errors = [];
 		const layer = options.value;
@@ -10205,7 +9538,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_string.ts
 	function validateString(options) {
 		const value = options.value;
 		const key = options.key;
@@ -10214,7 +9546,6 @@
 		return [];
 	}
 
-	// src/validate/validate_raster_dem_source.ts
 	function validateRasterDEMSource(options) {
 		const sourceName = options.sourceName ?? "";
 		const rasterDEM = options.value;
@@ -10249,7 +9580,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_source.ts
 	const objectElementValidators = { promoteId: validatePromoteId };
 	function validateSource(options) {
 		const value = options.value;
@@ -10368,7 +9698,6 @@
 		}
 	}
 
-	// src/validate/validate_light.ts
 	function validateLight(options) {
 		const light = options.value;
 		const styleSpec = options.styleSpec;
@@ -10404,7 +9733,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_sky.ts
 	function validateSky(options) {
 		const sky = options.value;
 		const styleSpec = options.styleSpec;
@@ -10435,7 +9763,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_terrain.ts
 	function validateTerrain(options) {
 		const terrain = options.value;
 		const styleSpec = options.styleSpec;
@@ -10460,19 +9787,16 @@
 		return errors;
 	}
 
-	// src/validate/validate_formatted.ts
 	function validateFormatted(options) {
 		if (validateString(options).length === 0) return [];
 		return validateExpression(options);
 	}
 
-	// src/validate/validate_image.ts
 	function validateImage(options) {
 		if (validateString(options).length === 0) return [];
 		return validateExpression(options);
 	}
 
-	// src/validate/validate_padding.ts
 	function validatePadding(options) {
 		const key = options.key;
 		const value = options.value;
@@ -10494,7 +9818,6 @@
 		});
 	}
 
-	// src/validate/validate_number_array.ts
 	function validateNumberArray(options) {
 		const key = options.key;
 		const value = options.value;
@@ -10516,7 +9839,6 @@
 		});
 	}
 
-	// src/validate/validate_color_array.ts
 	function validateColorArray(options) {
 		const key = options.key;
 		const value = options.value;
@@ -10532,7 +9854,6 @@
 			value});
 	}
 
-	// src/validate/validate_variable_anchor_offset_collection.ts
 	function validateVariableAnchorOffsetCollection(options) {
 		const key = options.key;
 		const value = options.value;
@@ -10561,7 +9882,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_sprite.ts
 	function validateSprite(options) {
 		let errors = [];
 		const sprite = options.value;
@@ -10602,7 +9922,6 @@
 		}
 	}
 
-	// src/validate/validate_projection.ts
 	function validateProjection(options) {
 		const projection = options.value;
 		const styleSpec = options.styleSpec;
@@ -10623,7 +9942,6 @@
 		return errors;
 	}
 
-	// src/validate/validate_projectiondefinition.ts
 	function validateProjectionDefinition(options) {
 		const key = options.key;
 		let value = options.value;
@@ -10645,24 +9963,16 @@
 		return Array.isArray(value) && value.length === 3 && typeof value[0] === "string" && typeof value[1] === "string" && typeof value[2] === "number";
 	}
 
-	// src/util/is_object_literal.ts
 	function isObjectLiteral(anything) {
 		return Boolean(anything) && anything.constructor === Object;
 	}
 
-	// src/validate/validate_state.ts
 	function validateState(options) {
 		if (!isObjectLiteral(options.value)) return [new ValidationError(options.key, options.value, `object expected, ${getType(options.value)} found`)];
 		return [];
 	}
 
-	// src/validate/validate_font_faces.ts
 	const MAX_CODE_POINT = 1114111;
-	/**
-	* A single unicode range, as described by the [CSS descriptor with the same name](https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/unicode-range):
-	* a single code point (`U+26`), a range of code points (`U+0-7F`) or a wildcard range (`U+4??`).
-	* At most six hexadecimal digits are allowed on either side.
-	*/
 	const UNICODE_RANGE_REGEX = /^u\+(?:([0-9a-f]{1,6})(?:-([0-9a-f]{1,6}))?|([0-9a-f]{0,5}\?{1,6}))$/i;
 	function validateUnicodeRange(key, value) {
 		if (getType(value) !== "string") return [];
@@ -10723,7 +10033,6 @@
 		return errors;
 	}
 
-	// src/validate/validate.ts
 	const VALIDATORS = {
 		"*"() {
 			return [];
@@ -10755,22 +10064,6 @@
 		state: validateState,
 		fontFaces: validateFontFaces
 	};
-	/**
-	* Main recursive validation function used internally.
-	* You should use `validateStyleMin` in the browser or `validateStyle` in node env.
-	* @param options - the options object
-	* @param options.key - string representing location of validation in style tree. Used only
-	* for more informative error reporting.
-	* @param options.value - current value from style being evaluated. May be anything from a
-	* high level object that needs to be descended into deeper or a simple
-	* scalar value.
-	* @param options.valueSpec - current spec being evaluated. Tracks value.
-	* @param options.styleSpec - current full spec being evaluated.
-	* @param options.validateSpec - the validate function itself
-	* @param options.style - the style object
-	* @param options.objectElementValidators - optional object of functions that will be called
-	* @returns an array of errors, or an empty array if no errors are found.
-	*/
 	function validate(options) {
 		const value = options.value;
 		const valueSpec = options.valueSpec;
@@ -10785,7 +10078,6 @@
 		});
 	}
 
-	// src/validate/validate_glyphs_url.ts
 	function validateGlyphsUrl(options) {
 		const value = options.value;
 		const key = options.key;
@@ -10796,19 +10088,6 @@
 		return errors;
 	}
 
-	// src/validate_style.min.ts
-	/**
-	* Validate a MapLibre style against the style specification.
-	* Use this when running in the browser.
-	*
-	* @param style - The style to be validated.
-	* @param styleSpec - The style specification to validate against.
-	* If omitted, the latest style spec is used.
-	* @returns an array of errors, or an empty array if no errors are found.
-	* @example
-	*   const validate = require('@maplibre/maplibre-gl-style-spec/').validateStyleMin;
-	*   const errors = validate(style);
-	*/
 	function validateStyleMin(style, styleSpec = latest) {
 		let errors = [];
 		errors = errors.concat(validate({
@@ -10858,7 +10137,6 @@
 		};
 	}
 
-	// node_modules/json-stringify-pretty-compact/index.js
 	const stringOrChar = /("(?:[^\\"]|\\.)*")|[:,]/g;
 	function stringify(passedObj, options = {}) {
 		const indent = JSON.stringify([1], void 0, options.indent === void 0 ? 2 : options.indent).slice(2, -3);
@@ -10912,39 +10190,12 @@
 		})(passedObj, "", 0);
 	}
 
-	// src/format.ts
 	function sortKeysBy(obj, reference) {
 		const result = {};
 		for (const key in reference) if (obj[key] !== void 0) result[key] = obj[key];
 		for (const key in obj) if (result[key] === void 0) result[key] = obj[key];
 		return result;
 	}
-	/**
-	* Format a MapLibre Style.  Returns a stringified style with its keys
-	* sorted in the same order as the reference style.
-	*
-	* The optional `space` argument is passed to
-	* [`JSON.stringify`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/JSON/stringify)
-	* to generate formatted output.
-	*
-	* If `space` is unspecified, a default of `2` spaces will be used.
-	*
-	* The optional `maxLength` argument sets the maximum line length of the output.
-	* Objects and arrays that fit within it are kept on a single line.
-	* If `maxLength` is unspecified, a default of `80` characters will be used.
-	*
-	* @private
-	* @param {Object} style a MapLibre Style
-	* @param {number} [space] space argument to pass to `JSON.stringify`
-	* @param {number} [maxLength] maximum line length of the output
-	* @returns {string} stringified formatted JSON
-	* @example
-	* var fs = require('fs');
-	* var format = require('maplibre-gl-style-spec').format;
-	* var style = fs.readFileSync('./source.json', 'utf8');
-	* fs.writeFileSync('./dest.json', format(style));
-	* fs.writeFileSync('./dest.min.json', format(style, 0));
-	*/
 	function format(style, space = 2, maxLength = 80) {
 		style = sortKeysBy(style, latest.$root);
 		if (style.layers) style.layers = style.layers.map((layer) => sortKeysBy(layer, latest.layer));
@@ -10954,7 +10205,6 @@
 		});
 	}
 
-	// src/migrate/v8.ts
 	function eachLayout(layer, callback) {
 		for (const k in layer) if (k.indexOf("layout") === 0) callback(layer[k], k);
 	}
@@ -11050,14 +10300,6 @@
 		return style;
 	}
 
-	// src/migrate/expressions.ts
-	/**
-	* Migrate the given style object in place to use expressions. Specifically,
-	* this will convert (a) "stop" functions, and (b) legacy filters to their
-	* expression equivalents.
-	* @param style The style object to migrate.
-	* @returns The migrated style object.
-	*/
 	function expressions(style) {
 		const converted = [];
 		eachLayer(style, (layer) => {
@@ -11076,30 +10318,9 @@
 		return style;
 	}
 
-	// src/migrate/migrate_colors.ts
-	/**
-	* Migrate color style values to supported format.
-	*
-	* @param colorToMigrate Color value to migrate, could be a string or an expression.
-	* @returns Color style value in supported format.
-	*/
 	function migrateColors(colorToMigrate) {
 		return JSON.parse(migrateHslColors(JSON.stringify(colorToMigrate)));
 	}
-	/**
-	* Created to migrate from colors supported by the former CSS color parsing
-	* library `csscolorparser` but not compliant with the CSS Color specification,
-	* like `hsl(900, 0.15, 90%)`.
-	*
-	* @param colorToMigrate Serialized color style value.
-	* @returns A serialized color style value in which all non-standard hsl color values
-	* have been converted to a format that complies with the CSS Color specification.
-	*
-	* @example
-	* migrateHslColors('"hsl(900, 0.15, 90%)"'); // returns '"hsl(900, 15%, 90%)"'
-	* migrateHslColors('"hsla(900, .15, .9)"'); // returns '"hsl(900, 15%, 90%)"'
-	* migrateHslColors('"hsl(900, 15%, 90%)"'); // returns '"hsl(900, 15%, 90%)"' - no changes
-	*/
 	function migrateHslColors(colorToMigrate) {
 		return colorToMigrate.replace(/"hsla?\((.+?)\)"/gi, (match, hslArgs) => {
 			const argsMatch = hslArgs.match(/^(.+?)\s*,\s*(.+?)\s*,\s*(.+?)(?:\s*,\s*(.+))?$/i);
@@ -11117,18 +10338,6 @@
 		});
 	}
 
-	// src/migrate.ts
-	/**
-	* Migrate a Mapbox/MapLibre GL Style to the latest version.
-	*
-	* @param style - a MapLibre Style
-	* @returns a migrated style
-	* @example
-	* const fs = require('fs');
-	* const migrate = require('@maplibre/maplibre-gl-style-spec').migrate;
-	* const style = fs.readFileSync('./style.json', 'utf8');
-	* fs.writeFileSync('./style.json', JSON.stringify(migrate(style)));
-	*/
 	function migrate(style) {
 		let migrated = false;
 		if (style.version === 7) {
@@ -11149,7 +10358,6 @@
 		return style;
 	}
 
-	// src/expression/visibility.ts
 	const visibilitySpec = {
 		type: "enum",
 		"property-type": "data-constant",
@@ -11194,19 +10402,10 @@
 			return this._globalStateRefs;
 		}
 	};
-	/**
-	* Creates a visibility expression from a visibility specification.
-	* @param visibility - the visibility specification, literal or expression
-	* @param rootKey - location of the visibility value in the style JSON
-	* (e.g. `layers[3].layout.visibility`), used to prefix runtime warnings
-	* @param globalState - the global state object
-	* @returns visibility expression object
-	*/
 	function createVisibility(visibility, rootKey, globalState) {
 		return new VisibilityExpressionClass(visibility, rootKey, globalState);
 	}
 
-	// src/index.ts
 	const expression = {
 		StyleExpression,
 		StylePropertyFunction,
@@ -11320,7 +10519,6 @@
 		namedFlavor: C
 	});
 
-	// Libraries for styling vector tiles (see src/fetch/mapshaper-vector-style-libs.mjs)
 	window.modules = window.modules || {};
 	window.modules['@maplibre/maplibre-gl-style-spec'] = styleSpec;
 	window.modules['@protomaps/basemaps'] = basemaps;

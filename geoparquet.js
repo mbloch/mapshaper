@@ -2,25 +2,23 @@
   'use strict';
 
   var _documentCurrentScript = typeof document !== 'undefined' ? document.currentScript : null;
-  /** @type {import('../src/types.d.ts').ParquetType[]} */
   const ParquetTypes = [
     'BOOLEAN',
     'INT32',
     'INT64',
-    'INT96', // deprecated
+    'INT96',
     'FLOAT',
     'DOUBLE',
     'BYTE_ARRAY',
     'FIXED_LEN_BYTE_ARRAY',
   ];
 
-  /** @type {import('../src/types.d.ts').Encoding[]} */
   const Encodings = [
     'PLAIN',
-    'GROUP_VAR_INT', // deprecated
+    'GROUP_VAR_INT',
     'PLAIN_DICTIONARY',
     'RLE',
-    'BIT_PACKED', // deprecated
+    'BIT_PACKED',
     'DELTA_BINARY_PACKED',
     'DELTA_LENGTH_BYTE_ARRAY',
     'DELTA_BYTE_ARRAY',
@@ -28,14 +26,12 @@
     'BYTE_STREAM_SPLIT',
   ];
 
-  /** @type {import('../src/types.d.ts').FieldRepetitionType[]} */
   const FieldRepetitionTypes = [
     'REQUIRED',
     'OPTIONAL',
     'REPEATED',
   ];
 
-  /** @type {import('../src/types.d.ts').ConvertedType[]} */
   const ConvertedTypes = [
     'UTF8',
     'MAP',
@@ -61,7 +57,6 @@
     'INTERVAL',
   ];
 
-  /** @type {import('../src/types.d.ts').CompressionCodec[]} */
   const CompressionCodecs = [
     'UNCOMPRESSED',
     'SNAPPY',
@@ -73,7 +68,6 @@
     'LZ4_RAW',
   ];
 
-  /** @type {import('../src/types.d.ts').PageType[]} */
   const PageTypes = [
     'DATA_PAGE',
     'INDEX_PAGE',
@@ -81,14 +75,12 @@
     'DATA_PAGE_V2',
   ];
 
-  /** @type {import('../src/types.d.ts').BoundaryOrder[]} */
   const BoundaryOrders = [
     'UNORDERED',
     'ASCENDING',
     'DESCENDING',
   ];
 
-  /** @type {import('../src/types.d.ts').EdgeInterpolationAlgorithm[]} */
   const EdgeInterpolationAlgorithms = [
     'SPHERICAL',
     'VINCENTY',
@@ -97,40 +89,34 @@
     'KARNEY',
   ];
 
-  /**
-   * WKB (Well-Known Binary) decoder for geometry objects.
-   *
-   * @param {DataReader} reader
-   * @returns {Geometry} geometry object
-   */
   function wkbToGeojson(reader) {
     const flags = getFlags(reader);
 
-    if (flags.type === 1) { // Point
+    if (flags.type === 1) {
       return { type: 'Point', coordinates: readPosition(reader, flags) }
-    } else if (flags.type === 2) { // LineString
+    } else if (flags.type === 2) {
       return { type: 'LineString', coordinates: readLine(reader, flags) }
-    } else if (flags.type === 3) { // Polygon
+    } else if (flags.type === 3) {
       return { type: 'Polygon', coordinates: readPolygon(reader, flags) }
-    } else if (flags.type === 4) { // MultiPoint
+    } else if (flags.type === 4) {
       const points = [];
       for (let i = 0; i < flags.count; i++) {
         points.push(readPosition(reader, getFlags(reader)));
       }
       return { type: 'MultiPoint', coordinates: points }
-    } else if (flags.type === 5) { // MultiLineString
+    } else if (flags.type === 5) {
       const lines = [];
       for (let i = 0; i < flags.count; i++) {
         lines.push(readLine(reader, getFlags(reader)));
       }
       return { type: 'MultiLineString', coordinates: lines }
-    } else if (flags.type === 6) { // MultiPolygon
+    } else if (flags.type === 6) {
       const polygons = [];
       for (let i = 0; i < flags.count; i++) {
         polygons.push(readPolygon(reader, getFlags(reader)));
       }
       return { type: 'MultiPolygon', coordinates: polygons }
-    } else if (flags.type === 7) { // GeometryCollection
+    } else if (flags.type === 7) {
       const geometries = [];
       for (let i = 0; i < flags.count; i++) {
         geometries.push(wkbToGeojson(reader));
@@ -141,12 +127,6 @@
     }
   }
 
-  /**
-   * Extract ISO WKB flags and base geometry type.
-   *
-   * @param {DataReader} reader
-   * @returns {WkbFlags}
-   */
   function getFlags(reader) {
     const { view } = reader;
     const littleEndian = view.getUint8(reader.offset++) === 1;
@@ -162,7 +142,6 @@
       reader.offset += 4;
     }
 
-    // XY, XYZ, XYM, XYZM
     let dim = 2;
     if (flags) dim++;
     if (flags === 3) dim++;
@@ -170,11 +149,6 @@
     return { littleEndian, type, dim, count }
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {WkbFlags} flags
-   * @returns {number[]}
-   */
   function readPosition(reader, flags) {
     const points = [];
     for (let i = 0; i < flags.dim; i++) {
@@ -185,11 +159,6 @@
     return points
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {WkbFlags} flags
-   * @returns {number[][]}
-   */
   function readLine(reader, flags) {
     const points = [];
     for (let i = 0; i < flags.count; i++) {
@@ -198,11 +167,6 @@
     return points
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {WkbFlags} flags
-   * @returns {number[][][]}
-   */
   function readPolygon(reader, flags) {
     const { view } = reader;
     const rings = [];
@@ -214,28 +178,11 @@
     return rings
   }
 
-  /**
-   * @typedef {object} WkbFlags
-   * @property {boolean} littleEndian
-   * @property {number} type
-   * @property {number} dim
-   * @property {number} count
-   */
 
-  /**
-   * @import {DataReader, Geometry} from '../src/types.js'
-   */
 
-  /**
-   * @import {ColumnDecoder, DecodedArray, Encoding, ParquetParsers} from '../src/types.js'
-   */
 
   const decoder$2 = new TextDecoder();
 
-  /**
-   * Default type parsers when no custom ones are given
-   * @type ParquetParsers
-   */
   const DEFAULT_PARSERS = {
     timestampFromMilliseconds(millis) {
       return new Date(Number(millis))
@@ -265,20 +212,10 @@
     },
   };
 
-  /**
-   * Convert known types from primitive to rich, and dereference dictionary.
-   *
-   * @param {DecodedArray} data series of primitive types
-   * @param {DecodedArray | undefined} dictionary
-   * @param {Encoding} encoding
-   * @param {ColumnDecoder} columnDecoder
-   * @returns {DecodedArray} series of rich types
-   */
   function convertWithDictionary(data, dictionary, encoding, columnDecoder) {
     if (dictionary && encoding.endsWith('_DICTIONARY')) {
       let output = data;
       if (data instanceof Uint8Array && !(dictionary instanceof Uint8Array)) {
-        // @ts-expect-error upgrade data to match dictionary type with fancy constructor
         output = new dictionary.constructor(data.length);
       }
       for (let i = 0; i < data.length; i++) {
@@ -290,19 +227,11 @@
     }
   }
 
-  /**
-   * Convert known types from primitive to rich.
-   *
-   * @param {DecodedArray} data series of primitive types
-   * @param {ColumnDecoder} columnDecoder
-   * @returns {DecodedArray} series of rich types
-   */
   function convert(data, columnDecoder) {
     const { element, parsers, utf8 = true, schemaPath } = columnDecoder;
     const { type, converted_type: ctype, logical_type: ltype } = element;
     const nullable = element.repetition_type !== 'REQUIRED';
 
-    // Skip utf8 conversion for plain BYTE_ARRAY inside VARIANT
     const isVariant = schemaPath?.some(s => s.element.logical_type?.type === 'VARIANT');
     if (isVariant && type === 'BYTE_ARRAY' && ctype !== 'UTF8' && ltype?.type !== 'STRING') {
       return data
@@ -372,7 +301,6 @@
     }
     if (ltype?.type === 'TIMESTAMP') {
       const { unit } = ltype;
-      /** @type {ParquetParsers[keyof ParquetParsers]} */
       let parser = parsers.timestampFromMilliseconds;
       if (unit === 'MICROS') parser = parsers.timestampFromMicroseconds;
       if (unit === 'NANOS') parser = parsers.timestampFromNanoseconds;
@@ -385,10 +313,6 @@
     return data
   }
 
-  /**
-   * @param {Uint8Array} bytes
-   * @returns {number}
-   */
   function parseDecimal(bytes) {
     if (!bytes.length) return 0
 
@@ -397,7 +321,6 @@
       value = value * 256n + BigInt(byte);
     }
 
-    // handle signed
     const bits = bytes.length * 8;
     if (value >= 2n ** BigInt(bits - 1)) {
       value -= 2n ** BigInt(bits);
@@ -406,46 +329,28 @@
     return Number(value)
   }
 
-  /**
-   * Converts INT96 date format (hi 32bit days, lo 64bit nanos) to nanos since epoch
-   * @param {bigint} value
-   * @returns {bigint}
-   */
   function parseInt96Nanos(value) {
     const days = (value >> 64n) - 2440588n;
     const nano = value & 0xffffffffffffffffn;
     return days * 86400000000000n + nano
   }
 
-  /**
-   * @param {Uint8Array | undefined} bytes
-   * @returns {number | undefined}
-   */
   function parseFloat16(bytes) {
     if (!bytes) return undefined
     const int16 = bytes[1] << 8 | bytes[0];
     const sign = int16 >> 15 ? -1 : 1;
     const exp = int16 >> 10 & 0x1f;
     const frac = int16 & 0x3ff;
-    if (exp === 0) return sign * 2 ** -14 * (frac / 1024) // subnormals
+    if (exp === 0) return sign * 2 ** -14 * (frac / 1024)
     if (exp === 0x1f) return frac ? NaN : sign * Infinity
     return sign * 2 ** (exp - 15) * (1 + frac / 1024)
   }
 
-  /**
-   * Build a tree from the schema elements.
-   *
-   * @param {SchemaElement[]} schema
-   * @param {number} rootIndex index of the root element
-   * @param {string[]} path path to the element
-   * @returns {SchemaTree} tree of schema elements
-   */
   function schemaTree(schema, rootIndex, path) {
     const element = schema[rootIndex];
     const children = [];
     let count = 1;
 
-    // Read the specified number of children
     if (element.num_children) {
       while (children.length < element.num_children) {
         const childElement = schema[rootIndex + count];
@@ -458,13 +363,6 @@
     return { count, element, children, path }
   }
 
-  /**
-   * Get schema elements from the root to the given element name.
-   *
-   * @param {SchemaElement[]} schema
-   * @param {string[]} name path to the element
-   * @returns {SchemaTree[]} list of schema elements
-   */
   function getSchemaPath(schema, name) {
     let tree = schemaTree(schema, 0, []);
     const path = [tree];
@@ -477,16 +375,8 @@
     return path
   }
 
-  /**
-   * Get all physical (leaf) column names.
-   *
-   * @param {SchemaTree} schemaTree
-   * @returns {string[]} list of physical column names
-   */
   function getPhysicalColumns(schemaTree) {
-    /** @type {string[]} */
     const columns = [];
-    /** @param {SchemaTree} node */
     function traverse(node) {
       if (node.children.length) {
         for (const child of node.children) {
@@ -500,12 +390,6 @@
     return columns
   }
 
-  /**
-   * Get the max repetition level for a given schema path.
-   *
-   * @param {SchemaTree[]} schemaPath
-   * @returns {number} max repetition level
-   */
   function getMaxRepetitionLevel$1(schemaPath) {
     let maxLevel = 0;
     for (const { element } of schemaPath) {
@@ -516,12 +400,6 @@
     return maxLevel
   }
 
-  /**
-   * Get the max definition level for a given schema path.
-   *
-   * @param {SchemaTree[]} schemaPath
-   * @returns {number} max definition level
-   */
   function getMaxDefinitionLevel(schemaPath) {
     let maxLevel = 0;
     for (const { element } of schemaPath.slice(1)) {
@@ -532,12 +410,6 @@
     return maxLevel
   }
 
-  /**
-   * Check if a column is list-like.
-   *
-   * @param {SchemaTree} schema
-   * @returns {boolean} true if list-like
-   */
   function isListLike(schema) {
     if (!schema) return false
     if (schema.element.converted_type !== 'LIST') return false
@@ -550,12 +422,6 @@
     return true
   }
 
-  /**
-   * Check if a column is map-like.
-   *
-   * @param {SchemaTree} schema
-   * @returns {boolean} true if map-like
-   */
   function isMapLike(schema) {
     if (!schema) return false
     if (schema.element.converted_type !== 'MAP') return false
@@ -574,12 +440,6 @@
     return true
   }
 
-  /**
-   * Returns true if a column is non-nested.
-   *
-   * @param {SchemaTree[]} schemaPath
-   * @returns {boolean}
-   */
   function isFlatColumn(schemaPath) {
     if (schemaPath.length !== 2) return false
     const [, column] = schemaPath;
@@ -588,15 +448,8 @@
     return true
   }
 
-  /**
-   * @import {SchemaElement, SchemaTree} from '../src/types.js'
-   */
 
-  /**
-   * @import {DataReader, ThriftObject, ThriftType} from '../src/types.js'
-   */
 
-  // TCompactProtocol types
   const STOP$1 = 0;
   const TRUE$1 = 1;
   const FALSE$1 = 2;
@@ -609,19 +462,11 @@
   const LIST$1 = 9;
   const STRUCT$1 = 12;
 
-  /**
-   * Parse TCompactProtocol
-   *
-   * @param {DataReader} reader
-   * @returns {{ [key: `field_${number}`]: any }}
-   */
   function deserializeTCompactProtocol(reader) {
-    /** @type {ThriftObject} */
     const value = {};
     let fid = 0;
 
     while (reader.offset < reader.view.byteLength) {
-      // Parse each field based on its type and add to the result object
       const byte = reader.view.getUint8(reader.offset++);
       const type = byte & 0x0f;
       if (type === STOP$1) break
@@ -633,13 +478,6 @@
     return value
   }
 
-  /**
-   * Read a single element based on its type
-   *
-   * @param {DataReader} reader
-   * @param {number} type
-   * @returns {ThriftType}
-   */
   function readElement(reader, type) {
     switch (type) {
     case TRUE$1:
@@ -679,25 +517,16 @@
       return values
     }
     case STRUCT$1:
-      // main function handles struct parsing
       return deserializeTCompactProtocol(reader)
     default:
-      // MAP, SET, UUID not used by parquet
       throw new Error(`thrift unhandled type: ${type}`)
     }
   }
 
-  /**
-   * Read varint aka Unsigned LEB128.
-   *
-   * @param {DataReader} reader
-   * @returns {number}
-   */
   function readVarInt(reader) {
     let result = 0;
     let shift = 0;
     while (true) {
-      // Read groups of 7 low bits until high bit is 0
       const byte = reader.view.getUint8(reader.offset++);
       result |= (byte & 0x7f) << shift;
       if (!(byte & 0x80)) {
@@ -707,12 +536,6 @@
     }
   }
 
-  /**
-   * Read a varint as a bigint.
-   *
-   * @param {DataReader} reader
-   * @returns {bigint}
-   */
   function readVarBigInt(reader) {
     let result = 0n;
     let shift = 0n;
@@ -726,37 +549,17 @@
     }
   }
 
-  /**
-   * Read a zigzag number.
-   * Zigzag folds positive and negative numbers into the positive number space.
-   *
-   * @param {DataReader} reader
-   * @returns {number}
-   */
   function readZigZag(reader) {
     const zigzag = readVarInt(reader);
     return zigzag >>> 1 ^ -(zigzag & 1)
   }
 
-  /**
-   * Read a zigzag bigint.
-   *
-   * @param {DataReader} reader
-   * @returns {bigint}
-   */
   function readZigZagBigInt(reader) {
     const zigzag = readVarBigInt(reader);
     return zigzag >> 1n ^ -(zigzag & 1n)
   }
 
-  /**
-   * @param {SchemaElement[]} schema
-   * @param {KeyValue[] | undefined} key_value_metadata
-   * @returns {void}
-   */
   function markGeoColumns(schema, key_value_metadata) {
-    // Prepare the list of GeoParquet columns
-    /** @type {Map<string, LogicalType>} */
     const columns = new Map();
     const geo = key_value_metadata?.find(({ key }) => key === 'geo')?.value;
     const decodedColumns = (geo && JSON.parse(geo)?.columns) ?? {};
@@ -766,17 +569,14 @@
       const type = column.edges === 'spherical' ? 'GEOGRAPHY' : 'GEOMETRY';
       const id = column.crs?.id ?? column.crs?.ids?.[0];
       const crs = id ? `${id.authority}:${id.code.toString()}` : undefined;
-      // Note: we can't infer GEOGRAPHY's algorithm from GeoParquet
       columns.set(name, { type, crs });
     }
 
-    // Mark schema elements with logical type
-    // Only look at root-level columns of type BYTE_ARRAY without existing logical_type
-    for (let i = 1; i < schema.length; i++) { // skip root
+    for (let i = 1; i < schema.length; i++) {
       const { logical_type, name, num_children, type } = schema[i];
       if (num_children) {
         i += num_children;
-        continue // skip the element and its children
+        continue
       }
       if (type === 'BYTE_ARRAY' && !logical_type) {
         schema[i].logical_type = columns.get(name);
@@ -784,97 +584,50 @@
     }
   }
 
-  /**
-   * @import {KeyValue, LogicalType, SchemaElement} from '../src/types.js'
-   */
 
-  /**
-   * @import {AsyncBuffer, FileMetaData, KeyValue, LogicalType, MetadataOptions, MinMaxType, ParquetParsers, SchemaElement, SchemaTree, Statistics, TimeUnit} from '../src/types.js'
-   */
 
-  const defaultInitialFetchSize = 1 << 19; // 512kb
+  const defaultInitialFetchSize = 1 << 19;
 
   const decoder$1 = new TextDecoder();
-  function decode(/** @type {Uint8Array} */ value) {
+  function decode(  value) {
     return value && decoder$1.decode(value)
   }
 
-  /**
-   * Read parquet metadata from an async buffer.
-   *
-   * An AsyncBuffer is like an ArrayBuffer, but the slices are loaded
-   * asynchronously, possibly over the network.
-   *
-   * You must provide the byteLength of the buffer, typically from a HEAD request.
-   *
-   * In theory, you could use suffix-range requests to fetch the end of the file,
-   * and save a round trip. But in practice, this doesn't work because chrome
-   * deems suffix-range requests as a not-safe-listed header, and will require
-   * a pre-flight. So the byteLength is required.
-   *
-   * To make this efficient, we initially request the last 512kb of the file,
-   * which is likely to contain the metadata. If the metadata length exceeds the
-   * initial fetch, 512kb, we request the rest of the metadata from the AsyncBuffer.
-   *
-   * This ensures that we either make one 512kb initial request for the metadata,
-   * or a second request for up to the metadata size.
-   *
-   * @param {AsyncBuffer} asyncBuffer parquet file contents
-   * @param {MetadataOptions & { initialFetchSize?: number }} options initial fetch size in bytes (default 512kb)
-   * @returns {Promise<FileMetaData>} parquet metadata object
-   */
   async function parquetMetadataAsync(asyncBuffer, { parsers, initialFetchSize = defaultInitialFetchSize, geoparquet = true } = {}) {
     if (!asyncBuffer || !(asyncBuffer.byteLength >= 0)) throw new Error('parquet expected AsyncBuffer')
 
-    // fetch last bytes (footer) of the file
     const footerOffset = Math.max(0, asyncBuffer.byteLength - initialFetchSize);
     const footerBuffer = await asyncBuffer.slice(footerOffset, asyncBuffer.byteLength);
 
-    // Check for parquet magic number "PAR1"
     const footerView = new DataView(footerBuffer);
     if (footerView.getUint32(footerBuffer.byteLength - 4, true) !== 0x31524150) {
       throw new Error('parquet file invalid (footer != PAR1)')
     }
 
-    // Parquet files store metadata at the end of the file
-    // Metadata length is 4 bytes before the last PAR1
     const metadataLength = footerView.getUint32(footerBuffer.byteLength - 8, true);
     if (metadataLength > asyncBuffer.byteLength - 8) {
       throw new Error(`parquet metadata length ${metadataLength} exceeds available buffer ${asyncBuffer.byteLength - 8}`)
     }
 
-    // check if metadata size fits inside the initial fetch
     if (metadataLength + 8 > initialFetchSize) {
-      // fetch the rest of the metadata
       const metadataOffset = asyncBuffer.byteLength - metadataLength - 8;
       const metadataBuffer = await asyncBuffer.slice(metadataOffset, footerOffset);
-      // combine initial fetch with the new slice
       const combinedBuffer = new ArrayBuffer(metadataLength + 8);
       const combinedView = new Uint8Array(combinedBuffer);
       combinedView.set(new Uint8Array(metadataBuffer));
       combinedView.set(new Uint8Array(footerBuffer), footerOffset - metadataOffset);
       return parquetMetadata(combinedBuffer, { parsers, geoparquet })
     } else {
-      // parse metadata from the footer
       return parquetMetadata(footerBuffer, { parsers, geoparquet })
     }
   }
 
-  /**
-   * Read parquet metadata from a buffer synchronously.
-   *
-   * @param {ArrayBuffer} arrayBuffer parquet file footer
-   * @param {MetadataOptions} options metadata parsing options
-   * @returns {FileMetaData} parquet metadata object
-   */
   function parquetMetadata(arrayBuffer, { parsers, geoparquet = true } = {}) {
     if (!(arrayBuffer instanceof ArrayBuffer)) throw new Error('parquet expected ArrayBuffer')
     const view = new DataView(arrayBuffer);
 
-    // Use default parsers if not given
     parsers = { ...DEFAULT_PARSERS, ...parsers };
 
-    // Validate footer magic number "PAR1"
     if (view.byteLength < 8) {
       throw new Error('parquet file is too short')
     }
@@ -882,12 +635,9 @@
       throw new Error('parquet file invalid (footer != PAR1)')
     }
 
-    // Parquet files store metadata at the end of the file
-    // Metadata length is 4 bytes before the last PAR1
     const metadataLengthOffset = view.byteLength - 8;
     const metadataLength = view.getUint32(metadataLengthOffset, true);
     if (metadataLength > view.byteLength - 8) {
-      // {metadata}, metadata_length, PAR1
       throw new Error(`parquet metadata length ${metadataLength} exceeds available buffer ${view.byteLength - 8}`)
     }
 
@@ -895,10 +645,8 @@
     const reader = { view, offset: metadataOffset };
     const metadata = deserializeTCompactProtocol(reader);
 
-    // Parse metadata from thrift data
     const version = metadata.field_1;
-    /** @type {SchemaElement[]} */
-    const schema = metadata.field_2.map((/** @type {any} */ field) => ({
+    const schema = metadata.field_2.map((  field) => ({
       type: ParquetTypes[field.field_1],
       type_length: field.field_2,
       repetition_type: FieldRepetitionTypes[field.field_3],
@@ -910,22 +658,21 @@
       field_id: field.field_9,
       logical_type: logicalType$1(field.field_10),
     }));
-    // schema element per column index
     const columnSchema = schema.filter(e => e.type);
     const num_rows = metadata.field_3;
-    const row_groups = metadata.field_4.map((/** @type {any} */ rowGroup) => ({
-      columns: rowGroup.field_1.map((/** @type {any} */ column, /** @type {number} */ columnIndex) => ({
+    const row_groups = metadata.field_4.map((  rowGroup) => ({
+      columns: rowGroup.field_1.map((  column,  columnIndex) => ({
         file_path: decode(column.field_1),
         file_offset: column.field_2,
         meta_data: column.field_3 && {
           type: ParquetTypes[column.field_3.field_1],
-          encodings: column.field_3.field_2?.map((/** @type {number} */ e) => Encodings[e]),
+          encodings: column.field_3.field_2?.map((  e) => Encodings[e]),
           path_in_schema: column.field_3.field_3.map(decode),
           codec: CompressionCodecs[column.field_3.field_4],
           num_values: column.field_3.field_5,
           total_uncompressed_size: column.field_3.field_6,
           total_compressed_size: column.field_3.field_7,
-          key_value_metadata: column.field_3.field_8?.map((/** @type {any} */ kv) => ({
+          key_value_metadata: column.field_3.field_8?.map((  kv) => ({
             key: decode(kv.field_1),
             value: decode(kv.field_2),
           })),
@@ -933,7 +680,7 @@
           index_page_offset: column.field_3.field_10,
           dictionary_page_offset: column.field_3.field_11,
           statistics: convertStats(column.field_3.field_12, columnSchema[columnIndex], parsers),
-          encoding_stats: column.field_3.field_13?.map((/** @type {any} */ encodingStat) => ({
+          encoding_stats: column.field_3.field_13?.map((  encodingStat) => ({
             page_type: PageTypes[encodingStat.field_1],
             encoding: Encodings[encodingStat.field_2],
             count: encodingStat.field_3,
@@ -968,7 +715,7 @@
       })),
       total_byte_size: rowGroup.field_2,
       num_rows: rowGroup.field_3,
-      sorting_columns: rowGroup.field_4?.map((/** @type {any} */ sortingColumn) => ({
+      sorting_columns: rowGroup.field_4?.map((  sortingColumn) => ({
         column_idx: sortingColumn.field_1,
         descending: sortingColumn.field_2,
         nulls_first: sortingColumn.field_3,
@@ -977,8 +724,7 @@
       total_compressed_size: rowGroup.field_6,
       ordinal: rowGroup.field_7,
     }));
-    /** @type {KeyValue[] | undefined} */
-    const key_value_metadata = metadata.field_5?.map((/** @type {any} */ kv) => ({
+    const key_value_metadata = metadata.field_5?.map((  kv) => ({
       key: decode(kv.field_1),
       value: decode(kv.field_2),
     }));
@@ -999,20 +745,10 @@
     }
   }
 
-  /**
-   * Return a tree of schema elements from parquet metadata.
-   *
-   * @param {{schema: SchemaElement[]}} metadata parquet metadata object
-   * @returns {SchemaTree} tree of schema elements
-   */
   function parquetSchema({ schema }) {
     return getSchemaPath(schema, [])[0]
   }
 
-  /**
-   * @param {any} logicalType
-   * @returns {LogicalType | undefined}
-   */
   function logicalType$1(logicalType) {
     if (logicalType?.field_1) return { type: 'STRING' }
     if (logicalType?.field_2) return { type: 'MAP' }
@@ -1060,10 +796,6 @@
     return logicalType
   }
 
-  /**
-   * @param {any} unit
-   * @returns {TimeUnit}
-   */
   function timeUnit$1(unit) {
     if (unit.field_1) return 'MILLIS'
     if (unit.field_2) return 'MICROS'
@@ -1071,14 +803,6 @@
     throw new Error('parquet time unit required')
   }
 
-  /**
-   * Convert column statistics based on column type.
-   *
-   * @param {any} stats
-   * @param {SchemaElement} schema
-   * @param {ParquetParsers} parsers
-   * @returns {Statistics}
-   */
   function convertStats(stats, schema, parsers) {
     return stats && {
       max: convertMetadata(stats.field_1, schema, parsers),
@@ -1092,12 +816,6 @@
     }
   }
 
-  /**
-   * @param {Uint8Array | undefined} value
-   * @param {SchemaElement} schema
-   * @param {ParquetParsers} parsers
-   * @returns {MinMaxType | undefined}
-   */
   function convertMetadata(value, schema, parsers) {
     const { type, converted_type, logical_type } = schema;
     if (value === undefined) return value
@@ -1117,29 +835,19 @@
     if (converted_type === 'DECIMAL') return parseDecimal(value) * 10 ** -(schema.scale || 0)
     if (logical_type?.type === 'FLOAT16') return parseFloat16(value)
     if (type === 'FIXED_LEN_BYTE_ARRAY') return value
-    // assert(false)
     return value
   }
 
-  /**
-   * @import {ColumnIndex, DataReader, OffsetIndex, PageLocation, ParquetParsers, SchemaElement} from '../src/types.js'
-   */
 
 
-  /**
-   * @param {DataReader} reader
-   * @param {SchemaElement} schema
-   * @param {ParquetParsers | undefined} parsers
-   * @returns {ColumnIndex}
-   */
   function readColumnIndex(reader, schema, parsers = undefined) {
     parsers = { ...DEFAULT_PARSERS, ...parsers };
 
     const thrift = deserializeTCompactProtocol(reader);
     return {
       null_pages: thrift.field_1,
-      min_values: thrift.field_2.map((/** @type {any} */ m) => convertMetadata(m, schema, parsers)),
-      max_values: thrift.field_3.map((/** @type {any} */ m) => convertMetadata(m, schema, parsers)),
+      min_values: thrift.field_2.map((  m) => convertMetadata(m, schema, parsers)),
+      max_values: thrift.field_3.map((  m) => convertMetadata(m, schema, parsers)),
       boundary_order: BoundaryOrders[thrift.field_4],
       null_counts: thrift.field_5,
       repetition_level_histograms: thrift.field_6,
@@ -1147,14 +855,9 @@
     }
   }
 
-  /**
-   * @param {DataReader} reader
-   * @returns {OffsetIndex}
-   */
   function readOffsetIndex(reader) {
     const thrift = deserializeTCompactProtocol(reader);
     return {
-      // @ts-ignore
       page_locations: thrift.field_1.map(loc => ({
         offset: loc.field_1,
         compressed_page_size: loc.field_2,
@@ -1164,17 +867,8 @@
     }
   }
 
-  /**
-   * @import {AsyncBuffer, Awaitable, DecodedArray} from '../src/types.js'
-   */
 
 
-  /**
-   * Replace bigint, date, etc with legal JSON types.
-   *
-   * @param {any} obj object to convert
-   * @returns {unknown} converted object
-   */
   function toJson(obj) {
     if (obj === undefined) return null
     if (typeof obj === 'bigint') return Number(obj)
@@ -1183,7 +877,6 @@
     if (obj instanceof Uint8Array) return Array.from(obj)
     if (obj instanceof Date) return obj.toISOString()
     if (obj instanceof Object) {
-      /** @type {Record<string, unknown>} */
       const newObj = {};
       for (const key of Object.keys(obj)) {
         if (obj[key] === undefined) continue
@@ -1194,12 +887,6 @@
     return obj
   }
 
-  /**
-   * Concatenate two arrays fast.
-   *
-   * @param {any[]} aaa
-   * @param {DecodedArray} bbb
-   */
   function concat(aaa, bbb) {
     const chunk = 10000;
     for (let i = 0; i < bbb.length; i += chunk) {
@@ -1207,16 +894,7 @@
     }
   }
 
-  /**
-   * Deep equality.
-   *
-   * @param {any} a
-   * @param {any} b
-   * @param {boolean} [strict]
-   * @returns {boolean}
-   */
   function equals(a, b, strict = true) {
-    // eslint-disable-next-line eqeqeq
     if (strict ? a === b : a == b) return true
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
 
@@ -1243,15 +921,6 @@
     return true
   }
 
-  /**
-   * Get the byte length using fetch with a ranged GET request.
-   * Aborts the request if server returns 200 instead of 206.
-   *
-   * @param {string} url
-   * @param {RequestInit} [requestInit] fetch options
-   * @param {typeof globalThis.fetch} [fetchFn] fetch function to use
-   * @returns {Promise<number>}
-   */
   async function byteLengthFromUrlUsingGet(url, requestInit = {}, fetchFn = globalThis.fetch) {
     const controller = new AbortController();
     const headers = new Headers(requestInit.headers);
@@ -1265,23 +934,19 @@
 
     if (!res.ok) throw new Error(`fetch with range failed ${res.status}`)
 
-    // Server supports Range requests (206 Partial Content)
     if (res.status === 206) {
       const contentRange = res.headers.get('Content-Range');
       if (!contentRange) throw new Error('missing content-range header')
 
-      // Parse "bytes 0-0/9446073" to get total length
       const match = contentRange.match(/bytes \d+-\d+\/(\d+)/);
       if (!match) throw new Error(`invalid content-range header: ${contentRange}`)
 
       return parseInt(match[1])
     }
 
-    // Server ignored Range and returned 200 - get Content-Length and abort request
     if (res.status === 200) {
       const contentLength = res.headers.get('Content-Length');
 
-      // Abort the request to stop any ongoing download
       controller.abort();
 
       if (contentLength) return parseInt(contentLength)
@@ -1290,58 +955,27 @@
     throw new Error('server does not support range requests and missing content-length')
   }
 
-  /**
-   * Get the byte length of a URL using a HEAD request.
-   * If HEAD fails with 403 (e.g., with signed S3 URLs), falls back to a ranged GET request.
-   * If HEAD succeeds but Content-Length is missing, falls back to GET with range.
-   * If requestInit is provided, it will be passed to fetch.
-   *
-   * @param {string} url
-   * @param {RequestInit} [requestInit] fetch options
-   * @param {typeof globalThis.fetch} [customFetch] fetch function to use
-   * @returns {Promise<number>}
-   */
   async function byteLengthFromUrl(url, requestInit, customFetch) {
     const fetch = customFetch ?? globalThis.fetch;
     const res = await fetch(url, { ...requestInit, method: 'HEAD' });
 
-    // If HEAD request is forbidden (common with signed S3 URLs), try GET with range
     if (res.status === 403) {
       return byteLengthFromUrlUsingGet(url, requestInit, fetch)
     }
 
     if (!res.ok) throw new Error(`fetch head failed ${res.status}`)
     const length = res.headers.get('Content-Length');
-    // If Content-Length is missing from HEAD, fallback to GET with range
     if (!length) {
       return byteLengthFromUrlUsingGet(url, requestInit, fetch)
     }
     return parseInt(length)
   }
 
-  /**
-   * Construct an AsyncBuffer for a URL.
-   * If byteLength is not provided, will make a HEAD request to get the file size.
-   * If fetch is provided, it will be used instead of the global fetch.
-   * If requestInit is provided, it will be passed to fetch.
-   *
-   * @param {object} options
-   * @param {string} options.url
-   * @param {number} [options.byteLength]
-   * @param {typeof globalThis.fetch} [options.fetch] fetch function to use
-   * @param {RequestInit} [options.requestInit]
-   * @returns {Promise<AsyncBuffer>}
-   */
   async function asyncBufferFromUrl({ url, byteLength, requestInit, fetch: customFetch }) {
     if (!url) throw new Error('missing url')
     const fetch = customFetch ?? globalThis.fetch;
-    // byte length from HEAD request
     byteLength ??= await byteLengthFromUrl(url, requestInit, fetch);
 
-    /**
-     * A promise for the whole buffer, if range requests are not supported.
-     * @type {Promise<ArrayBuffer>|undefined}
-     */
     let buffer = undefined;
     const init = requestInit || {};
 
@@ -1360,11 +994,9 @@
         if (!res.ok || !res.body) throw new Error(`fetch failed ${res.status}`)
 
         if (res.status === 200) {
-          // Endpoint does not support range requests and returned the whole object
           buffer = res.arrayBuffer();
           return buffer.then(buffer => buffer.slice(start, end))
         } else if (res.status === 206) {
-          // The endpoint supports range requests and sent us the requested range
           return res.arrayBuffer()
         } else {
           throw new Error(`fetch received unexpected status code ${res.status}`)
@@ -1373,17 +1005,8 @@
     }
   }
 
-  /**
-   * Returns a cached layer on top of an AsyncBuffer. For caching slices of a file
-   * that are read multiple times, possibly over a network.
-   *
-   * @param {AsyncBuffer} file file-like object to cache
-   * @param {{ minSize?: number }} [options]
-   * @returns {AsyncBuffer} cached file-like object
-   */
   function cachedAsyncBuffer({ byteLength, slice }, { minSize = defaultInitialFetchSize } = {}) {
     if (byteLength < minSize) {
-      // Cache whole file if it's small
       const buffer = slice(0, byteLength);
       return {
         byteLength,
@@ -1395,16 +1018,10 @@
     const cache = new Map();
     return {
       byteLength,
-      /**
-       * @param {number} start
-       * @param {number} [end]
-       * @returns {Awaitable<ArrayBuffer>}
-       */
       slice(start, end) {
         const key = cacheKey(start, end, byteLength);
         const cached = cache.get(key);
         if (cached) return cached
-        // cache miss, read from file
         const promise = slice(start, end);
         cache.set(key, promise);
         return promise
@@ -1413,15 +1030,6 @@
   }
 
 
-  /**
-   * Returns canonical cache key for a byte range 'start,end'.
-   * Normalize int-range and suffix-range requests to the same key.
-   *
-   * @param {number} start start byte of range
-   * @param {number} [end] end byte of range, or undefined for suffix range
-   * @param {number} [size] size of file, or undefined for suffix range
-   * @returns {string}
-   */
   function cacheKey(start, end, size) {
     if (start < 0) {
       if (end !== undefined) throw new Error(`invalid suffix range [${start}, ${end}]`)
@@ -1437,16 +1045,9 @@
     }
   }
 
-  /**
-   * Flatten a list of lists into a single list.
-   *
-   * @param {DecodedArray[]} [chunks]
-   * @returns {DecodedArray}
-   */
   function flatten(chunks) {
     if (!chunks) return []
     if (chunks.length === 1) return chunks[0]
-    /** @type {any[]} */
     const output = [];
     for (const chunk of chunks) {
       concat(output, chunk);
@@ -1454,20 +1055,10 @@
     return output
   }
 
-  /**
-   * @import {ParquetQueryFilter, RowGroup} from '../src/types.js'
-   */
 
 
-  /**
-   * Returns an array of top-level column names needed to evaluate the filter.
-   *
-   * @param {ParquetQueryFilter} [filter]
-   * @returns {string[]}
-   */
   function columnsNeededForFilter(filter) {
     if (!filter) return []
-    /** @type {string[]} */
     const columns = [];
     if ('$and' in filter && Array.isArray(filter.$and)) {
       columns.push(...filter.$and.flatMap(columnsNeededForFilter));
@@ -1476,20 +1067,11 @@
     } else if ('$nor' in filter && Array.isArray(filter.$nor)) {
       columns.push(...filter.$nor.flatMap(columnsNeededForFilter));
     } else {
-      // Map dot-notation paths to top-level column names
       columns.push(...Object.keys(filter).map(key => key.split('.')[0]));
     }
     return [...new Set(columns)]
   }
 
-  /**
-   * Match a record against a query filter
-   *
-   * @param {Record<string, any>} record
-   * @param {ParquetQueryFilter} filter
-   * @param {boolean} [strict]
-   * @returns {boolean}
-   */
   function matchFilter(record, filter, strict = true) {
     if ('$and' in filter && Array.isArray(filter.$and)) {
       return filter.$and.every(subQuery => matchFilter(record, subQuery, strict))
@@ -1504,7 +1086,6 @@
     return Object.entries(filter).every(([field, condition]) => {
       const value = resolve(record, field);
 
-      // implicit $eq for non-object conditions
       if (typeof condition !== 'object' || condition === null || Array.isArray(condition)) {
         return equals(value, condition, strict)
       }
@@ -1524,42 +1105,25 @@
     })
   }
 
-  /**
-   * Check if a row group can be skipped based on filter and column statistics.
-   *
-   * @param {object} options
-   * @param {RowGroup} options.rowGroup
-   * @param {string[]} options.physicalColumns
-   * @param {ParquetQueryFilter | undefined} options.filter
-   * @param {boolean} [options.strict]
-   * @returns {boolean} true if the row group can be skipped
-   */
   function canSkipRowGroup({ rowGroup, physicalColumns, filter, strict = true }) {
     if (!filter) return false
 
-    // Handle logical operators
     if ('$and' in filter && Array.isArray(filter.$and)) {
-      // For AND, we can skip if ANY condition allows skipping
       return filter.$and.some(subFilter => canSkipRowGroup({ rowGroup, physicalColumns, filter: subFilter, strict }))
     }
     if ('$or' in filter && Array.isArray(filter.$or)) {
-      // For OR, we can skip only if ALL conditions allow skipping
       return filter.$or.every(subFilter => canSkipRowGroup({ rowGroup, physicalColumns, filter: subFilter, strict }))
     }
     if ('$nor' in filter && Array.isArray(filter.$nor)) {
-      // For NOR, we can skip if none of the conditions allow skipping
-      // This is complex, so we'll be conservative and not skip
       return false
     }
 
-    // Check column filters
     for (const [field, condition] of Object.entries(filter)) {
-      // Find the column chunk for this field
       const columnIndex = physicalColumns.indexOf(field);
       if (columnIndex === -1) continue
 
       const stats = rowGroup.columns[columnIndex].meta_data?.statistics;
-      if (!stats) continue // No statistics available, can't skip
+      if (!stats) continue
 
       const { min, max, min_value, max_value } = stats;
       const minVal = min_value !== undefined ? min_value : min;
@@ -1567,7 +1131,6 @@
 
       if (minVal === undefined || maxVal === undefined) continue
 
-      // Handle operators
       for (const [operator, target] of Object.entries(condition || {})) {
         if (operator === '$gt' && maxVal <= target) return true
         if (operator === '$gte' && maxVal < target) return true
@@ -1583,13 +1146,6 @@
     return false
   }
 
-  /**
-   * Resolve a dot-notation path to a value in a nested object.
-   *
-   * @param {Record<string, any>} record
-   * @param {string} path
-   * @returns {any}
-   */
   function resolve(record, path) {
     let value = record;
     for (const part of path.split('.')) {
@@ -1598,53 +1154,32 @@
     return value
   }
 
-  /**
-   * @import {AsyncBuffer, ByteRange, ChunkPlan, GroupPlan, ParquetReadOptions, QueryPlan} from '../src/types.js'
-   */
 
-  // Combine column chunks if less than 2mb
-  const runLimit = 1 << 21; // 2mb
+  const runLimit = 1 << 21;
 
-  /**
-   * Plan which byte ranges to read to satisfy a read request.
-   * Metadata must be non-null.
-   *
-   * @param {ParquetReadOptions} options
-   * @returns {QueryPlan}
-   */
   function parquetPlan({ metadata, rowStart = 0, rowEnd = Infinity, columns, filter, filterStrict = true, useOffsetIndex = false }) {
     if (!metadata) throw new Error('parquetPlan requires metadata')
-    /** @type {GroupPlan[]} */
     const groups = [];
-    /** @type {ByteRange[]} */
     const fetches = [];
-    /** @type {ByteRange[]} */
     const indexes = [];
     const physicalColumns = getPhysicalColumns(parquetSchema(metadata));
 
-    // find which row groups to read
-    let groupStart = 0; // first row index of the current group
+    let groupStart = 0;
     for (const rowGroup of metadata.row_groups) {
       const groupRows = Number(rowGroup.num_rows);
       const groupEnd = groupStart + groupRows;
-      // if row group overlaps with row range, add it to the plan
       if (groupRows > 0 && groupEnd > rowStart && groupStart < rowEnd && !canSkipRowGroup({ rowGroup, physicalColumns, filter, strict: filterStrict })) {
-        /** @type {ChunkPlan[]} */
         const chunks = [];
         let groupStartByte = Infinity;
         let groupEndByte = -Infinity;
-        // loop through each column chunk
         for (const chunk of rowGroup.columns) {
           const meta = chunk.meta_data;
           if (chunk.file_path) throw new Error('parquet file_path not supported')
           if (!meta) throw new Error('parquet column metadata is undefined')
-          // add included column chunks to the plan
           if (!columns || columns.includes(meta.path_in_schema[0])) {
-            // full column chunk
             const columnOffset = meta.dictionary_page_offset || meta.data_page_offset;
             const startByte = Number(columnOffset);
             const endByte = Number(columnOffset + meta.total_compressed_size);
-            // update group byte range
             if (startByte < groupStartByte) groupStartByte = startByte;
             if (endByte > groupEndByte) groupEndByte = endByte;
 
@@ -1671,8 +1206,6 @@
         const selectEnd = Math.min(rowEnd - groupStart, groupRows);
         groups.push({ chunks, rowGroup, groupStart, groupRows, selectStart, selectEnd });
 
-        // combine runs of column chunks
-        /** @type {ByteRange | undefined} */
         let run;
         for (const chunk of chunks) {
           if ('offsetIndex' in chunk) {
@@ -1682,10 +1215,8 @@
             if (columns) {
               fetches.push(range);
             } else if (run && range.endByte - run.startByte <= runLimit) {
-              // extend range
               run.endByte = range.endByte;
             } else {
-              // new range
               if (run) fetches.push(run);
               run = { ...range };
             }
@@ -1702,27 +1233,16 @@
     return { metadata, rowStart, rowEnd, columns, fetches, groups }
   }
 
-  /**
-   * Prefetch byte ranges from an AsyncBuffer.
-   *
-   * @param {AsyncBuffer} file
-   * @param {QueryPlan} plan
-   * @returns {AsyncBuffer}
-   */
   function prefetchAsyncBuffer(file, { fetches }) {
-    // fetch byte ranges from the file
     const promises = fetches.map(({ startByte, endByte }) => file.slice(startByte, endByte));
     return {
       byteLength: file.byteLength,
       slice(start, end = file.byteLength) {
-        // find matching slice
         const index = fetches.findIndex(({ startByte, endByte }) => startByte <= start && end <= endByte);
         if (index < 0) {
-          // fallback to direct read
           return file.slice(start, end)
         }
         if (fetches[index].startByte !== start || fetches[index].endByte !== end) {
-          // slice a subrange of the prefetch
           const startOffset = start - fetches[index].startByte;
           const endOffset = end - fetches[index].startByte;
           if (promises[index] instanceof Promise) {
@@ -1737,21 +1257,10 @@
     }
   }
 
-  /**
-   * @import {DataReader, ParquetParsers, VariantMetadata} from '../src/types.js'
-   */
 
   const decoder = new TextDecoder();
-  /** @type {WeakMap<object, Map<string, VariantMetadata>>} */
   const metadataCache = new WeakMap();
 
-  /**
-   * Recursively decode variant structs into native values.
-   *
-   * @param {any} value
-   * @param {ParquetParsers} [parsers]
-   * @returns {any}
-   */
   function decodeVariantColumn(value, parsers = DEFAULT_PARSERS) {
     if (Array.isArray(value)) {
       return value.map(entry => decodeVariantColumn(entry, parsers))
@@ -1761,13 +1270,10 @@
     if ('metadata' in value) {
       const metadata = parseVariantMetadata(value.metadata);
 
-      // Decode shredded fields from typed_value
       const shreddedFields = value.typed_value && decodeTypedValue(value.typed_value, metadata, parsers);
 
-      // Decode binary value (may contain additional fields for partially shredded objects)
       const binaryValue = value.value && readVariant(makeReader(value.value), metadata, parsers);
 
-      // Merge shredded and binary values for partially shredded objects
       if (shreddedFields && binaryValue) {
         return { ...binaryValue, ...shreddedFields }
       }
@@ -1777,16 +1283,7 @@
     return value
   }
 
-  /**
-   * Decode a shredded variant typed_value field.
-   *
-   * @param {any} typedValue
-   * @param {VariantMetadata} metadata
-   * @param {ParquetParsers} parsers
-   * @returns {any}
-   */
   function decodeTypedValue(typedValue, metadata, parsers) {
-    // Handle {typed_value, value} wrapper - unwrap and recurse
     if (typedValue && typeof typedValue === 'object' && !Array.isArray(typedValue) && !(typedValue instanceof Uint8Array)) {
       if ('typed_value' in typedValue) {
         return decodeTypedValue(typedValue.typed_value, metadata, parsers)
@@ -1794,8 +1291,6 @@
       if ('value' in typedValue && typedValue.value instanceof Uint8Array) {
         return readVariant(makeReader(typedValue.value), metadata, parsers)
       }
-      // Shredded object: each field value gets decoded
-      /** @type {Record<string, any>} */
       const result = {};
       for (const [key, field] of Object.entries(typedValue)) {
         result[key] = decodeTypedValue(field, metadata, parsers);
@@ -1803,12 +1298,10 @@
       return result
     }
 
-    // Uint8Array: decode as binary variant
     if (typedValue instanceof Uint8Array) {
       return readVariant(makeReader(typedValue), metadata, parsers)
     }
 
-    // Arrays
     if (Array.isArray(typedValue)) {
       return typedValue.map(element => decodeTypedValue(element, metadata, parsers))
     }
@@ -1816,20 +1309,10 @@
     return typedValue
   }
 
-  /**
-   * @param {Uint8Array} bytes
-   * @returns {DataReader}
-   */
   function makeReader(bytes) {
     return { view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), offset: 0 }
   }
 
-  /**
-   * Parse and cache variant metadata dictionary.
-   *
-   * @param {Uint8Array} bytes
-   * @returns {VariantMetadata}
-   */
   function parseVariantMetadata(bytes) {
     let bufferCache = metadataCache.get(bytes.buffer);
     if (!bufferCache) {
@@ -1868,11 +1351,6 @@
     return metadata
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} byteWidth
-   * @returns {number}
-   */
   function readUnsigned(reader, byteWidth) {
     let value = 0;
     for (let i = 0; i < byteWidth; i++) {
@@ -1882,12 +1360,6 @@
     return value
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {VariantMetadata} metadata
-   * @param {ParquetParsers} parsers
-   * @returns {any}
-   */
   function readVariant(reader, metadata, parsers) {
     const typeByte = reader.view.getUint8(reader.offset++);
     const basicType = typeByte & 0x3;
@@ -1895,18 +1367,11 @@
     if (basicType === 0) return readVariantPrimitive(reader, header, parsers)
     if (basicType === 2) return readVariantObject(reader, header, metadata, parsers)
     if (basicType === 3) return readVariantArray(reader, header, metadata, parsers)
-    // else short string
     const bytes = new Uint8Array(reader.view.buffer, reader.view.byteOffset + reader.offset, header);
     reader.offset += header;
     return decoder.decode(bytes)
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} typeId
-   * @param {ParquetParsers} parsers
-   * @returns {any}
-   */
   function readVariantPrimitive(reader, typeId, parsers) {
     switch (typeId) {
     case 0: return null
@@ -1948,8 +1413,8 @@
       reader.offset += 4;
       return parsers.dateFromDays(value)
     }
-    case 12: // timestamp_micros (utc)
-    case 13: { // timestamp_micros_ntz (no timezone)
+    case 12:
+    case 13: {
       const value = reader.view.getBigInt64(reader.offset, true);
       reader.offset += 8;
       return parsers.timestampFromMicroseconds(value)
@@ -1966,13 +1431,12 @@
       return decoder.decode(bytes)
     }
     case 17: {
-      // time: microseconds since midnight
       const value = reader.view.getBigInt64(reader.offset, true);
       reader.offset += 8;
       return value
     }
-    case 18: // timestamp_nanos (utc)
-    case 19: { // timestamp_nanos_ntz (no timezone)
+    case 18:
+    case 19: {
       const value = reader.view.getBigInt64(reader.offset, true);
       reader.offset += 8;
       return parsers.timestampFromNanoseconds(value)
@@ -1988,20 +1452,12 @@
     }
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} header
-   * @param {VariantMetadata} metadata
-   * @param {ParquetParsers} parsers
-   * @returns {Record<string, any>}
-   */
   function readVariantObject(reader, header, metadata, parsers) {
     const offsetWidth = (header & 0x3) + 1;
     const idWidth = (header >> 2 & 0x3) + 1;
     const isLarge = header >> 4 & 0x1;
     const numElements = isLarge ? readUnsigned(reader, 4) : reader.view.getUint8(reader.offset++);
 
-    /** @type {number[]} */
     const fieldIds = new Array(numElements);
     for (let i = 0; i < numElements; i++) {
       fieldIds[i] = readUnsigned(reader, idWidth);
@@ -2012,11 +1468,9 @@
       offsets[i] = readUnsigned(reader, offsetWidth);
     }
 
-    /** @type {Record<string, any>} */
     const out = {};
     for (let i = 0; i < numElements; i++) {
       const key = metadata.dictionary[fieldIds[i]];
-      // Read value at the given offset
       const valueReader = {
         view: reader.view,
         offset: reader.offset + offsets[i],
@@ -2027,13 +1481,6 @@
     return out
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} header
-   * @param {VariantMetadata} metadata
-   * @param {ParquetParsers} parsers
-   * @returns {any[]}
-   */
   function readVariantArray(reader, header, metadata, parsers) {
     const fieldOffsetSize = header & 0x3;
     const isLarge = header >> 2 & 0x1;
@@ -2058,11 +1505,6 @@
     return result
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} width
-   * @returns {number}
-   */
   function readVariantDecimal(reader, width) {
     const scale = reader.view.getUint8(reader.offset);
     reader.offset += 1;
@@ -2083,10 +1525,6 @@
     return Number(unscaled) * 10 ** -scale
   }
 
-  /**
-   * @param {DataReader} reader
-   * @returns {Uint8Array}
-   */
   function readVariantBinary(reader) {
     const length = reader.view.getUint32(reader.offset, true);
     reader.offset += 4;
@@ -2095,20 +1533,8 @@
     return bytes
   }
 
-  /**
-   * Reconstructs a complex nested structure from flat arrays of values and
-   * definition and repetition levels, according to Dremel encoding.
-   *
-   * @param {any[]} output
-   * @param {number[] | undefined} definitionLevels
-   * @param {number[]} repetitionLevels
-   * @param {DecodedArray} values
-   * @param {SchemaTree[]} schemaPath
-   * @returns {DecodedArray}
-   */
   function assembleLists(output, definitionLevels, repetitionLevels, values, schemaPath) {
     const maxDefinitionLevel = getMaxDefinitionLevel(schemaPath);
-    // If no def/rep levels, synthesize def levels at max
     if (!definitionLevels?.length && !repetitionLevels.length) {
       if (!maxDefinitionLevel || !values.length) return values
       definitionLevels = new Array(values.length).fill(maxDefinitionLevel);
@@ -2117,19 +1543,16 @@
     const repetitionPath = schemaPath.map(({ element }) => element.repetition_type);
     let valueIndex = 0;
 
-    // Track state of nested structures
     const containerStack = [output];
     let currentContainer = output;
-    let currentDepth = 0; // schema depth
-    let currentDefLevel = 0; // list depth
+    let currentDepth = 0;
+    let currentDefLevel = 0;
     let currentRepLevel = 0;
 
     if (repetitionLevels[0]) {
-      // continue previous row
       while (currentDepth < repetitionPath.length - 2 && currentRepLevel < repetitionLevels[0]) {
         currentDepth++;
         if (repetitionPath[currentDepth] !== 'REQUIRED') {
-          // go into last list
           currentContainer = currentContainer.at(-1);
           containerStack.push(currentContainer);
           currentDefLevel++;
@@ -2139,11 +1562,9 @@
     }
 
     for (let i = 0; i < n; i++) {
-      // assert(currentDefLevel === containerStack.length - 1)
       const def = definitionLevels?.length ? definitionLevels[i] : maxDefinitionLevel;
       const rep = repetitionLevels[i];
 
-      // Pop up to start of rep level
       while (currentDepth && (rep < currentRepLevel || repetitionPath[currentDepth] !== 'REPEATED')) {
         if (repetitionPath[currentDepth] !== 'REQUIRED') {
           containerStack.pop();
@@ -2152,17 +1573,14 @@
         if (repetitionPath[currentDepth] === 'REPEATED') currentRepLevel--;
         currentDepth--;
       }
-      // @ts-expect-error won't be empty
       currentContainer = containerStack.at(-1);
 
-      // Go deeper to end of definition level
       while (
         (currentDepth < repetitionPath.length - 2 || repetitionPath[currentDepth + 1] === 'REPEATED') &&
         (currentDefLevel < def || repetitionPath[currentDepth + 1] === 'REQUIRED')
       ) {
         currentDepth++;
         if (repetitionPath[currentDepth] !== 'REQUIRED') {
-          /** @type {any[]} */
           const newList = [];
           currentContainer.push(newList);
           currentContainer = newList;
@@ -2172,9 +1590,7 @@
         if (repetitionPath[currentDepth] === 'REPEATED') currentRepLevel++;
       }
 
-      // Add value or null based on definition level
       if (def === maxDefinitionLevel) {
-        // assert(currentDepth === maxDefinitionLevel || currentDepth === repetitionPath.length - 2)
         currentContainer.push(values[valueIndex++]);
       } else if (currentDepth === repetitionPath.length - 2) {
         currentContainer.push(null);
@@ -2183,11 +1599,8 @@
       }
     }
 
-    // Handle edge cases for empty inputs or single-level data
     if (!output.length) {
-      // return max definition level of nested lists
       for (let i = 0; i < maxDefinitionLevel; i++) {
-        /** @type {any[]} */
         const newList = [];
         currentContainer.push(newList);
         currentContainer = newList;
@@ -2197,14 +1610,6 @@
     return output
   }
 
-  /**
-   * Assemble a nested structure from subcolumn data.
-   *
-   * @param {Map<string, DecodedArray>} subcolumnData
-   * @param {SchemaTree} schema top-level schema element
-   * @param {ParquetParsers} parsers
-   * @param {number} [depth] depth of nested structure
-   */
   function assembleNested(subcolumnData, schema, parsers, depth = 0) {
     const path = schema.path.join('.');
     const optional = schema.element.repetition_type === 'OPTIONAL';
@@ -2231,7 +1636,6 @@
     if (isMapLike(schema)) {
       const mapName = schema.children[0].element.name;
 
-      // Assemble keys and values
       assembleNested(subcolumnData, schema.children[0].children[0], parsers, nextDepth + 1);
       assembleNested(subcolumnData, schema.children[0].children[1], parsers, nextDepth + 1);
 
@@ -2253,11 +1657,8 @@
       return
     }
 
-    // Struct-like column
     if (schema.children.length) {
-      // construct a meta struct and then invert
       const invertDepth = schema.element.repetition_type === 'REQUIRED' ? depth : depth + 1;
-      /** @type {Record<string, any>} */
       const struct = {};
       for (const child of schema.children) {
         assembleNested(subcolumnData, child, parsers, invertDepth);
@@ -2265,12 +1666,10 @@
         if (!childData) throw new Error('parquet struct missing child data')
         struct[child.element.name] = childData;
       }
-      // remove children
       for (const child of schema.children) {
         subcolumnData.delete(child.path.join('.'));
       }
 
-      // invert struct by depth
       let inverted = invertStruct(struct, invertDepth);
       if (schema.element.logical_type?.type === 'VARIANT') {
         inverted = decodeVariantColumn(inverted, parsers);
@@ -2280,11 +1679,6 @@
     }
   }
 
-  /**
-   * @import {DecodedArray, ParquetParsers, SchemaTree} from '../src/types.js'
-   * @param {DecodedArray} arr
-   * @param {number} depth
-   */
   function flattenAtDepth(arr, depth) {
     for (let i = 0; i < arr.length; i++) {
       if (depth) {
@@ -2295,20 +1689,13 @@
     }
   }
 
-  /**
-   * @param {DecodedArray} keys
-   * @param {DecodedArray} values
-   * @param {number} depth
-   * @returns {any[]}
-   */
   function assembleMaps(keys, values, depth) {
     const out = [];
     for (let i = 0; i < keys.length; i++) {
       if (depth) {
-        out.push(assembleMaps(keys[i], values[i], depth - 1)); // go deeper
+        out.push(assembleMaps(keys[i], values[i], depth - 1));
       } else {
         if (keys[i]) {
-          /** @type {Record<string, any>} */
           const obj = {};
           for (let j = 0; j < keys[i].length; j++) {
             const value = values[i][j];
@@ -2323,26 +1710,18 @@
     return out
   }
 
-  /**
-   * Invert a struct-like object by depth.
-   *
-   * @param {Record<string, any[]>} struct
-   * @param {number} depth
-   * @returns {any[]}
-   */
   function invertStruct(struct, depth) {
     const keys = Object.keys(struct);
     const length = struct[keys[0]]?.length;
     const out = [];
     for (let i = 0; i < length; i++) {
-      /** @type {Record<string, any>} */
       const obj = {};
       for (const key of keys) {
         if (struct[key].length !== length) throw new Error('parquet struct parsing error')
         obj[key] = struct[key][i];
       }
       if (depth) {
-        out.push(invertStruct(obj, depth - 1)); // deeper
+        out.push(invertStruct(obj, depth - 1));
       } else {
         out.push(obj);
       }
@@ -2350,29 +1729,20 @@
     return out
   }
 
-  /**
-   * @import {DataReader} from '../src/types.js'
-   */
 
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} count number of values to read
-   * @param {Int32Array | BigInt64Array} output
-   */
   function deltaBinaryUnpack(reader, count, output) {
     const int32 = output instanceof Int32Array;
     const blockSize = readVarInt(reader);
     const miniblockPerBlock = readVarInt(reader);
-    readVarInt(reader); // assert(=== count)
-    let value = readZigZagBigInt(reader); // first value
+    readVarInt(reader);
+    let value = readZigZagBigInt(reader);
     let outputIndex = 0;
     output[outputIndex++] = int32 ? Number(value) : value;
 
     const valuesPerMiniblock = blockSize / miniblockPerBlock;
 
     while (outputIndex < count) {
-      // new block
       const minDelta = readZigZagBigInt(reader);
       const bitWidths = new Uint8Array(miniblockPerBlock);
       for (let i = 0; i < miniblockPerBlock; i++) {
@@ -2380,14 +1750,13 @@
       }
 
       for (let i = 0; i < miniblockPerBlock && outputIndex < count; i++) {
-        // new miniblock
         const bitWidth = BigInt(bitWidths[i]);
         if (bitWidth) {
           let bitpackPos = 0n;
           let miniblockCount = valuesPerMiniblock;
           const mask = (1n << bitWidth) - 1n;
           while (miniblockCount && outputIndex < count) {
-            let bits = BigInt(reader.view.getUint8(reader.offset)) >> bitpackPos & mask; // TODO: don't re-read value every time
+            let bits = BigInt(reader.view.getUint8(reader.offset)) >> bitpackPos & mask;
             bitpackPos += bitWidth;
             while (bitpackPos >= 8) {
               bitpackPos -= 8n;
@@ -2402,7 +1771,6 @@
             miniblockCount--;
           }
           if (miniblockCount) {
-            // consume leftover miniblock
             reader.offset += Math.ceil((miniblockCount * Number(bitWidth) + Number(bitpackPos)) / 8);
           }
         } else {
@@ -2415,11 +1783,6 @@
     }
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} count
-   * @param {Uint8Array[]} output
-   */
   function deltaLengthByteArray$1(reader, count, output) {
     const lengths = new Int32Array(count);
     deltaBinaryUnpack(reader, count, lengths);
@@ -2429,11 +1792,6 @@
     }
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} count
-   * @param {Uint8Array[]} output
-   */
   function deltaByteArray$1(reader, count, output) {
     const prefixData = new Int32Array(count);
     deltaBinaryUnpack(reader, count, prefixData);
@@ -2443,7 +1801,6 @@
     for (let i = 0; i < count; i++) {
       const suffix = new Uint8Array(reader.view.buffer, reader.view.byteOffset + reader.offset, suffixData[i]);
       if (prefixData[i]) {
-        // copy from previous value
         output[i] = new Uint8Array(prefixData[i] + suffixData[i]);
         output[i].set(output[i - 1].subarray(0, prefixData[i]));
         output[i].set(suffix, prefixData[i]);
@@ -2454,21 +1811,8 @@
     }
   }
 
-  /**
-   * @import {DataReader, DecodedArray, ParquetType} from '../src/types.js'
-   */
 
 
-  /**
-   * Read values from a run-length encoded/bit-packed hybrid encoding.
-   *
-   * If length is zero, then read int32 length at the start.
-   *
-   * @param {DataReader} reader
-   * @param {number} width - bitwidth
-   * @param {DecodedArray} output
-   * @param {number} [length] - length of the encoded data
-   */
   function readRleBitPackedHybrid(reader, width, output, length) {
     if (length === undefined) {
       length = reader.view.getUint32(reader.offset, true);
@@ -2479,81 +1823,52 @@
     while (seen < output.length) {
       const header = readVarInt(reader);
       if (header & 1) {
-        // bit-packed
         seen = readBitPacked(reader, header, width, output, seen);
       } else {
-        // rle
         const count = header >>> 1;
         readRle(reader, count, width, output, seen);
         seen += count;
       }
     }
-    reader.offset = startOffset + length; // duckdb writes an empty block
+    reader.offset = startOffset + length;
   }
 
-  /**
-   * Run-length encoding: read value with bitWidth and repeat it count times.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @param {number} bitWidth
-   * @param {DecodedArray} output
-   * @param {number} seen
-   */
   function readRle(reader, count, bitWidth, output, seen) {
     const width = bitWidth + 7 >> 3;
     let value = 0;
     for (let i = 0; i < width; i++) {
       value |= reader.view.getUint8(reader.offset++) << (i << 3);
     }
-    // assert(value < 1 << bitWidth)
 
-    // repeat value count times
     for (let i = 0; i < count; i++) {
       output[seen + i] = value;
     }
   }
 
-  /**
-   * Read a bit-packed run of the rle/bitpack hybrid.
-   * Supports width > 8 (crossing bytes).
-   *
-   * @param {DataReader} reader
-   * @param {number} header - bit-pack header
-   * @param {number} bitWidth
-   * @param {DecodedArray} output
-   * @param {number} seen
-   * @returns {number} total output values so far
-   */
   function readBitPacked(reader, header, bitWidth, output, seen) {
-    let count = header >> 1 << 3; // values to read
+    let count = header >> 1 << 3;
     const mask = (1 << bitWidth) - 1;
 
     let data = 0;
     if (reader.offset < reader.view.byteLength) {
       data = reader.view.getUint8(reader.offset++);
     } else if (mask) {
-      // sometimes out-of-bounds reads are masked out
       throw new Error(`parquet bitpack offset ${reader.offset} out of range`)
     }
     let left = 8;
     let right = 0;
 
-    // read values
     while (count) {
-      // if we have crossed a byte boundary, shift the data
       if (right > 8) {
         right -= 8;
         left -= 8;
         data >>>= 8;
       } else if (left - right < bitWidth) {
-        // if we don't have bitWidth number of bits to read, read next byte
         data |= reader.view.getUint8(reader.offset) << left;
         reader.offset++;
         left += 8;
       } else {
         if (seen < output.length) {
-          // emit value
           output[seen++] = data >> right & mask;
         }
         count--;
@@ -2564,13 +1879,6 @@
     return seen
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {number} count
-   * @param {ParquetType} type
-   * @param {number | undefined} typeLength
-   * @returns {DecodedArray}
-   */
   function byteStreamSplit(reader, count, type, typeLength) {
     const width = byteWidth(type, typeLength);
     const bytes = new Uint8Array(count * width);
@@ -2579,13 +1887,11 @@
         bytes[i * width + b] = reader.view.getUint8(reader.offset++);
       }
     }
-    // interpret bytes as typed array
     if (type === 'FLOAT') return new Float32Array(bytes.buffer)
     else if (type === 'DOUBLE') return new Float64Array(bytes.buffer)
     else if (type === 'INT32') return new Int32Array(bytes.buffer)
     else if (type === 'INT64') return new BigInt64Array(bytes.buffer)
     else if (type === 'FIXED_LEN_BYTE_ARRAY') {
-      // split into arrays of typeLength
       const split = new Array(count);
       for (let i = 0; i < count; i++) {
         split[i] = bytes.subarray(i * width, (i + 1) * width);
@@ -2595,11 +1901,6 @@
     throw new Error(`parquet byte_stream_split unsupported type: ${type}`)
   }
 
-  /**
-   * @param {ParquetType} type
-   * @param {number | undefined} typeLength
-   * @returns {number}
-   */
   function byteWidth(type, typeLength) {
     switch (type) {
     case 'INT32':
@@ -2616,15 +1917,6 @@
     }
   }
 
-  /**
-   * Read `count` values of the given type from the reader.view.
-   *
-   * @param {DataReader} reader - buffer to read data from
-   * @param {ParquetType} type - parquet type of the data
-   * @param {number} count - number of values to read
-   * @param {number | undefined} fixedLength - length of each fixed length byte array
-   * @returns {DecodedArray} array of values
-   */
   function readPlain(reader, type, count, fixedLength) {
     if (count === 0) return []
     if (type === 'BOOLEAN') {
@@ -2649,13 +1941,6 @@
     }
   }
 
-  /**
-   * Read `count` boolean values.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @returns {boolean[]}
-   */
   function readPlainBoolean(reader, count) {
     const values = new Array(count);
     for (let i = 0; i < count; i++) {
@@ -2668,13 +1953,6 @@
     return values
   }
 
-  /**
-   * Read `count` int32 values.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @returns {Int32Array}
-   */
   function readPlainInt32(reader, count) {
     const values = (reader.view.byteOffset + reader.offset) % 4
       ? new Int32Array(align(reader.view.buffer, reader.view.byteOffset + reader.offset, count * 4))
@@ -2683,13 +1961,6 @@
     return values
   }
 
-  /**
-   * Read `count` int64 values.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @returns {BigInt64Array}
-   */
   function readPlainInt64(reader, count) {
     const values = (reader.view.byteOffset + reader.offset) % 8
       ? new BigInt64Array(align(reader.view.buffer, reader.view.byteOffset + reader.offset, count * 8))
@@ -2698,13 +1969,6 @@
     return values
   }
 
-  /**
-   * Read `count` int96 values.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @returns {bigint[]}
-   */
   function readPlainInt96(reader, count) {
     const values = new Array(count);
     for (let i = 0; i < count; i++) {
@@ -2716,13 +1980,6 @@
     return values
   }
 
-  /**
-   * Read `count` float values.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @returns {Float32Array}
-   */
   function readPlainFloat(reader, count) {
     const values = (reader.view.byteOffset + reader.offset) % 4
       ? new Float32Array(align(reader.view.buffer, reader.view.byteOffset + reader.offset, count * 4))
@@ -2731,13 +1988,6 @@
     return values
   }
 
-  /**
-   * Read `count` double values.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @returns {Float64Array}
-   */
   function readPlainDouble(reader, count) {
     const values = (reader.view.byteOffset + reader.offset) % 8
       ? new Float64Array(align(reader.view.buffer, reader.view.byteOffset + reader.offset, count * 8))
@@ -2746,13 +1996,6 @@
     return values
   }
 
-  /**
-   * Read `count` byte array values.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @returns {Uint8Array[]}
-   */
   function readPlainByteArray(reader, count) {
     const values = new Array(count);
     for (let i = 0; i < count; i++) {
@@ -2764,16 +2007,7 @@
     return values
   }
 
-  /**
-   * Read a fixed length byte array.
-   *
-   * @param {DataReader} reader
-   * @param {number} count
-   * @param {number} fixedLength
-   * @returns {Uint8Array[]}
-   */
   function readPlainByteArrayFixed(reader, count, fixedLength) {
-    // assert(reader.view.byteLength - reader.offset >= count * fixedLength)
     const values = new Array(count);
     for (let i = 0; i < count; i++) {
       values[i] = new Uint8Array(reader.view.buffer, reader.view.byteOffset + reader.offset, fixedLength);
@@ -2782,15 +2016,6 @@
     return values
   }
 
-  /**
-   * Create a new buffer with the offset and size.
-   *
-   * @import {DataReader, DecodedArray, ParquetType} from '../src/types.js'
-   * @param {ArrayBufferLike} buffer
-   * @param {number} offset
-   * @param {number} size
-   * @returns {ArrayBuffer}
-   */
   function align(buffer, offset, size) {
     const aligned = new ArrayBuffer(size);
     new Uint8Array(aligned).set(new Uint8Array(buffer, offset, size));
@@ -2805,35 +2030,18 @@
 
   const WORD_MASK = [0, 0xff, 0xffff, 0xffffff, 0xffffffff];
 
-  /**
-   * Copy bytes from one array to another
-   *
-   * @param {Uint8Array} fromArray source array
-   * @param {number} fromPos source position
-   * @param {Uint8Array} toArray destination array
-   * @param {number} toPos destination position
-   * @param {number} length number of bytes to copy
-   */
   function copyBytes(fromArray, fromPos, toArray, toPos, length) {
     for (let i = 0; i < length; i++) {
       toArray[toPos + i] = fromArray[fromPos + i];
     }
   }
 
-  /**
-   * Decompress snappy data.
-   * Accepts an output buffer to avoid allocating a new buffer for each call.
-   *
-   * @param {Uint8Array} input compressed data
-   * @param {Uint8Array} output output buffer
-   */
   function snappyUncompress$1(input, output) {
     const inputLength = input.byteLength;
     const outputLength = output.byteLength;
     let pos = 0;
     let outPos = 0;
 
-    // skip preamble (contains uncompressed length as varint)
     while (pos < inputLength) {
       const c = input[pos];
       pos++;
@@ -2854,16 +2062,13 @@
         throw new Error('missing eof marker')
       }
 
-      // There are two types of elements, literals and copies (back references)
       if ((c & 0x3) === 0) {
-        // Literals are uncompressed data stored directly in the byte stream
         let len = (c >>> 2) + 1;
-        // Longer literal length is encoded in multiple bytes
         if (len > 60) {
           if (pos + 3 >= inputLength) {
             throw new Error('snappy error literal pos + 3 >= inputLength')
           }
-          const lengthSize = len - 60; // length bytes - 1
+          const lengthSize = len - 60;
           len = input[pos]
             + (input[pos + 1] << 8)
             + (input[pos + 2] << 16)
@@ -2878,17 +2083,14 @@
         pos += len;
         outPos += len;
       } else {
-        // Copy elements
-        let offset = 0; // offset back from current position to read
+        let offset = 0;
         switch (c & 0x3) {
         case 1:
-          // Copy with 1-byte offset
           len = (c >>> 2 & 0x7) + 4;
           offset = input[pos] + (c >>> 5 << 8);
           pos++;
           break
         case 2:
-          // Copy with 2-byte offset
           if (inputLength <= pos + 1) {
             throw new Error('snappy error end of input')
           }
@@ -2897,7 +2099,6 @@
           pos += 2;
           break
         case 3:
-          // Copy with 4-byte offset
           if (inputLength <= pos + 3) {
             throw new Error('snappy error end of input')
           }
@@ -2925,32 +2126,16 @@
     if (outPos !== outputLength) throw new Error('premature end of input')
   }
 
-  /**
-   * @import {ColumnDecoder, CompressionCodec, Compressors, DataPage, DataPageHeader, DataPageHeaderV2, DataReader, DecodedArray, PageHeader, SchemaTree} from '../src/types.js'
-   */
 
 
-  /**
-   * Read a data page from uncompressed reader.
-   *
-   * @param {Uint8Array} bytes raw page data (should already be decompressed)
-   * @param {DataPageHeader} daph data page header
-   * @param {ColumnDecoder} columnDecoder
-   * @returns {DataPage} definition levels, repetition levels, and array of values
-   */
   function readDataPage(bytes, daph, { type, element, schemaPath }) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const reader = { view, offset: 0 };
-    /** @type {DecodedArray} */
     let dataPage;
 
-    // repetition and definition levels
     const repetitionLevels = readRepetitionLevels(reader, daph, schemaPath);
-    // assert(!repetitionLevels.length || repetitionLevels.length === daph.num_values)
     const { definitionLevels, numNulls } = readDefinitionLevels(reader, daph, schemaPath);
-    // assert(!definitionLevels.length || definitionLevels.length === daph.num_values)
 
-    // read values based on encoding
     const nValues = daph.num_values - numNulls;
     if (daph.encoding === 'PLAIN') {
       dataPage = readPlain(reader, type, nValues, element.type_length);
@@ -2964,13 +2149,12 @@
         dataPage = new Array(nValues);
         if (type === 'BOOLEAN') {
           readRleBitPackedHybrid(reader, bitWidth, dataPage);
-          dataPage = dataPage.map(x => !!x); // convert to boolean
+          dataPage = dataPage.map(x => !!x);
         } else {
-          // assert(daph.encoding.endsWith('_DICTIONARY'))
           readRleBitPackedHybrid(reader, bitWidth, dataPage, view.byteLength - reader.offset);
         }
       } else {
-        dataPage = new Uint8Array(nValues); // nValue zeroes
+        dataPage = new Uint8Array(nValues);
       }
     } else if (daph.encoding === 'BYTE_STREAM_SPLIT') {
       dataPage = byteStreamSplit(reader, nValues, type, element.type_length);
@@ -2988,12 +2172,6 @@
     return { definitionLevels, repetitionLevels, dataPage }
   }
 
-  /**
-   * @param {DataReader} reader data view for the page
-   * @param {DataPageHeader} daph data page header
-   * @param {SchemaTree[]} schemaPath
-   * @returns {any[]} repetition levels and number of bytes read
-   */
   function readRepetitionLevels(reader, daph, schemaPath) {
     if (schemaPath.length > 1) {
       const maxRepetitionLevel = getMaxRepetitionLevel$1(schemaPath);
@@ -3006,12 +2184,6 @@
     return []
   }
 
-  /**
-   * @param {DataReader} reader data view for the page
-   * @param {DataPageHeader} daph data page header
-   * @param {SchemaTree[]} schemaPath
-   * @returns {{ definitionLevels: number[], numNulls: number }} definition levels
-   */
   function readDefinitionLevels(reader, daph, schemaPath) {
     const maxDefinitionLevel = getMaxDefinitionLevel(schemaPath);
     if (!maxDefinitionLevel) return { definitionLevels: [], numNulls: 0 }
@@ -3019,7 +2191,6 @@
     const definitionLevels = new Array(daph.num_values);
     readRleBitPackedHybrid(reader, bitWidth$1(maxDefinitionLevel), definitionLevels);
 
-    // count nulls
     let numNulls = daph.num_values;
     for (const def of definitionLevels) {
       if (def === maxDefinitionLevel) numNulls--;
@@ -3029,15 +2200,7 @@
     return { definitionLevels, numNulls }
   }
 
-  /**
-   * @param {Uint8Array} compressedBytes
-   * @param {number} uncompressed_page_size
-   * @param {CompressionCodec} codec
-   * @param {Compressors | undefined} compressors
-   * @returns {Uint8Array}
-   */
   function decompressPage(compressedBytes, uncompressed_page_size, codec, compressors) {
-    /** @type {Uint8Array} */
     let page;
     const customDecompressor = compressors?.[codec];
     if (codec === 'UNCOMPRESSED') {
@@ -3057,14 +2220,6 @@
   }
 
 
-  /**
-   * Read a data page from the given Uint8Array.
-   *
-   * @param {Uint8Array} compressedBytes raw page data
-   * @param {PageHeader} ph page header
-   * @param {ColumnDecoder} columnDecoder
-   * @returns {DataPage} definition levels, repetition levels, and array of values
-   */
   function readDataPageV2(compressedBytes, ph, columnDecoder) {
     const view = new DataView(compressedBytes.buffer, compressedBytes.byteOffset, compressedBytes.byteLength);
     const reader = { view, offset: 0 };
@@ -3072,13 +2227,10 @@
     const daph2 = ph.data_page_header_v2;
     if (!daph2) throw new Error('parquet data page header v2 is undefined')
 
-    // repetition levels
     const repetitionLevels = readRepetitionLevelsV2(reader, daph2, schemaPath);
-    reader.offset = daph2.repetition_levels_byte_length; // readVarInt() => len for boolean v2?
+    reader.offset = daph2.repetition_levels_byte_length;
 
-    // definition levels
     const definitionLevels = readDefinitionLevelsV2(reader, daph2, schemaPath);
-    // assert(reader.offset === daph2.repetition_levels_byte_length + daph2.definition_levels_byte_length)
 
     const uncompressedPageSize = ph.uncompressed_page_size - daph2.definition_levels_byte_length - daph2.repetition_levels_byte_length;
 
@@ -3089,14 +2241,11 @@
     const pageView = new DataView(page.buffer, page.byteOffset, page.byteLength);
     const pageReader = { view: pageView, offset: 0 };
 
-    // read values based on encoding
-    /** @type {DecodedArray} */
     let dataPage;
     const nValues = daph2.num_values - daph2.num_nulls;
     if (daph2.encoding === 'PLAIN') {
       dataPage = readPlain(pageReader, type, nValues, element.type_length);
     } else if (daph2.encoding === 'RLE') {
-      // assert(type === 'BOOLEAN')
       dataPage = new Array(nValues);
       readRleBitPackedHybrid(pageReader, 1, dataPage);
       dataPage = dataPage.map(x => !!x);
@@ -3126,12 +2275,6 @@
     return { definitionLevels, repetitionLevels, dataPage }
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {DataPageHeaderV2} daph2 data page header v2
-   * @param {SchemaTree[]} schemaPath
-   * @returns {any[]} repetition levels
-   */
   function readRepetitionLevelsV2(reader, daph2, schemaPath) {
     const maxRepetitionLevel = getMaxRepetitionLevel$1(schemaPath);
     if (!maxRepetitionLevel) return []
@@ -3141,54 +2284,26 @@
     return values
   }
 
-  /**
-   * @param {DataReader} reader
-   * @param {DataPageHeaderV2} daph2 data page header v2
-   * @param {SchemaTree[]} schemaPath
-   * @returns {number[] | undefined} definition levels
-   */
   function readDefinitionLevelsV2(reader, daph2, schemaPath) {
     const maxDefinitionLevel = getMaxDefinitionLevel(schemaPath);
     if (maxDefinitionLevel) {
-      // V2 we know the length
       const values = new Array(daph2.num_values);
       readRleBitPackedHybrid(reader, bitWidth$1(maxDefinitionLevel), values, daph2.definition_levels_byte_length);
       return values
     }
   }
 
-  /**
-   * Minimum bits needed to store value.
-   *
-   * @param {number} value
-   * @returns {number}
-   */
   function bitWidth$1(value) {
     return 32 - Math.clz32(value)
   }
 
-  /**
-   * @import {ColumnDecoder, DataReader, DecodedArray, PageHeader, PageResult, RowGroupSelect, SubColumnData} from '../src/types.js'
-   */
 
 
-  /**
-   * Parse column data from a buffer.
-   *
-   * @param {DataReader} reader
-   * @param {RowGroupSelect} rowGroupSelect row group selection
-   * @param {ColumnDecoder} columnDecoder column decoder params
-   * @param {(chunk: SubColumnData) => void} [onPage] callback for each page
-   * @returns {{ data: DecodedArray[], skipped: number }}
-   */
   function readColumn(reader, { groupStart, selectStart, selectEnd }, columnDecoder, onPage) {
     const { pathInSchema, schemaPath } = columnDecoder;
     const isFlat = isFlatColumn(schemaPath);
-    /** @type {DecodedArray[]} */
     const chunks = [];
-    /** @type {DecodedArray | undefined} */
     let dictionary = undefined;
-    /** @type {DecodedArray | undefined} */
     let lastChunk = undefined;
     let rowCount = 0;
     let skipped = 0;
@@ -3203,9 +2318,8 @@
     });
 
     while (isFlat ? rowCount < selectEnd : reader.offset < reader.view.byteLength - 1) {
-      if (reader.offset >= reader.view.byteLength - 1) break // end of reader
+      if (reader.offset >= reader.view.byteLength - 1) break
 
-      // read page header
       const header = parquetHeader(reader);
       if (header.type === 'DICTIONARY_PAGE') {
         const { data } = readPage(reader, header, columnDecoder, dictionary, undefined, 0);
@@ -3214,13 +2328,11 @@
         const lastChunkLength = lastChunk?.length || 0;
         const result = readPage(reader, header, columnDecoder, dictionary, lastChunk, selectStart - rowCount);
         if (result.skipped) {
-          // skipped page - just advance row count, don't add to chunks
           if (!chunks.length) {
             skipped += result.skipped;
           }
           rowCount += result.skipped;
         } else if (result.data && lastChunk === result.data) {
-          // continued from previous page
           rowCount += result.data.length - lastChunkLength;
         } else if (result.data && result.data.length) {
           emitLastChunk?.();
@@ -3235,40 +2347,24 @@
     return { data: chunks, skipped }
   }
 
-  /**
-   * Read a page (data or dictionary) from a buffer.
-   *
-   * @param {DataReader} reader
-   * @param {PageHeader} header
-   * @param {ColumnDecoder} columnDecoder
-   * @param {DecodedArray | undefined} dictionary
-   * @param {DecodedArray | undefined} previousChunk
-   * @param {number} pageStart skip this many rows in the page
-   * @returns {PageResult}
-   */
   function readPage(reader, header, columnDecoder, dictionary, previousChunk, pageStart) {
     const { type, element, schemaPath, codec, compressors } = columnDecoder;
-    // read compressed_page_size bytes
     const compressedBytes = new Uint8Array(
       reader.view.buffer, reader.view.byteOffset + reader.offset, header.compressed_page_size
     );
     reader.offset += header.compressed_page_size;
 
-    // parse page data by type
     if (header.type === 'DATA_PAGE') {
       const daph = header.data_page_header;
       if (!daph) throw new Error('parquet data page header is undefined')
 
-      // skip unnecessary non-nested pages
       if (pageStart > daph.num_values && isFlatColumn(schemaPath)) {
         return { skipped: daph.num_values }
       }
 
       const page = decompressPage(compressedBytes, Number(header.uncompressed_page_size), codec, compressors);
       const { definitionLevels, repetitionLevels, dataPage } = readDataPage(page, daph, columnDecoder);
-      // assert(!daph.statistics?.null_count || daph.statistics.null_count === BigInt(daph.num_values - dataPage.length))
 
-      // convert types, dereference dictionary, and assemble lists
       const values = convertWithDictionary(dataPage, dictionary, daph.encoding, columnDecoder);
       const output = Array.isArray(previousChunk) ? previousChunk : [];
       const assembled = assembleLists(output, definitionLevels, repetitionLevels, values, schemaPath);
@@ -3277,7 +2373,6 @@
       const daph2 = header.data_page_header_v2;
       if (!daph2) throw new Error('parquet data page header v2 is undefined')
 
-      // skip unnecessary pages
       if (pageStart > daph2.num_rows) {
         return { skipped: daph2.num_values }
       }
@@ -3285,7 +2380,6 @@
       const { definitionLevels, repetitionLevels, dataPage } =
         readDataPageV2(compressedBytes, header, columnDecoder);
 
-      // convert types, dereference dictionary, and assemble lists
       const values = convertWithDictionary(dataPage, dictionary, daph2.encoding, columnDecoder);
       const output = Array.isArray(previousChunk) ? previousChunk : [];
       const assembled = assembleLists(output, definitionLevels, repetitionLevels, values, schemaPath);
@@ -3306,16 +2400,9 @@
     }
   }
 
-  /**
-   * Read parquet header from a buffer.
-   *
-   * @param {DataReader} reader
-   * @returns {PageHeader}
-   */
   function parquetHeader(reader) {
     const header = deserializeTCompactProtocol(reader);
 
-    // Parse parquet header from thrift data
     const type = PageTypes[header.field_1];
     const uncompressed_page_size = header.field_2;
     const compressed_page_size = header.field_3;
@@ -3347,7 +2434,7 @@
       encoding: Encodings[header.field_8.field_4],
       definition_levels_byte_length: header.field_8.field_5,
       repetition_levels_byte_length: header.field_8.field_6,
-      is_compressed: header.field_8.field_7 === undefined ? true : header.field_8.field_7, // default true
+      is_compressed: header.field_8.field_7 === undefined ? true : header.field_8.field_7,
       statistics: header.field_8.field_8,
     };
 
@@ -3363,24 +2450,11 @@
     }
   }
 
-  /**
-   * @import {AsyncColumn, AsyncRowGroup, DecodedArray, GroupPlan, ParquetParsers, ParquetReadOptions, QueryPlan, SchemaTree} from '../src/types.js'
-   */
 
 
-  /**
-   * Read a row group from a file-like object.
-   *
-   * @param {ParquetReadOptions} options
-   * @param {QueryPlan} plan
-   * @param {GroupPlan} groupPlan
-   * @returns {AsyncRowGroup} resolves to column data
-   */
   function readRowGroup(options, { metadata }, groupPlan) {
-    /** @type {AsyncColumn[]} */
     const asyncColumns = [];
 
-    // read column data
     for (const chunk of groupPlan.chunks) {
       const { data_page_offset, dictionary_page_offset, path_in_schema: pathInSchema } = chunk.columnMetadata;
       const schemaPath = getSchemaPath(metadata.schema, pathInSchema);
@@ -3394,7 +2468,6 @@
       };
       let { startByte, endByte } = chunk.range;
 
-      // non-offset-index case
       if (!('offsetIndex' in chunk)) {
         asyncColumns.push({
           pathInSchema,
@@ -3407,25 +2480,20 @@
         continue
       }
 
-      // offset-index case
       asyncColumns.push({
         pathInSchema,
-        // fetch offset index
         data: Promise.resolve(options.file.slice(chunk.offsetIndex.startByte, chunk.offsetIndex.endByte))
           .then(async arrayBuffer => {
-            // use offset index to read only necessary pages
             const { selectStart, selectEnd } = groupPlan;
             const pages = readOffsetIndex({ view: new DataView(arrayBuffer), offset: 0 }).page_locations;
             let skipped = -1;
-            // include dictionary if present, handle polars missing dictionary_page_offset
             const hasDict = dictionary_page_offset || data_page_offset < pages[0].offset;
             for (let i = 0; i < pages.length; i++) {
               const page = pages[i];
               const pageStart = Number(page.first_row_index);
               const pageEnd = i + 1 < pages.length
                 ? Number(pages[i + 1].first_row_index)
-                : groupPlan.groupRows; // last page extends to end of row group
-              // check if page overlaps with [selectStart, selectEnd)
+                : groupPlan.groupRows;
               if (skipped < 0 && !hasDict && pageEnd > selectStart) {
                 startByte = Number(page.offset);
                 skipped = pageStart;
@@ -3437,7 +2505,6 @@
             if (skipped < 0) skipped = 0;
             const buffer = await options.file.slice(startByte, endByte);
             const reader = { view: new DataView(buffer), offset: 0 };
-            // adjust row selection for skipped pages
             const adjustedGroupPlan = skipped ? {
               ...groupPlan,
               groupStart: groupPlan.groupStart + skipped,
@@ -3456,46 +2523,15 @@
     return { groupStart: groupPlan.groupStart, groupRows: groupPlan.groupRows, asyncColumns }
   }
 
-  /**
-   * @overload
-   * @param {AsyncRowGroup} asyncGroup
-   * @param {number} selectStart
-   * @param {number} selectEnd
-   * @param {string[] | undefined} columns
-   * @param {'object'} rowFormat
-   * @returns {Promise<Record<string, any>[]>} resolves to row data
-   */
-  /**
-   * @overload
-   * @param {AsyncRowGroup} asyncGroup
-   * @param {number} selectStart
-   * @param {number} selectEnd
-   * @param {string[] | undefined} columns
-   * @param {'array'} [rowFormat]
-   * @returns {Promise<any[][]>} resolves to row data
-   */
-  /**
-   * @param {AsyncRowGroup} asyncGroup
-   * @param {number} selectStart
-   * @param {number} selectEnd
-   * @param {string[] | undefined} columns
-   * @param {'object' | 'array'} [rowFormat]
-   * @returns {Promise<Record<string, any>[] | any[][]>} resolves to row data
-   */
   async function asyncGroupToRows({ asyncColumns }, selectStart, selectEnd, columns, rowFormat) {
-    // TODO: do it without flatten
     const asyncPages = await Promise.all(asyncColumns.map(column =>
       column.data.then(({ skipped, data }) => ({ skipped, data: flatten(data) }))
     ));
 
-    // transpose columns into rows
     const selectCount = selectEnd - selectStart;
     if (rowFormat === 'object') {
-      /** @type {Record<string, any>[]} */
       const groupData = Array(selectCount);
       for (let selectRow = 0; selectRow < selectCount; selectRow++) {
-        // return each row as an object
-        /** @type {Record<string, any>} */
         const rowData = {};
         for (let i = 0; i < asyncColumns.length; i++) {
           const { data, skipped } = asyncPages[i];
@@ -3506,17 +2542,14 @@
       return groupData
     }
 
-    // careful mapping of column order for rowFormat: array
     const includedColumnNames = asyncColumns
       .map(child => child.pathInSchema[0])
       .filter(name => !columns || columns.includes(name));
     const columnOrder = columns ?? includedColumnNames;
     const columnIndexes = columnOrder.map(name => asyncColumns.findIndex(column => column.pathInSchema[0] === name));
 
-    /** @type {any[][]} */
     const groupData = Array(selectCount);
     for (let selectRow = 0; selectRow < selectCount; selectRow++) {
-      // return each row as an array
       const rowData = Array(asyncColumns.length);
       for (let i = 0; i < columnOrder.length; i++) {
         const colIdx = columnIndexes[i];
@@ -3529,18 +2562,9 @@
     return groupData
   }
 
-  /**
-   * Assemble physical columns into top-level columns asynchronously.
-   *
-   * @param {AsyncRowGroup} asyncRowGroup
-   * @param {SchemaTree} schemaTree
-   * @param {ParquetParsers} [parsers]
-   * @returns {AsyncRowGroup}
-   */
   function assembleAsync(asyncRowGroup, schemaTree, parsers) {
     const { asyncColumns } = asyncRowGroup;
     parsers = { ...DEFAULT_PARSERS, ...parsers };
-    /** @type {AsyncColumn[]} */
     const assembled = [];
     for (const child of schemaTree.children) {
       if (child.children.length) {
@@ -3550,8 +2574,6 @@
         assembled.push({
           pathInSchema: child.path,
           data: (async () => {
-            // collect subcolumn data
-            /** @type {Map<string, DecodedArray>} */
             const subcolumnData = new Map();
             let minLength = Infinity;
             for (const column of childColumns) {
@@ -3560,13 +2582,11 @@
               subcolumnData.set(column.pathInSchema.join('.'), flat);
               minLength = Math.min(minLength, flat.length);
             }
-            // trim sub-columns to same length (offset index may read different pages per column)
             for (const [key, value] of subcolumnData) {
               if (value.length > minLength) {
                 subcolumnData.set(key, value.slice(0, minLength));
               }
             }
-            // assemble the column
             assembleNested(subcolumnData, child, parsers);
             const assembled = subcolumnData.get(child.element.name);
             if (!assembled) throw new Error('parquet column data not assembled')
@@ -3574,7 +2594,6 @@
           })(),
         });
       } else {
-        // leaf node, return the column
         const asyncColumn = asyncColumns.find(column => column.pathInSchema[0] === child.element.name);
         if (asyncColumn) assembled.push(asyncColumn);
       }
@@ -3582,35 +2601,17 @@
     return { ...asyncRowGroup, asyncColumns: assembled }
   }
 
-  /**
-   * @import {AsyncRowGroup, DecodedArray, ParquetReadOptions, BaseParquetReadOptions} from '../src/types.js'
-   */
 
 
-  /**
-   * Read parquet data rows from a file-like object.
-   * Reads the minimal number of row groups and columns to satisfy the request.
-   *
-   * Returns a void promise when complete.
-   * Errors are thrown on the returned promise.
-   * Data is returned in callbacks onComplete, onChunk, onPage, NOT the return promise.
-   * See parquetReadObjects for a more convenient API.
-   *
-   * @param {ParquetReadOptions} options read options
-   * @returns {Promise<void>} resolves when all requested rows and columns are parsed, all errors are thrown here
-   */
   async function parquetRead(options) {
-    // load metadata if not provided
     options.metadata ??= await parquetMetadataAsync(options.file, options);
 
     const { rowStart = 0, rowEnd, columns, onChunk, onComplete, rowFormat, filter, filterStrict = true } = options;
 
-    // Filter requires object format to match column names
     if (filter && rowFormat !== 'object') {
       throw new Error('parquet filter requires rowFormat: "object"')
     }
 
-    // Include filter columns in the read plan
     const filterColumns = columnsNeededForFilter(filter);
     if (filterColumns.length) {
       const schemaColumns = parquetSchema(options.metadata).children.map(c => c.element.name);
@@ -3629,11 +2630,9 @@
       }
     }
 
-    // read row groups with expanded columns
     const readOptions = readColumns !== columns ? { ...options, columns: readColumns } : options;
     const asyncGroups = parquetReadAsync(readOptions);
 
-    // skip assembly if no onComplete or onChunk, but wait for reading to finish
     if (!onComplete && !onChunk) {
       for (const { asyncColumns } of asyncGroups) {
         for (const { data } of asyncColumns) await data;
@@ -3641,11 +2640,9 @@
       return
     }
 
-    // assemble struct columns
     const schemaTree = parquetSchema(options.metadata);
     const assembled = asyncGroups.map(arg => assembleAsync(arg, schemaTree, options.parsers));
 
-    // onChunk emit all chunks (don't await)
     if (onChunk) {
       for (const asyncGroup of assembled) {
         for (const asyncColumn of asyncGroup.asyncColumns) {
@@ -3665,24 +2662,17 @@
       }
     }
 
-    // onComplete transpose column chunks to rows
     if (onComplete) {
-      // loosen the types to avoid duplicate code
-      /** @type {any[]} */
       const rows = [];
       for (const asyncGroup of assembled) {
-        // filter to rows in range
         const selectStart = Math.max(rowStart - asyncGroup.groupStart, 0);
         const selectEnd = Math.min((rowEnd ?? Infinity) - asyncGroup.groupStart, asyncGroup.groupRows);
-        // transpose column chunks to rows in output
         const groupData = rowFormat === 'object' ?
           await asyncGroupToRows(asyncGroup, selectStart, selectEnd, readColumns, 'object') :
           await asyncGroupToRows(asyncGroup, selectStart, selectEnd, columns, 'array');
 
-        // Apply filter and projection
         if (filter) {
-          // eslint-disable-next-line no-extra-parens
-          for (const row of /** @type {Record<string, any>[]} */ (groupData)) {
+          for (const row of  (groupData)) {
             if (matchFilter(row, filter, filterStrict)) {
               if (requiresProjection && columns) {
                 for (const col of filterColumns) {
@@ -3698,35 +2688,21 @@
       }
       onComplete(rows);
     } else {
-      // wait for all async groups to finish (complete takes care of this)
       for (const { asyncColumns } of assembled) {
         for (const { data } of asyncColumns) await data;
       }
     }
   }
 
-  /**
-   * @param {ParquetReadOptions} options read options
-   * @returns {AsyncRowGroup[]}
-   */
   function parquetReadAsync(options) {
     if (!options.metadata) throw new Error('parquet requires metadata')
-    // TODO: validate options (start, end, columns, etc)
 
-    // prefetch byte ranges
     const plan = parquetPlan(options);
     options.file = prefetchAsyncBuffer(options.file, plan);
 
-    // read row groups
     return plan.groups.map(groupPlan => readRowGroup(options, plan, groupPlan))
   }
 
-  /**
-   * Reads a single column from a parquet file.
-   *
-   * @param {BaseParquetReadOptions} options
-   * @returns {Promise<DecodedArray>}
-   */
   async function parquetReadColumn(options) {
     if (options.columns?.length !== 1) {
       throw new Error('parquetReadColumn expected columns: [columnName]')
@@ -3734,11 +2710,9 @@
     options.metadata ??= await parquetMetadataAsync(options.file, options);
     const asyncGroups = parquetReadAsync(options);
 
-    // assemble struct columns
     const schemaTree = parquetSchema(options.metadata);
     const assembled = asyncGroups.map(arg => assembleAsync(arg, schemaTree, options.parsers));
 
-    /** @type {DecodedArray} */
     const columnData = [];
     for (const rg of assembled) {
       const { data } = await rg.asyncColumns[0].data;
@@ -3749,37 +2723,18 @@
     return columnData
   }
 
-  /**
-   * This is a helper function to read parquet row data as a promise.
-   * It is a wrapper around the more configurable parquetRead function.
-   *
-   * @param {Omit<ParquetReadOptions, 'onComplete'>} options
-   * @returns {Promise<Record<string, any>[]>} resolves when all requested rows and columns are parsed
-   */
   function parquetReadObjects(options) {
     return new Promise((onComplete, reject) => {
       parquetRead({
         ...options,
-        rowFormat: 'object', // force object output
+        rowFormat: 'object',
         onComplete,
       }).catch(reject);
     })
   }
 
-  /**
-   * @import {BaseParquetReadOptions} from '../src/types.js'
-   */
 
 
-  /**
-   * Wraps parquetRead with orderBy support.
-   * This is a parquet-aware query engine that can read a subset of rows and columns.
-   * Accepts optional orderBy column name to sort the results.
-   * Note that using orderBy may SIGNIFICANTLY increase the query time.
-   *
-   * @param {BaseParquetReadOptions & { orderBy?: string }} options
-   * @returns {Promise<Record<string, any>[]>} resolves when all requested rows and columns are parsed
-   */
   async function parquetQuery(options) {
     if (!options.file || !(options.file.byteLength >= 0)) {
       throw new Error('parquet expected AsyncBuffer')
@@ -3790,7 +2745,6 @@
     if (rowStart < 0) throw new Error('parquet rowStart must be positive')
     const rowEnd = options.rowEnd ?? Number(metadata.num_rows);
 
-    // Validate orderBy column exists
     if (orderBy) {
       const allColumns = parquetSchema(options.metadata).children.map(c => c.element.name);
       if (!allColumns.includes(orderBy)) {
@@ -3799,13 +2753,10 @@
     }
 
     if (filter && !orderBy && rowEnd < metadata.num_rows) {
-      // iterate through row groups and filter until we have enough rows
-      /** @type {Record<string, any>[]} */
       const filteredRows = [];
       let groupStart = 0;
       for (const group of metadata.row_groups) {
         const groupEnd = groupStart + Number(group.num_rows);
-        // TODO: if expected > group size, start fetching next groups
         const groupData = await parquetReadObjects({
           ...options, rowStart: groupStart, rowEnd: groupEnd,
         });
@@ -3815,7 +2766,6 @@
       }
       return filteredRows.slice(rowStart, rowEnd)
     } else if (filter && orderBy) {
-      // read all rows with orderBy column included for sorting
       const readColumns = columns && !columns.includes(orderBy)
         ? [...columns, orderBy]
         : columns;
@@ -3824,10 +2774,8 @@
         ...options, rowStart: undefined, rowEnd: undefined, columns: readColumns,
       });
 
-      // sort by orderBy column
       results.sort((a, b) => compare(a[orderBy], b[orderBy]));
 
-      // project out orderBy column if not originally requested
       if (readColumns !== columns) {
         for (const row of results) {
           delete row[orderBy];
@@ -3836,25 +2784,20 @@
 
       return results.slice(rowStart, rowEnd)
     } else if (filter) {
-      // filter without orderBy, read all matching rows
       const results = await parquetReadObjects({
         ...options, rowStart: undefined, rowEnd: undefined,
       });
       return results.slice(rowStart, rowEnd)
     } else if (typeof orderBy === 'string') {
-      // sorted but unfiltered: fetch orderBy column first
       const orderColumn = await parquetReadColumn({
         ...options, rowStart: undefined, rowEnd: undefined, columns: [orderBy],
       });
 
-      // compute row groups to fetch
       const sortedIndices = Array.from(orderColumn, (_, index) => index)
         .sort((a, b) => compare(orderColumn[a], orderColumn[b]))
         .slice(rowStart, rowEnd);
 
       const sparseData = await parquetReadRows({ ...options, rows: sortedIndices });
-      // warning: the type Record<string, any> & {__index__: number})[] is simplified into Record<string, any>[]
-      // when returning. The data contains the __index__ property, but it's not exposed as such.
       const data = sortedIndices.map(index => sparseData[index]);
       return data
     } else {
@@ -3862,17 +2805,10 @@
     }
   }
 
-  /**
-   * Reads a list rows from a parquet file, reading only the row groups that contain the rows.
-   * Returns a sparse array of rows.
-   * @param {BaseParquetReadOptions & { rows: number[] }} options
-   * @returns {Promise<(Record<string, any> & {__index__: number})[]>}
-   */
   async function parquetReadRows(options) {
     const { file, rows } = options;
     options.metadata ??= await parquetMetadataAsync(file, options);
     const { row_groups: rowGroups } = options.metadata;
-    // Compute row groups to fetch
     const groupIncluded = Array(rowGroups.length).fill(false);
     let groupStart = 0;
     const groupEnds = rowGroups.map(group => groupStart += Number(group.num_rows));
@@ -3881,7 +2817,6 @@
       groupIncluded[groupIndex] = true;
     }
 
-    // Compute row ranges to fetch
     const rowRanges = [];
     let rangeStart;
     groupStart = 0;
@@ -3903,75 +2838,22 @@
       rowRanges.push([rangeStart, groupStart]);
     }
 
-    // Fetch by row group and map to rows
-    /** @type {(Record<string, any> & {__index__: number})[]} */
     const sparseData = Array(Number(options.metadata.num_rows));
     for (const [rangeStart, rangeEnd] of rowRanges) {
-      // TODO: fetch in parallel
       const groupData = await parquetReadObjects({ ...options, rowStart: rangeStart, rowEnd: rangeEnd });
       for (let i = rangeStart; i < rangeEnd; i++) {
-        // warning: if the row contains a column named __index__, it will overwrite the index.
         sparseData[i] = { __index__: i, ...groupData[i - rangeStart] };
       }
     }
     return sparseData
   }
 
-  /**
-   * @param {any} a
-   * @param {any} b
-   * @returns {number}
-   */
   function compare(a, b) {
     if (a < b) return -1
     if (a > b) return 1
-    return 0 // TODO: null handling
+    return 0
   }
 
-  /**
-   * Explicitly export types for use in downstream typescript projects through
-   * `import { ParquetReadOptions } from 'hyparquet'` for example.
-   *
-   * @template {any} T
-   * @typedef {import('../src/types.d.ts').Awaitable<T>} Awaitable<T>
-   */
-  /**
-   * @typedef {import('../src/types.d.ts').AsyncBuffer} AsyncBuffer
-   * @typedef {import('../src/types.d.ts').AsyncRowGroup} AsyncRowGroup
-   * @typedef {import('../src/types.d.ts').DataReader} DataReader
-   * @typedef {import('../src/types.d.ts').FileMetaData} FileMetaData
-   * @typedef {import('../src/types.d.ts').SchemaTree} SchemaTree
-   * @typedef {import('../src/types.d.ts').SchemaElement} SchemaElement
-   * @typedef {import('../src/types.d.ts').ParquetType} ParquetType
-   * @typedef {import('../src/types.d.ts').FieldRepetitionType} FieldRepetitionType
-   * @typedef {import('../src/types.d.ts').ConvertedType} ConvertedType
-   * @typedef {import('../src/types.d.ts').TimeUnit} TimeUnit
-   * @typedef {import('../src/types.d.ts').LogicalType} LogicalType
-   * @typedef {import('../src/types.d.ts').RowGroup} RowGroup
-   * @typedef {import('../src/types.d.ts').ColumnChunk} ColumnChunk
-   * @typedef {import('../src/types.d.ts').ColumnMetaData} ColumnMetaData
-   * @typedef {import('../src/types.d.ts').Encoding} Encoding
-   * @typedef {import('../src/types.d.ts').CompressionCodec} CompressionCodec
-   * @typedef {import('../src/types.d.ts').Compressors} Compressors
-   * @typedef {import('../src/types.d.ts').KeyValue} KeyValue
-   * @typedef {import('../src/types.d.ts').Statistics} Statistics
-   * @typedef {import('../src/types.d.ts').GeospatialStatistics} GeospatialStatistics
-   * @typedef {import('../src/types.d.ts').BoundingBox} BoundingBox
-   * @typedef {import('../src/types.d.ts').PageType} PageType
-   * @typedef {import('../src/types.d.ts').PageHeader} PageHeader
-   * @typedef {import('../src/types.d.ts').DataPageHeader} DataPageHeader
-   * @typedef {import('../src/types.d.ts').DictionaryPageHeader} DictionaryPageHeader
-   * @typedef {import('../src/types.d.ts').DecodedArray} DecodedArray
-   * @typedef {import('../src/types.d.ts').OffsetIndex} OffsetIndex
-   * @typedef {import('../src/types.d.ts').ColumnIndex} ColumnIndex
-   * @typedef {import('../src/types.d.ts').BoundaryOrder} BoundaryOrder
-   * @typedef {import('../src/types.d.ts').ColumnData} ColumnData
-   * @typedef {import('../src/types.d.ts').SubColumnData} SubColumnData
-   * @typedef {import('../src/types.d.ts').ParquetReadOptions} ParquetReadOptions
-   * @typedef {import('../src/types.d.ts').MetadataOptions} MetadataOptions
-   * @typedef {import('../src/types.d.ts').ParquetParsers} ParquetParsers
-   * @typedef {import('../src/types.d.ts').ParquetQueryFilter} ParquetQueryFilter
-   */
 
   var hyparquet = /*#__PURE__*/Object.freeze({
     __proto__: null,
@@ -3991,8 +2873,6 @@
     toJson: toJson
   });
 
-  // Some numerical data is initialized as -1 even when it doesn't need initialization to help the JIT infer types
-  // aliases for shorter compressed code (most minifers don't do this)
   var ab = ArrayBuffer, u8 = Uint8Array, u16 = Uint16Array, i16 = Int16Array, u32 = Uint32Array, i32 = Int32Array;
   var slc = function (v, s, e) {
       if (u8.prototype.slice)
@@ -4027,9 +2907,6 @@
           v[t++] = v[s++];
       }
   };
-  /**
-   * Codes for errors generated within this library
-   */
   var ZstdErrorCode = {
       InvalidData: 0,
       WindowSizeTooLarge: 1,
@@ -4038,7 +2915,6 @@
       DistanceTooFarBack: 4,
       UnexpectedEOF: 5
   };
-  // error codes
   var ec = [
       'invalid zstd data',
       'window size too large (>2046MB)',
@@ -4063,31 +2939,21 @@
       return o;
   };
   var b4 = function (d, b) { return (d[b] | (d[b + 1] << 8) | (d[b + 2] << 16) | (d[b + 3] << 24)) >>> 0; };
-  // read Zstandard frame header
   var rzfh = function (dat, w) {
       var n3 = dat[0] | (dat[1] << 8) | (dat[2] << 16);
       if (n3 == 0x2FB528 && dat[3] == 253) {
-          // Zstandard
           var flg = dat[4];
-          //    single segment       checksum             dict flag     frame content flag
           var ss = (flg >> 5) & 1, cc = (flg >> 2) & 1, df = flg & 3, fcf = flg >> 6;
           if (flg & 8)
               err$1(0);
-          // byte
           var bt = 6 - ss;
-          // dict bytes
           var db = df == 3 ? 4 : df;
-          // dictionary id
           var di = rb(dat, bt, db);
           bt += db;
-          // frame size bytes
           var fsb = fcf ? (1 << fcf) : ss;
-          // frame source size
           var fss = rb(dat, bt, fsb) + ((fcf == 1) && 256);
-          // window size
           var ws = fss;
           if (!ss) {
-              // window descriptor
               var wb = 1 << (10 + (dat[5] >> 3));
               ws = wb + (wb >> 3) * (dat[5] & 7);
           }
@@ -4109,34 +2975,25 @@
           };
       }
       else if (((n3 >> 4) | (dat[3] << 20)) == 0x184D2A5) {
-          // skippable
           return b4(dat, 4) + 8;
       }
       err$1(0);
   };
-  // most significant bit for nonzero
   var msb = function (val) {
       var bits = 0;
       for (; (1 << bits) <= val; ++bits)
           ;
       return bits - 1;
   };
-  // read finite state entropy
   var rfse = function (dat, bt, mal) {
-      // table pos
       var tpos = (bt << 3) + 4;
-      // accuracy log
       var al = (dat[bt] & 15) + 5;
       if (al > mal)
           err$1(3);
-      // size
       var sz = 1 << al;
-      // probabilities symbols  repeat   index   high threshold
       var probs = sz, sym = -1, re = -1, i = -1, ht = sz;
-      // optimization: single allocation is much faster
       var buf = new ab(512 + (sz << 2));
       var freq = new i16(buf, 0, 256);
-      // same view as freq
       var dstate = new u16(buf, 0, 256);
       var nstate = new u16(buf, 512, sz);
       var bb1 = 512 + (sz << 1);
@@ -4145,14 +3002,10 @@
       while (sym < 255 && probs > 0) {
           var bits = msb(probs + 1);
           var cbt = tpos >> 3;
-          // mask
           var msk = (1 << (bits + 1)) - 1;
           var val = ((dat[cbt] | (dat[cbt + 1] << 8) | (dat[cbt + 2] << 16)) >> (tpos & 7)) & msk;
-          // mask (1 fewer bit)
           var msk1fb = (1 << bits) - 1;
-          // max small value
           var msv = msk - probs - 1;
-          // small value
           var sval = val & msk1fb;
           if (sval < msv)
               tpos += bits, val = sval;
@@ -4170,7 +3023,6 @@
               probs -= val;
           if (!val) {
               do {
-                  // repeat byte
                   var rbt = tpos >> 3;
                   re = ((dat[rbt] | (dat[rbt + 1] << 8)) >> (tpos & 7)) & 3;
                   tpos += 2;
@@ -4181,9 +3033,7 @@
       if (sym > 255 || probs)
           err$1(0);
       var sympos = 0;
-      // sym step (coprime with sz - formula from zstd source)
       var sstep = (sz >> 1) + (sz >> 3) + 3;
-      // sym mask
       var smask = sz - 1;
       for (var s = 0; s <= sym; ++s) {
           var sf = freq[s];
@@ -4191,7 +3041,6 @@
               dstate[s] = -sf;
               continue;
           }
-          // This is split into two loops in zstd to avoid branching, but as JS is higher-level that is unnecessary
           for (i = 0; i < sf; ++i) {
               syms[sympos] = s;
               do {
@@ -4199,13 +3048,10 @@
               } while (sympos >= ht);
           }
       }
-      // After spreading symbols, should be zero again
       if (sympos)
           err$1(0);
       for (i = 0; i < sz; ++i) {
-          // next state
           var ns = dstate[syms[i]]++;
-          // num bits
           var nb = nbits[i] = al - msb(ns);
           nstate[i] = (ns << nb) - sz;
       }
@@ -4216,32 +3062,20 @@
               t: nstate
           }];
   };
-  // read huffman
   var rhu = function (dat, bt) {
-      //  index  weight count
       var i = 0, wc = -1;
-      //    buffer             header byte
       var buf = new u8(292), hb = dat[bt];
-      // huffman weights
       var hw = buf.subarray(0, 256);
-      // rank count
       var rc = buf.subarray(256, 268);
-      // rank index
       var ri = new u16(buf.buffer, 268);
-      // NOTE: at this point bt is 1 less than expected
       if (hb < 128) {
-          // end byte, fse decode table
           var _a = rfse(dat, bt + 1, 6), ebt = _a[0], fdt = _a[1];
           bt += hb;
           var epos = ebt << 3;
-          // last byte
           var lb = dat[bt];
           if (!lb)
               err$1(0);
-          //  state1   state2   state1 bits   state2 bits
           var st1 = 0, st2 = 0, btr1 = fdt.b, btr2 = btr1;
-          // fse pos
-          // pre-increment to account for original deficit of 1
           var fpos = (++bt << 3) - 8 + msb(lb);
           for (;;) {
               fpos -= btr1;
@@ -4273,22 +3107,16 @@
           }
           ++bt;
       }
-      // weight exponential sum
       var wes = 0;
       for (i = 0; i < wc; ++i) {
           var wt = hw[i];
-          // bits must be at most 11, same as weight
           if (wt > 11)
               err$1(0);
           wes += wt && (1 << (wt - 1));
       }
-      // max bits
       var mb = msb(wes) + 1;
-      // table size
       var ts = 1 << mb;
-      // remaining sum
       var rem = ts - wes;
-      // must be power of 2
       if (rem & (rem - 1))
           err$1(0);
       hw[wc++] = msb(rem) + 1;
@@ -4296,9 +3124,7 @@
           var wt = hw[i];
           ++rc[hw[i] = wt && (mb + 1 - wt)];
       }
-      // huf buf
       var hbuf = new u8(ts << 1);
-      //    symbols                      num bits
       var syms = hbuf.subarray(0, ts), nb = hbuf.subarray(ts);
       ri[mb] = 0;
       for (i = mb; i > 0; --i) {
@@ -4320,21 +3146,15 @@
               s: syms
           }];
   };
-  // Tables generated using this:
-  // https://gist.github.com/101arrowz/a979452d4355992cbf8f257cbffc9edd
-  // default literal length table
   var dllt = /*#__PURE__*/ rfse(/*#__PURE__*/ new u8([
       81, 16, 99, 140, 49, 198, 24, 99, 12, 33, 196, 24, 99, 102, 102, 134, 70, 146, 4
   ]), 0, 6)[1];
-  // default match length table
   var dmlt = /*#__PURE__*/ rfse(/*#__PURE__*/ new u8([
       33, 20, 196, 24, 99, 140, 33, 132, 16, 66, 8, 33, 132, 16, 66, 8, 33, 68, 68, 68, 68, 68, 68, 68, 68, 36, 9
   ]), 0, 6)[1];
-  // default offset code table
   var doct = /*#__PURE__ */ rfse(/*#__PURE__*/ new u8([
       32, 132, 16, 66, 102, 70, 68, 68, 68, 68, 36, 73, 2
   ]), 0, 5)[1];
-  // bits to baseline
   var b2bl = function (b, s) {
       var len = b.length, bl = new i32(len);
       for (var i = 0; i < len; ++i) {
@@ -4343,19 +3163,14 @@
       }
       return bl;
   };
-  // literal length bits
   var llb = /*#__PURE__ */ new u8(( /*#__PURE__ */new i32([
       0, 0, 0, 0, 16843009, 50528770, 134678020, 202050057, 269422093
   ])).buffer, 0, 36);
-  // literal length baseline
   var llbl = /*#__PURE__ */ b2bl(llb, 0);
-  // match length bits
   var mlb = /*#__PURE__ */ new u8(( /*#__PURE__ */new i32([
       0, 0, 0, 0, 0, 0, 0, 0, 16843009, 50528770, 117769220, 185207048, 252579084, 16
   ])).buffer, 0, 53);
-  // match length baseline
   var mlbl = /*#__PURE__ */ b2bl(mlb, 3);
-  // decode huffman stream
   var dhu = function (dat, out, hu) {
       var len = dat.length, ss = out.length, lb = dat[len - 1], msk = (1 << hu.b) - 1, eb = -hu.b;
       if (!lb)
@@ -4371,8 +3186,6 @@
       if (pos != eb || i + 1 != ss)
           err$1(0);
   };
-  // decode huffman stream 4x
-  // TODO: use workers to parallelize
   var dhu4 = function (dat, out, hu) {
       var bt = 6;
       var ss = out.length, sz1 = (ss + 3) >> 2, sz2 = sz1 << 1, sz3 = sz1 + sz2;
@@ -4381,15 +3194,12 @@
       dhu(dat.subarray(bt, bt += dat[4] | (dat[5] << 8)), out.subarray(sz2, sz3), hu);
       dhu(dat.subarray(bt), out.subarray(sz3), hu);
   };
-  // read Zstandard block
   var rzb = function (dat, st, out) {
       var _a;
       var bt = st.b;
-      //    byte 0        block type
       var b0 = dat[bt], btype = (b0 >> 1) & 3;
       st.l = b0 & 1;
       var sz = (b0 >> 3) | (dat[bt + 1] << 5) | (dat[bt + 2] << 13);
-      // end byte for block
       var ebt = (bt += 3) + sz;
       if (btype == 1) {
           if (bt >= dat.length)
@@ -4413,9 +3223,7 @@
           return slc(dat, bt, ebt);
       }
       if (btype == 2) {
-          //    byte 3        lit btype     size format
           var b3 = dat[bt], lbt = b3 & 3, sf = (b3 >> 2) & 3;
-          // lit src size  lit cmp sz 4 streams
           var lss = b3 >> 4, lcs = 0, s4 = 0;
           if (lbt < 2) {
               if (sf & 1)
@@ -4433,20 +3241,16 @@
                   lss |= (dat[++bt] << 4) | ((dat[++bt] & 63) << 12), lcs = (dat[bt] >> 6) | (dat[++bt] << 2) | (dat[++bt] << 10);
           }
           ++bt;
-          // add literals to end - can never overlap with backreferences because unused literals always appended
           var buf = out ? out.subarray(st.y, st.y + st.m) : new u8(st.m);
-          // starting point for literals
           var spl = buf.length - lss;
           if (lbt == 0)
               buf.set(dat.subarray(bt, bt += lss), spl);
           else if (lbt == 1)
               fill(buf, dat[bt++], spl);
           else {
-              // huffman table
               var hu = st.h;
               if (lbt == 2) {
                   var hud = rhu(dat, bt);
-                  // subtract description length
                   lcs += bt - (bt = hud[0]);
                   st.h = hu = hud[1];
               }
@@ -4454,14 +3258,12 @@
                   err$1(0);
               (s4 ? dhu4 : dhu)(dat.subarray(bt, bt += lcs), buf.subarray(spl), hu);
           }
-          // num sequences
           var ns = dat[bt++];
           if (ns) {
               if (ns == 255)
                   ns = (dat[bt++] | (dat[bt++] << 8)) + 0x7F00;
               else if (ns > 127)
                   ns = ((ns - 128) << 8) | dat[bt++];
-              // symbol compression modes
               var scm = dat[bt++];
               if (scm & 3)
                   err$1(0);
@@ -4469,7 +3271,6 @@
               for (var i = 2; i > -1; --i) {
                   var md = (scm >> ((i << 1) + 2)) & 3;
                   if (md == 1) {
-                      // rle buf
                       var rbuf = new u8([0, 0, dat[bt++]]);
                       dts[i] = {
                           s: rbuf.subarray(2, 3),
@@ -4479,7 +3280,6 @@
                       };
                   }
                   else if (md == 2) {
-                      // accuracy log 8 for offsets, 9 for others
                       _a = rfse(dat, bt, 9 - (i & 1)), bt = _a[0], dts[i] = _a[1];
                   }
                   else if (md == 3) {
@@ -4582,7 +3382,6 @@
       }
       err$1(2);
   };
-  // concat
   var cct = function (bufs, ol) {
       if (bufs.length == 1)
           return bufs[0];
@@ -4594,15 +3393,6 @@
       }
       return buf;
   };
-  /**
-   * Decompresses Zstandard data
-   * @param dat The input data
-   * @param buf The output buffer. If unspecified, the function will allocate
-   *            exactly enough memory to fit the decompressed data. If your
-   *            data has multiple frames and you know the output size, specifying
-   *            it will yield better performance.
-   * @returns The decompressed data
-   */
   function decompress$1(dat, buf) {
       var bufs = [], nb = +!buf;
       var bt = 0, ol = 0;
@@ -4641,25 +3431,13 @@
       }
       return cct(bufs, ol);
   }
-  /**
-   * Decompressor for Zstandard streamed data
-   */
   var Decompress = /*#__PURE__*/ (function () {
-      /**
-       * Creates a Zstandard decompressor
-       * @param ondata The handler for stream data
-       */
       function Decompress(ondata) {
           this.ondata = ondata;
           this.c = [];
           this.l = 0;
           this.z = 0;
       }
-      /**
-       * Pushes data to be decompressed
-       * @param chunk The chunk of data to push
-       * @param final Whether or not this is the last chunk in the stream
-       */
       Decompress.prototype.push = function (chunk, final) {
           if (typeof this.s == 'number') {
               var sub = Math.min(chunk.length, this.s);
@@ -4674,7 +3452,6 @@
                       this.ondata(new u8(0), true);
                       return;
                   }
-                  // min for frame + one block
                   if (ncs < 5)
                       err$1(5);
               }
@@ -4744,82 +3521,52 @@
       return Decompress;
   }());
 
-  /**
-   * Uncompress a snappy compressed buffer.
-   *
-   * @param {Uint8Array} input
-   * @param {number} outputLength
-   * @returns {Uint8Array}
-   */
   function snappyUncompress(input, outputLength) {
     return snappyUncompressor()(input, outputLength)
   }
 
-  /**
-   * Load wasm and return uncompressor function.
-   *
-   * @returns {(input: Uint8Array, outputLength: number) => Uint8Array}
-   */
   function snappyUncompressor() {
-    // Instantiate wasm module
     const wasm = instantiateWasm();
 
     return (input, outputLength) => {
-      /** @type {any} */
       const { memory, uncompress } = wasm.exports;
 
-      // Input data is passed into wasm memory at inputStart
-      // Output data is expected to be written to wasm memory at outputStart
-      // clang uses some wasm memory, so we need to skip past that
-      const inputStart = 68000; // 68 kb
+      const inputStart = 68000;
       const outputStart = inputStart + input.byteLength;
 
-      // WebAssembly memory
       const totalSize = inputStart + input.byteLength + outputLength;
       if (memory.buffer.byteLength < totalSize) {
-        // Calculate the number of pages needed, rounding up
-        const pageSize = 64 * 1024; // 64KiB per page
+        const pageSize = 64 * 1024;
         const currentPages = memory.buffer.byteLength / pageSize;
         const requiredPages = Math.ceil(totalSize / pageSize);
         const pagesToGrow = requiredPages - currentPages;
         memory.grow(pagesToGrow);
       }
 
-      // Copy the compressed data to WASM memory
       const byteArray = new Uint8Array(memory.buffer);
       byteArray.set(input, inputStart);
 
-      // Call wasm uncompress function
       const result = uncompress(inputStart, input.byteLength, outputStart);
 
-      // Check for errors
       if (result === -1) throw new Error('invalid snappy length header')
       if (result === -2) throw new Error('missing eof marker')
       if (result === -3) throw new Error('premature end of input')
       if (result) throw new Error(`failed to uncompress data ${result}`)
 
-      // Get uncompressed data from WASM memory
       return byteArray.slice(outputStart, outputStart + outputLength)
     }
   }
 
-  /**
-   * Instantiate WASM module from a base64 string.
-   *
-   * @returns {WebAssembly.Instance}
-   */
   function instantiateWasm() {
     const binaryString = atob(wasm64);
     const byteArray = new Uint8Array(binaryString.length);
     for (let i = 0; i < binaryString.length; i += 1) {
       byteArray[i] = binaryString.charCodeAt(i);
     }
-    // only works for payload less than 4kb:
     const mod = new WebAssembly.Module(byteArray);
     return new WebAssembly.Instance(mod)
   }
 
-  // Base64 encoded hysnappy.wasm
   const wasm64 = 'AGFzbQEAAAABEANgAABgA39/fwF/YAF/AX8DBgUAAQEBAgUDAQACBj8KfwFBoIwEC38AQYAIC38AQaAMC38AQaAMC38AQaCMBAt/AEGACAt/AEGgjAQLfwBBgIAIC38AQQALfwBBAQsHwQEOBm1lbW9yeQIAEV9fd2FzbV9jYWxsX2N0b3JzAAAGbWVtY3B5AAEHbWVtbW92ZQACCnVuY29tcHJlc3MAAwxfX2Rzb19oYW5kbGUDAQpfX2RhdGFfZW5kAwILX19zdGFja19sb3cDAwxfX3N0YWNrX2hpZ2gDBA1fX2dsb2JhbF9iYXNlAwULX19oZWFwX2Jhc2UDBgpfX2hlYXBfZW5kAwcNX19tZW1vcnlfYmFzZQMIDF9fdGFibGVfYmFzZQMJCuASBQIAC8sBAQN/AkAgAkUNAAJAAkAgAkEHcSIDDQAgACEEIAIhBQwBCyAAIQQgAiEFA0AgBCABLQAAOgAAIARBAWohBCABQQFqIQEgBUF/aiEFIANBf2oiAw0ACwsgAkEISQ0AA0AgBCABLQAAOgAAIAQgAS0AAToAASAEIAEtAAI6AAIgBCABLQADOgADIAQgAS0ABDoABCAEIAEtAAU6AAUgBCABLQAGOgAGIAQgAS0ABzoAByAEQQhqIQQgAUEIaiEBIAVBeGoiBQ0ACwsgAAugAwEEfwJAIAAgAUYNAAJAAkAgACABSQ0AIAEgAmoiAyAASw0BCyACRQ0BAkACQCACQQdxIgMNACAAIQQgAiEFDAELIAAhBCACIQUDQCAEIAEtAAA6AAAgBEEBaiEEIAFBAWohASAFQX9qIQUgA0F/aiIDDQALCyACQQhJDQEDQCAEIAEtAAA6AAAgBCABLQABOgABIAQgAS0AAjoAAiAEIAEtAAM6AAMgBCABLQAEOgAEIAQgAS0ABToABSAEIAEtAAY6AAYgBCABLQAHOgAHIARBCGohBCABQQhqIQEgBUF4aiIFDQAMAgsLIAJFDQACQAJAIAJBA3EiBA0AIAAgAmohBiACIQUMAQsgAiEFA0AgBUF/aiIFIABqIgYgBSABaiIDLQAAOgAAIARBf2oiBA0ACwsgAkEESQ0AIAZBfGohASADQXxqIQQDQCABQQNqIARBA2otAAA6AAAgAUECaiAEQQJqLQAAOgAAIAFBAWogBEEBai0AADoAACABIAQtAAA6AAAgAUF8aiEBIARBfGohBCAFQXxqIgUNAAsLIAALswoBCX8jgICAgABBIGsiAySAgICAACADQQlqQgA3AAAgA0IANwIEIAMgA0EYajYCAEF/IQQCQCABRQ0AIAMgAUF/aiIFNgIcIAMgAEEBajYCGCAALAAAIgZB/wBxIQcCQCAGQX9KDQAgBUUNASADIAFBfmoiBTYCHCADIABBAmo2AhggACwAASIGQf8AcUEHdCAHciEHQX8hBCAGQX9KDQAgBUUNASADIAFBfWoiBTYCHCADIABBA2o2AhggACwAAiIGQf8AcUEOdCAHciEHQX8hBCAGQX9KDQAgBUUNASADIAFBfGoiBTYCHCADIABBBGo2AhggACwAAyIGQf8AcUEVdCAHciEHQX8hBCAGQX9KDQAgBUUNASADIAFBe2o2AhwgAyAAQQVqNgIYIAAsAAQiAUEASA0BIAFBHHQgB3IhBwsgAiAHaiEIAkACQCADEISAgIAADQAgAiEADAELIAMoAgQhASACIQADQAJAIAMoAgggAWtBBEoNACADIAE2AgQgAxCEgICAAEUNAiADKAIEIQELIAFBAWohBQJAAkAgAS0AACIGQQNxDQAgCCAAayEJIAMoAggiCiAFayEEIAZBAnYiC0EBaiEHAkAgBkE/Sw0AIARBEEkNACAJQRBIDQAgACABKAIBNgIAIAAgASgCBTYCBCAAIAEoAgk2AgggACABKAINNgIMIAAgB2ohACADKAIIIAUgB2oiAWtBBEoNAyADIAE2AgQgAxCEgICAAEUNBAwCCwJAAkAgBkHwAU8NACAFIQYMAQsgCiAFIAtBRWoiAWoiBmshBCABQQJ0QYCIgIAAaigCACAFKAIAcUEBaiEHCwJAIAcgBE0NAANAIAggAGsgBEkNBSAAIAYgBBCBgICAACEAIAMoAgAiASABKAIAIgkgAygCDCIFaiIGNgIAIAFBBGoiASABKAIAIgogBWsiATYCACADIAE2AgwgACAEaiEAIAFFDQUgAyAJIApqNgIIIAcgBGshByABIQQgByABSw0ACyAIIABrIQkLIAkgB0kNAyAAIAYgBxCBgICAACAHaiEAIAMoAgggBiAHaiIBa0EESg0CIAMgATYCBCADEISAgIAADQEMAwsgACACayAGQQF0QaCIgIAAai8BACIBQQt2IgpBAnRBgIiAgABqKAIAIAUoAgBxIAFBgA5xaiIHQX9qTQ0CIAggAGshBAJAAkAgAUH/AXEiCUEQSw0AIAdBCEkNACAEQRBJDQAgACAAIAdrIgEoAgA2AgAgACABKAIENgIEIAAgASgCCDYCCCAAIAFBDGooAgA2AgwMAQsCQAJAAkAgBCAJQQpqSQ0AIAAgB2shBCAAIQEgCSEGIAdBB0wNAQwCCyAEIAlJDQUgCUEBaiEEQQAgB2shByAAIQEDQCABIAEgB2otAAA6AAAgAUEBaiEBIARBf2oiBEEBSw0ADAMLCwNAIAEgBCgCADYCACABIAQoAgQ2AgQgBiAHayEGIAEgB2oiASAEayIHQQhIDQALCyAGQQFIDQAgBkEIaiEHA0AgASAEKAIANgIAIAEgBCgCBDYCBCABQQhqIQEgBEEIaiEEIAdBeGoiB0EISw0ACwsgACAJaiEAIAMoAgggBSAKaiIBa0EESg0BIAMgATYCBCADEISAgIAARQ0CCyADKAIEIQEMAAsLIAMoAgAiASABKAIEIAMoAgwiBGs2AgQgASAEIAEoAgBqNgIAAkAgAy0AEA0AQX4hBAwBC0EAQX0gCCAARhshBAsgA0EgaiSAgICAACAEC7YDAQd/AkAgACgCBCIBIAAoAggiAkcNACAAKAIAIgIgAigCACIDIAAoAgwiBGoiATYCACACQQRqIgIgAigCACICIARrIgU2AgAgACAFNgIMAkAgAiAERw0AIABBAToAEEEADwsgACADIAJqIgI2AggLAkACQAJAIAIgAWsiAiABLQAAQQF0QaCIgIAAai8BAEELdkEBaiIFTw0AIABBEWogASACEIKAgIAAIQYgACgCDCEEQQAhByAAQQA2AgwgACgCACIBIAEoAgQgBGs2AgQgASAEIAEoAgBqIgM2AgADQCABQQRqKAIAIgFFDQMgBiACaiADIAUgAmsiBCABIAQgAUkbIgQQgYCAgAAaIAAoAgAiASABKAIEIARrNgIEIAEgASgCACAEaiIDNgIAIAQgAmoiAiAFSQ0ACyAAIAY2AgQgACAGIAVqNgIIDAELAkAgAkEESw0AIAAgAEERaiABIAIQgoCAgAAiASACajYCCCAAIAE2AgQgACgCDCECIABBADYCDCAAKAIAIgEgASgCBCACazYCBCABIAIgASgCAGo2AgAMAQsgACABNgIEC0EBIQcLIAcLC6gEAQBBgAgLoAQAAAAA/wAAAP//AAD///8A/////wAAAAAAAAAAAAAAAAEABAgBEAEgAgAFCAIQAiADAAYIAxADIAQABwgEEAQgBQAICAUQBSAGAAkIBhAGIAcACggHEAcgCAALCAgQCCAJAAQJCRAJIAoABQkKEAogCwAGCQsQCyAMAAcJDBAMIA0ACAkNEA0gDgAJCQ4QDiAPAAoJDxAPIBAACwkQEBAgEQAEChEQESASAAUKEhASIBMABgoTEBMgFAAHChQQFCAVAAgKFRAVIBYACQoWEBYgFwAKChcQFyAYAAsKGBAYIBkABAsZEBkgGgAFCxoQGiAbAAYLGxAbIBwABwscEBwgHQAICx0QHSAeAAkLHhAeIB8ACgsfEB8gIAALCyAQICAhAAQMIRAhICIABQwiECIgIwAGDCMQIyAkAAcMJBAkICUACAwlECUgJgAJDCYQJiAnAAoMJxAnICgACwwoECggKQAEDSkQKSAqAAUNKhAqICsABg0rECsgLAAHDSwQLCAtAAgNLRAtIC4ACQ0uEC4gLwAKDS8QLyAwAAsNMBAwIDEABA4xEDEgMgAFDjIQMiAzAAYOMxAzIDQABw40EDQgNQAIDjUQNSA2AAkONhA2IDcACg43EDcgOAALDjgQOCA5AAQPORA5IDoABQ86EDogOwAGDzsQOyA8AAcPPBA8IAEICA89ED0gARAJDz4QPiABGAoPPxA/IAEgCw9AEEAgAGQEbmFtZQE9BQARX193YXNtX2NhbGxfY3RvcnMBBm1lbWNweQIHbWVtbW92ZQMKdW5jb21wcmVzcwQKcmVmaWxsX3RhZwcSAQAPX19zdGFja19wb2ludGVyCQoBAAcucm9kYXRhADIJcHJvZHVjZXJzAQxwcm9jZXNzZWQtYnkBDFVidW50dSBjbGFuZwsxNi4wLjYgKDE1KQAsD3RhcmdldF9mZWF0dXJlcwIrD211dGFibGUtZ2xvYmFscysIc2lnbi1leHQ=';
 
   /* Copyright 2013 Google Inc. All Rights Reserved.
@@ -4848,20 +3595,13 @@
     65535, 131071, 262143, 524287, 1048575, 2097151, 4194303, 8388607, 16777215,
   ]);
 
-  /**
-   * Input byte buffer, consist of a ringbuffer and a "slack" region where
-   * bytes from the start of the ringbuffer are copied.
-   *
-   * @typedef {import('./brotli.streams.js').BrotliInput} BrotliInput
-   * @param {BrotliInput} input
-   */
   function BrotliBitReader(input) {
     this.buf_ = new Uint8Array(BROTLI_IBUF_SIZE);
-    this.input_ = input; /* input callback */
+    this.input_ = input; 
 
-    this.buf_ptr_ = 0; /* next input will write here */
-    this.val_ = 0; /* pre-fetched bits */
-    this.pos_ = 0; /* byte position in stream */
+    this.buf_ptr_ = 0; 
+    this.val_ = 0; 
+    this.pos_ = 0; 
 
     this.reset();
   }
@@ -4870,12 +3610,12 @@
   BrotliBitReader.IBUF_MASK = BROTLI_IBUF_MASK;
 
   BrotliBitReader.prototype.reset = function() {
-    this.buf_ptr_ = 0; /* next input will write here */
-    this.val_ = 0; /* pre-fetched bits */
-    this.pos_ = 0; /* byte position in stream */
-    this.bit_pos_ = 0; /* current bit-reading position in val_ */
-    this.bit_end_pos_ = 0; /* bit-reading end position from LSB of val_ */
-    this.eos_ = 0; /* input stream is finished */
+    this.buf_ptr_ = 0; 
+    this.val_ = 0; 
+    this.pos_ = 0; 
+    this.bit_pos_ = 0; 
+    this.bit_end_pos_ = 0; 
+    this.eos_ = 0; 
 
     this.readMoreInput();
     for (let i = 0; i < 4; i++) {
@@ -4886,22 +3626,8 @@
     return this.bit_end_pos_ > 0
   };
 
-  /**
-   * Fills up the input ringbuffer by calling the input callback.
-   *
-   * Does nothing if there are at least 32 bytes present after current position.
-   *
-   * Returns 0 if either:
-   *  - the input callback returned an error, or
-   *  - there is no more input and the position is past the end of the stream.
-   *
-   * After encountering the end of the input stream, 32 additional zero bytes are
-   * copied to the ringbuffer, therefore it is safe to call this function after
-   * every 32 bytes of input is read.
-   */
   BrotliBitReader.prototype.readMoreInput = function() {
     if (this.bit_end_pos_ > 256) {
-      // return
     } else if (this.eos_) {
       if (this.bit_pos_ > this.bit_end_pos_)
         throw new Error('Unexpected end of input ' + this.bit_pos_ + ' ' + this.bit_end_pos_)
@@ -4914,13 +3640,11 @@
 
       if (bytes_read < BROTLI_READ_SIZE) {
         this.eos_ = 1;
-        /* Store 32 bytes of zero after the stream end. */
         for (let p = 0; p < 32; p++)
           this.buf_[dst + bytes_read + p] = 0;
       }
 
       if (dst === 0) {
-        /* Copy the head of the ringbuffer to the slack region. */
         for (let p = 0; p < 32; p++)
           this.buf_[(BROTLI_READ_SIZE << 1) + p] = this.buf_[p];
 
@@ -4933,7 +3657,6 @@
     }
   };
 
-  /* Guarantees that there are at least 24 bits in the buffer. */
   BrotliBitReader.prototype.fillBitWindow = function() {
     while (this.bit_pos_ >= 8) {
       this.val_ >>>= 8;
@@ -4944,12 +3667,6 @@
     }
   };
 
-  /**
-   * Reads the specified number of bits from Read Buffer.
-   *
-   * @param {number} n_bits
-   * @returns {number}
-   */
   BrotliBitReader.prototype.readBits = function(n_bits) {
     if (32 - this.bit_pos_ < n_bits) this.fillBitWindow();
     const val = this.val_ >>> this.bit_pos_ & kBitMask[n_bits];
@@ -4972,25 +3689,14 @@
     854, 886, 920, 952, 984, 1016, 1048, 1080,
   ]);
 
-  /**
-   * @param {number} bits
-   * @param {number} value
-   */
   function HuffmanCode(bits, value) {
-    this.bits = bits; // number of bits used for this symbol
-    this.value = value; // symbol value or table offset
+    this.bits = bits;
+    this.value = value;
   }
 
   const kCodeLengthRepeatCode = 16;
   const MAX_LENGTH = 15;
 
-  /**
-   * Returns reverse(reverse(key, len) + 1, len), where reverse(key, len) is the
-   * bit-wise reversal of the len least significant bits of key.
-   * @param {number} key
-   * @param {number} len
-   * @returns {number}
-   */
   function getNextKey(key, len) {
     let step = 1 << len - 1;
     while (key & step) {
@@ -4999,15 +3705,6 @@
     return (key & step - 1) + step
   }
 
-  /**
-   * Stores code in table[0], table[step], table[2*step], ..., table[end]
-   * Assumes that end is an integer multiple of step
-   * @param {HuffmanCode[]} table
-   * @param {number} i
-   * @param {number} step
-   * @param {number} end
-   * @param {HuffmanCode} code
-   */
   function replicateValue(table, i, step, end, code) {
     do {
       end -= step;
@@ -5015,15 +3712,6 @@
     } while (end > 0)
   }
 
-  /**
-   * Returns the table width of the next 2nd level table. count is the histogram
-   * of bit lengths for the remaining symbols, len is the code length of the next
-   * processed symbol
-   * @param {Int32Array} count
-   * @param {number} len
-   * @param {number} root_bits
-   * @returns {number}
-   */
   function nextTableBitSize(count, len, root_bits) {
     let left = 1 << len - root_bits;
     while (len < MAX_LENGTH) {
@@ -5035,43 +3723,31 @@
     return len - root_bits
   }
 
-  /**
-   * @param {HuffmanCode[]} root_table
-   * @param {number} table
-   * @param {number} root_bits
-   * @param {Uint8Array} code_lengths
-   * @param {number} code_lengths_size
-   * @returns {number}
-   */
   function buildHuffmanTable(root_table, table, root_bits, code_lengths, code_lengths_size) {
     const start_table = table;
-    const count = new Int32Array(MAX_LENGTH + 1); // number of codes of each length
-    const offset = new Int32Array(MAX_LENGTH + 1); // offsets in sorted table for each length
-    const sorted = new Int32Array(code_lengths_size); // symbols sorted by code length
+    const count = new Int32Array(MAX_LENGTH + 1);
+    const offset = new Int32Array(MAX_LENGTH + 1);
+    const sorted = new Int32Array(code_lengths_size);
 
-    // build histogram of code lengths
     for (let i = 0; i < code_lengths_size; i++) {
       count[code_lengths[i]]++;
     }
 
-    // generate offsets into sorted symbol table by code length
     offset[1] = 0;
     for (let i = 1; i < MAX_LENGTH; i++) {
       offset[i + 1] = offset[i] + count[i];
     }
 
-    // sort symbols by length, by symbol order within each length
     for (let i = 0; i < code_lengths_size; i++) {
       if (code_lengths[i] !== 0) {
         sorted[offset[code_lengths[i]]++] = i;
       }
     }
 
-    let table_bits = root_bits; // key length of current table
+    let table_bits = root_bits;
     let table_size = 1 << table_bits;
-    let total_size = table_size; // sum of root table size and 2nd level table sizes
+    let total_size = table_size;
 
-    // special case code with only one value
     if (offset[MAX_LENGTH] === 1) {
       for (let key = 0; key < total_size; ++key) {
         root_table[table + key] = new HuffmanCode(0, sorted[0] & 0xffff);
@@ -5080,9 +3756,8 @@
       return total_size
     }
 
-    // fill in root table
-    let key = 0; // reversed prefix code
-    let symbol = 0; // symbol index in original or sorted table
+    let key = 0;
+    let symbol = 0;
     for (let len = 1, step = 2; len <= root_bits; ++len, step <<= 1) {
       for (; count[len] > 0; --count[len]) {
         const code = new HuffmanCode(len & 0xff, sorted[symbol++] & 0xffff);
@@ -5091,9 +3766,8 @@
       }
     }
 
-    // fill in 2nd level tables and add pointers to root table
     const mask = total_size - 1;
-    let low = -1; // low bits for current root entry
+    let low = -1;
     for (let len = root_bits + 1, step = 2; len <= MAX_LENGTH; ++len, step <<= 1) {
       for (; count[len] > 0; --count[len]) {
         if ((key & mask) !== low) {
@@ -5113,25 +3787,13 @@
     return total_size
   }
 
-  /**
-   * @import {BrotliBitReader} from './brotli.bitreader.js'
-   * @param {number} alphabet_size
-   * @param {HuffmanCode[]} tables
-   * @param {number} table
-   * @param {BrotliBitReader} br
-   * @returns {number}
-   */
   function readHuffmanCode(alphabet_size, tables, table, br) {
     const code_lengths = new Uint8Array(alphabet_size);
 
     br.readMoreInput();
 
-    // simple_code_or_skip is used as follows:
-    // - 1 for simple code;
-    // - 0 for no skipping, 2 skips 2 code lengths, 3 skips 3 code lengths
     const simple_code_or_skip = br.readBits(2);
     if (simple_code_or_skip === 1) {
-      // Read symbols, codes & code lengths directly
       let max_bits_counter = alphabet_size - 1;
       let max_bits = 0;
       const symbols = new Int32Array(4);
@@ -5181,11 +3843,10 @@
         }
         break
       }
-    } else { // Decode Huffman-coded code lengths
+    } else {
       const code_length_code_lengths = new Uint8Array(CODE_LENGTH_CODES);
       let space = 32;
       let num_codes = 0;
-      // Static Huffman code for the code length code lengths
       const huff = [
         new HuffmanCode(2, 0), new HuffmanCode(2, 4), new HuffmanCode(2, 3), new HuffmanCode(3, 2),
         new HuffmanCode(2, 0), new HuffmanCode(2, 4), new HuffmanCode(2, 3), new HuffmanCode(4, 1),
@@ -5217,14 +3878,6 @@
     return table_size
   }
 
-  /**
-   * Decodes the next Huffman code from bit-stream.
-   * @param {HuffmanCode[]} table
-   * @param {number} index
-   * @param {BrotliBitReader} br
-   * @returns {number}
-
-   */
   function readSymbol(table, index, br) {
     br.fillBitWindow();
     index += br.val_ >>> br.bit_pos_ & HUFFMAN_TABLE_MASK;
@@ -5238,12 +3891,6 @@
     return table[index].value
   }
 
-  /**
-   * @param {Uint8Array} code_length_code_lengths
-   * @param {number} num_symbols
-   * @param {Uint8Array} code_lengths
-   * @param {BrotliBitReader} br
-   */
   function readHuffmanCodeLengths(code_length_code_lengths, num_symbols, code_lengths, br) {
     let symbol = 0;
     let prev_code_len = kDefaultCodeLength;
@@ -5312,12 +3959,6 @@
   }
 
 
-  /**
-   * Contains a collection of huffman trees with the same alphabet size.
-   *
-   * @param {number} alphabet_size
-   * @param {number} num_htrees
-   */
   function HuffmanTreeGroup(alphabet_size, num_htrees) {
     this.alphabet_size = alphabet_size;
     this.num_htrees = num_htrees;
@@ -5325,9 +3966,6 @@
     this.htrees = new Uint32Array(num_htrees);
   }
 
-  /**
-   * @param {BrotliBitReader} br
-   */
   HuffmanTreeGroup.prototype.decode = function(br) {
     let next = 0;
     for (let i = 0; i < this.num_htrees; i++) {
@@ -5341,12 +3979,6 @@
      decoding of the block lengths, literal insertion lengths and copy lengths.
   */
 
-  /**
-   * Represents the range of values belonging to a prefix code:
-   * [offset, offset + 2^nbits)
-   * @param {number[]} pair
-   * @returns {{offset: number, nbits: number}}
-   */
   function prefix([ offset, nbits ]) {
     return { offset, nbits }
   }
@@ -5390,30 +4022,20 @@
   // Adapted from https://github.com/101arrowz/fflate Copyright (c) 2023 Arjun Barrett
   // https://tools.ietf.org/html/rfc1951
 
-  /* Maximum possible Huffman table size for an alphabet size of 704, max code
-   * length 15 and root table bits 8. */
   const HUFFMAN_MAX_TABLE_SIZE = 1080;
 
-  // fixed length extra bits
   const fixedLengthExtraBits = new Uint8Array([
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0, /* unused */ 0, 0, /* impossible */ 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,  0, 0,  0,
   ]);
   const fixedDistanceExtraBits = new Uint8Array([
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, /* unused */ 0, 0,
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,  0, 0,
   ]);
 
-  /**
-   * get base, reverse index map from extra bits
-   * @param {Uint8Array} eb
-   * @param {number} start
-   * @returns {{base: Uint16Array, rev: Int32Array}}
-   */
   function freb(eb, start) {
     const base = new Uint16Array(31);
     for (let i = 0; i < 31; i++) {
       base[i] = start += 1 << eb[i - 1];
     }
-    // numbers here are max 18 bits
     const rev = new Int32Array(base[30]);
     for (let i = 1; i < 30; i++) {
       for (let j = base[i]; j < base[i + 1]; ++j) {
@@ -5424,56 +4046,37 @@
   }
 
   const { base: fixedLength, rev: revfl } = freb(fixedLengthExtraBits, 2);
-  // we can ignore the fact that the other numbers are wrong; they never happen anyway
   fixedLength[28] = 258;
   revfl[258] = 28;
   const { base: fixedDistance } = freb(fixedDistanceExtraBits, 0);
 
-  // map of value to reverse (assuming 16 bits)
   const rev = new Uint16Array(32768);
   for (let i = 0; i < 32768; i++) {
-    // reverse table algorithm from SO
     let x = (i & 0xAAAA) >> 1 | (i & 0x5555) << 1;
     x = (x & 0xCCCC) >> 2 | (x & 0x3333) << 2;
     x = (x & 0xF0F0) >> 4 | (x & 0x0F0F) << 4;
     rev[i] = ((x & 0xFF00) >> 8 | (x & 0x00FF) << 8) >> 1;
   }
 
-  /**
-   * create huffman tree from Uint8Array "map": index -> code length for code index
-   * maxBits must be at most 15
-   * @param {Uint8Array} cd
-   * @param {number} maxBits
-   * @param {0 | 1} r
-   * @returns {Uint16Array}
-   */
   function huffMap(cd, maxBits, r) {
-    // u16 "map": index -> # of codes with bit length = index
     const l = new Uint16Array(maxBits);
-    // length of cd must be 288 (total # of codes)
     for (let i = 0; i < cd.length; i++) {
       if (cd[i]) ++l[cd[i] - 1];
     }
-    // u16 "map": index -> minimum code for bit length = index
     const le = new Uint16Array(maxBits);
     for (let i = 1; i < maxBits; i++) {
       le[i] = le[i - 1] + l[i - 1] << 1;
     }
     let co;
     if (r) {
-      // u16 "map": index -> number of actual bits, symbol for code
       co = new Uint16Array(1 << maxBits);
-      // bits to remove for reverser
       const rvb = 15 - maxBits;
       for (let i = 0; i < cd.length; i++) {
-        // ignore 0 lengths
         if (cd[i]) {
-          // num encoding both symbol and bits read
           const sv = i << 4 | cd[i];
           const freeBits = maxBits - cd[i];
           let startValue = le[cd[i] - 1]++ << freeBits;
           for (const endValue = startValue | (1 << freeBits) - 1; startValue <= endValue; startValue++) {
-            // every 16 bit value starting with the code yields the same result
             co[rev[startValue] >> rvb] = sv;
           }
         }
@@ -5489,7 +4092,6 @@
     return co
   }
 
-  // construct huffman trees
   const fixedLengthTree = new Uint8Array(288);
   for (let i = 0; i < 144; i++) fixedLengthTree[i] = 8;
   for (let i = 144; i < 256; i++) fixedLengthTree[i] = 9;
@@ -5501,16 +4103,6 @@
   const fixedLengthMap = /*#__PURE__*/ huffMap(fixedLengthTree, 9, 1);
   const fixedDistanceMap = /*#__PURE__*/ huffMap(fixedDistanceTree, 5, 1);
 
-  /**
-   * @import {HuffmanCode} from './brotli.huffman.js'
-   * @param {number} max_block_type
-   * @param {HuffmanCode[]} trees
-   * @param {number} tree_type
-   * @param {number[]} block_types
-   * @param {number[]} ringbuffers
-   * @param {number[]} indexes
-   * @param {BrotliBitReader} br
-   */
   function decodeBlockType(max_block_type, trees, tree_type, block_types, ringbuffers, indexes, br) {
     const ringbuffer = tree_type * 2;
     const index = tree_type;
@@ -5531,11 +4123,6 @@
     indexes[index]++;
   }
 
-  /**
-   * @typedef {{ input_end: number, is_metadata: boolean, meta_block_length: number, is_uncompressed: number }} MetaBlockLength
-   * @param {BrotliBitReader} br
-   * @returns {MetaBlockLength}
-   */
   function decodeMetaBlockLength(br) {
     const out = {
       meta_block_length: 0,
@@ -5587,21 +4174,11 @@
   }
 
 
-  /**
-   * @import {BrotliOutput} from './brotli.streams.js'
-   * @param {BrotliOutput} output
-   * @param {number} len
-   * @param {number} pos
-   * @param {Uint8Array} ringbuffer
-   * @param {number} ringbuffer_mask
-   * @param {BrotliBitReader} br
-   */
   function copyUncompressedBlockToOutput(output, len, pos, ringbuffer, ringbuffer_mask, br) {
     const rb_size = ringbuffer_mask + 1;
     let rb_pos = pos & ringbuffer_mask;
     let br_pos = br.pos_ & BrotliBitReader.IBUF_MASK;
 
-    // For short lengths copy byte-by-byte
     if (len < 8 || br.bit_pos_ + (len << 3) < br.bit_end_pos_) {
       while (len-- > 0) {
         br.readMoreInput();
@@ -5618,7 +4195,6 @@
       throw new Error('copyUncompressedBlockToOutput: br.bit_end_pos_ < 32')
     }
 
-    // Copy remaining 0-4 bytes from br.val_ to ringbuffer
     while (br.bit_pos_ < 32) {
       ringbuffer[rb_pos] = br.val_ >>> br.bit_pos_;
       br.bit_pos_ += 8;
@@ -5626,7 +4202,6 @@
       len--;
     }
 
-    // Copy remaining bytes from br.buf_ to ringbuffer
     let nbytes = br.bit_end_pos_ - br.bit_pos_ >> 3;
     if (br_pos + nbytes > BrotliBitReader.IBUF_MASK) {
       const tail = BrotliBitReader.IBUF_MASK + 1 - br_pos;
@@ -5645,8 +4220,6 @@
     rb_pos += nbytes;
     len -= nbytes;
 
-    // If we wrote past the logical end of the ringbuffer, copy the tail of the
-    // ringbuffer to its beginning and flush the ringbuffer to the output
     if (rb_pos >= rb_size) {
       output.write(ringbuffer, rb_size);
       rb_pos -= rb_size;
@@ -5654,8 +4227,6 @@
         ringbuffer[x] = ringbuffer[rb_size + x];
     }
 
-    // If we have more to copy than the remaining size of the ringbuffer, then we
-    // first fill the ringbuffer from the input and then flush the ringbuffer
     while (rb_pos + len >= rb_size) {
       nbytes = rb_size - rb_pos;
       if (br.input_.read(ringbuffer, rb_pos, nbytes) < nbytes) {
@@ -5666,21 +4237,13 @@
       rb_pos = 0;
     }
 
-    // Copy straight from the input onto the ringbuffer
-    // Ringbuffer will be flushed to output later
     if (br.input_.read(ringbuffer, rb_pos, len) < len) {
       throw new Error('copyUncompressedBlockToOutput: not enough bytes')
     }
 
-    // Restore the state of the bit reader
     br.reset();
   }
 
-  /**
-   * Decodes a number in the range [0..255], by reading 1 - 11 bits.
-   * @param {BrotliBitReader} br
-   * @returns {number}
-   */
   function decodeVarLenUint8(br) {
     if (br.readBits(1)) {
       const nbits = br.readBits(3);
@@ -5693,10 +4256,6 @@
     return 0
   }
 
-  /**
-   * @param {BrotliBitReader} br
-   * @returns {number}
-   */
   function decodeWindowBits(br) {
     if (br.readBits(1) === 0) return 16
 
@@ -5709,23 +4268,11 @@
     return 17
   }
 
-  /**
-   * Advances the bit reader position to the next byte boundary and verifies
-   * that any skipped bits are set to zero.
-   * @param {BrotliBitReader} br
-   * @returns {boolean}
-   */
   function jumpToByteBoundary(br) {
     const new_bit_pos = br.bit_pos_ + 7 & ~7;
     return !br.readBits(new_bit_pos - br.bit_pos_)
   }
 
-  /**
-   * @param {HuffmanCode[]} table
-   * @param {number} index
-   * @param {BrotliBitReader} br
-   * @returns {number}
-   */
   function readBlockLength(table, index, br) {
     const code = readSymbol(table, index, br);
     const { offset, nbits } = kBlockLengthPrefixCode[code];
@@ -5826,10 +4373,7 @@
      where offset1 and offset2 are dependent on the context mode.
   */
 
-  /* Common context lookup table for all context modes. */
   const lookup = new Uint8Array([
-    /* CONTEXT_UTF8, last byte. */
-    /* ASCII range. */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 4, 0, 0, 4, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     8, 12, 16, 12, 12, 20, 12, 16, 24, 28, 12, 12, 32, 12, 36, 12,
@@ -5838,18 +4382,14 @@
     52, 52, 52, 52, 52, 48, 52, 52, 52, 52, 52, 24, 12, 28, 12, 12,
     12, 56, 60, 60, 60, 56, 60, 60, 60, 56, 60, 60, 60, 60, 60, 56,
     60, 60, 60, 60, 60, 56, 60, 60, 60, 60, 60, 24, 12, 28, 12, 0,
-    /* UTF8 continuation byte range. */
     0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1,
     0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1,
     0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1,
     0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1,
-    /* UTF8 lead byte range. */
     2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3,
     2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3,
     2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3,
     2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3,
-    /* CONTEXT_UTF8 second last byte. */
-    /* ASCII range. */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
@@ -5858,17 +4398,14 @@
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1,
     1, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
     3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 1, 1, 1, 1, 0,
-    /* UTF8 continuation byte range. */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    /* UTF8 lead byte range. */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-    /* CONTEXT_SIGNED, second last byte. */
     0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
     2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
@@ -5885,7 +4422,6 @@
     5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
     5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
     6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7,
-    /* CONTEXT_SIGNED, last byte, same as the above values shifted by 3 bits. */
     0, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
     16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
     16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
@@ -5902,7 +4438,6 @@
     40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
     40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40, 40,
     48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 56,
-    /* CONTEXT_LSB6, last byte. */
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
     16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
     32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
@@ -5919,7 +4454,6 @@
     16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
     32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
     48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
-    /* CONTEXT_MSB6, last byte. */
     0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
     4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7,
     8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 11, 11, 11, 11,
@@ -5936,7 +4470,6 @@
     52, 52, 52, 52, 53, 53, 53, 53, 54, 54, 54, 54, 55, 55, 55, 55,
     56, 56, 56, 56, 57, 57, 57, 57, 58, 58, 58, 58, 59, 59, 59, 59,
     60, 60, 60, 60, 61, 61, 61, 61, 62, 62, 62, 62, 63, 63, 63, 63,
-    /* CONTEXT_{M,L}SB6, second last byte, */
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -5956,22 +4489,12 @@
   ]);
 
   const lookupOffsets = new Uint16Array([
-    /* CONTEXT_LSB6 */
     1024, 1536,
-    /* CONTEXT_MSB6 */
     1280, 1536,
-    /* CONTEXT_UTF8 */
     0, 256,
-    /* CONTEXT_SIGNED */
     768, 512,
   ]);
 
-  /**
-   * @import {BrotliBitReader} from './brotli.bitreader.js'
-   * @param {number} context_map_size
-   * @param {BrotliBitReader} br
-   * @returns {[number, Uint8Array]} // num_htrees, context_map
-   */
   function decodeContextMap(context_map_size, br) {
     let max_run_length_prefix = 0;
 
@@ -6022,20 +4545,12 @@
     return [num_htrees, context_map]
   }
 
-  /**
-   * @param {Uint8Array} v
-   * @param {number} index
-   */
   function moveToFront(v, index) {
     const value = v[index];
     for (let i = index; i; i--) v[i] = v[i - 1];
     v[0] = value;
   }
 
-  /**
-   * @param {Uint8Array} v
-   * @param {number} v_len
-   */
   function inverseMoveToFrontTransform(v, v_len) {
     const mtf = new Uint8Array(256);
     for (let i = 0; i < 256; i++) {
@@ -6048,20 +4563,11 @@
     }
   }
 
-  /**
-   * @param {Uint8Array} buffer
-   */
   function BrotliInput(buffer) {
     this.buffer = buffer;
     this.pos = 0;
   }
 
-  /**
-   * @param {Uint8Array} buf
-   * @param {number} i
-   * @param {number} count
-   * @returns {number}
-   */
   BrotliInput.prototype.read = function(buf, i, count) {
     if (this.pos + count > this.buffer.length) {
       count = this.buffer.length - this.pos;
@@ -6074,19 +4580,11 @@
     return count
   };
 
-  /**
-   * @param {Uint8Array} buf
-   */
   function BrotliOutput(buf) {
     this.buffer = buf;
     this.pos = 0;
   }
 
-  /**
-   * @param {Uint8Array} buf
-   * @param {number} count
-   * @returns {number}
-   */
   BrotliOutput.prototype.write = function(buf, count) {
     if (this.pos + count > this.buffer.length) throw new Error('brotli output buffer is not large enough')
 
@@ -6101,78 +4599,43 @@
 
   const codeLengthIndexMap = new Uint8Array([16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]);
 
-  /**
-   * read d, starting at bit p and mask with m
-   * @param {Uint8Array} input
-   * @param {number} pos
-   * @param {number} mask
-   * @returns {number}
-   */
   function bits(input, pos, mask) {
     const o = pos / 8 | 0;
     return (input[o] | input[o + 1] << 8) >> (pos & 7) & mask
   }
 
-  /**
-   * read d, starting at bit p continuing for at least 16 bits
-   * @param {Uint8Array} d
-   * @param {number} p
-   * @returns {number}
-   */
   function bits16(d, p) {
     const o = p / 8 | 0;
     return (d[o] | d[o + 1] << 8 | d[o + 2] << 16) >> (p & 7)
   }
 
-  /**
-   * get end of byte
-   * @param {number} p
-   * @returns {number}
-   */
   function shft(p) {
     return (p + 7) / 8 | 0
   }
 
-  /**
-   * return start of gzip payload index
-   * @param {Uint8Array} input
-   * @param {number} i inputIndex
-   * @returns {number}
-   */
   function gzipStart(input, i) {
-    // if missing gzip header, assume raw deflate stream
     if (input[i++] !== 31 || input[i++] !== 139 || input[i++] !== 8) return 0
     const flag = input[i++];
-    i += 6; // skip header
-    if (flag & 4) i += (input[i + 10] | input[i + 11] << 8) + 2; // skip extra
-    // skip name and comment
+    i += 6;
+    if (flag & 4) i += (input[i + 10] | input[i + 11] << 8) + 2;
     for (let zs = (flag >> 3 & 1) + (flag >> 4 & 1); zs > 0; zs -= Number(!input[i++]));
     return i + (flag & 2)
   }
 
-  /**
-   * GZip decompression
-   * @param {Uint8Array} input
-   * @param {Uint8Array} [output]
-   * @param {number} [inputIndex]
-   * @param {number} [outputIndex]
-   * @returns {Uint8Array}
-   */
   function gunzip(input, output, inputIndex = 0, outputIndex = 0) {
-    let out = output ?? new Uint8Array(1024); // initial size
+    let out = output ?? new Uint8Array(1024);
     if (!(input.length - inputIndex)) return out
     const payloadStart = gzipStart(input, inputIndex);
     if (payloadStart === input.length - 8) return out
     if (payloadStart > input.length - 8) throw new Error('unexpected EOF')
-    let pos = payloadStart * 8; // position in bits
-    let final = 0; // last chunk?
+    let pos = payloadStart * 8;
+    let final = 0;
     let lengthBits = 0;
     let distBits = 0;
     let lengthMap;
     let distMap;
     const totalBits = input.length * 8;
 
-    /** @param {number} length */
     function ensureSize(length) {
       if (!output && length > out.length) {
         const old = out;
@@ -6183,40 +4646,32 @@
 
     do {
       if (!lengthMap) {
-        // final chunk is next?
         final = bits(input, pos, 1);
         const type = bits(input, pos + 1, 3);
         pos += 3;
         if (!type) {
-          // no compression
-          // go to end of byte boundary
           const s = shft(pos) + 4;
           const l = input[s - 4] | input[s - 3] << 8;
           const t = s + l;
           if (t > input.length) throw new Error('unexpected EOF')
-          // copy uncompressed data
           ensureSize(outputIndex + l);
           out.set(input.subarray(s, t), outputIndex);
           outputIndex += l;
           pos = t * 8;
           continue
         } else if (type === 1) {
-          // fixed huffman
           lengthMap = fixedLengthMap;
           distMap = fixedDistanceMap;
           lengthBits = 9;
           distBits = 5;
         } else if (type === 2) {
-          // dynamic huffman
           const hLiteral = bits(input, pos, 31) + 257;
           const hcLengths = bits(input, pos + 10, 15) + 4;
           const tl = hLiteral + bits(input, pos + 5, 31) + 1;
           pos += 14;
-          // length+distance tree
           const lengthDistanceTree = new Uint8Array(tl);
           const codeLengthTree = new Uint8Array(19);
           for (let i = 0; i < hcLengths; ++i) {
-            // use index map to get real code
             codeLengthTree[codeLengthIndexMap[i]] = bits(input, pos + i * 3, 7);
           }
           pos += hcLengths * 3;
@@ -6225,15 +4680,13 @@
           const codeLengthMap = huffMap(codeLengthTree, codeLengthBits, 1);
           for (let i = 0; i < tl;) {
             const r = codeLengthMap[bits(input, pos, clbMask)];
-            // bits read
             pos += r & 15;
             const symbol = r >> 4;
-            // code length to copy
             if (symbol < 16) {
               lengthDistanceTree[i++] = symbol;
             } else {
               let copy = 0;
-              let n = 0; // count
+              let n = 0;
               if (symbol === 16) {
                 n = 3 + bits(input, pos, 3);
                 pos += 2;
@@ -6250,7 +4703,6 @@
           }
           const lengthTree = lengthDistanceTree.subarray(0, hLiteral);
           const distanceTree = lengthDistanceTree.subarray(hLiteral);
-          // max length/dist bits
           lengthBits = Math.max(...lengthTree);
           distBits = Math.max(...distanceTree);
           lengthMap = huffMap(lengthTree, lengthBits, 1);
@@ -6259,12 +4711,11 @@
         if (pos > totalBits) throw new Error('unexpected EOF')
       }
 
-      ensureSize(outputIndex + 131072); // max chunk size?
+      ensureSize(outputIndex + 131072);
       const lms = (1 << lengthBits) - 1;
       const dms = (1 << distBits) - 1;
       let lpos = pos;
       for (;; lpos = pos) {
-        // bits read, code
         const code = lengthMap[bits16(input, pos) & lms];
         const sym = code >> 4;
         pos += code & 15;
@@ -6277,14 +4728,12 @@
           break
         } else {
           let add = sym - 254;
-          // no extra bits needed if less
           if (sym > 264) {
             const index = sym - 257;
             const b = fixedLengthExtraBits[index];
             add = bits(input, pos, (1 << b) - 1) + fixedLength[index];
             pos += b;
           }
-          // dist
           if (!distMap) throw new Error('invalid distance map')
           const d = distMap[bits16(input, pos) & dms];
           const dsym = d >> 4;
@@ -6308,8 +4757,7 @@
     } while (!final)
 
     if (outputIndex < out.length) {
-      // multiple gzip blocks
-      const nextBlock = Math.ceil(pos / 8) + 8; // 8 byte gzip footer
+      const nextBlock = Math.ceil(pos / 8) + 8;
       gunzip(input, out, nextBlock, outputIndex);
     }
 
@@ -7295,7 +5743,6 @@ MTkwg9sJOkT8/jQ3KmnzBOLJyS9wLo3ELR3NZZ75gRlhN8fndGHhOc1ZSa3T8F7PabYqsjMvqRWKVy/i
 YEruPHv9jvnYZxalzUMH9iWulTvIaLTXEa5ZX8xVa61fFraX9QCIAKg5bh8rVRiy7m8o4pJl5O0ogZ8d
 vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
 
-  /** @type {Uint8Array} */
   let dictionary;
 
   function getDictionary() {
@@ -7348,14 +5795,8 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
   const kOmitFirst5 = 16;
   const kOmitFirst6 = 17;
   const kOmitFirst7 = 18;
-  // const kOmitFirst8 = 19
   const kOmitFirst9 = 20;
 
-  /**
-   * @param {string} prefix
-   * @param {number} transform
-   * @param {string} suffix
-   */
   function Transform(prefix, transform, suffix) {
     this.prefix = new Uint8Array(prefix.length);
     this.transform = transform;
@@ -7491,11 +5932,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
 
   const kNumTransforms = kTransforms.length;
 
-  /**
-   * @param {Uint8Array} p
-   * @param {number} i
-   * @returns {number}
-   */
   function ToUpperCase(p, i) {
     if (p[i] < 0xc0) {
       if (p[i] >= 97 && p[i] <= 122) {
@@ -7504,25 +5940,15 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       return 1
     }
 
-    /* An overly simplified uppercasing model for utf-8. */
     if (p[i] < 0xe0) {
       p[i + 1] ^= 32;
       return 2
     }
 
-    /* An arbitrary transform for three byte characters. */
     p[i + 2] ^= 5;
     return 3
   }
 
-  /**
-   * @param {Uint8Array} dst
-   * @param {number} idx
-   * @param {number} word
-   * @param {number} len
-   * @param {number} transform
-   * @returns {number}
-   */
   function transformDictionaryWord(dst, idx, word, len, transform) {
     const dictionary = getDictionary();
     const { prefix } = kTransforms[transform];
@@ -7588,7 +6014,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     0, 0, 0, 0, -1, 1, -2, 2, -3, 3, -1, 1, -2, 2, -3, 3,
   ]);
 
-  // Brotli dictionary
   const offsetsByLength = new Uint32Array([
     0, 0, 0, 0, 0, 4096, 9216, 21504, 35840, 44032,
     53248, 63488, 74752, 87040, 93696, 100864, 104704, 106752, 108928, 113536,
@@ -7604,11 +6029,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
   const minDictionaryWordLength = 4;
   const maxDictionaryWordLength = 24;
 
-  /**
-   * @param {Uint8Array} input
-   * @param {number} outputLength
-   * @returns {Uint8Array}
-   */
   function decompressBrotli(input, outputLength) {
     const output = new Uint8Array(outputLength);
     const brotliInput = new BrotliInput(input);
@@ -7617,32 +6037,21 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return output
   }
 
-  /**
-   * @param {BrotliInput} input
-   * @param {BrotliOutput} output
-   */
   function brotli(input, output) {
     let pos = 0;
     let input_end = 0;
     let window_bits = 0;
     let max_distance = 0;
-    // This ring buffer holds a few past copy distances that will be used by special distance codes
     const dist_rb = [ 16, 15, 11, 4 ];
     let dist_rb_idx = 0;
-    /* The previous 2 bytes used for context */
     let prev_byte1 = 0;
     let prev_byte2 = 0;
     const hgroup = [new HuffmanTreeGroup(0, 0), new HuffmanTreeGroup(0, 0), new HuffmanTreeGroup(0, 0)];
 
-    // We need the slack region for the following reasons:
-    //   - always doing two 8-byte copies for fast backward copying
-    //   - transforms
-    //   - flushing the input ringbuffer when decoding uncompressed blocks
     const kRingBufferWriteAheadSlack = 128 + BrotliBitReader.READ_SIZE;
 
     const br = new BrotliBitReader(input);
 
-    // Decode window size
     window_bits = decodeWindowBits(br);
     const max_backward_distance = (1 << window_bits) - 16;
 
@@ -7677,7 +6086,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       const _out = decodeMetaBlockLength(br);
       meta_block_remaining_len = _out.meta_block_length;
       if (pos + meta_block_remaining_len > output.buffer.length) {
-        // We need to grow the output buffer to fit the additional data
         const tmp = new Uint8Array( pos + meta_block_remaining_len );
         tmp.set( output.buffer );
         output.buffer = tmp;
@@ -7689,7 +6097,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
 
         for (; meta_block_remaining_len > 0; --meta_block_remaining_len) {
           br.readMoreInput();
-          // Read one byte and ignore it
           br.readBits(8);
         }
 
@@ -7829,7 +6236,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           }
         }
 
-        // Convert distance code to actual distance by possibly looking up past distnaces from the ringbuffer
         const distance = translateShortCodes(distance_code, dist_rb, dist_rb_idx);
         if (distance < 0) throw new Error('[BrotliDecompress] invalid distance')
 
@@ -7887,26 +6293,16 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           }
         }
 
-        // When we get here, we must have inserted at least one literal and
-        // made a copy of at least length two, therefore accessing the last 2
-        // bytes is valid
         prev_byte1 = ringbuffer[pos - 1 & ringbuffer_mask];
         prev_byte2 = ringbuffer[pos - 2 & ringbuffer_mask];
       }
 
-      // Protect pos from overflow, wrap it around at every GB of input data
       pos &= 0x3fffffff;
     }
 
     output.write(ringbuffer, pos & ringbuffer_mask);
   }
 
-  /**
-   * @param {number} code
-   * @param {number[]} ringbuffer
-   * @param {number} index
-   * @returns {number}
-   */
   function translateShortCodes(code, ringbuffer, index) {
     if (code < NUM_DISTANCE_SHORT_CODES) {
       index += kDistanceShortCodeIndexOffset[code];
@@ -7917,26 +6313,17 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * LZ4 decompression with legacy hadoop support.
-   * https://github.com/apache/arrow/blob/apache-arrow-16.1.0/cpp/src/arrow/util/compression_lz4.cc#L475
-   *
-   * @param {Uint8Array} input
-   * @param {number} outputLength
-   * @returns {Uint8Array}
-   */
   function decompressLz4(input, outputLength) {
     const output = new Uint8Array(outputLength);
     try {
-      let i = 0; // input index
-      let o = 0; // output index
+      let i = 0;
+      let o = 0;
       while (i < input.length - 8) {
         const expectedOutputLength = input[i++] << 24 | input[i++] << 16 | input[i++] << 8 | input[i++];
         const expectedInputLength = input[i++] << 24 | input[i++] << 16 | input[i++] << 8 | input[i++];
         if (input.length - i < expectedInputLength) throw new Error('lz4 not hadoop')
         if (output.length < expectedOutputLength) throw new Error('lz4 not hadoop')
 
-        // decompress and compare with expected
         const chunk = lz4basic(input.subarray(i, i + expectedInputLength), output, o);
         if (chunk !== expectedOutputLength) throw new Error('lz4 not hadoop')
         i += expectedInputLength;
@@ -7947,42 +6334,26 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       if (i < input.length) throw new Error('lz4 not hadoop')
     } catch (error) {
       if (error instanceof Error && error.message !== 'lz4 not hadoop') throw error
-      // fallback to basic lz4
       lz4basic(input, output, 0);
     }
     return output
   }
 
-  /**
-   * Basic LZ4 block decompression.
-   *
-   * @param {Uint8Array} input
-   * @param {number} outputLength
-   * @returns {Uint8Array}
-   */
   function decompressLz4Raw(input, outputLength) {
     const output = new Uint8Array(outputLength);
     lz4basic(input, output, 0);
     return output
   }
 
-  /**
-   * @param {Uint8Array} input
-   * @param {Uint8Array} output
-   * @param {number} outputIndex
-   * @returns {number} bytes written
-   */
   function lz4basic(input, output, outputIndex) {
-    let len = outputIndex; // output position
+    let len = outputIndex;
     for (let i = 0; i < input.length;) {
       const token = input[i++];
 
       let literals = token >> 4;
       if (literals) {
-        // literal length
         let byte = literals + 240;
         while (byte === 255) literals += byte = input[i++];
-        // copy literals
         output.set(input.subarray(i, i + literals), len);
         len += literals;
         i += literals;
@@ -7993,12 +6364,9 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       if (!offset || offset > len) {
         throw new Error(`lz4 offset out of range ${offset}`)
       }
-      // match length
-      let matchLength = (token & 0xf) + 4; // minmatch 4
+      let matchLength = (token & 0xf) + 4;
       let byte = matchLength + 240;
       while (byte === 255) matchLength += byte = input[i++];
-      // copy match
-      // TODO: fast path when no overlap
       let pos = len - offset;
       const end = len + matchLength;
       while (len < end) output[len++] = output[pos++];
@@ -8006,9 +6374,8 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return len - outputIndex
   }
 
-  /** @type {import('hyparquet').Compressors} */
   const compressors = {
-    SNAPPY: snappyUncompressor(), // loads wasm
+    SNAPPY: snappyUncompressor(),
     GZIP: (input, length) => gunzip(input, new Uint8Array(length)),
     BROTLI: decompressBrotli,
     ZSTD: input => decompress$1(input),
@@ -8016,11 +6383,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     LZ4_RAW: decompressLz4Raw,
   };
 
-  /**
-   * @param {Uint8Array} input
-   * @param {number} outputLength
-   * @returns {Uint8Array}
-   */
   function decompressGzip(input, outputLength) {
     return gunzip(input, new Uint8Array(outputLength))
   }
@@ -8037,33 +6399,19 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     gunzip: gunzip
   });
 
-  /**
-   * @import {Writer} from '../src/types.js'
-   */
 
-  /**
-   * Writes data to an auto-expanding ArrayBuffer.
-   *
-   * @param {number} [initalSize]
-   * @returns {Writer}
-   */
   function ByteWriter(initalSize = 1024) {
     this.buffer = new ArrayBuffer(initalSize);
     this.view = new DataView(this.buffer);
-    this.offset = 0; // total bytes written
-    this.index = 0; // index in buffer (may be reset when flushing to file)
+    this.offset = 0;
+    this.index = 0;
     return this
   }
 
-  /**
-   * @param {number} size
-   */
   ByteWriter.prototype.ensure = function(size) {
-    // auto-expanding buffer
     if (this.index + size > this.buffer.byteLength) {
       const newSize = Math.max(this.buffer.byteLength * 2, this.index + size);
       const newBuffer = new ArrayBuffer(newSize);
-      // TODO: save buffers until later and merge once?
       new Uint8Array(newBuffer).set(new Uint8Array(this.buffer));
       this.buffer = newBuffer;
       this.view = new DataView(this.buffer);
@@ -8081,9 +6429,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return new Uint8Array(this.buffer, 0, this.index)
   };
 
-  /**
-   * @param {number} value
-   */
   ByteWriter.prototype.appendUint8 = function(value) {
     this.ensure(this.index + 1);
     this.view.setUint8(this.index, value);
@@ -8091,9 +6436,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     this.index++;
   };
 
-  /**
-   * @param {number} value
-   */
   ByteWriter.prototype.appendUint32 = function(value) {
     this.ensure(this.index + 4);
     this.view.setUint32(this.index, value, true);
@@ -8101,9 +6443,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     this.index += 4;
   };
 
-  /**
-   * @param {number} value
-   */
   ByteWriter.prototype.appendInt32 = function(value) {
     this.ensure(this.index + 4);
     this.view.setInt32(this.index, value, true);
@@ -8111,9 +6450,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     this.index += 4;
   };
 
-  /**
-   * @param {bigint} value
-   */
   ByteWriter.prototype.appendInt64 = function(value) {
     this.ensure(this.index + 8);
     this.view.setBigInt64(this.index, BigInt(value), true);
@@ -8121,9 +6457,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     this.index += 8;
   };
 
-  /**
-   * @param {number} value
-   */
   ByteWriter.prototype.appendFloat32 = function(value) {
     this.ensure(this.index + 8);
     this.view.setFloat32(this.index, value, true);
@@ -8131,9 +6464,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     this.index += 4;
   };
 
-  /**
-   * @param {number} value
-   */
   ByteWriter.prototype.appendFloat64 = function(value) {
     this.ensure(this.index + 8);
     this.view.setFloat64(this.index, value, true);
@@ -8141,16 +6471,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     this.index += 8;
   };
 
-  /**
-   * @param {ArrayBuffer} value
-   */
   ByteWriter.prototype.appendBuffer = function(value) {
     this.appendBytes(new Uint8Array(value));
   };
 
-  /**
-   * @param {Uint8Array} value
-   */
   ByteWriter.prototype.appendBytes = function(value) {
     this.ensure(this.index + value.length);
     new Uint8Array(this.buffer, this.index, value.length).set(value);
@@ -8158,50 +6482,30 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     this.index += value.length;
   };
 
-  /**
-   * Convert a 32-bit signed integer to varint (1-5 bytes).
-   * Writes out groups of 7 bits at a time, setting high bit if more to come.
-   *
-   * @param {number} value
-   */
   ByteWriter.prototype.appendVarInt = function(value) {
     while (true) {
       if ((value & ~0x7f) === 0) {
-        // fits in 7 bits
         this.appendUint8(value);
         return
       } else {
-        // write 7 bits and set high bit
         this.appendUint8(value & 0x7f | 0x80);
         value >>>= 7;
       }
     }
   };
 
-  /**
-   * Convert a bigint to varint (1-10 bytes for 64-bit range).
-   *
-   * @param {bigint} value
-   */
   ByteWriter.prototype.appendVarBigInt = function(value) {
     while (true) {
       if ((value & ~0x7fn) === 0n) {
-        // fits in 7 bits
         this.appendUint8(Number(value));
         return
       } else {
-        // write 7 bits and set high bit
         this.appendUint8(Number(value & 0x7fn | 0x80n));
         value >>= 7n;
       }
     }
   };
 
-  /**
-   * Convert number to zigzag encoding and write as varint.
-   *
-   * @param {number | bigint} value
-   */
   ByteWriter.prototype.appendZigZag = function(value) {
     if (typeof value === 'number') {
       this.appendVarInt(value << 1 ^ value >> 31);
@@ -8210,28 +6514,14 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   };
 
-  /**
-   * Delta Binary Packed encoding for parquet.
-   * Encodes integers as deltas with variable bit-width packing.
-   *
-   * @import {DecodedArray} from 'hyparquet'
-   * @import {Writer} from '../src/types.js'
-   */
 
   const BLOCK_SIZE$1 = 128;
   const MINIBLOCKS_PER_BLOCK = 4;
-  const VALUES_PER_MINIBLOCK = BLOCK_SIZE$1 / MINIBLOCKS_PER_BLOCK; // 32
+  const VALUES_PER_MINIBLOCK = BLOCK_SIZE$1 / MINIBLOCKS_PER_BLOCK;
 
-  /**
-   * Write values using delta binary packed encoding.
-   *
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function deltaBinaryPack(writer, values) {
     const count = values.length;
     if (count === 0) {
-      // Write header with zero count
       writer.appendVarInt(BLOCK_SIZE$1);
       writer.appendVarInt(MINIBLOCKS_PER_BLOCK);
       writer.appendVarInt(0);
@@ -8242,19 +6532,16 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       throw new Error('deltaBinaryPack only supports number or bigint arrays')
     }
 
-    // Write header
     writer.appendVarInt(BLOCK_SIZE$1);
     writer.appendVarInt(MINIBLOCKS_PER_BLOCK);
     writer.appendVarInt(count);
     writer.appendZigZag(values[0]);
 
-    // Process blocks
     let index = 1;
     while (index < count) {
       const blockEnd = Math.min(index + BLOCK_SIZE$1, count);
       const blockSize = blockEnd - index;
 
-      // Compute deltas for this block
       const blockDeltas = new BigInt64Array(blockSize);
       let minDelta = BigInt(values[index]) - BigInt(values[index - 1]);
       blockDeltas[0] = minDelta;
@@ -8265,7 +6552,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
       writer.appendZigZag(minDelta);
 
-      // Calculate bit widths for each miniblock
       const bitWidths = new Uint8Array(MINIBLOCKS_PER_BLOCK);
       for (let mb = 0; mb < MINIBLOCKS_PER_BLOCK; mb++) {
         const mbStart = mb * VALUES_PER_MINIBLOCK;
@@ -8279,18 +6565,15 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         bitWidths[mb] = bitWidth(maxAdjusted);
       }
 
-      // Write bit widths
       writer.appendBytes(bitWidths);
 
-      // Write packed miniblocks
       for (let mb = 0; mb < MINIBLOCKS_PER_BLOCK; mb++) {
         const bitWidth = bitWidths[mb];
-        if (bitWidth === 0) continue // No data needed for zero bit width
+        if (bitWidth === 0) continue
 
         const mbStart = mb * VALUES_PER_MINIBLOCK;
         const mbEnd = Math.min(mbStart + VALUES_PER_MINIBLOCK, blockSize);
 
-        // Bit pack the adjusted deltas
         let buffer = 0n;
         let bitsUsed = 0;
 
@@ -8299,29 +6582,19 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           buffer |= adjusted << BigInt(bitsUsed);
           bitsUsed += bitWidth;
 
-          // Flush complete bytes
           while (bitsUsed >= 8) {
             writer.appendUint8(Number(buffer & 0xffn));
             buffer >>= 8n;
             bitsUsed -= 8;
           }
         }
-        // assert(bitsUsed === 0) // because multiple of 8
       }
 
       index = blockEnd;
     }
   }
 
-  /**
-   * Write byte arrays using delta length encoding.
-   * Encodes lengths using delta binary packed, then writes raw bytes.
-   *
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function deltaLengthByteArray(writer, values) {
-    // Extract lengths
     const lengths = new Int32Array(values.length);
     for (let i = 0; i < values.length; i++) {
       const value = values[i];
@@ -8331,22 +6604,13 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       lengths[i] = value.length;
     }
 
-    // Write delta-packed lengths
     deltaBinaryPack(writer, lengths);
 
-    // Write raw byte data
     for (const value of values) {
       writer.appendBytes(value);
     }
   }
 
-  /**
-   * Write byte arrays using delta encoding with prefix compression.
-   * Stores common prefixes with previous value to improve compression.
-   *
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function deltaByteArray(writer, values) {
     if (values.length === 0) {
       deltaBinaryPack(writer, []);
@@ -8354,13 +6618,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       return
     }
 
-    // Calculate prefix lengths and suffixes
     const prefixLengths = new Int32Array(values.length);
     const suffixLengths = new Int32Array(values.length);
-    /** @type {Uint8Array[]} */
     const suffixes = new Array(values.length);
 
-    // First value has no prefix
     const value = values[0];
     if (!(value instanceof Uint8Array)) {
       throw new Error('deltaByteArray expects Uint8Array values')
@@ -8376,7 +6637,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         throw new Error('deltaByteArray expects Uint8Array values')
       }
 
-      // Find common prefix length
       let prefixLen = 0;
       const maxPrefix = Math.min(prev.length, curr.length);
       while (prefixLen < maxPrefix && prev[prefixLen] === curr[prefixLen]) {
@@ -8388,24 +6648,15 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       suffixes[i] = curr.subarray(prefixLen);
     }
 
-    // Write delta-packed prefix lengths
     deltaBinaryPack(writer, prefixLengths);
 
-    // Write delta-packed suffix lengths
     deltaBinaryPack(writer, suffixLengths);
 
-    // Write suffix bytes
     for (const suffix of suffixes) {
       writer.appendBytes(suffix);
     }
   }
 
-  /**
-   * Minimum bits needed to store value.
-   *
-   * @param {bigint} value
-   * @returns {number}
-   */
   function bitWidth(value) {
     if (value === 0n) return 0
     let bits = 0;
@@ -8416,17 +6667,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return bits
   }
 
-  /**
-   * @import {DecodedArray} from 'hyparquet'
-   * @import {Writer} from '../src/types.js'
-   */
 
-  /**
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   * @param {number} bitWidth
-   * @returns {number} bytes written
-   */
   function writeRleBitPackedHybrid(writer, values, bitWidth) {
     const offsetStart = writer.offset;
     let pendingBitPackedGroups = 0;
@@ -8434,24 +6675,20 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     let i = 0;
 
     while (i < values.length) {
-      // Try to write RLE runs of 8+ values
       let rleCount = 1;
       const firstVal = values[i];
       while (i + rleCount < values.length && values[i + rleCount] === firstVal) {
         rleCount++;
       }
       if (rleCount >= 8) {
-        // Flush pending bit-packed groups
         if (pendingBitPackedGroups) {
           writeBitPackedGroups(writer, values, bitPackedStart, pendingBitPackedGroups, bitWidth);
           pendingBitPackedGroups = 0;
         }
 
-        // Write RLE run
         writeRleRun(writer, firstVal, rleCount, bitWidth);
         i += rleCount;
       } else {
-        // Add to pending bit-packed groups
         if (pendingBitPackedGroups === 0) {
           bitPackedStart = i;
         }
@@ -8460,7 +6697,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
     }
 
-    // Flush remaining
     if (pendingBitPackedGroups) {
       writeBitPackedGroups(writer, values, bitPackedStart, pendingBitPackedGroups, bitWidth);
     }
@@ -8468,33 +6704,16 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return writer.offset - offsetStart
   }
 
-  /**
-   * Write a single RLE run: a repeated value and its count.
-   *
-   * @param {Writer} writer
-   * @param {number} value
-   * @param {number} count
-   * @param {number} bitWidth
-   */
   function writeRleRun(writer, value, count, bitWidth) {
-    writer.appendVarInt(count << 1); // rle header
+    writer.appendVarInt(count << 1);
     const width = bitWidth + 7 >> 3;
     for (let j = 0; j < width; j++) {
       writer.appendUint8(value >> (j << 3) & 0xff);
     }
   }
 
-  /**
-   * Write consecutive bit-packed groups of 8 values each.
-   *
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   * @param {number} start index of first value
-   * @param {number} numGroups number of 8-value groups
-   * @param {number} bitWidth
-   */
   function writeBitPackedGroups(writer, values, start, numGroups, bitWidth) {
-    writer.appendVarInt(numGroups << 1 | 1); // bp header
+    writer.appendVarInt(numGroups << 1 | 1);
 
     if (bitWidth === 0) return
 
@@ -8509,7 +6728,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       buffer |= v << bitsUsed;
       bitsUsed += bitWidth;
 
-      // Flush full bytes
       while (bitsUsed >= 8) {
         writer.appendUint8(buffer & 0xff);
         buffer >>>= 8;
@@ -8517,20 +6735,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
     }
 
-    // Flush any remaining bits
     if (bitsUsed > 0) {
       writer.appendUint8(buffer & 0xff);
     }
   }
 
-  /**
-   * @import {DecodedArray, ParquetType} from 'hyparquet'
-   * @import {Writer} from '../src/types.js'
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   * @param {ParquetType} type
-   * @param {number | undefined} fixedLength
-   */
   function writePlain(writer, values, type, fixedLength) {
     if (type === 'BOOLEAN') {
       writePlainBoolean(writer, values);
@@ -8552,10 +6761,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function writePlainBoolean(writer, values) {
     let currentByte = 0;
 
@@ -8568,23 +6773,17 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         currentByte |= 1 << bitOffset;
       }
 
-      // once we've packed 8 bits or are at a multiple of 8, we write out the byte
       if (bitOffset === 7) {
         writer.appendUint8(currentByte);
         currentByte = 0;
       }
     }
 
-    // if the array length is not a multiple of 8, write the leftover bits
     if (values.length % 8) {
       writer.appendUint8(currentByte);
     }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function writePlainInt32(writer, values) {
     for (const value of values) {
       if (!Number.isSafeInteger(value)) throw new Error('parquet expected integer value, got ' + value)
@@ -8593,10 +6792,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function writePlainInt64(writer, values) {
     for (const value of values) {
       if (typeof value !== 'bigint') throw new Error('parquet expected bigint value, got ' + value)
@@ -8604,10 +6799,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function writePlainFloat(writer, values) {
     for (const value of values) {
       if (typeof value !== 'number') throw new Error('parquet expected number value, got ' + value)
@@ -8615,10 +6806,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function writePlainDouble(writer, values) {
     for (const value of values) {
       if (typeof value !== 'number') throw new Error('parquet expected number value, got ' + value)
@@ -8626,15 +6813,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   */
   function writePlainByteArray(writer, values) {
     for (const value of values) {
       let bytes = value;
       if (typeof bytes === 'string') {
-        // convert string to Uint8Array
         bytes = new TextEncoder().encode(value);
       }
       if (!(bytes instanceof Uint8Array)) {
@@ -8645,11 +6827,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   * @param {number} fixedLength
-   */
   function writePlainByteArrayFixed(writer, values, fixedLength) {
     for (const value of values) {
       if (!(value instanceof Uint8Array)) throw new Error('parquet expected Uint8Array value, got ' + typeof value)
@@ -8658,22 +6835,8 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @import {ConvertedType, DecodedArray, FieldRepetitionType, ParquetType, SchemaElement} from 'hyparquet'
-   * @import {BasicType, ColumnSource} from '../src/types.js'
-   */
 
-  /**
-   * Infer a schema from column data.
-   * Accepts optional schemaOverrides to override the type of columns by name.
-   *
-   * @param {object} options
-   * @param {ColumnSource[]} options.columnData
-   * @param {Record<string, SchemaElement>} [options.schemaOverrides]
-   * @returns {SchemaElement[]}
-   */
   function schemaFromColumnData({ columnData, schemaOverrides }) {
-    /** @type {SchemaElement[]} */
     const schema = [{
       name: 'root',
       num_children: columnData.length,
@@ -8681,7 +6844,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
 
     for (const { name, data, type, nullable } of columnData) {
       if (schemaOverrides?.[name]) {
-        // use schema override
         const override = schemaOverrides[name];
         if (type || nullable !== undefined) {
           throw new Error(`cannot provide both type and schema override for column ${name}`)
@@ -8692,16 +6854,13 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         if (override.type === 'FIXED_LEN_BYTE_ARRAY' && !override.type_length) {
           throw new Error('schema override for FIXED_LEN_BYTE_ARRAY must include type_length')
         }
-        // TODO: support nested schema overrides
         if (override.num_children) {
           throw new Error('schema override does not support nested types')
         }
         schema.push(override);
       } else if (type) {
-        // use provided type
         schema.push(basicTypeToSchemaElement(name, type, nullable));
       } else {
-        // auto-detect type from first 1000 values
         schema.push(autoSchemaElement(name, data.slice(0, 1000)));
       }
     }
@@ -8709,12 +6868,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return schema
   }
 
-  /**
-   * @param {string} name
-   * @param {BasicType} type
-   * @param {boolean} [nullable]
-   * @returns {SchemaElement}
-   */
   function basicTypeToSchemaElement(name, type, nullable) {
     const repetition_type = nullable === false ? 'REQUIRED' : 'OPTIONAL';
     if (type === 'STRING') {
@@ -8741,19 +6894,9 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return { name, type, repetition_type }
   }
 
-  /**
-   * Automatically determine a SchemaElement from an array of values.
-   *
-   * @param {string} name the column name
-   * @param {DecodedArray} values the column values
-   * @returns {SchemaElement}
-   */
   function autoSchemaElement(name, values) {
-    /** @type {ParquetType | undefined} */
     let type;
-    /** @type {FieldRepetitionType} */
     let repetition_type = 'REQUIRED';
-    /** @type {ConvertedType | undefined} */
     let converted_type;
 
     if (values instanceof Int32Array) return { name, type: 'INT32', repetition_type }
@@ -8765,10 +6908,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       if (value === null || value === undefined) {
         repetition_type = 'OPTIONAL';
       } else {
-        // value is defined, infer type
-        /** @type {ParquetType} */
         let valueType;
-        /** @type {ConvertedType | undefined} */
         let valueConvertedType;
         if (typeof value === 'boolean') valueType = 'BOOLEAN';
         else if (typeof value === 'bigint') valueType = 'INT64';
@@ -8784,13 +6924,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           valueConvertedType = 'TIMESTAMP_MILLIS';
         }
         else if (typeof value === 'object') {
-          // use json (TODO: native list and object types)
           valueType = 'BYTE_ARRAY';
           valueConvertedType = 'JSON';
         }
         else throw new Error(`cannot determine parquet type for: ${value}`)
 
-        // expand type if necessary
         if (type === undefined) {
           type = valueType;
           converted_type = valueConvertedType;
@@ -8804,20 +6942,12 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
     }
     if (!type) {
-      // fallback to nullable BYTE_ARRAY
-      // TODO: logical_type: 'NULL'
       type = 'BYTE_ARRAY';
       repetition_type = 'OPTIONAL';
     }
     return { name, type, repetition_type, converted_type }
   }
 
-  /**
-   * Get the max repetition level for a given schema path.
-   *
-   * @param {SchemaElement[]} schemaPath
-   * @returns {number} max repetition level
-   */
   function getMaxRepetitionLevel(schemaPath) {
     let maxLevel = 0;
     for (const element of schemaPath) {
@@ -8828,25 +6958,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return maxLevel
   }
 
-  /**
-   * Write values using BYTE_STREAM_SPLIT encoding.
-   * This encoding writes all first bytes of values, then all second bytes, etc.
-   * Can improve compression for floating-point and fixed-width numeric data.
-   *
-   * @import {DecodedArray, ParquetType} from 'hyparquet'
-   * @import {Writer} from '../src/types.js'
-   * @param {Writer} writer
-   * @param {DecodedArray} values
-   * @param {ParquetType} type
-   * @param {number | undefined} typeLength
-   */
   function writeByteStreamSplit(writer, values, type, typeLength) {
     const count = values.length;
 
-    // Get bytes from values based on type
-    /** @type {Uint8Array} */
     let bytes;
-    /** @type {number} */
     let width;
     if (type === 'FLOAT') {
       const typed = values instanceof Float32Array ? values : new Float32Array(numberArray(values));
@@ -8875,7 +6990,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       throw new Error(`parquet byte_stream_split unsupported type: ${type}`)
     }
 
-    // Write bytes in column format (all byte 0 from all values, then byte 1, etc.)
     for (let b = 0; b < width; b++) {
       for (let i = 0; i < count; i++) {
         writer.appendUint8(bytes[i * width + b]);
@@ -8883,10 +6997,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {DecodedArray} values
-   * @returns {number[]}
-   */
   function numberArray(values) {
     if (Array.isArray(values) && values.every(v => typeof v === 'number')) {
       return values
@@ -8894,10 +7004,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     throw new Error('Expected number array for BYTE_STREAM_SPLIT encoding')
   }
 
-  /**
-   * @param {DecodedArray} values
-   * @returns {BigInt64Array}
-   */
   function bigIntArray(values) {
     if (values instanceof BigInt64Array) return values
     if (Array.isArray(values) && values.every(v => typeof v === 'bigint')) {
@@ -8906,12 +7012,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     throw new Error('Expected bigint array for BYTE_STREAM_SPLIT encoding')
   }
 
-  /**
-   * @import {ThriftType} from 'hyparquet/src/types.js'
-   * @import {Writer} from '../src/types.js'
-   */
 
-  // TCompactProtocol types
   const STOP = 0;
   const TRUE = 1;
   const FALSE = 2;
@@ -8923,27 +7024,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
   const LIST = 9;
   const STRUCT = 12;
 
-  /**
-   * Serialize a JS object in TCompactProtocol format.
-   *
-   * Expects keys named like "field_1", "field_2", etc. in ascending order.
-   *
-   * @param {Writer} writer
-   * @param {{ [key: `field_${number}`]: any }} data
-   */
   function serializeTCompactProtocol(writer, data) {
     writeElement(writer, STRUCT, data);
   }
 
-  /**
-   * Write a single value of a given compact type.
-   *
-   * @param {Writer} writer
-   * @param {number} type
-   * @param {ThriftType} value
-   */
   function writeElement(writer, type, value) {
-    // true/false is stored in the type
     if (type === TRUE) return
     if (type === FALSE) return
     if (type === BYTE && typeof value === 'number') {
@@ -8955,19 +7040,15 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     } else if (type === DOUBLE && typeof value === 'number') {
       writer.appendFloat64(value);
     } else if (type === BINARY && typeof value === 'string') {
-      // store length as a varint, then raw bytes
       const bytes = new TextEncoder().encode(value);
       writer.appendVarInt(bytes.length);
       writer.appendBytes(bytes);
     } else if (type === BINARY && value instanceof Uint8Array) {
-      // store length as a varint, then raw bytes
       writer.appendVarInt(value.byteLength);
       writer.appendBytes(value);
     } else if (type === LIST && Array.isArray(value)) {
-      // Guess the element type from the first element
       const elemType = getCompactTypeForList(value);
 
-      // Header: size << 4 | elementType
       if (value.length > 14) {
         writer.appendUint8(15 << 4 | elemType);
         writer.appendVarInt(value.length);
@@ -8976,7 +7057,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
 
       if (elemType === FALSE) {
-        // Special case for boolean list
         for (const v of value) {
           writer.appendUint8(v ? 1 : 0);
         }
@@ -8986,7 +7066,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         }
       }
     } else if (type === STRUCT && typeof value === 'object') {
-      // write struct fields
       let lastFid = 0;
       for (const [k, v] of Object.entries(value)) {
         if (v === undefined) continue
@@ -9009,19 +7088,12 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         writeElement(writer, t, v);
         lastFid = fid;
       }
-      // end struct
       writer.appendUint8(STOP);
     } else {
       throw new Error(`thrift invalid type ${type} for value ${value}`)
     }
   }
 
-  /**
-   * Infer type from JS value
-   *
-   * @param {any} value
-   * @returns {number} CompactType
-   */
   function getCompactTypeForValue(value) {
     if (value === true) return TRUE
     if (value === false) return FALSE
@@ -9035,34 +7107,21 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     throw new Error(`Cannot determine thrift compact type for: ${value}`)
   }
 
-  /**
-   * Infer type for list elements, expand types as needed
-   *
-   * @param {any[]} value
-   * @returns {number} CompactType
-   */
   function getCompactTypeForList(value) {
     let elemType = 0;
     for (const v of value) {
       let t = getCompactTypeForValue(v);
-      if (t === TRUE) t = FALSE; // booleans map to FALSE
-      if (!elemType) elemType = t; // first element
-      if (elemType === DOUBLE && t === I32) t = DOUBLE; // expand int to float
-      if (elemType === I32 && t === DOUBLE) elemType = DOUBLE; // expand int to float
+      if (t === TRUE) t = FALSE;
+      if (!elemType) elemType = t;
+      if (elemType === DOUBLE && t === I32) t = DOUBLE;
+      if (elemType === I32 && t === DOUBLE) elemType = DOUBLE;
       if (t !== elemType) {
         throw new Error(`thrift invalid type for list element: ${v} (expected type ${elemType})`)
       }
     }
-    return elemType ?? BYTE // BYTE for empty list
+    return elemType ?? BYTE
   }
 
-  /**
-   * @param {Object} options
-   * @param {Writer} options.writer
-   * @param {ColumnEncoder} options.column
-   * @param {Encoding} options.encoding
-   * @param {PageData} options.pageData
-   */
   function writeDataPageV2({ writer, column, encoding, pageData }) {
     const { columnName, element, codec, compressors } = column;
     const { type, type_length, repetition_type } = element;
@@ -9070,7 +7129,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     if (!type) throw new Error(`column ${columnName} cannot determine type`)
     if (repetition_type === 'REPEATED') throw new Error(`column ${columnName} repeated types not supported`)
 
-    // write levels to temp buffer
     const levelWriter = new ByteWriter();
     const {
       definition_levels_byte_length,
@@ -9080,10 +7138,8 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       num_rows,
     } = writeLevels(levelWriter, column, pageData);
 
-    // TODO: skip nulls while writing instead of filtering
     const nonnull = num_nulls ? pageData.values.filter(v => v !== null && v !== undefined) : pageData.values;
 
-    // write page data to temp buffer
     const page = new ByteWriter();
     if (encoding === 'PLAIN') {
       writePlain(page, nonnull, type, type_length);
@@ -9091,14 +7147,13 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       if (type !== 'BOOLEAN') throw new Error('RLE encoding only supported for BOOLEAN type')
       const rleData = new ByteWriter();
       writeRleBitPackedHybrid(rleData, nonnull, 1);
-      page.appendUint32(rleData.offset); // prepend byte length
+      page.appendUint32(rleData.offset);
       page.appendBytes(rleData.getBytes());
     } else if (encoding === 'PLAIN_DICTIONARY' || encoding === 'RLE_DICTIONARY') {
-      // find max bitwidth
       let maxValue = 0;
       for (const v of nonnull) if (v > maxValue) maxValue = v;
       const bitWidth = Math.ceil(Math.log2(maxValue + 1));
-      page.appendUint8(bitWidth); // prepend bitWidth
+      page.appendUint8(bitWidth);
       writeRleBitPackedHybrid(page, nonnull, bitWidth);
     } else if (encoding === 'DELTA_BINARY_PACKED') {
       if (type !== 'INT32' && type !== 'INT64') {
@@ -9121,11 +7176,9 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       throw new Error(`parquet unsupported encoding: ${encoding}`)
     }
 
-    // compress page data
     const pageBytes = page.getBytes();
     const compressedBytes = compressors[codec]?.(pageBytes) ?? pageBytes;
 
-    // write page header
     writePageHeader(writer, {
       type: 'DATA_PAGE_V2',
       uncompressed_page_size: levelWriter.offset + page.offset,
@@ -9138,23 +7191,15 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         definition_levels_byte_length,
         repetition_levels_byte_length,
         is_compressed: !!codec,
-        // is there benefit to page statistics here?
       },
     });
 
-    // write levels
     writer.appendBytes(levelWriter.getBytes());
 
-    // write page data
     writer.appendBytes(compressedBytes);
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {PageHeader} header
-   */
   function writePageHeader(writer, header) {
-    /** @type {ThriftObject} */
     const compact = {
       field_1: PageTypes.indexOf(header.type),
       field_2: header.uncompressed_page_size,
@@ -9165,7 +7210,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         field_2: Encodings.indexOf(header.data_page_header.encoding),
         field_3: Encodings.indexOf(header.data_page_header.definition_level_encoding),
         field_4: Encodings.indexOf(header.data_page_header.repetition_level_encoding),
-        // field_5: header.data_page_header.statistics,
       },
       field_7: header.dictionary_page_header && {
         field_1: header.dictionary_page_header.num_values,
@@ -9178,26 +7222,12 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         field_4: Encodings.indexOf(header.data_page_header_v2.encoding),
         field_5: header.data_page_header_v2.definition_levels_byte_length,
         field_6: header.data_page_header_v2.repetition_levels_byte_length,
-        field_7: header.data_page_header_v2.is_compressed ? undefined : false, // default true
+        field_7: header.data_page_header_v2.is_compressed ? undefined : false,
       },
     };
     serializeTCompactProtocol(writer, compact);
   }
 
-  /**
-   * @import {DecodedArray, Encoding, PageHeader} from 'hyparquet'
-   * @import {ColumnEncoder, PageData, ThriftObject, Writer} from '../src/types.js'
-   * @param {Writer} writer
-   * @param {ColumnEncoder} column
-   * @param {PageData} dataPage
-   * @returns {{
-   *   definition_levels_byte_length: number
-   *   repetition_levels_byte_length: number
-   *   num_values: number
-   *   num_nulls: number
-   *   num_rows: number
-   * }}
-   */
   function writeLevels(writer, column, dataPage) {
     const { schemaPath } = column;
     const { values, definitionLevels, repetitionLevels, maxDefinitionLevel } = dataPage;
@@ -9232,17 +7262,8 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return { definition_levels_byte_length, repetition_levels_byte_length, num_values, num_nulls, num_rows }
   }
 
-  /**
-   * Compute geospatial statistics for GEOMETRY and GEOGRAPHY columns.
-   *
-   * @import {BoundingBox, DecodedArray, Geometry, GeospatialStatistics} from 'hyparquet/src/types.js'
-   * @param {DecodedArray} values
-   * @returns {GeospatialStatistics | undefined}
-   */
   function geospatialStatistics(values) {
-    /** @type {Set<number>} */
     const typeCodes = new Set();
-    /** @type {Partial<BoundingBox> | undefined} */
     let partial;
 
     for (const value of values) {
@@ -9254,8 +7275,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       typeCodes.add(geometryTypeCodeWithDimension(value));
     }
 
-    // If either the X or Y dimension has no finite values, the bounding box itself is not produced
-    /** @type {BoundingBox | undefined} */
     let bbox;
     const { xmin, ymin, xmax, ymax } = partial ?? {};
     if (xmin !== undefined && ymin !== undefined && xmax !== undefined && ymax !== undefined) {
@@ -9265,17 +7284,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     if (typeCodes.size || bbox) {
       return {
         bbox,
-        // Geospatial type codes of all instances, or an empty list if not known
         geospatial_types: typeCodes.size ? Array.from(typeCodes).sort((a, b) => a - b) : [],
       }
     }
   }
 
-  /**
-   * @param {Partial<BoundingBox> | undefined} bbox
-   * @param {Geometry} geometry
-   * @returns {Partial<BoundingBox> | undefined}
-   */
   function extendBoundsFromGeometry(bbox, geometry) {
     if (geometry.type === 'GeometryCollection') {
       for (const child of geometry.geometries || []) {
@@ -9286,17 +7299,8 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return extendBoundsFromCoordinates(bbox, geometry.coordinates)
   }
 
-  /**
-   * Recurse through nested coordinate arrays. At a leaf position [x,y,(z),(m)],
-   * each dimension is filtered independently — a NaN/non-finite value in one
-   * dimension does not skip the others.
-   * @param {Partial<BoundingBox> | undefined} bbox
-   * @param {any[]} coordinates
-   * @returns {Partial<BoundingBox> | undefined}
-   */
   function extendBoundsFromCoordinates(bbox, coordinates) {
     if (typeof coordinates[0] === 'number') {
-      // Expand bbox
       bbox = updateAxis(bbox, 'xmin', 'xmax', coordinates[0]);
       bbox = updateAxis(bbox, 'ymin', 'ymax', coordinates[1]);
       if (coordinates.length > 2) bbox = updateAxis(bbox, 'zmin', 'zmax', coordinates[2]);
@@ -9309,13 +7313,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return bbox
   }
 
-  /**
-   * @param {Partial<BoundingBox> | undefined} bbox
-   * @param {'xmin' | 'ymin' | 'zmin' | 'mmin'} minKey
-   * @param {'xmax' | 'ymax' | 'zmax' | 'mmax'} maxKey
-   * @param {number | undefined} value
-   * @returns {Partial<BoundingBox> | undefined}
-   */
   function updateAxis(bbox, minKey, maxKey, value) {
     if (value === undefined || !Number.isFinite(value)) return bbox
     if (!bbox) bbox = {};
@@ -9326,10 +7323,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return bbox
   }
 
-  /**
-   * @param {Geometry} geometry
-   * @returns {number}
-   */
   function geometryTypeCodeWithDimension(geometry) {
     const base = geometryTypeCodes[geometry.type];
     if (base === undefined) throw new Error(`unknown geometry type: ${geometry.type}`)
@@ -9350,11 +7343,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     GeometryCollection: 7,
   };
 
-  /**
-   * Determine the maximum coordinate dimensions for the geometry.
-   * @param {Geometry} geometry
-   * @returns {number}
-   */
   function inferGeometryDimensions$1(geometry) {
     if (geometry.type === 'GeometryCollection') {
       let maxDim = 0;
@@ -9366,10 +7354,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return inferCoordinateDimensions$1(geometry.coordinates)
   }
 
-  /**
-   * @param {any[]} value
-   * @returns {number}
-   */
   function inferCoordinateDimensions$1(value) {
     if (!value.length) return 2
     if (typeof value[0] === 'number') return value.length
@@ -9380,40 +7364,26 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return maxDim || 2
   }
 
-  /**
-   * @import {Geometry, Position} from 'hyparquet/src/types.js'
-   */
 
-  /**
-   * Serialize a GeoJSON geometry into ISO WKB.
-   *
-   * @param {Geometry} geometry
-   * @returns {Uint8Array}
-   */
   function geojsonToWkb(geometry) {
     const writer = new ByteWriter();
     writeGeometry(writer, geometry);
     return writer.getBytes()
   }
 
-  /**
-   * @param {ByteWriter} writer
-   * @param {Geometry} geometry
-   */
   function writeGeometry(writer, geometry) {
     if (typeof geometry !== 'object') {
       throw new Error('geometry values must be GeoJSON geometries')
     }
     const typeCode = geometryTypeCode(geometry.type);
 
-    // infer dimensions
     const dim = inferGeometryDimensions(geometry);
     let flag = 0;
     if (dim === 3) flag = 1;
     else if (dim === 4) flag = 3;
     else if (dim > 4) throw new Error(`unsupported geometry dimensions: ${dim}`)
 
-    writer.appendUint8(1); // little endian
+    writer.appendUint8(1);
     writer.appendUint32(typeCode + flag * 1000);
 
     if (geometry.type === 'Point') {
@@ -9450,11 +7420,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {ByteWriter} writer
-   * @param {Position} position
-   * @param {number} dim
-   */
   function writePosition(writer, position, dim) {
     if (position.length < dim) {
       throw new Error('geometry position dimensions mismatch')
@@ -9464,11 +7429,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {ByteWriter} writer
-   * @param {Position[]} coordinates
-   * @param {number} dim
-   */
   function writeLine(writer, coordinates, dim) {
     writer.appendUint32(coordinates.length);
     for (const position of coordinates) {
@@ -9476,10 +7436,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {Geometry['type']} type
-   * @returns {number}
-   */
   function geometryTypeCode(type) {
     if (type === 'Point') return 1
     if (type === 'LineString') return 2
@@ -9491,12 +7447,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     throw new Error(`unknown geometry type: ${type}`)
   }
 
-  /**
-   * Determine the maximum coordinate dimensions for the geometry.
-   *
-   * @param {Geometry} geometry
-   * @returns {number}
-   */
   function inferGeometryDimensions(geometry) {
     if (geometry.type === 'GeometryCollection') {
       let maxDim = 0;
@@ -9508,10 +7458,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return inferCoordinateDimensions(geometry.coordinates)
   }
 
-  /**
-   * @param {any} value
-   * @returns {number}
-   */
   function inferCoordinateDimensions(value) {
     if (!Array.isArray(value)) return 2
     if (!value.length) return 2
@@ -9523,21 +7469,9 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return maxDim || 2
   }
 
-  /**
-   * @import {DecodedArray, SchemaElement, Statistics} from 'hyparquet'
-   * @import {MinMaxType} from 'hyparquet/src/types.js'
-   * @import {ThriftObject} from '../src/types.js'
-   */
 
-  const dayMillis = 86400000; // 1 day in milliseconds
+  const dayMillis = 86400000;
 
-  /**
-   * Convert from rich to primitive types.
-   *
-   * @param {SchemaElement} element
-   * @param {DecodedArray} values
-   * @returns {DecodedArray}
-   */
   function unconvert(element, values) {
     const { type, converted_type: ctype, logical_type: ltype } = element;
     if (ctype === 'DECIMAL') {
@@ -9585,7 +7519,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         if (v === null || v === undefined) return v
         if (!Number.isSafeInteger(v)) throw new Error('expected integer value, got ' + v)
         if (v < 0 || v > 4294967295) throw new Error('expected uint32 value, got ' + v)
-        if (v > 2147483647) return v - 4294967296 // convert to signed range
+        if (v > 2147483647) return v - 4294967296
         return v
       })
     }
@@ -9607,7 +7541,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           const millis = BigInt(v.getTime());
           if (ltype.unit === 'NANOS') return millis * 1_000_000n
           if (ltype.unit === 'MICROS') return millis * 1_000n
-          return millis // MILLIS (default)
+          return millis
         }
         return BigInt(v)
       })
@@ -9622,10 +7556,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return values
   }
 
-  /**
-   * @param {Uint8Array | string | undefined} value
-   * @returns {Uint8Array | undefined}
-   */
   function unconvertUuid(value) {
     if (value === undefined || value === null) return
     if (value instanceof Uint8Array) return value
@@ -9644,13 +7574,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     throw new Error('UUID must be a string or Uint8Array')
   }
 
-  /**
-   * Uncovert from rich type to byte array for metadata statistics.
-   *
-   * @param {MinMaxType | undefined} value
-   * @param {SchemaElement} element
-   * @returns {Uint8Array | undefined}
-   */
   function unconvertMinMax(value, element) {
     if (value === undefined || value === null) return undefined
     const { type, converted_type } = element;
@@ -9672,7 +7595,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
     }
     if (type === 'BYTE_ARRAY' || type === 'FIXED_LEN_BYTE_ARRAY') {
-      // truncate byte arrays to 16 bytes for statistics
       if (value instanceof Uint8Array) return value.slice(0, 16)
       return new TextEncoder().encode(value.toString().slice(0, 16))
     }
@@ -9724,11 +7646,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     throw new Error(`unsupported type for statistics: ${type} with value ${value}`)
   }
 
-  /**
-   * @param {Statistics} stats
-   * @param {SchemaElement} element
-   * @returns {ThriftObject}
-   */
   function unconvertStatistics(stats, element) {
     return {
       field_1: unconvertMinMax(stats.max, element),
@@ -9742,11 +7659,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {SchemaElement} element
-   * @param {bigint} value
-   * @returns {number | bigint | Uint8Array}
-   */
   function unconvertDecimal({ type, type_length }, value) {
     if (type === 'INT32') return Number(value)
     if (type === 'INT64') return value
@@ -9757,16 +7669,13 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
 
     const bytes = [];
     while (true) {
-      // extract the lowest 8 bits
       const byte = Number(value & 0xffn);
       bytes.unshift(byte);
       value >>= 8n;
 
       if (type_length) {
-        if (bytes.length >= type_length) break // fixed length
+        if (bytes.length >= type_length) break
       } else {
-        // for nonnegative: stop when top byte has signBit = 0 AND shifted value == 0n
-        // for negative: stop when top byte has signBit = 1 AND shifted value == -1n
         const sign = byte & 0x80;
         if (!sign && value === 0n || sign && value === -1n) {
           break
@@ -9777,10 +7686,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return new Uint8Array(bytes)
   }
 
-  /**
-   * @param {number | undefined} value
-   * @returns {Uint8Array | undefined}
-   */
   function unconvertFloat16(value) {
     if (value === undefined || value === null) return
     if (typeof value !== 'number') throw new Error('parquet float16 expected number value')
@@ -9789,13 +7694,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     const sign = value < 0 || Object.is(value, -0) ? 1 : 0;
     const abs = Math.abs(value);
 
-    // infinities
     if (!isFinite(abs)) return new Uint8Array([0x00, sign << 7 | 0x7c])
 
-    // ±0
     if (abs === 0) return new Uint8Array([0x00, sign << 7])
 
-    // write as f32 to get raw bits
     const buf = new ArrayBuffer(4);
     new Float32Array(buf)[0] = abs;
     const bits32 = new Uint32Array(buf)[0];
@@ -9803,33 +7705,26 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     let exp32 = bits32 >>> 23 & 0xff;
     let mant32 = bits32 & 0x7fffff;
 
-    // convert 32‑bit exponent to unbiased, then to 16‑bit
     exp32 -= 127;
 
-    // handle numbers too small for a normal 16‑bit exponent
     if (exp32 < -14) {
-      // sub‑normal: shift mantissa so that result = mant * 2^-14
       const shift = -14 - exp32;
       mant32 = (mant32 | 0x800000) >> shift + 13;
 
-      // round‑to‑nearest‑even
       if (mant32 & 1) mant32 += 1;
 
       const bits16 = sign << 15 | mant32;
       return new Uint8Array([bits16 & 0xff, bits16 >> 8])
     }
 
-    // overflow
     if (exp32 > 15) return new Uint8Array([0x00, sign << 7 | 0x7c])
 
-    // normal number
     let exp16 = exp32 + 15;
-    mant32 = mant32 + 0x1000; // add rounding bit
+    mant32 = mant32 + 0x1000;
 
-    // handle mantissa overflow after rounding
     if (mant32 & 0x800000) {
       mant32 = 0;
-      if (++exp16 === 31) // became infinity
+      if (++exp16 === 31)
         return new Uint8Array([0x00, sign << 7 | 0x7c])
     }
 
@@ -9837,21 +7732,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return new Uint8Array([bits16 & 0xff, bits16 >> 8])
   }
 
-  /**
-   * @import {ColumnChunk, ColumnIndex, DecodedArray, Encoding, OffsetIndex, ParquetType, Statistics} from 'hyparquet'
-   * @import {PageEncodingStats} from 'hyparquet/src/types.js'
-   * @import {ColumnEncoder, PageData, Writer} from '../src/types.js'
-   */
 
-  /**
-   * Write a column chunk to the writer.
-   *
-   * @param {object} options
-   * @param {Writer} options.writer
-   * @param {ColumnEncoder} options.column
-   * @param {PageData} options.pageData
-   * @returns {{ chunk: ColumnChunk, columnIndex?: ColumnIndex, offsetIndex?: OffsetIndex }}
-   */
   function writeColumn({ writer, column, pageData }) {
     const { columnName, element, schemaPath, stats, pageSize, encoding: userEncoding } = column;
     const { type, type_length } = element;
@@ -9859,48 +7740,35 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     const { values, definitionLevels, repetitionLevels, maxDefinitionLevel } = pageData;
     const offsetStart = writer.offset;
 
-    /** @type {Encoding[]} */
     const encodings = [];
 
     const isGeospatial = element?.logical_type?.type === 'GEOMETRY' || element?.logical_type?.type === 'GEOGRAPHY';
 
-    // Compute statistics
     const statistics = stats ? getStatistics(values) : undefined;
     const geospatial_statistics = stats && isGeospatial ? geospatialStatistics(values) : undefined;
 
-    // dictionary encoding
-    /** @type {bigint | undefined} */
     let dictionary_page_offset;
     const { dictionary, indexes } = useDictionary(values, type, type_length, userEncoding, pageSize);
 
-    // Determine encoding and prepare values for writing
-    /** @type {Encoding} */
     let encoding;
-    /** @type {DecodedArray} */
     let writeValues;
     let writeType = type;
     if (dictionary && indexes) {
-      // replace values with dictionary indices
       writeValues = indexes;
       writeType = 'INT32';
       encoding = 'RLE_DICTIONARY';
 
-      // write dictionary page first
       dictionary_page_offset = BigInt(writer.offset);
       const unconverted = unconvert(element, dictionary);
       writeDictionaryPage(writer, column, unconverted);
     } else {
-      // unconvert values from rich types to simple
       writeValues = unconvert(element, values);
       encoding = userEncoding ?? (type === 'BOOLEAN' && values.length > 16 ? 'RLE' : 'PLAIN');
     }
     encodings.push(encoding);
 
-    // Split values into pages based on pageSize
     const pageBoundaries = getPageBoundaries(writeValues, writeType, type_length, pageSize);
 
-    // Initialize index structures if requested
-    /** @type {ColumnIndex | undefined} */
     const columnIndex = column.columnIndex && pageBoundaries.length > 1 ? {
       null_pages: [],
       min_values: [],
@@ -9908,12 +7776,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       boundary_order: 'UNORDERED',
       null_counts: [],
     } : undefined;
-    /** @type {OffsetIndex | undefined} */
     const offsetIndex = column.offsetIndex && pageBoundaries.length > 1 ? {
       page_locations: [],
     } : undefined;
 
-    // Write data pages
     const data_page_offset = BigInt(writer.offset);
     let first_row_index = 0n;
     let prevStart = 0;
@@ -9925,7 +7791,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     for (const { start, end } of pageBoundaries) {
       const pageOffset = writer.offset;
 
-      // Slice into subpage and write levels and data
       const pageChunk = {
         values: writeValues.slice(start, end),
         definitionLevels: definitionLevels.slice(start, end),
@@ -9934,18 +7799,15 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       };
       writeDataPageV2({ writer, column, encoding, pageData: pageChunk });
 
-      // ColumnIndex construction
       if (columnIndex) {
-        const pageValues = values.slice(start, end); // original values not indexes
+        const pageValues = values.slice(start, end);
         const { min_value, max_value, null_count = 0n } = getStatistics(pageValues);
 
-        columnIndex.null_pages.push(null_count === BigInt(end - start)); // all nulls
-        // Spec: for all-null pages set "byte[0]"
+        columnIndex.null_pages.push(null_count === BigInt(end - start));
         columnIndex.min_values.push(unconvertMinMax(min_value, element) ?? new Uint8Array());
         columnIndex.max_values.push(unconvertMinMax(max_value, element) ?? new Uint8Array());
         columnIndex.null_counts?.push(null_count);
 
-        // Track boundary order using original JS values
         if (prevMinValue !== undefined && min_value !== undefined) {
           if (prevMinValue > min_value) ascending = false;
           if (prevMinValue < min_value) descending = false;
@@ -9958,15 +7820,13 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         prevMaxValue = max_value;
       }
 
-      // OffsetIndex construction
       if (offsetIndex) {
         if (repetitionLevels.length) {
-          // Count row boundaries from previous page
           for (let i = prevStart + 1; i <= start; i++) {
             if (repetitionLevels[i] === 0) first_row_index++;
           }
         } else {
-          first_row_index = BigInt(start); // Flat column
+          first_row_index = BigInt(start);
         }
 
         offsetIndex.page_locations.push({
@@ -9979,14 +7839,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       prevStart = start;
     }
 
-    // Set boundary order after all pages are written
     if (columnIndex) {
       if (ascending) columnIndex.boundary_order = 'ASCENDING';
       else if (descending) columnIndex.boundary_order = 'DESCENDING';
     }
 
-    // Build encoding stats
-    /** @type {PageEncodingStats[] | undefined} */
     let encoding_stats;
     if (stats) {
       encoding_stats = [];
@@ -10005,7 +7862,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           codec: column.codec ?? 'UNCOMPRESSED',
           num_values: BigInt(values.length),
           total_compressed_size: BigInt(writer.offset - offsetStart),
-          total_uncompressed_size: BigInt(writer.offset - offsetStart), // TODO: uncompressed pages + headers
+          total_uncompressed_size: BigInt(writer.offset - offsetStart),
           data_page_offset,
           dictionary_page_offset,
           statistics,
@@ -10019,18 +7876,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * Get page boundaries based on estimated byte size.
-   * TODO: split pages on row boundaries
-   *
-   * @param {DecodedArray} values
-   * @param {ParquetType} type
-   * @param {number | undefined} type_length
-   * @param {number} pageSize
-   * @returns {{start: number, end: number}[]}
-   */
   function getPageBoundaries(values, type, type_length, pageSize) {
-    // If no pageSize limit, return single page with all values
     if (!pageSize) {
       return [{ start: 0, end: values.length }]
     }
@@ -10043,7 +7889,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       const valueSize = estimateValueSize(values[i], type, type_length);
       accumulatedBytes += valueSize;
 
-      // Check if we should start a new page
       if (accumulatedBytes >= pageSize && i > start) {
         boundaries.push({ start, end: i });
         start = i;
@@ -10051,7 +7896,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
     }
 
-    // Final page with remaining values
     if (start < values.length) {
       boundaries.push({ start, end: values.length });
     }
@@ -10059,14 +7903,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return boundaries
   }
 
-  /**
-   * Estimate the byte size of a value for page size calculation.
-   *
-   * @param {any} value
-   * @param {ParquetType} type
-   * @param {number} [type_length]
-   * @returns {number}
-   */
   function estimateValueSize(value, type, type_length) {
     if (value === null || value === undefined) return 0
     if (type === 'BOOLEAN') return 0.125
@@ -10081,37 +7917,23 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return 0
   }
 
-  /**
-   * @param {DecodedArray} values
-   * @param {ParquetType} type
-   * @param {number | undefined} type_length
-   * @param {Encoding | undefined} encoding
-   * @param {number} pageSize
-   * @returns {{ dictionary?: any[], indexes?: number[] }}
-   */
   function useDictionary(values, type, type_length, encoding, pageSize) {
     if (encoding && encoding !== 'RLE_DICTIONARY') return {}
     if (type === 'BOOLEAN') return {}
 
-    // uniqueness on a sample
     const sample = values.slice(0, 1000);
     const sampleUnique = new Set(sample).size;
     if (sampleUnique === 0 || sampleUnique / sample.length > 0.5) return {}
 
-    // build dictionary and indexes
-    /** @type {Map<any, number>} */
     const unique = new Map();
-    /** @type {number[]} */
     const indexes = new Array(values.length);
     let dictSize = 0;
     for (let i = 0; i < values.length; i++) {
       const value = values[i];
       if (value === null || value === undefined) continue
 
-      // find index for value in dictionary
       let index = unique.get(value);
       if (index === undefined) {
-        // dictionary cannot exceed page size
         dictSize += estimateValueSize(value, type, type_length);
         if (pageSize && dictSize > pageSize) return {}
         index = unique.size;
@@ -10120,29 +7942,20 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       indexes[i] = index;
     }
 
-    // TODO: sort by frequency?
     return { dictionary: Array.from(unique.keys()), indexes }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {ColumnEncoder} column
-   * @param {DecodedArray} dictionary
-   */
   function writeDictionaryPage(writer, column, dictionary) {
     const { element, codec, compressors } = column;
     const { type, type_length } = element;
     if (!type) throw new Error(`column ${column.columnName} cannot determine type`)
 
-    // write values to temp buffer
     const dictionaryPage = new ByteWriter();
     writePlain(dictionaryPage, dictionary, type, type_length);
     const dictionaryBytes = dictionaryPage.getBytes();
 
-    // compress dictionary page data
     const compressedBytes = compressors[codec]?.(dictionaryBytes) ?? dictionaryBytes;
 
-    // write dictionary page header
     writePageHeader(writer, {
       type: 'DICTIONARY_PAGE',
       uncompressed_page_size: dictionaryBytes.byteLength,
@@ -10155,10 +7968,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     writer.appendBytes(compressedBytes);
   }
 
-  /**
-   * @param {DecodedArray} values
-   * @returns {Statistics}
-   */
   function getStatistics(values) {
     let min_value = undefined;
     let max_value = undefined;
@@ -10168,42 +7977,26 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         null_count++;
         continue
       }
-      if (typeof value === 'object') continue // skip objects
+      if (typeof value === 'object') continue
       if (min_value === undefined || value < min_value) min_value = value;
       if (max_value === undefined || value > max_value) max_value = value;
     }
     return { min_value, max_value, null_count }
   }
 
-  /**
-   * @import {DecodedArray, SchemaElement, SchemaTree} from 'hyparquet'
-   * @import {PageData} from '../src/types.js'
-   */
 
-  /**
-   * Encode column values into repetition and definition levels following the
-   * Dremel algorithm. Returns page data for one subcolumn (leaf node in the schema).
-   *
-   * @param {SchemaTree[]} treePath schema tree nodes from root to leaf
-   * @param {DecodedArray} rows top-level column data
-   * @returns {PageData}
-   */
   function encodeNestedValues(treePath, rows) {
     const schemaPath = treePath.map(n => n.element);
     if (treePath.length < 2) throw new Error('parquet schema path must include column')
 
-    /** @type {number[]} */
     const definitionLevels = [];
-    /** @type {number[]} */
     const repetitionLevels = [];
     const maxDefinitionLevel = getMaxDefinitionLevel(treePath);
 
-    // Flat required columns don't need dremel encoding
     if (treePath.length === 2 && maxDefinitionLevel === 0) {
       return { values: rows, definitionLevels, repetitionLevels, maxDefinitionLevel }
     }
 
-    // Flat optional columns: just compute definition levels
     if (treePath.length === 2 && maxDefinitionLevel === 1) {
       const definitionLevels = new Array(rows.length);
       for (let i = 0; i < rows.length; i++) {
@@ -10212,7 +8005,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       return { values: rows, definitionLevels, repetitionLevels, maxDefinitionLevel }
     }
 
-    // Track repetition depth prior to each level
     const repLevelPrior = new Array(treePath.length);
     let repeatedCount = 0;
     for (let i = 0; i < treePath.length; i++) {
@@ -10220,7 +8012,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       if (schemaPath[i].repetition_type === 'REPEATED') repeatedCount++;
     }
 
-    /** @type {any[]} */
     const values = [];
 
     for (const row of rows) {
@@ -10229,20 +8020,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
 
     return { values, definitionLevels, repetitionLevels, maxDefinitionLevel }
 
-    /**
-     * Recursively walk the schema path, emitting definition/repetition pairs.
-     *
-     * @param {number} depth index into schemaPath
-     * @param {any} value value at the current depth
-     * @param {number} defLevel definition level accumulated so far
-     * @param {number} repLevel repetition level for the next emitted slot
-     * @param {boolean} allowNull whether the current value is allowed to be null
-     */
     function visit(depth, value, defLevel, repLevel, allowNull) {
       const element = schemaPath[depth];
       const repetition = element.repetition_type || 'REQUIRED';
 
-      // Leaf node
       if (depth === treePath.length - 1) {
         if (value === null || value === undefined) {
           if (repetition === 'REQUIRED' && !allowNull) {
@@ -10270,7 +8051,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           visit(depth + 1, undefined, defLevel, repLevel, true);
           return
         }
-        // For MAP key_value entries, extract the child field (key or value) from each entry
         const isMapEntry = isMapLike(treePath[depth - 1]);
         const childElement = schemaPath[depth + 1];
         for (let i = 0; i < value.length; i++) {
@@ -10290,8 +8070,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         } else {
           const childValue = getChildValue(depth, value);
           const childIsNull = childValue === null || childValue === undefined;
-          // Increment def level if: (1) this is a struct (contributes to def even if child is null),
-          // or (2) the child value exists. LIST/MAP wrappers don't increment def level themselves.
           const isLogicalContainer = isListLike(treePath[depth]) || isMapLike(treePath[depth]);
           const isStruct = element.num_children && !element.type && !isLogicalContainer;
           const nextDef = isStruct || !childIsNull ? defLevel + 1 : defLevel;
@@ -10300,7 +8078,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         return
       }
 
-      // REQUIRED
       if (value === null || value === undefined) {
         if (!allowNull) throw new Error('parquet required value is undefined')
         visit(depth + 1, undefined, defLevel, repLevel, true);
@@ -10309,20 +8086,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
     }
 
-    /**
-     * Select the child value for the next schema element in the path.
-     * Normalizes maps to {key, value} entries.
-     *
-     * @param {number} depth current schema depth
-     * @param {any} currentValue current value at this depth
-     * @returns {any}
-     */
     function getChildValue(depth, currentValue) {
       if (currentValue === null || currentValue === undefined) return undefined
       const child = schemaPath[depth + 1];
       if (!child) return undefined
 
-      // LIST and MAP wrappers
       if (isListLike(treePath[depth])) return currentValue
       if (isMapLike(treePath[depth])) {
         return normalizeMap(currentValue, schemaPath[depth])
@@ -10337,14 +8105,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
 
   }
 
-  /**
-   * Normalize a map value to an array of {key, value} entries.
-   * Accepts Map, plain object, array of [k, v] pairs, or array of {key, value}.
-   *
-   * @param {any} value
-   * @param {SchemaElement} element
-   * @returns {{key: any, value: any}[]}
-   */
   function normalizeMap(value, element) {
     if (value instanceof Map) {
       return Array.from(value.entries(), ([k, v]) => ({ key: k, value: v }))
@@ -10366,17 +8126,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     throw new Error(`parquet map field ${element.name} must be Map, array, or object`)
   }
 
-  /**
-   * @import {ColumnChunk, ColumnIndex, OffsetIndex} from 'hyparquet'
-   * @import {PageIndexes, Writer} from '../src/types.js'
-   */
 
-  /**
-   * Write ColumnIndex and OffsetIndex for the given columns.
-   *
-   * @param {Writer} writer
-   * @param {PageIndexes[]} pageIndexes
-   */
   function writeIndexes(writer, pageIndexes) {
     for (const { chunk, columnIndex } of pageIndexes) {
       writeColumnIndex(writer, chunk, columnIndex);
@@ -10386,13 +8136,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {ColumnChunk} columnChunk
-   * @param {ColumnIndex} [columnIndex]
-   */
   function writeColumnIndex(writer, columnChunk, columnIndex) {
-    // Page indexes only help when multiple pages
     if (!columnIndex || columnIndex.min_values.length <= 1) return
     const columnIndexOffset = writer.offset;
     serializeTCompactProtocol(writer, {
@@ -10406,13 +8150,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     columnChunk.column_index_length = writer.offset - columnIndexOffset;
   }
 
-  /**
-   * @param {Writer} writer
-   * @param {ColumnChunk} columnChunk
-   * @param {OffsetIndex} [offsetIndex]
-   */
   function writeOffsetIndex(writer, columnChunk, offsetIndex) {
-    // Page indexes only help when multiple pages
     if (!offsetIndex || offsetIndex.page_locations.length <= 1) return
     const offsetIndexOffset = writer.offset;
     serializeTCompactProtocol(writer, {
@@ -10426,19 +8164,8 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     columnChunk.offset_index_length = writer.offset - offsetIndexOffset;
   }
 
-  /**
-   * @import {FileMetaData, LogicalType, SchemaElement, TimeUnit} from 'hyparquet'
-   * @import {ThriftObject, Writer} from '../src/types.js'
-   */
 
-  /**
-   * Write Parquet file metadata as thrift.
-   *
-   * @param {Writer} writer
-   * @param {FileMetaData} metadata
-   */
   function writeMetadata(writer, metadata) {
-    /** @type {ThriftObject} */
     const compact = {
       field_1: metadata.version,
       field_2: metadata.schema.map(element => ({
@@ -10507,7 +8234,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           field_5: c.offset_index_length,
           field_6: c.column_index_offset,
           field_7: c.column_index_length,
-          // field_8: c.crypto_metadata,
           field_9: c.encrypted_column_metadata,
         })),
         field_2: rg.total_byte_size,
@@ -10519,7 +8245,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
         })),
         field_5: rg.file_offset,
         field_6: rg.total_compressed_size,
-        // field_7: rg.ordinal, // should be int16
       })),
       field_5: metadata.key_value_metadata && metadata.key_value_metadata.map(kv => ({
         field_1: kv.key,
@@ -10528,30 +8253,17 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       field_6: metadata.created_by,
     };
 
-    // write metadata as thrift
     const metadataStart = writer.offset;
     serializeTCompactProtocol(writer, compact);
-    // write metadata length
     const metadataLength = writer.offset - metadataStart;
     writer.appendUint32(metadataLength);
   }
 
-  /**
-   * Resolve schema element for statistics using the stored path.
-   *
-   * @param {SchemaElement[]} schema
-   * @param {string[]} path
-   * @returns {SchemaElement}
-   */
   function schemaElement(schema, path) {
     const tree = getSchemaPath(schema, path);
     return tree[tree.length - 1].element
   }
 
-  /**
-   * @param {LogicalType | undefined} type
-   * @returns {ThriftObject | undefined}
-   */
   function logicalType(type) {
     if (!type) return
     if (type.type === 'STRING') return { field_1: {} }
@@ -10590,10 +8302,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     } }
   }
 
-  /**
-   * @param {TimeUnit} unit
-   * @returns {ThriftObject}
-   */
   function timeUnit(unit) {
     if (unit === 'NANOS') return { field_3: {} }
     if (unit === 'MICROS') return { field_2: {} }
@@ -10607,9 +8315,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
    */
 
 
-  /**
-   * @import {Writer} from '../src/types.js'
-   */
 
   const BLOCK_LOG = 16;
   const BLOCK_SIZE = 1 << BLOCK_LOG;
@@ -10617,18 +8322,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
   const MAX_HASH_TABLE_BITS = 14;
   const globalHashTables = new Array(MAX_HASH_TABLE_BITS + 1);
 
-  /**
-   * Compress snappy data.
-   * Returns Snappy-compressed bytes as Uint8Array.
-   *
-   * @param {Uint8Array} input - uncompressed data
-   * @returns {Uint8Array}
-   */
   function snappyCompress(input) {
     const writer = new ByteWriter();
-    writer.appendVarInt(input.length); // uncompressed length
+    writer.appendVarInt(input.length);
 
-    // Process input in 64K blocks
     let pos = 0;
     while (pos < input.length) {
       const fragmentSize = Math.min(input.length - pos, BLOCK_SIZE);
@@ -10639,24 +8336,10 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return writer.getBytes()
   }
 
-  /**
-   * Hash function used in the reference implementation.
-   *
-   * @param {number} key
-   * @param {number} hashFuncShift
-   * @returns {number}
-   */
   function hashFunc(key, hashFuncShift) {
     return key * 0x1e35a7bd >>> hashFuncShift
   }
 
-  /**
-   * Load a 32-bit little-endian integer from a byte array.
-   *
-   * @param {Uint8Array} array
-   * @param {number} pos
-   * @returns {number}
-   */
   function load32(array, pos) {
     return (
       array[pos] +
@@ -10666,14 +8349,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     )
   }
 
-  /**
-   * Compare two 32-bit sequences for equality.
-   *
-   * @param {Uint8Array} array
-   * @param {number} pos1
-   * @param {number} pos2
-   * @returns {boolean}
-   */
   function equals32(array, pos1, pos2) {
     return (
       array[pos1] === array[pos2] &&
@@ -10683,15 +8358,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     )
   }
 
-  /**
-   * Emit a literal chunk of data.
-   * @param {Writer} writer
-   * @param {Uint8Array} input
-   * @param {number} ip
-   * @param {number} len
-   */
   function emitLiteral(writer, input, ip, len) {
-    // The first byte(s) encode the literal length
     if (len <= 60) {
       writer.appendUint8(len - 1 << 2);
     } else if (len < 256) {
@@ -10703,59 +8370,32 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       writer.appendUint8(len - 1 >>> 8);
     }
 
-    // Then copy the literal bytes
     writer.appendBytes(input.subarray(ip, ip + len));
   }
 
-  /**
-   * Emit a copy of previous data.
-   * @param {Writer} writer
-   * @param {number} offset
-   * @param {number} len
-   */
   function emitCopyLessThan64(writer, offset, len) {
     if (len < 12 && offset < 2048) {
-      // Copy 4..11 bytes, offset < 2048
-      //    --> [  1   | (len-4)<<2 | (offset>>8)<<5 ]
       writer.appendUint8(1 + (len - 4 << 2) + (offset >>> 8 << 5));
       writer.appendUint8(offset & 0xff);
     } else {
-      // Copy len bytes, offset 1..65535
-      //    --> [  2   | (len-1)<<2 ]
       writer.appendUint8(2 + (len - 1 << 2));
       writer.appendUint8(offset & 0xff);
       writer.appendUint8(offset >>> 8);
     }
   }
 
-  /**
-   * Emit a copy of previous data.
-   * @param {Writer} writer
-   * @param {number} offset
-   * @param {number} len
-   */
   function emitCopy(writer, offset, len) {
-    // Emit 64-byte copies as long as we can
     while (len >= 68) {
       emitCopyLessThan64(writer, offset, 64);
       len -= 64;
     }
-    // Emit one 60-byte copy if needed
     if (len > 64) {
       emitCopyLessThan64(writer, offset, 60);
       len -= 60;
     }
-    // Final copy
     emitCopyLessThan64(writer, offset, len);
   }
 
-  /**
-   * Compress a fragment of data.
-   * @param {Writer} writer
-   * @param {Uint8Array} input
-   * @param {number} ip
-   * @param {number} inputSize
-   */
   function compressFragment(writer, input, ip, inputSize) {
     let hashTableBits = 1;
     while (1 << hashTableBits <= inputSize && hashTableBits <= MAX_HASH_TABLE_BITS) {
@@ -10764,7 +8404,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     hashTableBits--;
     const hashFuncShift = 32 - hashTableBits;
 
-    // Initialize the hash table
     globalHashTables[hashTableBits] ??= new Uint16Array(1 << hashTableBits);
     const hashTable = globalHashTables[hashTableBits];
     hashTable.fill(0);
@@ -10809,10 +8448,8 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           break
         }
 
-        // Emit the literal from `nextEmit` to `ip`
         emitLiteral(writer, input, nextEmit, ip - nextEmit);
 
-        // We found a match. Repeatedly match and emit copies
         do {
           base = ip;
           matched = 4;
@@ -10847,75 +8484,39 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       }
     }
 
-    // Emit the last literal (if any)
     if (nextEmit < ipEnd) {
       emitLiteral(writer, input, nextEmit, ipEnd - nextEmit);
     }
   }
 
-  /**
-   * @import {ColumnChunk, CompressionCodec, FileMetaData, KeyValue, RowGroup, SchemaElement, SchemaTree} from 'hyparquet'
-   * @import {ColumnEncoder, ColumnSource, Compressors, PageIndexes, Writer} from '../src/types.js'
-   */
 
-  /**
-   * ParquetWriter class allows incremental writing of parquet files.
-   *
-   * @param {object} options
-   * @param {Writer} options.writer
-   * @param {SchemaElement[]} options.schema
-   * @param {CompressionCodec} [options.codec]
-   * @param {Compressors} [options.compressors]
-   * @param {boolean} [options.statistics]
-   * @param {KeyValue[]} [options.kvMetadata]
-   */
   function ParquetWriter({ writer, schema, codec = 'SNAPPY', compressors, statistics = true, kvMetadata }) {
     this.writer = writer;
     this.schema = schema;
     this.codec = codec;
-    // Include built-in snappy as fallback
     this.compressors = { SNAPPY: snappyCompress, ...compressors };
     this.statistics = statistics;
     this.kvMetadata = kvMetadata;
 
-    /** @type {RowGroup[]} */
     this.row_groups = [];
     this.num_rows = 0n;
 
-    /** @type {PageIndexes[]} */
     this.pendingIndexes = [];
 
-    // write header PAR1
     this.writer.appendUint32(0x31524150);
   }
 
-  /**
-   * Write data to the file.
-   * Will split data into row groups of the specified size.
-   * Calls writer.flush() (if defined) after each row group; if it returns a
-   * Promise, subsequent row groups await it before encoding more data.
-   *
-   * @param {object} options
-   * @param {ColumnSource[]} options.columnData
-   * @param {number | number[]} [options.rowGroupSize]
-   * @param {number} [options.pageSize]
-   * @returns {void | Promise<void>}
-   */
   ParquetWriter.prototype.write = function({ columnData, rowGroupSize = [1000, 100000], pageSize = 1048576 }) {
     const columnDataRows = columnData[0]?.data?.length || 0;
-    /** @type {Promise<void> | undefined} */
     let pending;
     for (const { groupStartIndex, groupSize } of groupIterator({ columnDataRows, rowGroupSize })) {
       const writeGroup = () => {
         const groupStartOffset = this.writer.offset;
-        /** @type {ColumnChunk[]} */
         const columns = [];
 
-        // write columns
         for (let j = 0; j < columnData.length; j++) {
           const { name, data, encoding, columnIndex = false, offsetIndex = true } = columnData[j];
 
-          // Spec: if ColumnIndex is present, OffsetIndex must also be present
           if (columnIndex && !offsetIndex) {
             throw new Error('parquet ColumnIndex cannot be present without OffsetIndex')
           }
@@ -10930,7 +8531,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           for (const leafPath of leafPaths) {
             const schemaPath = leafPath.map(node => node.element);
 
-            /** @type {ColumnEncoder} */
             const column = {
               columnName: schemaPath.slice(1).map(s => s.name).join('.'),
               element: schemaPath[schemaPath.length - 1],
@@ -10974,17 +8574,9 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return pending
   };
 
-  /**
-   * Finish writing the file.
-   *
-   * @returns {void | Promise<void>}
-   */
   ParquetWriter.prototype.finish = function() {
-    // Write all indexes at end of file
     writeIndexes(this.writer, this.pendingIndexes);
 
-    // write metadata
-    /** @type {FileMetaData} */
     const metadata = {
       version: 2,
       created_by: 'hyparquet',
@@ -10994,25 +8586,13 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       metadata_length: 0,
       key_value_metadata: this.kvMetadata,
     };
-    // @ts-ignore don't want to actually serialize metadata_length
     delete metadata.metadata_length;
     writeMetadata(this.writer, metadata);
 
-    // write footer PAR1
     this.writer.appendUint32(0x31524150);
     return this.writer.finish()
   };
 
-  /**
-   * Create an iterator for row groups based on the specified row group size.
-   * If rowGroupSize is an array, it will return groups based on the sizes in the array.
-   * When the array runs out, it will continue with the last size.
-   *
-   * @param {object} options
-   * @param {number} options.columnDataRows - Total number of rows in the column data
-   * @param {number | number[]} options.rowGroupSize - Size of each row group or an array of sizes
-   * @returns {Array<{groupStartIndex: number, groupSize: number}>}
-   */
   function groupIterator({ columnDataRows, rowGroupSize }) {
     if (Array.isArray(rowGroupSize) && !rowGroupSize.length) {
       throw new Error('rowGroupSize array cannot be empty')
@@ -11032,21 +8612,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return groups
   }
 
-  /**
-   * Expand a schema path to all primitive leaf nodes under the column.
-   *
-   * @param {SchemaTree[]} schemaPath
-   * @returns {SchemaTree[][]}
-   */
   function getLeafSchemaPaths(schemaPath) {
-    /** @type {SchemaTree[][]} */
     const leaves = [];
     dfs(schemaPath);
     return leaves
 
-    /**
-     * @param {SchemaTree[]} path
-     */
     function dfs(path) {
       const node = path[path.length - 1];
       if (!node.children.length) {
@@ -11059,16 +8629,7 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     }
   }
 
-  /**
-   * @import {ParquetWriteOptions} from '../src/types.js'
-   */
 
-  /**
-   * Write data as parquet to a file or stream.
-   *
-   * @param {ParquetWriteOptions} options
-   * @returns {void | Promise<void>}
-   */
   function parquetWrite({
     writer,
     columnData,
@@ -11085,7 +8646,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     } else if (columnData.some(({ type }) => type)) {
       throw new Error('cannot provide both schema and columnData type')
     } else {
-      // TODO: validate schema
     }
     const pq = new ParquetWriter({
       writer,
@@ -11103,26 +8663,12 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     return w ? w.then(() => pq.finish()) : pq.finish()
   }
 
-  /**
-   * Write data as parquet to an ArrayBuffer.
-   *
-   * @param {Omit<ParquetWriteOptions, 'writer'>} options
-   * @returns {ArrayBuffer}
-   */
   function parquetWriteBuffer(options) {
     const writer = new ByteWriter();
     parquetWrite({ ...options, writer });
     return writer.getBuffer()
   }
 
-  /**
-   * @typedef {import('hyparquet').KeyValue} KeyValue
-   * @typedef {import('hyparquet').SchemaElement} SchemaElement
-   * @typedef {import('../src/types.d.ts').BasicType} BasicType
-   * @typedef {import('../src/types.d.ts').ColumnSource} ColumnSource
-   * @typedef {import('../src/types.d.ts').ParquetWriteOptions} ParquetWriteOptions
-   * @typedef {import('../src/types.d.ts').Writer} Writer
-   */
 
   var hyparquetWriter = /*#__PURE__*/Object.freeze({
     __proto__: null,
@@ -11135,7 +8681,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
     schemaFromColumnData: schemaFromColumnData
   });
 
-  // @ts-nocheck
   var Module = typeof Module !== 'undefined' ? Module : {};
   var moduleOverrides = {};
   var key;
@@ -11513,11 +9058,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       const _isError = Module['_ZSTD_isError'];
       return _isError(code);
   };
-  // @See https://github.com/facebook/zstd/blob/12c045f74d922dc934c168f6e1581d72df983388/lib/common/error_private.c#L24-L53
-  // export const getErrorName = (code: number): string => {
-  //   const _getErrorName = Module.cwrap('ZSTD_getErrorName', 'string', ['number']);
-  //   return _getErrorName(code);
-  // };
 
   const getFrameContentSize$1 = (src, size) => {
       const getSize = Module['_ZSTD_getFrameContentSize'];
@@ -11532,20 +9072,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       const free = Module['_free'];
       const heap = malloc(size);
       try {
-          /*
-            @See https://zstd.docsforge.com/dev/api/ZSTD_decompress/
-            compressedSize : must be the exact size of some number of compressed and/or skippable frames.
-            dstCapacity is an upper bound of originalSize to regenerate.
-            If user cannot imply a maximum upper bound, it's better to use streaming mode to decompress data.
-            @return: the number of bytes decompressed into dst (<= dstCapacity), or an errorCode if it fails (which can be tested using ZSTD_isError()).
-          */
           const _decompress = Module['_ZSTD_decompress'];
           const sizeOrError = _decompress(heap, size, src, buf.byteLength);
           if (isError(sizeOrError)) {
               throw new Error(`Failed to compress with code ${sizeOrError}`);
           }
-          // Copy buffer
-          // Uint8Array.prototype.slice() return copied buffer.
           const data = new Uint8Array(Module.HEAPU8.buffer, heap, sizeOrError).slice();
           free(heap, size);
           free(src, buf.byteLength);
@@ -11570,21 +9101,11 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       Module.HEAP8.set(buf, src);
       const free = Module['_free'];
       try {
-          /*
-            @See https://zstd.docsforge.com/dev/api/ZSTD_compress/
-            size_t ZSTD_compress( void* dst, size_t dstCapacity, const void* src, size_t srcSize, int compressionLevel);
-            Compresses `src` content as a single zstd compressed frame into already allocated `dst`.
-            Hint : compression runs faster if `dstCapacity` >=  `ZSTD_compressBound(srcSize)`.
-            @return : compressed size written into `dst` (<= `dstCapacity),
-                      or an error code if it fails (which can be tested using ZSTD_isError()).
-          */
           const _compress = Module['_ZSTD_compress'];
           const sizeOrError = _compress(compressed, bound, src, buf.byteLength, level !== null && level !== void 0 ? level : 3);
           if (isError(sizeOrError)) {
               throw new Error(`Failed to compress with code ${sizeOrError}`);
           }
-          // // Copy buffer
-          // // Uint8Array.prototype.slice() return copied buffer.
           const data = new Uint8Array(Module.HEAPU8.buffer, compressed, sizeOrError).slice();
           free(compressed, bound);
           free(src, buf.byteLength);
@@ -11623,8 +9144,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
           if (isError(sizeOrError)) {
               throw new Error(`Failed to compress with code ${sizeOrError}`);
           }
-          // Copy buffer
-          // Uint8Array.prototype.slice() return copied buffer.
           const data = new Uint8Array(Module.HEAPU8.buffer, heap, sizeOrError).slice();
           free(heap, size);
           free(src, buf.byteLength);
@@ -11655,26 +9174,15 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       const compressed = malloc(bound);
       const src = malloc(buf.byteLength);
       Module.HEAP8.set(buf, src);
-      // Setup dict
       const pdict = malloc(dict.byteLength);
       Module.HEAP8.set(dict, pdict);
       const free = Module['_free'];
       try {
-          /*
-            @See https://zstd.docsforge.com/dev/api/ZSTD_compress_usingDict/
-            size_t ZSTD_compress_usingDict(ZSTD_CCtx* cctx,
-                               void* dst, size_t dstCapacity,
-                               const void* src, size_t srcSize,
-                               const void* dict, size_t dictSize,
-                               int compressionLevel)
-          */
           const _compress = Module['_ZSTD_compress_usingDict'];
           const sizeOrError = _compress(cctx, compressed, bound, src, buf.byteLength, pdict, dict.byteLength, level !== null && level !== void 0 ? level : 3);
           if (isError(sizeOrError)) {
               throw new Error(`Failed to compress with code ${sizeOrError}`);
           }
-          // // Copy buffer
-          // // Uint8Array.prototype.slice() return copied buffer.
           const data = new Uint8Array(Module.HEAPU8.buffer, compressed, sizeOrError).slice();
           free(compressed, bound);
           free(src, buf.byteLength);
@@ -11699,7 +9207,6 @@ vmbCnCfH5TJKTBFva0O4Wl+l/Ix13xO6KCJPD5H51fete+aO/R8EyzZRoN8BAA==`;
       });
   };
   const init = (path) => __awaiter(void 0, void 0, void 0, function* () {
-      // @ts-ignore
       const url = new URL(`./zstd.wasm`, (_documentCurrentScript && _documentCurrentScript.tagName.toUpperCase() === 'SCRIPT' && _documentCurrentScript.src || new URL('geoparquet.js', document.baseURI).href)).href;
       Module['init'](path !== null && path !== void 0 ? path : url);
       yield waitInitialized();
