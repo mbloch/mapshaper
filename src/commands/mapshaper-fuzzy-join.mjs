@@ -138,9 +138,8 @@ function findDropoutInsertionShape(value, countData) {
 
 // TODO: move to more appropriate file
 function getPointsToPolygonDistance(points, poly, arcs) {
-  // todo: handle multipoint geometry (this function will return an invalid distance
-  // if the first point in a multipoint feature falls outside the target polygon
-  var p = points[0];
+  // multipoint features: use the first point inside the polygon
+  var p = points.find(p => geom.testPointInPolygon(p[0], p[1], poly, arcs)) || points[0];
   // unsigned distance to nearest polygon boundary
   return geom.getPointToShapeDistance(p[0], p[1], poly, arcs);
 }
