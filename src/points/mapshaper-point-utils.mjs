@@ -39,7 +39,8 @@ export function getPointBounds(shapes) {
       if (y < ymin) ymin = y;
     }
   }
-  return shp ? new Bounds(xmin, ymin, xmax, ymax) : new Bounds();
+  // shp may be null here, if the last feature has no geometry
+  return xmin <= xmax ? new Bounds(xmin, ymin, xmax, ymax) : new Bounds();
 }
 
 export function getPointFeatureBounds(shape, bounds) {
