@@ -449,6 +449,12 @@ LOS ANGELES,,`;
       assert.equal(guessDelimiter("a\tb\n1,2"), '\t');
     })
 
+    it('imports all named fields when a TSV header starts with an empty field', function () {
+      var dataset = importDelim('\tcount\nrow-id\t2', {});
+      assert.deepEqual(dataset.layers[0].data.getRecords(), [{count: 2}]);
+      assert.equal(dataset.info.input_delimiter, '\t');
+    });
+
     it("guesses pipe delim", function() {
       assert.equal(guessDelimiter("a|b\n1,2"), '|');
     })
