@@ -61,18 +61,18 @@ export function evalCalcExpression(lyr, arcs, exp) {
 var resultFunctions = {
   sum: utils.sum,
   sums: sums,
-  median: utils.findMedian,
-  quantile: utils.findQuantile,
-  iqr: function(arr) {
+  median: skipMissing(utils.findMedian),
+  quantile: skipMissing(utils.findQuantile),
+  iqr: skipMissing(function(arr) {
     return utils.findQuantile(arr, 0.75) - utils.findQuantile(arr, 0.25);
-  },
-  quartile1: function(arr) { return utils.findQuantile(arr, 0.25); },
-  quartile2: utils.findMedian,
-  quartile3: function(arr) { return utils.findQuantile(arr, 0.75); },
-  min: function(arr) { return utils.getArrayBounds(arr).min; },
-  max: function(arr) { return utils.getArrayBounds(arr).max; },
-  average: utils.mean,
-  mean: utils.mean,
+  }),
+  quartile1: skipMissing(function(arr) { return utils.findQuantile(arr, 0.25); }),
+  quartile2: skipMissing(utils.findMedian),
+  quartile3: skipMissing(function(arr) { return utils.findQuantile(arr, 0.75); }),
+  min: skipMissing(function(arr) { return utils.getArrayBounds(arr).min; }),
+  max: skipMissing(function(arr) { return utils.getArrayBounds(arr).max; }),
+  average: skipMissing(utils.mean),
+  mean: skipMissing(utils.mean),
   mode: getMode,
   collect: pass,
   collectIds: pass,
@@ -90,6 +90,19 @@ var nodataValues = { // results if no records are processed (default is null)
 };
 
 function pass(o) {return o;}
+
+// Null, undefined, NaN and '' are missing values, not zeros
+function isMissing(val) {
+  return val === null || val === undefined || val === '' || val !== val;
+}
+
+// Make a function ignore missing values, and return null if there are no other values
+function skipMissing(calc) {
+  return function(arr, arg2) {
+    var values = arr.filter(function(val) {return !isMissing(val);});
+    return values.length > 0 ? calc(values, arg2) : null;
+  };
+}
 
 function sums(arr) {
   var n = arr && arr.length ? arr[0].length : 0;
@@ -243,9 +256,9 @@ var mergeableFunctions = {
     merge: function(a, b) {return resultFunctions.max([a, b]);}
   },
   mean: {
-    init: function(val) {return isNaN(val) ? [0, 0] : [+val, 1];},
+    init: function(val) {return isMissing(val) ? [0, 0] : [+val, 1];},
     merge: function(a, b) {return [a[0] + b[0], a[1] + b[1]];},
-    result: function(o) {return o[0] / o[1];}
+    result: function(o) {return o[1] > 0 ? o[0] / o[1] : null;}
   },
   every: {init: Boolean, merge: function(a, b) {return a && b;}},
   some: {init: Boolean, merge: function(a, b) {return a || b;}},
