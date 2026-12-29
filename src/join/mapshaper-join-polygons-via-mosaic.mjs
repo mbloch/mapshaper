@@ -8,7 +8,7 @@ import utils from '../utils/mapshaper-utils';
 import geom from '../geom/mapshaper-geom';
 import { getDatasetCRS } from '../crs/mapshaper-projections';
 import { convertAreaParam } from '../geom/mapshaper-units';
-import { getColumnType } from '../datatable/mapshaper-data-utils';
+import { getColumnType, isMissing } from '../datatable/mapshaper-data-utils';
 import { parsePercent } from '../cli/mapshaper-option-parsing-utils';
 
 export function joinPolygonsViaMosaic(targetLyr, targetDataset, source, opts) {
@@ -129,18 +129,24 @@ function getOverlapDataByTile(destLyr, sourceLyr, mosaicIndex, opts) {
 //   return value;
 // }
 
+// Missing values are ignored. Returns null if all the overlapping source polygons
+// have missing values, or 0 if there are no overlapping polygons.
 function getInterpolatedNumber(field, tileRecords, sourceRecords) {
-  var value = 0, tileRec, sourceRec, sourceId;
+  var value = 0, found = false, missing = false, tileRec, sourceVal;
   for (var i=0; i<tileRecords.length; i++) {
     tileRec = tileRecords[i];
     if (!tileRec.sourceIds) continue;
     for (var j=0; j<tileRec.sourceIds.length; j++) {
-      sourceId = tileRec.sourceIds[j];
-      sourceRec = sourceRecords[sourceId];
-      value += tileRec.weights[j] * sourceRec[field];
+      sourceVal = sourceRecords[tileRec.sourceIds[j]][field];
+      if (isMissing(sourceVal)) {
+        missing = true;
+      } else {
+        found = true;
+        value += tileRec.weights[j] * sourceVal;
+      }
     }
   }
-  return value;
+  return missing && !found ? null : value;
 }
 
 function getInterpolatedCategory(field, tileRecords, sourceRecords) {

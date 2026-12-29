@@ -82,6 +82,38 @@ describe('Polygons to polygons spatial joins', function () {
     });
   });
 
+  it('interpolate= ignores missing numbers', async function() {
+    function square(x, width, properties) {
+      return {type: 'Feature', properties: properties, geometry: {type: 'Polygon',
+        coordinates: [[[x, 0], [x, 1], [x + width, 1], [x + width, 0], [x, 0]]]}};
+    }
+    function fc(features) { return {type: 'FeatureCollection', features: features}; }
+    var source = fc([square(0, 1, {pop: 10}), square(1, 1, {pop: null}), square(2, 1, {}), square(3, 1, {pop: 0})]);
+    var target = fc([
+      square(0, 1, {id: 'number'}),
+      square(0, 2, {id: 'number + null'}),
+      square(0, 3, {id: 'number + null + undefined'}),
+      square(1, 1, {id: 'null'}),
+      square(2, 1, {id: 'undefined'}),
+      square(1, 2, {id: 'null + undefined'}),
+      square(2, 2, {id: 'undefined + zero'}),
+      square(8, 1, {id: 'no overlap'})
+    ]);
+    var out = await api.applyCommands('-i target.json -join source.json fields= interpolate=pop planar -o out.json format=json',
+      {'target.json': target, 'source.json': source});
+    var values = Object.fromEntries(JSON.parse(out['out.json']).map(function(d) { return [d.id, d.pop]; }));
+    assert.deepEqual(values, {
+      'number': 10,
+      'number + null': 10,
+      'number + null + undefined': 10,
+      'null': null,
+      'undefined': null,
+      'null + undefined': null,
+      'undefined + zero': 0,
+      'no overlap': 0
+    });
+  });
+
   it('Join outer polygon to inner polygon, 1:2 area ratio', function(done) {
     var cmd = '-i test/data/features/polygon_join/ex2_C.json ' +
       '-join test/data/features/polygon_join/ex2_A.json interpolate=value planar ' +

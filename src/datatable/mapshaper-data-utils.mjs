@@ -20,6 +20,11 @@ export function copyRecord(o) {
   return o2;
 }
 
+// Null, undefined, NaN and '' are missing values, not zeros
+export function isMissing(val) {
+  return val === null || val === undefined || val === '' || val !== val;
+}
+
 export function getValueType(val) {
   var type = null;
   if (val === null || val === undefined) {

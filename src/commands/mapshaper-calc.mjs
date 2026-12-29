@@ -1,3 +1,4 @@
+import { isMissing } from '../datatable/mapshaper-data-utils';
 import { compileAggregateExpression } from '../expressions/mapshaper-aggregate-expressions';
 import { getLayerBounds, getFeatureCount } from '../dataset/mapshaper-layer-utils';
 import { getMode } from '../utils/mapshaper-calc-utils';
@@ -90,11 +91,6 @@ var nodataValues = { // results if no records are processed (default is null)
 };
 
 function pass(o) {return o;}
-
-// Null, undefined, NaN and '' are missing values, not zeros
-function isMissing(val) {
-  return val === null || val === undefined || val === '' || val !== val;
-}
 
 // Make a function ignore missing values, and return null if there are no other values
 function skipMissing(calc) {
