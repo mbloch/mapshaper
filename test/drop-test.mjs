@@ -135,6 +135,28 @@ describe('mapshaper-drop.js', function () {
       });
     })
 
+    it('a layer without attribute data is not removed', async function () {
+      var a = {
+        type: 'Feature',
+        properties: {foo: 'a'},
+        geometry: {
+          type: 'Point',
+          coordinates: [0,0]
+        }
+      };
+      var b = {
+        type: 'Point',
+        coordinates: [1,1]
+      };
+      var cmd = '-i a.json b.json combine-files -drop fields=* target=* -o target=*';
+      var out = await api.applyCommands(cmd, {'a.json': a, 'b.json': b});
+      assert.deepEqual(Object.keys(out), ['a.json', 'b.json']);
+      assert.deepEqual(JSON.parse(out['b.json']), {
+        type: 'GeometryCollection',
+        geometries: [b]
+      });
+    })
+
     it('fields=<list> removes the listed fields', function (done) {
       var input = 'a,b,c,d\n1,2,3,4\n';
       api.applyCommands('-i in.csv -drop fields=b,d -o out.csv', {'in.csv': input}, function(err, output) {
