@@ -70,6 +70,18 @@ describe('Polygons to polygons spatial joins', function () {
     assert.deepEqual(features[0].properties, {money: 13})
   });
 
+  ['money,name', 'name,money'].forEach(function(fields) {
+    it('Interpolate numeric and categorical data together: interpolate=' + fields, async function() {
+      var cmd = '-i test/data/features/polygon_join/ex4_target.json ' +
+        '-join test/data/features/polygon_join/ex4_source.json fields="" interpolate=' + fields + ' planar ' +
+        '-o out.json';
+      var out = await api.applyCommands(cmd);
+      var features = JSON.parse(out['out.json']).features;
+      // C has the largest area of overlap
+      assert.deepEqual(features[0].properties, {money: 13, name: 'C'});
+    });
+  });
+
   it('Join outer polygon to inner polygon, 1:2 area ratio', function(done) {
     var cmd = '-i test/data/features/polygon_join/ex2_C.json ' +
       '-join test/data/features/polygon_join/ex2_A.json interpolate=value planar ' +
