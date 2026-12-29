@@ -688,12 +688,8 @@ export function cleanProjectedPathLayers(dataset, opts) {
       arcs.dedupCoords();
     }
   }
-  // clean options: force a topology update (by default, this only happens when
-  // vertices change during cleaning, but reprojection can require a topology update
-  // even if clean does not change vertices)
   var cleanOpts = {
     allow_overlaps: true,
-    rebuild_topology: true,
     no_arc_dissolve: true,
     quiet: true,
     verbose: false};

@@ -49,7 +49,7 @@ function dissolvePolygonCoords(arr) {
   }, {type: 'polygon'});
   if (!dataset.arcs) return [];
   // (imported rings have no shared topology, so it always needs to be built)
-  addIntersectionCuts(dataset, {rebuild_topology: true});
+  addIntersectionCuts(dataset);
   var lyr = dissolvePolygonLayer2(dataset.layers[0], dataset, {quiet: true, silent: true});
   return lyr.shapes[0] ? getPolygonMultiPolygonCoords(lyr.shapes[0], dataset.arcs) : [];
 }

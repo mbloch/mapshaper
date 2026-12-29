@@ -204,7 +204,7 @@ export function makePolygonBuffer(lyr, dataset, opts) {
 // Returns a dataset containing a copy of the layer
 function getDatasetWithSharedBorders(lyr, dataset) {
   var copy = copyDataset({info: dataset.info, arcs: dataset.arcs, layers: [lyr]});
-  if (copy.arcs) addIntersectionCuts(copy, {rebuild_topology: true});
+  if (copy.arcs) addIntersectionCuts(copy);
   return copy;
 }
 
@@ -1886,7 +1886,7 @@ function makeTopologicalMosaic(dataset) {
   })[0];
   var nodes, mosaicIndex;
   profileStart('topo:intersectionCuts');
-  nodes = addIntersectionCuts(dataset, {rebuild_topology: true});
+  nodes = addIntersectionCuts(dataset);
   profileEnd('topo:intersectionCuts');
   profileStart('topo:mosaicIndex');
   mosaicIndex = new MosaicIndex(lyr, nodes, {flat: false, no_holes: false});

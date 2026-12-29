@@ -176,7 +176,7 @@ function repairPolygons(ids, lyr, dataset, opts) {
   });
   var tmpLyr = tmp.layers[0];
   // (edges that were joined together by unwrapping are not shared yet)
-  addIntersectionCuts(tmp, {rebuild_topology: true});
+  addIntersectionCuts(tmp);
   dissolvePolygonGroups2(ids.map(function(id) { return [id]; }), tmpLyr, tmp,
     {allow_overlaps: true, quiet: true}).forEach(function(shp, i) {
     tmpLyr.shapes[ids[i]] = shp;

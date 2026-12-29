@@ -73,14 +73,14 @@ export function addIntersectionCuts(dataset, _opts) {
   arcs.flatten();
   profileEnd('flatten');
 
-  var changed = snapAndCut(dataset, snapDist);
+  snapAndCut(dataset, snapDist);
 
-  // Detect topology again if coordinates have changed
-  if (changed || opts.rebuild_topology) {
-    profileStart('buildTopology');
-    buildTopology(dataset);
-    profileEnd('buildTopology');
-  }
+  // Topology is rebuilt even if no coordinates have changed, because paths may
+  // share vertices without sharing arcs (e.g. after layers are added to a dataset,
+  // or in some TopoJSON files). Paths can cross at these vertices.
+  profileStart('buildTopology');
+  buildTopology(dataset);
+  profileEnd('buildTopology');
   // Remove degenerate shapes
   // Without this step, pathfinder function would encounter dead ends.
   profileStart('cleanShapes');

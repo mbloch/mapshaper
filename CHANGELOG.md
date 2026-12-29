@@ -4,6 +4,7 @@ v0.8.38
 * The -join command now stops with an error if `sum()` or `sum-fields=` would count the same line or multipoint feature in several polygons.
 * The -join command now stops with an error if `interpolate=` is used in a join that isn't polygon-to-polygon. Previously, the option was ignored in some joins.
 * The -fuzzy-join command no longer accepts multipoint features (use -explode to convert them to single points).
+* Fixed a bug that could cause incorrect output from -dissolve, -clean, -mosaic and -union when overlapping polygons had some of the same vertices but topology had not been detected (e.g. in TopoJSON files without shared arcs, or when using the `no-topology` option).
 
 v0.8.37
 * Fixed an error when exporting invalid dates to Shapefile and DBF. These dates are now exported as missing values (#735).

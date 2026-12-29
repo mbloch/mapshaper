@@ -5,6 +5,34 @@ var ArcCollection = api.internal.ArcCollection;
 
 describe('mapshaper-intersection-cuts.js', function () {
 
+  describe('paths that share vertices but not arcs', function () {
+    // two overlapping squares; their outlines only cross at vertices that both of them have
+    var a = [[0, 0], [0, 200], [100, 200], [200, 200], [200, 100], [200, 0], [0, 0]];
+    var b = [[100, 100], [100, 200], [100, 300], [300, 300], [300, 100], [200, 100], [100, 100]];
+    var topojson = {
+      type: 'Topology',
+      arcs: [a, b],
+      objects: {squares: {type: 'GeometryCollection', geometries: [
+        {type: 'Polygon', arcs: [[0]]}, {type: 'Polygon', arcs: [[1]]}
+      ]}}
+    };
+    var geojson = {type: 'GeometryCollection', geometries: [
+      {type: 'Polygon', coordinates: [a]}, {type: 'Polygon', coordinates: [b]}
+    ]};
+
+    async function getArea(cmd, input) {
+      var out = await api.applyCommands(`-i in.json ${cmd} -each "area = this.area" -o out.json format=json`, {'in.json': input});
+      return JSON.parse(out['out.json']).reduce(function(sum, d) { return sum + d.area; }, 0);
+    }
+
+    ['-dissolve', '-clean', '-mosaic'].forEach(function(cmd) {
+      it(`${cmd} removes overlaps`, async function() {
+        assert.equal(await getArea(cmd, topojson), 70000);
+        assert.equal(await getArea('no-topology ' + cmd, geojson), 70000);
+      })
+    })
+  })
+
   describe('insertCutPoints()', function () {
     var insertCutPoints = api.internal.insertCutPoints;
     it('skip point at start of an arc', function () {

@@ -78,8 +78,7 @@ function findPolygonsByPolyline(lineLyr, lineDataset, polygonLyr, polygonDataset
     var merged = getTemporaryDataset(lineLyr, lineDataset, polygonLyr, polygonDataset);
     var lineShapes, polygonShapes, index, boundaryIndex;
     if (!merged.arcs) return lineLyr.shapes.map(function() { return null; });
-    // (rebuilding topology, so paths that coincide are sure to use the same arcs)
-    addIntersectionCuts(merged, {rebuild_topology: true});
+    addIntersectionCuts(merged); // (also makes paths that coincide use the same arcs)
     lineShapes = merged.layers[0].shapes; // (the original arrays may be replaced)
     polygonShapes = merged.layers[1].shapes;
     index = new PathIndex(polygonShapes, merged.arcs);

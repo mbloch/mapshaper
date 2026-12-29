@@ -181,7 +181,7 @@ function forEachOneSidedBuffer(lyr, dataset, opts, cb) {
 function dissolveOneSidedBuffer(ds, dist) {
   // (most of the path's segments are also in the rings; this merges them)
   buildTopology(ds);
-  var nodes = addIntersectionCuts(ds, {rebuild_topology: true});
+  var nodes = addIntersectionCuts(ds);
   var polygonLyr = ds.layers.find(function(lyr) { return lyr.geometry_type == 'polygon'; });
   var pathLyr = ds.layers.find(function(lyr) { return lyr.geometry_type == 'polyline'; });
   var mosaicIndex = new MosaicIndex(polygonLyr, nodes,

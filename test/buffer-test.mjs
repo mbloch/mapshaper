@@ -3272,7 +3272,7 @@ function countInterFeatureOverlaps(geoms) {
     geometries: geoms.filter(Boolean)
   }, {});
   var lyr = dataset.layers[0];
-  var nodes = api.internal.addIntersectionCuts(dataset, {rebuild_topology: true});
+  var nodes = api.internal.addIntersectionCuts(dataset);
   var mosaicIndex = new api.internal.MosaicIndex(lyr, nodes,
     {flat: false, no_holes: false});
   var count = 0;

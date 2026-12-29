@@ -36,7 +36,7 @@ export function dissolveBufferDataset2(dataset, optsArg) {
   if (opts.debug_offset) {
     return; // raw offset path
   }
-  var nodes = addIntersectionCuts(dataset, {rebuild_topology: true});
+  var nodes = addIntersectionCuts(dataset);
   // The polyline buffer pipeline adds each feature's source path as a coincident
   // polyline so it cuts the buffer rings; once intersection cutting has spliced
   // those arcs into the shared topology the path layer has served its purpose
