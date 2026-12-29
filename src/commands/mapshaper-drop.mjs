@@ -17,7 +17,7 @@ cmd.drop = function(catalog, layers, dataset, opts) {
   layers.forEach(function(lyr) {
     var fields = lyr.data && opts.fields;
     var allFields = fields && fieldListContainsAll(fields, lyr.data.getFields());
-    var deletion = !fields && !opts.geometry && !opts.holes || allFields && opts.geometry;
+    var deletion = !opts.fields && !opts.geometry && !opts.holes || allFields && opts.geometry;
     if (opts.geometry) {
       noteLayerWillChange(lyr, {operation: 'drop-geometry'});
       updateArcs |= layerHasPaths(lyr);
