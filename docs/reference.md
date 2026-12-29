@@ -1370,7 +1370,7 @@ mapshaper states.shp -filter 'STATE=="OR" || STATE=="WA"' -innerlines -o out.shp
 
 ### -join
 
-Join attribute data from a source layer or file to a target layer. If the `keys=` option is used, Mapshaper will join records by matching the values of key fields. If the `keys=` option is missing, Mapshaper will perform a spatial join. Polygons can be joined to polygons, lines or points, and lines or points can be joined to polygons. Points can also be joined to points. A multipoint feature is joined to every polygon that contains at least one of its points. A line is joined to a polygon if part of it is inside the polygon or follows its boundary (lines that only touch the boundary at a point are not joined). A raster source can be joined to a polygon layer (see [Joining a raster](#joining-a-raster) below).
+Join attribute data from a source layer or file to a target layer. If the `keys=` option is used, Mapshaper will join records by matching the values of key fields. If the `keys=` option is missing, Mapshaper will perform a spatial join. Polygons can be joined to polygons, lines or points, and lines or points can be joined to polygons. Points can also be joined to points. A multipoint feature is joined to every polygon that contains at least one of its points. A line is joined to a polygon if part of it is inside the polygon or follows its boundary (lines that only touch the boundary at a point are not joined). If lines or multipoint features are divided between several polygons, `count()` counts them in each polygon, and `sum()` causes an error, because their values would be counted more than once. A raster source can be joined to a polygon layer (see [Joining a raster](#joining-a-raster) below).
 
 `<file|layer>` or `source=` File or layer containing data records to join, or a raster.
 
@@ -1386,7 +1386,7 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `interpolate=`  (polygon-to-polygon joins only) A list of fields to interpolate/reaggregate based on area of overlap. Interpolates fields containing count data, such as population counts or vote counts. Treats data as being uniformly distributed within polygon areas. Also interpolates string fields containing categorical data. The value associated with the largest area of overlap between source and target polygons gets copied to the target feature.
 
-`point-method` (polygon-to-polygon, line and raster joins only) When joining a raster, join each pixel to the polygons that contain its center, instead of weighting pixels by area. When joining lines and polygons, only test the midpoint of each line, instead of the entire line. When joining two polygon layers, use an alternate method. The default polygon-polygon join method detects areas of overlap between two polygon layers by compositing the two layers internally. This method is simpler -- it generates a temporary point layer from the source layer with the greater number of features (using the same inner-point method as the `-points inner` command), and then performs a point-to-polygon or polygon-to-point join. This method does not support the `interpolate=` option.
+`point-method` (polygon-to-polygon, line and raster joins only) When joining a raster, join each pixel to the polygons that contain its center, instead of weighting pixels by area. When joining lines and polygons, only test the midpoint of each line (or of each part of a multi-part line), instead of the entire line. When joining two polygon layers, use an alternate method. The default polygon-polygon join method detects areas of overlap between two polygon layers by compositing the two layers internally. This method is simpler -- it generates a temporary point layer from the source layer with the greater number of features (using the same inner-point method as the `-points inner` command), and then performs a point-to-polygon or polygon-to-point join. This method does not support the `interpolate=` option.
 
 `largest-overlap` (polygon-to-polygon joins only) selects a single polygon to join when multiple source polygons overlap a target polygon, based on largest area of overlap.
 
@@ -2632,7 +2632,7 @@ Fill in missing values in a field of a polygon layer, using the values of neighb
 
 ### -fuzzy-join
 
-Copy a field from a point layer to a polygon layer using a spatial join, filling in polygons that contain no points to create a continuous mosaic of values. Point locations are treated as potentially unreliable (e.g. geocoded addresses).
+Copy a field from a point layer to a polygon layer using a spatial join, filling in polygons that contain no points to create a continuous mosaic of values. Point locations are treated as potentially unreliable (e.g. geocoded addresses). Multipoint features are not supported (use `-explode` to convert them to single points).
 
 `<source>` or `source=`  File or layer containing the points.
 
@@ -2875,7 +2875,7 @@ The `calc` functions are also available in the context of `calc=` expressions, w
 
 Argument expressions take the same form as `-each` expressions. If no records are processed, `count()` and `sum()` return `0`, and the other functions return `null`.
 
-Missing values (`null`, `undefined`, `NaN` and empty strings) are ignored by `sum()`, `mean()`, `median()`, `min()`, `max()` and the other numeric functions, while `count()` counts every record. If all the values are missing, `sum()` returns `0` and the other numeric functions return `null`.
+Missing values (`null`, `undefined`, `NaN` and empty strings) are ignored by `sum()`, `mean()`, `median()`, `min()`, `max()` and the other numeric functions, while `count()` counts every record. If all the values are missing, `sum()` returns `0` and the other numeric functions return `null`. Calculations inside a function treat `null` as `0`, so `mean(pop * 2)` includes empty values of `pop`. To leave them out, use `where=`, e.g. `-calc "mean(pop * 2)" where="pop !== null"`.
 
 **Assignments**
 

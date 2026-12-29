@@ -19,6 +19,9 @@ export function joinTables(dest, src, join, opts) {
 // @join function
 //    Receives index of one record in the dest table
 //    Returns array of matching records in src table, or null if no matches
+//    join.sourceIsDivided: (optional) function that receives the id of a source
+//      feature with several matches, and returns true if it is only partly inside
+//      some of them. sum() can't be used if there are any.
 // Returns an object
 //    unmatched, unjoined: layers requested with the flags of the same names
 //    duplicated_ids: ids of the target features that were copied and appended to
@@ -78,6 +81,10 @@ export function joinTableToLayer(destLyr, src, join, opts) {
 
   if (opts.calc) {
     calc = getJoinCalc(src, opts.calc, {expose_target: true});
+  }
+
+  if (join.sourceIsDivided && (sumFields.length > 0 || calc && calcUsesSum(calc))) {
+    requireUndividedSources(destRecords, join, filter);
   }
 
   if (useDuplication) {
@@ -204,6 +211,27 @@ export function joinTableToLayer(destLyr, src, join, opts) {
     dest.markSchemaChanged({operation: 'join'});
   }
   return retn;
+}
+
+function calcUsesSum(calc) {
+  return calc.calls.some(function(call) { return call.name == 'sum' || call.name == 'sums'; });
+}
+
+// Stop if a source feature that is divided between target features would be added
+// to more than one sum. (The share of its value in each target isn't known.)
+function requireUndividedSources(destRecords, join, filter) {
+  var found = new Set();
+  destRecords.forEach(function(destRec, i) {
+    var ids = join(i) || [];
+    if (filter) ids = filter(ids, destRec);
+    ids.forEach(function(id) {
+      if (found.has(id) && join.sourceIsDivided(id)) {
+        stop('Unable to calculate a sum, because some source features are divided between ' +
+          'several polygons, and would be counted more than once');
+      }
+      found.add(id);
+    });
+  });
 }
 
 export function validateFieldNames(arr) {

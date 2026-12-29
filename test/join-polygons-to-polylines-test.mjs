@@ -181,6 +181,44 @@ describe('Polygons to polylines spatial joins', function () {
       assert.deepEqual([target.layers[0].data.getRecords(), target.layers[0].shapes, target.arcs.toArray()], before);
     })
 
+    it('sum() is an error if a line is divided between polygons', async function() {
+      function join(lineIds, opts, polys) {
+        var source = Object.fromEntries(lineIds.map(function(id) { return [id, lines[id]]; }));
+        return api.applyCommands(`-i t.json -join s.json ${opts} -o format=json`,
+          {'t.json': fc(polys || polygons), 's.json': fc(source)});
+      }
+      await assert.rejects(join(['crossesBoth'], 'calc="n = sum(1)"'), /Unable to calculate a sum/);
+      await assert.rejects(join(['onSharedEdge'], 'calc="n = sum(1)"'), /Unable to calculate a sum/);
+      var out = await join(['insideA'], 'calc="n = sum(1)"');
+      assert.deepEqual(JSON.parse(out['t.json']).map(function(d) { return d.n; }), [1, 0, 0]);
+      // point-method only uses the midpoint of the line
+      out = await api.applyCommands('-i t.json -join s.json point-method calc="n = sum(1)" -o format=json',
+        {'t.json': fc(polygons), 's.json': fc({x: {type: 'LineString', coordinates: [[12, 12], [24, 12]]}})});
+      assert.deepEqual(JSON.parse(out['t.json']).map(function(d) { return d.n; }), [1, 0, 0]);
+      // the line is inside both of these polygons
+      out = await join(['insideA'], 'calc="n = sum(1)"', {
+        a: {type: 'Polygon', coordinates: [squareRing(10, 10, 10)]},
+        b: {type: 'Polygon', coordinates: [squareRing(5, 5, 20)]}
+      });
+      assert.deepEqual(JSON.parse(out['t.json']).map(function(d) { return d.n; }), [1, 1]);
+    })
+
+    it('point-method skips parts of a line that have collapsed', async function() {
+      var loop = [[25, 15], [25.1, 15], [25.1, 15.1], [25, 15.1], [25, 15]];
+      function getFiles(parts) {
+        return {'polygons.json': fc(polygons), 'lines.json': fc({x: {type: 'MultiLineString', coordinates: parts}})};
+      }
+      async function join(parts) {
+        var out = await api.applyCommands('-i lines.json -simplify 0% -join polygons.json point-method ' +
+          'calc="ids = collect(id)" -o format=json', getFiles(parts));
+        return JSON.parse(out['lines.json'])[0].ids;
+      }
+      var line = [[11, 11], [11.5, 14], [12, 19]];
+      assert.deepEqual(await join([line, loop]), ['a']);
+      assert.deepEqual(await join([loop, line]), ['a']);
+      assert.deepEqual(await join([loop]), null);
+    })
+
     it('polygon-to-polygon options are errors', async function() {
       for (var opt of ['largest-overlap', 'min-overlap-pct=10%', 'min-overlap-area=1km2', 'interpolate=id']) {
         await assert.rejects(api.applyCommands(`-i t.json -join s.json ${opt} -o`,

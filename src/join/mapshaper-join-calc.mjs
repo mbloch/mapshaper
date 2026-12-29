@@ -6,9 +6,11 @@ import { getTargetContext } from '../join/mapshaper-join-target';
 export function getJoinCalc(src, exp, opts) {
   var target = opts && opts.expose_target ? getTargetContext() : null;
   var calc = compileCalcExpression({data: src}, null, exp, target && target.context);
-  return function(ids, destRec) {
+  function joinCalc(ids, destRec) {
     if (!ids) ids = [];
     if (target) target.setTarget(destRec);
     calc(ids, destRec);
-  };
+  }
+  joinCalc.calls = calc.calls;
+  return joinCalc;
 }

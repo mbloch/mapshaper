@@ -11,15 +11,17 @@ import { withActiveUndoTransaction } from '../undo/mapshaper-undo-tracking';
 import { stop } from '../utils/mapshaper-logging';
 
 export function joinPolylinesToPolygons(targetLyr, targetDataset, source, opts) {
-  var pointLyr, lineIds;
+  var pointLyr, polygonIds, lineIds;
   if (opts.point_method) {
     pointLyr = pointsFromPolylinesForJoin(source.layer, source.dataset);
     return joinPointsToPolygons(targetLyr, targetDataset.arcs, pointLyr, opts);
   }
   validateOpts(opts);
-  lineIds = invertIndex(findPolygonsByPolyline(source.layer, source.dataset,
-    targetLyr, targetDataset), targetLyr.shapes.length);
-  return joinByIndex(targetLyr, source.layer, lineIds, opts);
+  polygonIds = findPolygonsByPolyline(source.layer, source.dataset, targetLyr, targetDataset);
+  lineIds = invertIndex(polygonIds, targetLyr.shapes.length);
+  return joinByIndex(targetLyr, source.layer, lineIds, opts, function(lineId) {
+    return polygonIds[lineId].divided;
+  });
 }
 
 export function joinPolygonsToPolylines(targetLyr, targetDataset, source, opts) {
@@ -47,7 +49,7 @@ function pointsFromPolylinesForJoin(lyr, dataset) {
 }
 
 function validateOpts(opts) {
-  ['interpolate', 'largest_overlap', 'min_overlap_pct', 'min_overlap_area'].forEach(function(name) {
+  ['largest_overlap', 'min_overlap_pct', 'min_overlap_area'].forEach(function(name) {
     if (opts[name]) {
       stop('The ' + name.replace(/_/g, '-') + ' option only applies to polygon-to-polygon joins');
     }
@@ -55,15 +57,17 @@ function validateOpts(opts) {
 }
 
 // index: array of source ids (or null) for each target feature
-function joinByIndex(targetLyr, sourceLyr, index, opts) {
+// sourceIsDivided: (optional) see joinTableToLayer()
+function joinByIndex(targetLyr, sourceLyr, index, opts, sourceIsDivided) {
+  var joinFunction = function(i) { return index[i]; };
+  joinFunction.sourceIsDivided = sourceIsDivided;
   prepJoinLayers(targetLyr, sourceLyr);
-  return joinTableToLayer(targetLyr, sourceLyr.data, function(i) {
-    return index[i];
-  }, opts);
+  return joinTableToLayer(targetLyr, sourceLyr.data, joinFunction, opts);
 }
 
 // Returns an array containing the ids of the polygon features that each polyline
-// feature overlaps (in ascending order), or null if there are none.
+// feature overlaps (in ascending order), or null if there are none. The array has
+// a "divided" property, which is false if the entire polyline is inside each polygon.
 // A polyline overlaps a polygon if part of it is inside the polygon or follows
 // its boundary. Polylines that only touch the boundary at a point don't overlap.
 //
@@ -81,17 +85,26 @@ function findPolygonsByPolyline(lineLyr, lineDataset, polygonLyr, polygonDataset
     index = new PathIndex(polygonShapes, merged.arcs);
     boundaryIndex = getBoundaryIndex(polygonShapes);
     return lineShapes.map(function(shp) {
-      var ids = new Set();
+      var counts = new Map(); // number of arcs inside each polygon
+      var arcCount = 0;
+      var ids;
       forEachArcId(shp || [], function(arcId) {
+        var boundaryIds = boundaryIndex.get(absArcId(arcId)) || [];
+        arcCount++;
         // Arcs have been divided where paths cross, so an arc is either on the
         // boundary of a polygon, entirely inside it or entirely outside it.
         // (boundary arcs are looked up, because a point-in-polygon test is
         // not reliable for points on a boundary)
-        (boundaryIndex.get(absArcId(arcId)) || []).forEach(addId);
-        index.findShapesEnclosingArc(arcId).forEach(addId);
+        boundaryIds.forEach(function(id) { addArcs(id, 0); });
+        index.findShapesEnclosingArc(arcId).forEach(function(id) {
+          addArcs(id, boundaryIds.includes(id) ? 0 : 1);
+        });
       });
-      function addId(id) { ids.add(id); }
-      return ids.size > 0 ? Array.from(ids).sort(function(a, b) { return a - b; }) : null;
+      function addArcs(id, n) { counts.set(id, (counts.get(id) || 0) + n); }
+      if (counts.size === 0) return null;
+      ids = Array.from(counts.keys()).sort(function(a, b) { return a - b; });
+      ids.divided = ids.some(function(id) { return counts.get(id) < arcCount; });
+      return ids;
     });
   });
 }

@@ -173,8 +173,11 @@ export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
     result_context: resultContext
   });
 
+  calculate.calls = compiled.calls; // calc functions in the expression
+  return calculate;
+
   // @destRec: optional destination record for assignments
-  return function(ids, destRec) {
+  function calculate(ids, destRec) {
     var result;
     // phase 1: capture data
     if (ids) procRecords(ids);
@@ -183,7 +186,7 @@ export function compileCalcExpression(lyr, arcs, exp, extraCtx) {
     result = compiled.getResult(destRec);
     reset();
     return result;
-  };
+  }
 
   function procAll() {
     for (var i=0; i<len; i++) {

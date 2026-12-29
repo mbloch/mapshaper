@@ -63,9 +63,11 @@ export function getPolygonToPointsFunction(polygonLyr, arcs, pointLyr, opts) {
     }
   });
 
-  return function(polygonId) {
+  function findPoints(polygonId) {
     return index[polygonId] || null;
-  };
+  }
+  findPoints.sourceIsDivided = joinFunction.pointsAreDivided; // see joinTableToLayer()
+  return findPoints;
 }
 
 
@@ -75,11 +77,20 @@ function getPointToPolygonsFunction(pointLyr, polygonLyr, arcs, opts) {
   var index = new PathIndex(polygonLyr.shapes, arcs),
       points = pointLyr.shapes;
 
-  return function(pointId) {
+  function findPolygons(pointId) {
     var shp = points[pointId] || [],
-        polygonIds = utils.uniq(shp.flatMap(p => index.findEnclosingShapes(p)));
+        polygonIds = shp.length == 1 ? index.findEnclosingShapes(shp[0]) :
+          utils.uniq(shp.flatMap(index.findEnclosingShapes));
     return polygonIds.length > 0 ? polygonIds : null;
+  }
+
+  // Returns true if a polygon contains some of a feature's points but not all of them
+  findPolygons.pointsAreDivided = function(pointId) {
+    var ids = points[pointId].map(index.findEnclosingShapes);
+    var count = utils.uniq(ids.flat()).length;
+    return ids.some(function(arr) { return arr.length < count; });
   };
+  return findPolygons;
 }
 
 

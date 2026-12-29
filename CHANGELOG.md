@@ -1,3 +1,10 @@
+v0.8.38
+* Functions like `mean()`, `median()` and `min()` in -calc and calc= expressions now ignore missing values. Previously, missing values were usually counted as 0 (PR #737).
+* Multipoint features can now be joined to polygons and polygons can be joined to multipoint features, using all of the points. Previously, only the first point was used (PR #738).
+* The -join command now stops with an error if `sum()` or `sum-fields=` would count the same line or multipoint feature in several polygons.
+* The -join command now stops with an error if `interpolate=` is used in a join that isn't polygon-to-polygon. Previously, the option was ignored in some joins.
+* The -fuzzy-join command no longer accepts multipoint features (use -explode to convert them to single points).
+
 v0.8.37
 * Fixed an error when exporting invalid dates to Shapefile and DBF. These dates are now exported as missing values (#735).
 * Fixed errors in -smooth and several other commands after using -proj on data containing areas that can't be projected, e.g. `-proj albersusa` with Puerto Rico in the data.

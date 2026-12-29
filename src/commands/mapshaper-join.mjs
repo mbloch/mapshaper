@@ -30,6 +30,7 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
     requireOverlaySourceCRS(targetDataset, src.dataset);
     retn = await joinRasterToPolygons(targetLyr, targetDataset, src, opts);
   } else if (opts.keys) {
+    validateInterpolateOption(targetLyr, src.layer, opts);
     warnIfMaxDistanceIsIgnored(targetLyr, src.layer, opts);
     // join using data in attribute fields
     if (opts.keys.length != 2) {
@@ -41,6 +42,7 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
     retn = joinAttributesToFeatures(targetLyr, src.layer.data, opts);
   } else {
     // spatial join
+    validateInterpolateOption(targetLyr, src.layer, opts);
     if (!src.layer.data) {
       // KLUDGE -- users might want to join a layer without attributes
       // to test for intersection... the simplest way to support this is
@@ -77,6 +79,16 @@ cmd.join = async function(targetLyr, targetDataset, src, opts) {
   }
   return opts.output ? applyJoinOutput(targetLyr, targetDataset, src, retn, opts) : [];
 };
+
+function validateInterpolateOption(targetLyr, srcLyr, opts) {
+  if (!opts.interpolate) return;
+  if (opts.keys || targetLyr.geometry_type != 'polygon' || srcLyr.geometry_type != 'polygon') {
+    stop('The interpolate option only applies to polygon-to-polygon joins');
+  }
+  if (opts.point_method) {
+    stop('The interpolate and point-method options cannot be used together');
+  }
+}
 
 function warnIfMaxDistanceIsIgnored(targetLyr, srcLyr, opts) {
   var isPointJoin = !opts.keys && targetLyr.geometry_type == 'point' &&

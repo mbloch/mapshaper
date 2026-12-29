@@ -6,14 +6,15 @@ import { error, stop, debug } from '../utils/mapshaper-logging';
 import { forEachSegmentInPath } from '../paths/mapshaper-path-utils';
 
 // Returns x,y coordinates of the point that is at the midpoint of each polyline feature
+// (one point for each part, except for parts that have collapsed to a point)
 // Uses 2d cartesian geometry
 // TODO: optionally use spherical geometry
 export function polylineToMidpoints(shp, arcs, opts) {
   if (!shp) return null;
   var points = shp.map(function(path) {
     return findPathMidpoint(path, arcs, false);
-  });
-  return points;
+  }).filter(Boolean);
+  return points.length > 0 ? points : null;
 }
 
 function findPathMidpoint(path, arcs, useNearestVertex) {

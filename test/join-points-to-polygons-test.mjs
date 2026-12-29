@@ -118,6 +118,42 @@ describe('Points to polygons and polygons to points spatial join', function () {
         {id: 3, n: 0, names: null}
       ]);
     })
+
+    it('sum() is an error if a feature is divided between polygons', async function() {
+      for (var opt of ['calc="n = sum(id)"', 'calc="n = sum(id) / count()"', 'fields=id sum-fields=id']) {
+        await assert.rejects(join('polygons.json -join points.json ' + opt), /Unable to calculate a sum/);
+      }
+    })
+
+    it('sum() is allowed if where= prevents features from being divided', async function() {
+      assert.deepEqual(await join('polygons.json -join points.json where="target.name == \'B\'" calc="n = sum(id)"'),
+        [{name: 'A', n: 0}, {name: 'B', n: 3}, {name: 'C', n: 0}]);
+    })
+
+    it('sum() is allowed if all the points are inside overlapping polygons', async function() {
+      var out = await api.applyCommands('-i polygons.json -join points.json calc="n = sum(id)" -o format=json', {
+        'polygons.json': {type: 'FeatureCollection', features: [square('A', 0), square('B', 0.5)]},
+        'points.json': multipoint(5, [[0.6, 0.5], [0.8, 0.5]])
+      });
+      assert.deepEqual(JSON.parse(out['polygons.json']), [{name: 'A', n: 5}, {name: 'B', n: 5}]);
+    })
+
+    it('sum() can be used when polygons are joined to multipoint features', async function() {
+      var out = await api.applyCommands('-i points.json -join polygons.json calc="n = sum(v)" -o format=json', {
+        'polygons.json': {type: 'FeatureCollection', features: [square('A', 0), square('B', 2)].map(function(feat, i) {
+          feat.properties.v = i + 1;
+          return feat;
+        })},
+        'points.json': multipoint(1, [[0.5, 0.5], [2.5, 0.5]])
+      });
+      assert.deepEqual(JSON.parse(out['points.json']), [{id: 1, n: 3}]);
+    })
+
+    it('interpolate= is an error', async function() {
+      await assert.rejects(join('polygons.json -join points.json interpolate=id'), /only applies to polygon-to-polygon joins/);
+      await assert.rejects(join('points.json -join polygons.json interpolate=name'), /only applies to polygon-to-polygon joins/);
+      await assert.rejects(join('polygons.json -join points.json keys=name,id interpolate=id'), /only applies to polygon-to-polygon joins/);
+    })
   })
 
   describe('joinPointsToPolygons()', function () {

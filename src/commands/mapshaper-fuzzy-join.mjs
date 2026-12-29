@@ -1,5 +1,6 @@
 import { getUniqFieldValues } from '../datatable/mapshaper-data-utils';
-import { insertFieldValues, requireDataField, layerHasPoints, requirePolygonLayer } from '../dataset/mapshaper-layer-utils';
+import { insertFieldValues, requireDataField, layerHasPoints, requirePolygonLayer,
+  requireSinglePointLayer } from '../dataset/mapshaper-layer-utils';
 import { getModeData } from '../utils/mapshaper-calc-utils';
 import { getPolygonToPointsFunction } from '../join/mapshaper-point-polygon-join';
 import cmd from '../mapshaper-cmd';
@@ -22,6 +23,7 @@ cmd.fuzzyJoin = function(polygonLyr, arcs, src, opts) {
   if (!pointLyr || !layerHasPoints(pointLyr)) {
     stop('Missing a point layer to join from');
   }
+  requireSinglePointLayer(pointLyr, 'This command requires single points. Use -explode to convert multi-point features.');
   requireDataField(pointLyr, opts.field);
   requirePolygonLayer(polygonLyr);
   if (opts.dedup_points) {
@@ -138,8 +140,7 @@ function findDropoutInsertionShape(value, countData) {
 
 // TODO: move to more appropriate file
 function getPointsToPolygonDistance(points, poly, arcs) {
-  // multipoint features: use the first point inside the polygon
-  var p = points.find(p => geom.testPointInPolygon(p[0], p[1], poly, arcs)) || points[0];
+  var p = points[0]; // (multipoint features are not allowed)
   // unsigned distance to nearest polygon boundary
   return geom.getPointToShapeDistance(p[0], p[1], poly, arcs);
 }

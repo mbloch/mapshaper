@@ -51,18 +51,19 @@ describe('mapshaper-fuzzy-join.js', function () {
   })
 
 
-  it('multipoint features are located by their first point inside a polygon', async function() {
-    var points = {
-      type: 'FeatureCollection',
-      features: [['a', [[0.5, 0.5]]], ['b', [[9, 9], [0.1, 0.5]]], ['c', [[9, 9], [1.5, 0.5]]]].map(function(d) {
-        return {type: 'Feature', properties: {d: d[0]}, geometry: {type: 'MultiPoint', coordinates: d[1]}};
-      })
-    };
-    var out = await api.applyCommands('-i points.json -i polys.json -fuzzy-join field=d points -o format=json',
-      {'points.json': points, 'polys.json': inputA});
-    // a and b are tied in polygon A; a is farther from the edge
+  it('multipoint features are an error, unless they are exploded', async function() {
+    function getFiles() {
+      return {'polys.json': inputA, 'points.json': {
+        type: 'Feature',
+        properties: {d: 'a'},
+        geometry: {type: 'MultiPoint', coordinates: [[0.5, 0.5], [1.4, 0.5], [1.6, 0.5]]}
+      }};
+    }
+    var cmd = '-i polys.json -fuzzy-join field=d points -o format=json';
+    await assert.rejects(api.applyCommands('-i points.json ' + cmd, getFiles()), /requires single points/);
+    var out = await api.applyCommands('-i points.json -explode ' + cmd, getFiles());
     assert.deepEqual(JSON.parse(out['polys.json']),
-      [{'name': 'A', 'join-count': 1, 'd': 'a'}, {'name': 'B', 'join-count': 1, 'd': 'c'}]);
+      [{'name': 'A', 'join-count': 1, 'd': 'a'}, {'name': 'B', 'join-count': 2, 'd': 'a'}]);
   })
 
 
