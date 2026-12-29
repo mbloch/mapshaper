@@ -348,6 +348,48 @@ describe('mapshaper-geojson.js', function () {
       assert.deepEqual(JSON.parse(data), target);
     })
 
+    describe('Features with no geometry in a file with mixed geometry types', function() {
+      function feature(name, type, coordinates) {
+        return {
+          type: 'Feature',
+          properties: {name: name},
+          geometry: type ? {type: type, coordinates: coordinates} : null
+        };
+      }
+
+      var point = feature('point', 'Point', [0, 1]);
+      var line = feature('line', 'LineString', [[2, 3], [4, 5]]);
+      var a = feature('a');
+      var b = feature('b');
+
+      function importFeatures(features) {
+        var dataset = api.internal.importGeoJSON({type: 'FeatureCollection', features: features}, {});
+        return dataset.layers.map(function(lyr) {
+          return [lyr.geometry_type, lyr.shapes, lyr.data.getRecords().map(function(rec) {return rec.name;})];
+        });
+      }
+
+      it('stay in the same layer as the previous feature', function() {
+        assert.deepEqual(importFeatures([point, a, line, b]), [
+          ['point', [[[0, 1]], null], ['point', 'a']],
+          ['polyline', [[[0]], null], ['line', 'b']]
+        ]);
+      });
+
+      it('go to the first layer if they are at the beginning of the file', function() {
+        assert.deepEqual(importFeatures([a, b, line, point]), [
+          ['polyline', [null, null, [[0]]], ['a', 'b', 'line']],
+          ['point', [[[0, 1]]], ['point']]
+        ]);
+      });
+
+      it('are included in GeoJSON output', async function() {
+        var input = {type: 'FeatureCollection', features: [point, a, line, b]};
+        var output = await api.applyCommands('-i in.json -o out.json combine-layers', {'in.json': input});
+        assert.deepEqual(JSON.parse(output['out.json']), input);
+      });
+    })
+
     it('Import Feature with id field', function () {
       var obj = {
         type: 'Feature',
