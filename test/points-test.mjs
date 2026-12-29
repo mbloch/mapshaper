@@ -7,6 +7,7 @@ import {
   parseWKTPoint,
   findWKTField
 } from '../src/commands/mapshaper-points';
+import { getPointBounds } from '../src/points/mapshaper-point-utils';
 
 describe('mapshaper-points.js', function () {
 
@@ -165,6 +166,38 @@ describe('mapshaper-points.js', function () {
       });
     });
 
+  })
+
+  describe('table with missing coordinates in the last row', function() {
+    var csv = 'name,lat,lng\nA,50,10\nB,55,20\nC,45,30\nD,,\n';
+
+    it('points can be projected', async function() {
+      var output = await api.applyCommands('-i data.csv -points -proj webmercator -o data.json', {'data.csv': csv});
+      var geoms = JSON.parse(output['data.json']).features.map(feat => feat.geometry);
+      assert.deepEqual(geoms.map(geom => geom && geom.type), ['Point', 'Point', 'Point', null]);
+      assert.equal(Math.round(geoms[0].coordinates[0]), 1113195);
+    });
+
+    it('points have the same positions in SVG output as they have without the last row', async function() {
+      var cmd = '-i data.csv -points -style r=3 -o data.svg width=400';
+      var output = await api.applyCommands(cmd, {'data.csv': csv});
+      var output2 = await api.applyCommands(cmd, {'data.csv': csv.replace('D,,\n', '')});
+      assert(output['data.svg'].includes('<circle cx='));
+      assert.equal(output['data.svg'], output2['data.svg']);
+    });
+  })
+
+  describe('getPointBounds()', function() {
+    it('ignores features without geometry', function() {
+      var target = [1, 2, 3, 4];
+      assert.deepEqual(getPointBounds([[[1, 4]], [[3, 2]], null]).toArray(), target);
+      assert.deepEqual(getPointBounds([null, [[1, 4]], null, [[3, 2]]]).toArray(), target);
+    });
+
+    it('returns empty bounds if there are no points', function() {
+      assert.equal(getPointBounds([]).hasBounds(), false);
+      assert.equal(getPointBounds([null, null]).hasBounds(), false);
+    });
   })
 
   describe('findXField() and findYField()', function() {
