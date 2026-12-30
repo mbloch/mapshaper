@@ -74,6 +74,20 @@ describe('mapshaper-dms.js', function () {
       assert.equal(formatDMS(-179.99999, fmt1), '1800000W')
     });
 
+    it('pads degrees in degree-only formats', function() {
+      assert.equal(formatDMS(0, 'DD'), '00');
+      assert.equal(formatDMS(5.25, 'DDD.DDD°'), '005.250°');
+      assert.equal(formatDMS(-5.25, '[-]DDD.DDD°'), '-005.250°');
+      assert.equal(formatDMS(-5.25, 'DD.DD° [NS]'), '05.25° S');
+    });
+
+    it('retains precision and allows degrees wider than the requested width', function() {
+      assert.equal(formatDMS(9.999, 'DDD.DD'), '010.00');
+      assert.equal(formatDMS(125.5, 'DD.DD'), '125.50');
+      assert.equal(formatDMS(5.25, 'D.DD'), '5.25');
+      assert.equal(parseDMS('005.250°', 'DDD.DDD°'), 5.25);
+    });
+
     var fmt2 = '[-]DDMMSS.SSS';
     it(fmt2, function() {
       assert.equal(formatDMS(-32.0451, fmt2), '-320242.360')

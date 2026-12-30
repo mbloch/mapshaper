@@ -135,7 +135,7 @@ function formatSign(isNegative, code) {
 // val: absolute value of a coordinate
 // o: parsed format
 function formatNumbers(val, o) {
-  if (!o.m) return {d: val.toFixed(o.d.decimals)};
+  if (!o.m) return {d: padInteger(val.toFixed(o.d.decimals), o.d.integers)};
   var last = o.s || o.m;
   var scale = Math.pow(10, last.decimals);
   // Round to the smallest unit first, so 59.99 seconds can carry over to the minutes
