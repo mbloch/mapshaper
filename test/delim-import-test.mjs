@@ -508,6 +508,11 @@ LOS ANGELES,,`;
       assert.deepEqual(dataset.layers[0].data.getRecords(), [{ 'a|b': 'value', count: 2 }]);
     })
 
+    it('header contains a quote mark', function () {
+      assert.equal(guessDelimiter('size 5";count\n1;"a,b"'), ';');
+      assert.equal(guessDelimiter('5"x|6",7"\n'), '|');
+    })
+
     it('finds the delimiter after an escaped quote and line break in a header', function () {
       assert.equal(guessDelimiter('"a,""b\nc";count\r\nvalue;2'), ';');
     })

@@ -231,6 +231,7 @@ export function isSupportedDelimiter(d) {
 
 export function guessDelimiter(content) {
   var separators = new Set(),
+      isQuoted = false, // current field is a quoted field
       inQuotes = false,
       c;
   // Match the reader's quote handling, including doubled quotes and line
@@ -238,10 +239,14 @@ export function guessDelimiter(content) {
   for (var i = 0; i < content.length; i++) {
     c = content[i];
     if (c == '"') {
-      inQuotes = !inQuotes;
+      isQuoted = isQuoted || i === 0 || isSupportedDelimiter(content[i-1]);
+      inQuotes = isQuoted && !inQuotes;
     } else if (!inQuotes) {
       if (c == '\r' || c == '\n') break;
-      if (isSupportedDelimiter(c) && (i > 0 || c != ' ')) separators.add(c);
+      if (isSupportedDelimiter(c)) {
+        if (i > 0 || c != ' ') separators.add(c);
+        isQuoted = false;
+      }
     }
   }
   return utils.find(supportedDelimiters, function(delim) {

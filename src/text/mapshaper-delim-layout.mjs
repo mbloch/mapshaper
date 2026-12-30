@@ -45,7 +45,7 @@ export function detectTableLayout(text, opts) {
 function findTable(text, truncated) {
   var best = null;
   DELIMITERS.forEach(function(delim) {
-    var rows = parseDelimText(text, delim);
+    var rows = parseDelimText(text, delim, true);
     var counts, width, matches;
     if (truncated) rows.pop();
     rows = rows.slice(0, MAX_LINES);

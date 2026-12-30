@@ -14,7 +14,8 @@ import { readFixedWidthRecords, readFixedWidthRecordsFromString } from '../text/
 // other encodings (e.g. UTF-16, Big5) is converted to UTF-8 as it is read.
 // Only the values of imported fields are converted to strings.
 
-var CR = 13, LF = 10, DQUOTE = 34;
+var TAB = 9, CR = 13, LF = 10, SPACE = 32, DQUOTE = 34;
+var DELIMITERS = [',', '\t', '|', ';'].map(function(c) { return c.charCodeAt(0); });
 var DEFAULT_CHUNK_SIZE = 0x1000000; // 16MB
 
 // Read and parse a DSV file, returning records with string values
@@ -65,7 +66,6 @@ export function openDelimReader(reader, encoding, opts) {
 // consumer.row(row) receives an array of string values for each data row.
 export function readDelimRows(input, delim, opts, consumer) {
   var parser = getDelimLineParser(delim, input.encoding),
-      linesToSkip = opts.csv_skip_lines || 0,
       maxRows = opts.csv_lines > 0 ? opts.csv_lines : Infinity,
       rowCount = 0,
       fields = null,
@@ -75,11 +75,7 @@ export function readDelimRows(input, delim, opts, consumer) {
     initFields(opts.csv_field_names);
   }
 
-  readLines(input, parser, opts.chunk_size || DEFAULT_CHUNK_SIZE, function(values, count) {
-    if (linesToSkip > 0) {
-      linesToSkip--;
-      return true;
-    }
+  readLines(input, parser, findLineOffset(input, opts.csv_skip_lines), opts.chunk_size || DEFAULT_CHUNK_SIZE, function(values, count) {
     if (!fields) {
       initFields(values.slice(0, count));
       return true;
@@ -133,13 +129,13 @@ function renameDuplicateFields(names) {
   });
 }
 
-// Returns the byte offset of the line that follows @linesToSkip lines, using the
-// same rule for quoted line breaks as readDelimRows() (which doesn't depend on
-// the delimiter).
+// Returns the byte offset of the line that follows @linesToSkip lines. The
+// delimiter may be unknown, so quoted text can follow any kind of delimiter.
 // Always reads from the start of the text, because a TranscodingReader can't
 // move backwards when the text is read again.
 export function findLineOffset(input, linesToSkip) {
-  var parser = getDelimLineParser(',', input.encoding),
+  var parser = getDelimLineParser(',', input.encoding, true),
+      start = startsWithUtf8BOM(input) ? 3 : 0,
       size = 2000,
       offset = 0,
       isLast = false,
@@ -149,7 +145,7 @@ export function findLineOffset(input, linesToSkip) {
     remaining = linesToSkip;
     buf = input.reader.readSync(0, size);
     isLast = buf.length < size;
-    offset = parser.parseLines(buf, isLast, function() {
+    offset = start + parser.parseLines(buf.subarray(start), isLast, function() {
       return --remaining > 0;
     });
     size *= 2;
@@ -157,11 +153,11 @@ export function findLineOffset(input, linesToSkip) {
   return offset;
 }
 
-// Read chunks of bytes and parse the complete lines in each chunk.
+// Starting at byte @offset, read chunks of bytes and parse the complete lines in each chunk.
 // onLine(values, count) receives the values of each line; it returns false to stop reading.
-function readLines(input, parser, chunkSize, onLine) {
+function readLines(input, parser, offset, chunkSize, onLine) {
   var reader = input.reader,
-      pos = startsWithUtf8BOM(input) ? 3 : 0,
+      pos = offset || (startsWithUtf8BOM(input) ? 3 : 0),
       stopped = false,
       buf, isLast, bytesParsed;
   while (!stopped) {
@@ -186,9 +182,11 @@ function startsWithUtf8BOM(input) {
 }
 
 // Returns a parser for lines of delimited text in a Buffer.
-// Like the earlier string-based parser, a quote mark anywhere in a field
-// toggles quoted text, and a field that starts with a quote mark is unquoted.
-function getDelimLineParser(delim, encoding) {
+// A field is quoted if it starts with a quote mark (there can be spaces before it).
+// Quote marks inside other fields are ordinary text, e.g. 35°16'55"S
+// anyDelim: (optional) quoted text can follow any delimiter, not just @delim. This is
+//   for text that might contain a different delimiter.
+function getDelimLineParser(delim, encoding, anyDelim) {
   var DELIM = delim.charCodeAt(0),
       decode = getValueDecoder(encoding),
       keep = null, // flags for columns to keep, or null to keep all columns
@@ -235,6 +233,7 @@ function getDelimLineParser(delim, encoding) {
         skipCol = skipFrom,
         col = 0,
         fieldStart = i,
+        isQuoted = false, // current field is a quoted field
         inQuotes = false,
         c, eol;
     count = 0;
@@ -246,11 +245,14 @@ function getDelimLineParser(delim, encoding) {
         if (c == DQUOTE) inQuotes = false;
         i++;
       } else if (c == DQUOTE) {
-        inQuotes = true;
+        if (isQuoted || isStartOfQuotedText(i, fieldStart)) {
+          isQuoted = inQuotes = true;
+        }
         i++;
       } else if (c == delimByte) {
         if (keepAll || flags[col] === true) values[count++] = readValue(fieldStart, i);
         fieldStart = ++i;
+        isQuoted = false;
         if (++col == skipCol) {
           // All kept fields have been read; try to skip the rest of the line
           eol = findUnquotedLineBreak(i);
@@ -267,6 +269,17 @@ function getDelimLineParser(delim, encoding) {
     // final line has no line break
     if (keepAll || flags[col] === true) values[count++] = readValue(fieldStart, i);
     return n;
+  }
+
+  // i: position of a quote mark
+  function isStartOfQuotedText(i, fieldStart) {
+    var c;
+    while (--i >= fieldStart) {
+      c = buf[i];
+      if (anyDelim && DELIMITERS.indexOf(c) > -1) return true;
+      if (c != SPACE && c != TAB) return false;
+    }
+    return true;
   }
 
   // i: position of a CR or LF
@@ -329,8 +342,9 @@ function getValueDecoder(encoding) {
 }
 
 // Parse a string of delimited text into arrays of values (one array per line)
-export function parseDelimText(text, delim) {
-  var parser = getDelimLineParser(delim, 'utf8'),
+// anyDelim: see getDelimLineParser()
+export function parseDelimText(text, delim, anyDelim) {
+  var parser = getDelimLineParser(delim, 'utf8', anyDelim),
       rows = [];
   parser.parseLines(encodeString(text, 'utf8'), true, function(values, count) {
     rows.push(values.slice(0, count));

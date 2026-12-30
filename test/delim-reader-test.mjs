@@ -18,12 +18,15 @@ var StringReader = helpers.Reader;
 
 // The string-based parser that the byte-based parser replaced. Used as a
 // reference for testing the byte-based parser with random input.
-// One intentional difference: if a value starts with a quote mark but doesn't
+// Differences from the old parser: quote marks are ordinary text in fields that
+// don't start with a quote mark (the old parser used them as the start or end of
+// quoted text). If a value starts with a quote mark but doesn't
 // end with one, the old parser deleted its last character.
 function referenceParse(text, delim) {
   var CR = 13, LF = 10, DQUOTE = 34,
       DELIM = delim.charCodeAt(0),
       inQuotedText = false,
+      isQuotedField = false,
       srcCol = -1,
       records = [],
       fieldStart, i, c, len, record;
@@ -35,6 +38,7 @@ function referenceParse(text, delim) {
 
   function startFieldAt(j) {
     fieldStart = j;
+    isQuotedField = /^[ \t]*"/.test(text.slice(j).split(delim)[0]);
     srcCol++;
     if (srcCol === 0) record = [];
   }
@@ -55,7 +59,7 @@ function referenceParse(text, delim) {
   for (i=0, len=text.length; i < len; i++) {
     c = text.charCodeAt(i);
     if (c == DQUOTE) {
-      inQuotedText = !inQuotedText;
+      inQuotedText = isQuotedField && !inQuotedText;
     } else if (inQuotedText) {
       //
     } else if (c == DELIM) {
@@ -130,6 +134,8 @@ function randomValue(random, delim, charStr) {
   if (type < 2) return '';
   if (type < 4) return '"' + str + delim + '\n' + str.replace(/"/g, '""') + '""' + '"';
   if (type == 4) return str + '"'; // stray quote
+  if (type == 5) return ' "' + delim + str.replace(/"/g, '') + '"';
+  if (type == 6) return '5"' + str;
   return str.replace(/"/g, '');
 }
 
@@ -204,6 +210,24 @@ foo
       var str = 'a,b\n1,2';
       var records = read(new StringReader(str), ',', {csv_field_names: ['foo', 'bar'], csv_skip_lines: 1});
       assert.deepEqual(records, [{foo: '1', bar: '2'}])
+    });
+
+    it('quote marks inside unquoted values are ordinary text', function() {
+      var str = 'name,lat,size\na,35°16\'55"S,5" pipe\nb,"36°16\'55""S",6"\n';
+      assert.deepEqual(readDelimRecordsFromString(str, ','), [
+        {name: 'a', lat: '35°16\'55"S', size: '5" pipe'},
+        {name: 'b', lat: '36°16\'55"S', size: '6"'}
+      ]);
+    });
+
+    it('quoted text can follow a space', function() {
+      assert.deepEqual(readDelimRecordsFromString('a,b\n1, "x,y\nz"\n', ','), [{a: '1', b: ' "x,y\nz"'}]);
+    });
+
+    it('csv_skip_lines option: line contains a quote mark', function() {
+      ['5" pipe, etc.\na,b\n1,2', '\ufeff"Pipes\n5"" etc."\na,b\n1,2', 'x;"y\nz"\na,b\n1,2'].forEach(function(str) {
+        assert.deepEqual(readDelimRecordsFromString(str, ',', {csv_skip_lines: 1}), [{a: '1', b: '2'}]);
+      });
     });
 
     it('csv_fields option', function() {
