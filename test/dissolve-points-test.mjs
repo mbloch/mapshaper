@@ -60,6 +60,16 @@ describe('mapshaper-dissolve.js (points)', function () {
     assert.deepEqual(lyr2.data.getRecords(), [{foo: 'a'}, {foo: 'b'}, {foo: 'c'}]);
   })
 
+  it('group-points option does not change the original layer', async function() {
+    var csv = 'id,foo,x,y\n1,a,0,0\n2,a,1,1\n3,b,2,2';
+    var cmd = '-i data.csv -points x=x y=y -dissolve foo group-points + name=groups -o target=* format=geojson';
+    var out = await api.applyCommands(cmd, {'data.csv': csv});
+    var coords = JSON.parse(out['data.json']).features.map(feat => feat.geometry.coordinates);
+    var groups = JSON.parse(out['groups.json']).features.map(feat => feat.geometry.coordinates);
+    assert.deepEqual(coords, [[0, 0], [1, 1], [2, 2]]);
+    assert.deepEqual(groups, [[[0, 0], [1, 1]], [2, 2]]);
+  })
+
   it('weighted centroid', function() {
     var lyr = {
       geometry_type: 'point',

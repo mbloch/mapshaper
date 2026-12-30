@@ -200,7 +200,7 @@ function makeMultipartShapes(lyr, getGroupId) {
   }
   var shapes = cloneShapes(lyr.shapes);
   var shapes2 = [];
-  lyr.shapes.forEach(function(shp, i) {
+  shapes.forEach(function(shp, i) {
     var groupId = getGroupId(i);
     if (!shp) return;
     if (!shapes2[groupId]) {
