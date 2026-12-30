@@ -1,3 +1,14 @@
+v0.8.41
+* Fixed wrong values in GeoPackage output when field names differ only in their spaces or punctuation (like `a b` and `a-b`), or when several field names have no Latin letters or numbers (like `名前` and `人口`).
+* GeoPackage output now includes features that have no geometry, and data that has no geometry, like CSV files. Previously, these were left out.
+* Date fields in GeoPackage and FlatGeobuf files are now imported as dates instead of text, like date fields in Shapefiles and GeoParquet files. Expressions that compare these fields to text, like `d > '2024-01-01'`, need to be changed (e.g. `d > parse_date('2024-01-01')`).
+* Added a `parse_date()` function for converting text to dates in expressions. Unlike `new Date()`, it doesn't depend on your computer's time zone. Dates like `1/2/2026` need a format, e.g. `parse_date(d, 'DD/MM/YYYY')`.
+* Empty keys no longer match each other in `-join keys=`.
+* Fixed wrong values from `-point-to-grid calc=` if any of the points had no coordinates.
+* A field named `FID` is no longer lost when exporting to GeoParquet or FlatGeobuf.
+* The bounding box column in many GeoParquet files is no longer imported as data.
+* Fixed several errors with GeoPackage layer and field names, empty layers, and files passed to `applyCommands()`.
+
 v0.8.40
 * Fixed a bug that caused `-dissolve multipart` and `-dissolve group-points` to change the original layer when used with `+`, or after an undo in the web app (PR #747).
 * Fixed CSV import merging columns or rows if an unquoted value contains a quote mark, like `35°16'55"S` or `5" pipe`.
