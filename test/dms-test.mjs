@@ -105,6 +105,43 @@ describe('mapshaper-dms.js', function () {
   })
 
 
+  describe('format strings', function() {
+    it('punctuation is matched literally', function() {
+      assert.equal(formatDMS(-35.282, '(DD.MM.SS) [NS]'), '(35.16.55) S');
+      assert.equal(parseDMS('(11.06.36) S', '(DD.MM.SS) [NS]'), -11.11);
+      assert.strictEqual(parseDMS('11x06x36', 'DD.MM.SS'), null);
+      assert.equal(parseDMS('+11 30', '+DD MM'), 11.5);
+    })
+
+    it('[NSEW] can be used for parsing', function() {
+      assert.equal(parseDMS('11 30 W', 'DD MM [NSEW]'), -11.5);
+      assert.equal(parseDMS('11 30 N', 'DD MM [N, S, E, W]'), 11.5);
+      assert.throws(() => formatDMS(11.5, 'DD MM [NSEW]'), /Invalid DMS format/);
+    })
+
+    it('invalid formats', function() {
+      ['foo', 'dd mm ss', 'DD SS', 'MM DD', 'SS MM DD', 'DD.DD MM', 'DD MM.MM SS',
+        'DD [N/S]', 'DD [NW]', '[-]DD [NS]', 'South DD'].forEach(function(fmt) {
+        assert.throws(() => formatDMS(35.5, fmt), /Invalid DMS format/, fmt);
+        assert.throws(() => parseDMS('35', fmt), /Invalid DMS format/, fmt);
+      });
+    })
+  })
+
+  describe('formatDMS() input types', function() {
+    it('empty and invalid values are converted to null', function() {
+      [null, undefined, '', ' ', 'abc', NaN, Infinity, true, {}].forEach(function(val) {
+        assert.strictEqual(formatDMS(val), null);
+        assert.strictEqual(formatDMS(val, 'DD MM SS'), null);
+      });
+    })
+
+    it('numeric strings are formatted', function() {
+      assert.equal(formatDMS('-35.5', '[-]DD MM SS'), '-35 30 00');
+      assert.equal(formatDMS(0, 'DD MM SS'), '00 00 00');
+    })
+  })
+
   describe('parseDMS()', function () {
 
     it('valid DMS values', function () {
@@ -176,10 +213,43 @@ describe('mapshaper-dms.js', function () {
       assert.equal(parseDMS("11° 30.000' N", fmt4), 11.5);
     })
 
-    it('invalid DMS values', function () {
-      assert(isNaN(parseDMS('0x')));
-      assert(isNaN(parseDMS('')));
-      assert(isNaN(parseDMS('X122.61458°')));
+    it('other DMS styles', function () {
+      [
+        'S 11° 6′ 36″', 's11 6 36', '11°6’36”S', "11°6'36''S", '11º6\'36"S',
+        '11˚06\'36"S', '−11°6\'36"', '- 11 6 36', '-11:06:36', '11:06:36 S', '11:06:36S',
+        '11°  6\'  36"  S', '11°\u00a06\'\u00a036"\u00a0S', '11 ° 6 \' 36 " S', '11d6m36S', '11d6m36s S',
+        '-11d6m36s', 'S 11° 6.6′'
+      ].forEach(function(str) {
+        assert.equal(parseDMS(str), -11.11, str);
+      });
+      assert.equal(parseDMS('W 122.6'), -122.6);
+      assert.equal(parseDMS('35:30'), 35.5);
+    });
+
+    it('"s" is not mistaken for south after a value in minutes', function () {
+      assert.equal(parseDMS('11d6m36s'), 11.11);
+      assert.equal(parseDMS('11D6M36S'), 11.11);
+      assert.equal(parseDMS(formatDMS(11.11, 'DdMmSs')), 11.11);
+    });
+
+    it('empty and invalid values are converted to null', function () {
+      ['0x', '', ' ', 'X122.61458°', '1.5.2', '.', null, undefined, NaN, Infinity, true, {}].forEach(function(val) {
+        assert.strictEqual(parseDMS(val), null);
+        assert.strictEqual(parseDMS(val, 'DD MM SS'), null);
+      });
+    });
+
+    it('impossible values are converted to null', function () {
+      assert.strictEqual(parseDMS('35 75 10'), null);
+      assert.strictEqual(parseDMS('35 10 75'), null);
+      assert.strictEqual(parseDMS('357510', 'DDMMSS'), null);
+      assert.equal(parseDMS('35° 59′ 60″'), 36); // from rounding
+    });
+
+    it('numbers', function () {
+      assert.equal(parseDMS(-35.5), -35.5);
+      assert.equal(parseDMS(0), 0);
+      assert.equal(parseDMS(-110636, '[-]DDMMSS'), -11.11);
     });
   });
 });

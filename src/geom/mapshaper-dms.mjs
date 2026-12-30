@@ -1,107 +1,159 @@
 import { stop } from '../utils/mapshaper-logging';
+import utils from '../utils/mapshaper-utils';
 
-// Parse a formatted value in DMS DM or D to a numeric value. Returns NaN if unparsable.
-// Delimiters: degrees: D|d|°; minutes: '; seconds: "
+// Parse a formatted value in DMS DM or D to a numeric value. Numbers are returned
+// unchanged, unless there is a format. Returns null if the value is empty,
+// unparsable or impossible.
+// Without a format, these are some of the supported styles:
+//   35°16'55"S  S 35° 16′ 55″  -35 16 55  35:16:55  35d16m55s  35°16.5'S  35.28 S
 export function parseDMS(str, fmt) {
-  var defaultRxp = /^(?<prefix>[nsew+-]?)(?<d>[0-9.]+)[d°]? ?(?<m>[0-9.]*)[m'′]? ?(?<s>[0-9.]*)["″]? ?(?<suffix>[nsew]?)$/i;
-  var rxp = fmt ? getParseRxp(fmt) : defaultRxp;
-  var match = rxp.exec(str.trim());
-  var d = NaN;
-  var deg, min, sec, inv;
-  if (match) {
-    deg = match.groups.d || '0';
-    min = match.groups.m || '0';
-    sec = match.groups.s || '0';
-    d = (+deg) + (+min) / 60 + (+sec) / 3600;
-    if (/[sw-]/i.test(match.groups.prefix || '') || /[sw]/i.test(match.groups.suffix || '')) {
-      d = -d;
-    }
+  if (utils.isFiniteNumber(str)) {
+    if (!fmt) return str;
+    str = String(str); // e.g. 110636, if the format is DDMMSS
   }
-  return d;
+  if (!utils.isString(str)) return null;
+  var match = fmt ? getParsedFormat(fmt).rxp.exec(str.trim()) :
+    defaultRxp.exec(standardizeDMS(str));
+  var d, min, sec;
+  if (!match) return null;
+  min = +(match.groups.m || 0);
+  sec = +(match.groups.s || 0);
+  // (60 is accepted, because some software rounds 59.99 up to 60)
+  if (min > 60 || sec > 60) return null;
+  d = +(match.groups.d || 0) + min / 60 + sec / 3600;
+  if (/[sw-]/i.test(match.groups.prefix || '') || /[sw]/i.test(match.groups.suffix || '')) {
+    d = -d;
+  }
+  return isNaN(d) ? null : d;
 }
 
-var cache = {};
+var defaultRxp = /^(?<prefix>[nsew+-]?) ?(?<d>[0-9.]+)[d°:]? ?(?<m>[0-9.]*)[m':]? ?(?<s>[0-9.]*)"? ?(?<suffix>[nsew]?)$/i;
 
-function getParseRxp(fmt) {
-  if (fmt in cache) return cache[fmt];
-  var rxp = fmt;
-  rxp = rxp.replace('[-]', '(?<prefix>-)?'); // optional -
-  rxp = rxp.replace(/\[[NSEW, +-]{2,}\]/, '(?<prefix>$&)');
-  // TODO: validate that if there are degree decimals, there are no M or S codes
-  rxp = rxp.replace(/D+(\.D+)?/, (m, g1) => {
-    var s = '[0-9]+';
-    if (g1) s += `\\.[0-9]+`;
-    return `(?<d>${s})`;
-  });
-  // TODO: validate that if there are minutes decimals, there are no S codes
-  rxp = rxp.replace(/(MM?)(\.M+)?/, (m, g1, g2) => {
-    var s = g1.length == 1 ? '[0-9]+' : '[0-9][0-9]';
-    if (g2) s += '\\.[0-9]+';
-    return `(?<m>${s})`;
-  });
-  // (skip an S inside brackets, e.g. '[NS] DD MM SS')
-  rxp = rxp.replace(/(SS?)(\.S+)?(?![^[]*\])/, (m, g1, g2) => {
-    var s = g1.length == 1 ? '[0-9]+' : '[0-9][0-9]';
-    if (g2) s += '\\.[0-9]+';
-    return `(?<s>${s})`;
-  });
-  rxp = '^' + rxp + '$';
-  try {
-    // TODO: make sure all DMS codes have been matched
-    cache[fmt] = new RegExp(rxp);
-  } catch(e) {
-    stop('Invalid DMS format string:', fmt);
-  }
-  return cache[fmt];
+// Replace variants of the symbols in a DMS string and remove extra spaces
+function standardizeDMS(str) {
+  return str.trim()
+    .replace(/\u2212/g, '-') // minus sign
+    .replace(/[º˚]/g, '°')
+    .replace(/[′’‘´`]/g, "'")
+    .replace(/[″”“]|''/g, '"')
+    .replace(/(m[0-9.]+)s|(M[0-9.]+)S/, '$1$2"') // here, "s" means seconds, not south
+    .replace(/\s+/g, ' ')
+    .replace(/ (?=[°'":])/g, '');
 }
 
-function formatNumber(val, integers, decimals) {
-  var str = val.toFixed(decimals);
-  var parts = str.split('.');
-  if (parts.length > 0) {
-    parts[0] = parts[0].padStart(integers, '0');
-    str = parts.join('.');
-  }
-  return str;
+var formatCache = new Map();
+
+function getParsedFormat(fmt) {
+  if (!formatCache.has(fmt)) formatCache.set(fmt, parseFormat(fmt));
+  return formatCache.get(fmt);
 }
 
+// Split a format string into codes and plain text, e.g. '[NS] DD° MM.MMM′'
+// Returns:
+//   parts: array of {type, text, integers, decimals} objects, where type is 'd', 'm'
+//     or 's' (numbers), 'sign' or 'text'
+//   d, m, s, sign: the part of each type (undefined if there isn't one)
+//   rxp: RegExp for parsing strings in this format
+function parseFormat(fmt) {
+  var codeRxp = /\[[^\]]*\]|D+(\.D+)?|M+(\.M+)?|S+(\.S+)?/g;
+  var o = {parts: []};
+  var numbers = '';
+  var end = 0;
+  for (var match of fmt.matchAll(codeRxp)) {
+    var code = match[0];
+    var type = code[0] == '[' ? 'sign' : code[0].toLowerCase();
+    if (type != 'sign' && type in o) continue; // a repeated letter is plain text
+    if (type in o || type == 'sign' && !getSignType(code)) stopOnInvalidFormat(fmt);
+    if (type != 'sign') numbers += type;
+    addText(fmt.slice(end, match.index));
+    o[type] = {
+      type: type,
+      text: code,
+      integers: code.split('.')[0].length,
+      decimals: (code.split('.')[1] || '').length
+    };
+    o.parts.push(o[type]);
+    end = match.index + code.length;
+  }
+  addText(fmt.slice(end));
+  // Only the last number can have decimals
+  if (!['d', 'dm', 'dms'].includes(numbers) || o.m && o.d.decimals || o.s && o.m.decimals) {
+    stopOnInvalidFormat(fmt);
+  }
+  o.rxp = new RegExp('^' + o.parts.map(getPartPattern).join('') + '$');
+  return o;
+
+  function addText(text) {
+    if (text) o.parts.push({type: 'text', text: text});
+  }
+}
+
+function stopOnInvalidFormat(fmt) {
+  stop('Invalid DMS format string:', fmt);
+}
+
+// code: e.g. '[-]', '[+-]', '[N S]'
+// Returns the characters in a sign code in a standard order, or null if the code is invalid
+function getSignType(code) {
+  var chars = Array.from('+-NSEW').filter(c => code.includes(c)).join('');
+  var isValid = /^\[[NSEW, +-]+\]$/.test(code) && ['-', '+-', 'NS', 'EW', 'NSEW'].includes(chars);
+  return isValid ? chars : null;
+}
+
+// Returns a RegExp pattern for parsing one part of a formatted value
+function getPartPattern(part) {
+  if (part.type == 'text') return utils.regexEscape(part.text);
+  if (part.type == 'sign') {
+    return part.text == '[-]' ? '(?<prefix>-)?' : '(?<prefix>[' + getSignType(part.text) + '])';
+  }
+  var digits = part.type == 'd' || part.integers == 1 ? '[0-9]+' : '[0-9]{' + part.integers + '}';
+  return '(?<' + part.type + '>' + digits + (part.decimals ? '\\.[0-9]+' : '') + ')';
+}
+
+// coord: a number or a numeric string
+// Returns null if coord is empty or not a number
 export function formatDMS(coord, fmt) {
+  if (utils.isString(coord) && coord.trim()) coord = Number(coord);
+  if (!utils.isFiniteNumber(coord)) return null;
   if (!fmt) fmt = '[-]D°M\'S.SSS';
-  var str = fmt;
-  var dstr, mstr, sstr;
-  var match = /(D+)[^M]*(M+)?[^S[\]]*(S+)?/.exec(fmt);
-  var gotSeconds = match && !!match[3];
-  var gotMinutes = match && !!match[2];
-  if (!match || gotSeconds && !gotMinutes) {
-    stop('Invalid DMS format string:', fmt);
+  var o = getParsedFormat(fmt);
+  // [NSEW] can be used for parsing, but not for formatting
+  if (o.sign && getSignType(o.sign.text) == 'NSEW') stopOnInvalidFormat(fmt);
+  var values = formatNumbers(Math.abs(coord), o);
+  if (o.sign) values.sign = formatSign(coord < 0, o.sign.text);
+  return o.parts.map(part => part.type == 'text' ? part.text : values[part.type]).join('');
+}
+
+function formatSign(isNegative, code) {
+  var type = getSignType(code);
+  if (type == '-') return isNegative ? '-' : '';
+  if (type == '+-') return isNegative ? '-' : '+';
+  if (type == 'NS') return isNegative ? 'S' : 'N';
+  return isNegative ? 'W' : 'E';
+}
+
+// val: absolute value of a coordinate
+// o: parsed format
+function formatNumbers(val, o) {
+  if (!o.m) return {d: val.toFixed(o.d.decimals)};
+  var last = o.s || o.m;
+  var scale = Math.pow(10, last.decimals);
+  // Round to the smallest unit first, so 59.99 seconds can carry over to the minutes
+  var r = Math.floor(val * (o.s ? 3600 : 60) * scale + 0.5);
+  var values = {};
+  values[last.type] = padInteger(((r / scale) % 60).toFixed(last.decimals), last.integers);
+  r = Math.floor(r / scale); // whole seconds or minutes
+  if (o.s) {
+    r = Math.floor(r / 60);
+    values.m = padInteger(r % 60, o.m.integers);
   }
-  var integers = gotSeconds && match[3].length || gotMinutes && match[2].length || match[1].length;
-  var decimalRxp = gotSeconds && /S\.(S+)/ || gotMinutes && /M\.(M+)/ || /D\.(D+)/;
-  var decimals = decimalRxp.test(fmt) ? decimalRxp.exec(fmt)[1].length : 0;
-  if (gotMinutes) {
-    var RES = Math.pow(10, decimals);
-    var CONV = gotSeconds ? 3600 * RES : 60 * RES;
-    var r = Math.floor(Math.abs(coord) * CONV + 0.5);
-    var lastPart = formatNumber((r / RES) % 60, integers, decimals);
-    if (gotSeconds) {
-      r = Math.floor(r / (RES * 60));
-      sstr = lastPart;
-      mstr = String(r % 60).padStart(match[2].length, '0');
-    } else {
-      r = Math.floor(r / RES);
-      mstr = lastPart;
-    }
-    dstr = String(Math.floor(r / 60)).padStart(match[1].length, '0');
-  } else {
-    dstr = Math.abs(coord).toFixed(decimals);
-  }
-  // replace number codes first, so SS doesn't match the S in 'S 35° 16′ SS″' or '[NS]'
-  str = str.replace(/D+(\.D+)?/, dstr);
-  if (gotMinutes) str = str.replace(/M+(\.M+)?/, mstr);
-  if (gotSeconds) str = str.replace(/S+(\.S+)?(?![^[]*\])/, sstr);
-  str = str.replace(/\[-\]/, s => coord < 0 ? '-' : '');
-  str = str.replace(/\[[+-]+\]/, s => coord < 0 ? '-' : '+');
-  str = str.replace(/\[[NS, ]+\]/, s => coord < 0 ? 'S' : 'N');
-  str = str.replace(/\[[EW, ]+\]/, s => coord < 0 ? 'W' : 'E');
-  return str;
+  values.d = padInteger(Math.floor(r / 60), o.d.integers);
+  return values;
+}
+
+// Adds zeros to the integer part of a number
+function padInteger(val, integers) {
+  var parts = String(val).split('.');
+  parts[0] = parts[0].padStart(integers, '0');
+  return parts.join('.');
 }
