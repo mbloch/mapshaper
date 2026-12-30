@@ -41,7 +41,7 @@ export function projectArcsForDisplay(arcs, src, dest) {
   try {
     // first try projectArcs() -- it's fast and preserves arc ids
     // (so vertex editing doesn't break)
-    if (!internal.isWGS84(src)) {
+    if (!internal.crsHaveSameTransform(src, wgs84)) {
       // use wgs84 as a pivot CRS, so we can handle polar coordinates
       // that can't be projected to Mercator
       internal.projectArcs(copy, toWGS84);
@@ -68,7 +68,7 @@ export function projectArcsForDisplay(arcs, src, dest) {
 // This mirrors the WGS84 pivot and Web Mercator latitude clamping used above.
 export function getDisplayProjectionTransform(src, dest) {
   var wgs84 = internal.parseCrsString('wgs84');
-  var toWGS84 = internal.isWGS84(src) ? null :
+  var toWGS84 = internal.crsHaveSameTransform(src, wgs84) ? null :
     internal.getProjTransform2(src, wgs84);
   var fromWGS84 = internal.getProjTransform2(wgs84, dest);
   var clampLat = internal.isWebMercator(dest);

@@ -62,6 +62,7 @@ export function findProjLibs(str) {
 // src, dest: proj4 objects
 export function getProjTransform(src, dest) {
   var clampSrc = isLatLngCRS(src);
+  var pivot = getPivotCRS(src, dest);
   dest = dest.__mixed_crs || dest;
   return function(x, y) {
     var xy;
@@ -71,7 +72,8 @@ export function getProjTransform(src, dest) {
       else if (x > 180) x = 180;
     }
     xy = [x, y];
-    mproj.pj_transform_point(src, dest, xy);
+    if (pivot) mproj.pj_transform_point(src, pivot, xy);
+    mproj.pj_transform_point(pivot || src, dest, xy);
     return xy;
   };
 }
@@ -83,7 +85,8 @@ export function getProjTransform2(src, dest) {
       yy = [0],
       preK = src.is_latlong ? mproj.internal.DEG_TO_RAD : 1,
       postK = dest.is_latlong ? mproj.internal.RAD_TO_DEG : 1,
-      clampSrc = isLatLngCRS(src);
+      clampSrc = isLatLngCRS(src),
+      pivot = getPivotCRS(src, dest);
 
   return function(x, y) {
     var fail;
@@ -96,13 +99,26 @@ export function getProjTransform2(src, dest) {
     yy[0] = y * preK;
     try {
       dest = dest.__mixed_crs || dest;
-      mproj.pj_transform(src, dest, xx, yy);
+      if (pivot) mproj.pj_transform(src, pivot, xx, yy);
+      mproj.pj_transform(pivot || src, dest, xx, yy);
       fail = xx[0] == Infinity; // mproj invalid coord value
     } catch(e) {
       fail = true;
     }
     return fail ? null : [xx[0] * postK, yy[0] * postK];
   };
+}
+
+// Web Mercator uses the WGS 84 datum, but its Proj.4 definitions don't include
+// a datum, so mproj would skip the datum shift from or to another CRS.
+// Returns WGS 84, to use as an intermediate CRS, or null if this isn't needed.
+function getPivotCRS(src, dest) {
+  return isSphericalMercator(src) != isSphericalMercator(dest) ? parseCrsString('wgs84') : null;
+}
+
+// Includes Web Mercator from a .prj file, which has +es=0 instead of +b=6378137
+function isSphericalMercator(P) {
+  return P.a == 6378137 && P.es === 0 && /\+proj=merc( |$)/.test(crsToProj4(P));
 }
 
 export function toLngLat(xy, P) {
