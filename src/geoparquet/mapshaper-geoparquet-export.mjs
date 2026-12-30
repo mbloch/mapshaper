@@ -2,8 +2,9 @@ import { getFeatureCursor } from '../geojson/geojson-export';
 import { parseCrsString, parsePrj } from '../crs/mapshaper-projections';
 import { runningInBrowser } from '../mapshaper-env';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
-import { stop, warn } from '../utils/mapshaper-logging';
+import { message, stop, warn } from '../utils/mapshaper-logging';
 import { formatDateValue, isMidnightUTC } from '../datatable/mapshaper-date-format';
+import { getUniqFieldNames } from '../datatable/mapshaper-data-utils';
 import { reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
 import utils from '../utils/mapshaper-utils';
 import require from '../mapshaper-require';
@@ -52,6 +53,8 @@ function writeLayer(writer, lyr, dataset, opts, compression, rowGroupOverride) {
   }
   if (!hasGeometry) {
     warn('GeoParquet export: layer has no geometry; writing attribute data only.');
+  } else {
+    renameGeometryField(fields);
   }
   var crs = hasGeometry ? getGeoMetadataCrs(dataset) : null;
   var byteWriter = new writer.ByteWriter();
@@ -169,7 +172,7 @@ function buildChunkColumns(cursor, fields, hasGeometry, start, end, geometryType
   }
   var columnData = hasGeometry ? [{name: GEOMETRY_COLUMN, data: geometry}] : [];
   fields.forEach(function(field, j) {
-    columnData.push({name: field.name, data: values[j]});
+    columnData.push({name: field.column, data: values[j]});
   });
   return columnData;
 }
@@ -182,8 +185,20 @@ function getFieldTypes(cursor, opts) {
     if (type == 'STRING') {
       reportMixedTextField(name, properties);
     }
-    return {name: name, type: type};
+    return {name: name, column: name, type: type};
   });
+}
+
+// A data field can have the same name as the geometry column, e.g. if a CSV file
+// has a "geometry" column containing WKT. Column names must be unique, so the
+// field is exported under a different name.
+function renameGeometryField(fields) {
+  var names = utils.pluck(fields, 'name');
+  var i = names.indexOf(GEOMETRY_COLUMN);
+  if (i == -1) return;
+  fields[i].column = getUniqFieldNames([GEOMETRY_COLUMN].concat(names))[i + 1];
+  message('Renamed data field "' + GEOMETRY_COLUMN + '" to "' + fields[i].column +
+    '" to avoid a conflict with the GeoParquet geometry column');
 }
 
 function inferColumnType(properties, name) {
@@ -397,15 +412,15 @@ function buildSchema(writer, fields, hasGeometry, crs) {
   fields.forEach(function(field) {
     if (field.type == 'DATE') {
       // DATE is not one of the writer's basic types
-      overrides[field.name] = {
-        name: field.name,
+      overrides[field.column] = {
+        name: field.column,
         type: 'INT32',
         converted_type: 'DATE',
         repetition_type: 'OPTIONAL'
       };
-      columnData.push({name: field.name});
+      columnData.push({name: field.column});
     } else {
-      columnData.push({name: field.name, type: field.type});
+      columnData.push({name: field.column, type: field.type});
     }
   });
   if (hasGeometry && crs) {

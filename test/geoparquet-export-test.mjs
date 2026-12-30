@@ -62,6 +62,71 @@ describe('geoparquet export', function() {
     assert.deepEqual(records.map(rec => rec.invalid), [null, null, new Date('2024-02-29')]);
   });
 
+  describe('data field with the same name as the geometry column', function() {
+    var wkt = ['POINT (1 2)', 'POINT (3 4)'];
+    var csv = 'x,y,geometry\n1,2,' + wkt[0] + '\n3,4,' + wkt[1];
+
+    async function exportAndImport(cmd, input) {
+      var out = await captureLogCallsAsync(function() {
+        return api.applyCommands(cmd, input);
+      });
+      var content = out.result['a.parquet'];
+      var metadata = await parquetMetadataAsync(toArrayBuffer(content));
+      var dataset = await api.internal.importContentAsync({
+        parquet: {filename: 'a.parquet', content: content}
+      }, {});
+      return {
+        log: out.log.join('\n'),
+        columns: getParquetFieldNames(metadata).slice(1), // omit root
+        shapes: dataset.layers[0].shapes,
+        records: dataset.layers[0].data.getRecords()
+      };
+    }
+
+    it('text field is renamed', async function() {
+      var out = await exportAndImport('-i a.csv -points -o a.parquet', {'a.csv': csv});
+      assert.deepEqual(out.columns, ['geometry', 'x', 'y', 'geometry_1']);
+      assert.deepEqual(out.shapes, [[[1, 2]], [[3, 4]]]);
+      assert.deepEqual(out.records.map(rec => rec.geometry_1), wkt);
+      assert(/Renamed data field "geometry" to "geometry_1"/.test(out.log));
+    });
+
+    it('field is renamed if the layer has a CRS', async function() {
+      var out = await exportAndImport('-i a.csv -points -proj init=wgs84 crs=webmercator -o a.parquet',
+        {'a.csv': csv});
+      assert.deepEqual(out.columns, ['geometry', 'x', 'y', 'geometry_1']);
+      assert.deepEqual(out.records.map(rec => rec.geometry_1), wkt);
+    });
+
+    it('date field is renamed', async function() {
+      var out = await exportAndImport('-i a.csv -points -each "geometry = new Date(Date.UTC(2024, 1, x))" -o a.parquet',
+        {'a.csv': csv});
+      assert.deepEqual(out.columns, ['geometry', 'x', 'y', 'geometry_1']);
+      assert.deepEqual(out.records.map(rec => rec.geometry_1), [new Date('2024-02-01'), new Date('2024-02-03')]);
+    });
+
+    it('GeoJSON objects in a data field are preserved', async function() {
+      var geom = {type: 'Point', coordinates: [9, 9]};
+      var out = await exportAndImport('-i a.json -points -o a.parquet',
+        {'a.json': [{x: 1, y: 2, geometry: geom}]});
+      assert.deepEqual(out.columns, ['geometry', 'x', 'y', 'geometry_1']);
+      assert.deepEqual(out.shapes, [[[1, 2]]]);
+      assert.deepEqual(out.records[0].geometry_1, geom);
+    });
+
+    it('new name does not replace an existing field', async function() {
+      var out = await exportAndImport('-i a.json -points -o a.parquet',
+        {'a.json': [{x: 1, y: 2, geometry: 'a', geometry_1: 'b'}]});
+      assert.deepEqual(out.columns, ['geometry', 'x', 'y', 'geometry_2', 'geometry_1']);
+      assert.deepEqual(out.records, [{x: 1, y: 2, geometry_2: 'a', geometry_1: 'b'}]);
+    });
+
+    it('field is not renamed if the layer has no geometry', async function() {
+      var out = await exportAndImport('-i a.csv -o a.parquet', {'a.csv': csv});
+      assert.deepEqual(out.columns, ['x', 'y', 'geometry']);
+    });
+  });
+
   it('accepts format=parquet as an alias', async function() {
     var input = {
       type: 'FeatureCollection',
