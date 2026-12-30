@@ -68,7 +68,6 @@ mapshaper data.csv -o delimiter=<span class="hljs-string">&quot;;&quot;</span> o
 <li><code>csv-field-names=</code> &mdash; assign explicit field names. Combine with <code>csv-skip-lines=1</code> to override existing headers.</li>
 <li><code>csv-fields=</code> &mdash; import only the named columns. Filtering happens during the read, so this option dramatically reduces peak memory for wide CSVs.</li>
 <li><code>csv-filter=</code> &mdash; a JavaScript expression evaluated per row. Rows that return false are dropped before they ever reach the layer.</li>
-<li><code>csv-dedup-fields</code> &mdash; rename duplicate column headers (otherwise Mapshaper errors out).</li>
 <li><code>decimal-comma</code> &mdash; parse numbers using <code>1.000,01</code> European convention instead of <code>1,000.01</code>.</li>
 </ul>
 <h3 id="format-specific-output-options">Format-specific output options</h3>
@@ -82,6 +81,9 @@ mapshaper data.csv -o delimiter=<span class="hljs-string">&quot;;&quot;</span> o
 <ul>
 <li>The delimiter is auto-detected from the extension (<code>.csv</code> &rarr; comma, <code>.tsv</code> &rarr; tab). Use <code>-i format=csv</code> to force CSV parsing for a differently-named file (e.g. <code>.txt</code>).</li>
 <li>When exporting non-point geometry to CSV, Mapshaper writes only the attribute table. Use <a href="/docs/reference.html#-points"><code>-points</code></a> first if you want to export point coordinates as <code>lon</code>/<code>lat</code> columns, or add a <a href="#wkt-geometry">WKT column</a> to export the full geometry.</li>
+<li>The first line should contain field names. If there are titles or comments above the table, use <code>csv-skip-lines=</code>. If there is no header, use <code>csv-field-names=</code>. Mapshaper prints a warning if it detects either problem.</li>
+<li>A column that contains data but has no name causes an error, except for the first column, which is ignored. (Some software adds an unnamed column of row numbers.)</li>
+<li>If several columns have the same name, numbers are added to their names. For example, two columns named <code>pop</code> are imported as <code>pop1</code> and <code>pop2</code>.</li>
 <li>BOM-prefixed files (typically from Excel) are handled transparently on read.</li>
 <li>Output has no quoting unless a value contains the delimiter, a quote or a newline.</li>
 </ul>

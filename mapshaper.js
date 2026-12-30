@@ -372,7 +372,7 @@
     });
   }
 
-  function countValues(arr) {
+  function countValues$1(arr) {
     return arr.reduce(function(memo, val) {
       memo[val] = (val in memo) ? memo[val] + 1 : 1;
       return memo;
@@ -915,7 +915,7 @@
   }
 
   function uniqifyNames(names, formatter) {
-    var counts = countValues(names),
+    var counts = countValues$1(names),
         format = formatter || formatVersionedName,
         names2 = [];
 
@@ -983,7 +983,7 @@
 
   var utils = {
     addThousandsSep, addslashes, arrayToIndex,
-    clamp: clamp$4, cleanNumericString, contains, copyElements, countValues, createBuffer,
+    clamp: clamp$4, cleanNumericString, contains, copyElements, countValues: countValues$1, createBuffer,
     defaults, difference,
     endsWith, every, expandoBuffer, extend: extend$1, extendBuffer,
     find: find$1, findMedian, findQuantile, findRankByValue, findStringPrefix,
@@ -1639,7 +1639,7 @@
         if (y < ymin) ymin = y;
       }
     }
-    return shp ? new Bounds(xmin, ymin, xmax, ymax) : new Bounds();
+    return xmin <= xmax ? new Bounds(xmin, ymin, xmax, ymax) : new Bounds();
   }
 
   function getPointFeatureBounds(shape, bounds) {
@@ -8101,27 +8101,28 @@
   }
 
   function divideFeaturesByType(shapes, properties, types) {
-    var typeSet = utils.uniq(types);
-    var layers = typeSet.map(function(geoType) {
+    var featureTypes = shapes.map(function(shp, i) { return types[i] || null; });
+    var layers = utils.uniq(featureTypes).map(function(geoType) {
       var p = [],
           s = [],
           dataNulls = 0,
           rec;
 
       for (var i=0, n=shapes.length; i<n; i++) {
-        if (types[i] != geoType) continue;
-        if (geoType) s.push(shapes[i]);
+        if (featureTypes[i] != geoType) continue;
+        s.push(shapes[i]);
         rec = properties[i];
         p.push(rec);
         if (!rec) dataNulls++;
       }
-      return {
-        geometry_type: geoType,
-        shapes: s,
-        data: dataNulls < p.length ? new DataTable(p) : null
-      };
+      var data = dataNulls < p.length ? new DataTable(p) : null;
+      return geoType ? {geometry_type: geoType, shapes: s, data: data} : {data: data};
     });
-    return layers;
+    return layers.filter(function(lyr) {
+      return lyr.geometry_type || lyr.data && lyr.data.getRecords().some(function(rec) {
+        return rec && Object.keys(rec).length > 0;
+      });
+    });
   }
 
   function getOutputLayer(src, opts) {
@@ -19011,7 +19012,7 @@
     function replace(key, val) {
       if (key in keyIndex && utils.isArray(val)) {
         var str = JSON.stringify(val);
-        if (str.indexOf('"' == -1)) {
+        if (str.indexOf('"') == -1) {
           return sentinel + str.replace(/,/g, ', ') + sentinel;
         }
       }
@@ -34348,9 +34349,9 @@
     var width, color, opacity;
     if (!rec) return null;
     color = rec[prefix + 'color'];
-    if (isBlank$1(color) || String(color).trim().toLowerCase() == 'none') return null;
+    if (isBlank$2(color) || String(color).trim().toLowerCase() == 'none') return null;
     width = rec[prefix + 'width'];
-    if (isBlank$1(width)) width = DEFAULT_GLOW_WIDTH;
+    if (isBlank$2(width)) width = DEFAULT_GLOW_WIDTH;
     if (!isSvgNumber(width) || !(Number(width) > 0)) return null;
     opacity = rec[prefix + 'opacity'];
     opacity = isSvgNumber(opacity) ? Math.min(Math.max(Number(opacity), 0), 1) : 1;
@@ -34358,7 +34359,7 @@
     return {color: String(color).trim(), opacity: opacity, width: Number(width)};
   }
 
-  function isBlank$1(val) {
+  function isBlank$2(val) {
     return val === undefined || val === null || String(val).trim() === '';
   }
 
@@ -35579,9 +35580,9 @@
     var color, width, opacity;
     if (!rec) return null;
     color = rec['casing-color'];
-    if (isBlank(color) || String(color).trim().toLowerCase() == 'none') return null;
+    if (isBlank$1(color) || String(color).trim().toLowerCase() == 'none') return null;
     width = rec['casing-width'];
-    if (isBlank(width)) width = DEFAULT_CASING_WIDTH;
+    if (isBlank$1(width)) width = DEFAULT_CASING_WIDTH;
     if (!isSvgNumber(width) || !(Number(width) > 0)) return null;
     opacity = parseOpacity(rec['casing-opacity']) * parseOpacity(rec.opacity);
     if (opacity === 0) return null;
@@ -35595,8 +35596,8 @@
   }
 
   function getLineCasingCap(rec) {
-    if (!isBlank(rec['stroke-linecap'])) return rec['stroke-linecap'];
-    return isBlank(rec['stroke-dasharray']) ? null : 'butt';
+    if (!isBlank$1(rec['stroke-linecap'])) return rec['stroke-linecap'];
+    return isBlank$1(rec['stroke-dasharray']) ? null : 'butt';
   }
 
   function layerHasCasing(lyr) {
@@ -35679,7 +35680,7 @@
     if (casing.opacity < 1) props['stroke-opacity'] = casing.opacity;
     if (cap) props['stroke-linecap'] = cap;
     ['stroke-linejoin', 'stroke-miterlimit'].forEach(function(name) {
-      if (!isBlank(rec[name])) props[name] = rec[name];
+      if (!isBlank$1(rec[name])) props[name] = rec[name];
     });
     return props;
   }
@@ -35689,7 +35690,7 @@
     return Math.min(Math.max(Number(val), 0), 1);
   }
 
-  function isBlank(val) {
+  function isBlank$1(val) {
     return val === undefined || val === null || String(val).trim() === '';
   }
 
@@ -47935,11 +47936,9 @@ ${css.join('\n')}
       return ++rowCount < maxRows;
     });
 
-    function initFields(headers) {
-      var colFilter;
-      if (opts.csv_dedup_fields) {
-        headers = utils.uniqifyNames(headers);
-      }
+    function initFields(names) {
+      var headers = renameDuplicateFields(names),
+          colFilter, renamed;
       if (opts.csv_fields) {
         colFilter = getDelimFieldFilter(headers, opts.csv_fields);
         fields = headers.filter(function(name, i) { return colFilter(i); });
@@ -47949,12 +47948,28 @@ ${css.join('\n')}
         parser.setColumns(headers.map(function() { return true; }));
       }
       fieldCount = fields.length;
+      renamed = headers.filter(function(name, i) {
+        return name != names[i] && (!colFilter || colFilter(i));
+      });
+      if (renamed.length > 0) {
+        message('Renamed fields with duplicate names:', renamed.join(', '));
+      }
       if (opts.csv_filter) {
         rowFilter = getDelimRecordFilterFunction(opts.csv_filter);
         toRecord = getRowConverter(fields);
       }
       consumer.header(fields);
     }
+  }
+
+  function renameDuplicateFields(names) {
+    var validNames = names.filter(function(name) { return !isInvalidFieldName(name); }),
+        uniqNames;
+    if (new Set(validNames).size == validNames.length) return names;
+    uniqNames = utils.uniqifyNames(validNames);
+    return names.map(function(name) {
+      return isInvalidFieldName(name) ? name : uniqNames.shift();
+    });
   }
 
   function findLineOffset(input, linesToSkip) {
@@ -48174,6 +48189,136 @@ ${css.join('\n')}
     readDelimRows: readDelimRows
   });
 
+  var DELIMITERS = [',', '\t', '|', ';'];
+  var MAX_LINES = 200;
+
+  function detectTableLayout(text, opts) {
+    var parseNumber = opts && opts.parseNumber || utils.parseNumber;
+    var layout = {extraLines: 0, headerIsData: false};
+    var table = findTable(text, opts && opts.truncated);
+    var start, records;
+    if (!table) return layout;
+    start = table.rows.findIndex(function(row, i) {
+      return isTableRow(row, table.width) &&
+        !(isComment(row) && isAboveHeader(table.rows.slice(i + 1), parseNumber));
+    });
+    records = table.rows.slice(start).filter(function(row) {
+      return !isBlankRow(row);
+    });
+    if (start == -1 || records.length < 2) return layout;
+    if (start === 0) {
+      layout.headerIsData = looksLikeData(records, parseNumber);
+    } else if (looksLikeHeader(records, parseNumber) ||
+        !hasNumericColumn(records, parseNumber) &&
+        table.rows.slice(0, start).every(function(row) {
+          return countValues(row) <= table.width / 2;
+        })) {
+      layout.extraLines = start;
+    }
+    return layout;
+  }
+
+  function findTable(text, truncated) {
+    var best = null;
+    DELIMITERS.forEach(function(delim) {
+      var rows = parseDelimText(text, delim);
+      var counts, width, matches;
+      if (truncated) rows.pop();
+      rows = rows.slice(0, MAX_LINES);
+      counts = rows.filter(function(row) {
+        return !isBlankRow(row) && !isComment(row);
+      }).map(function(row) {
+        return row.length;
+      });
+      width = findMode(counts);
+      matches = counts.filter(function(n) { return n == width; }).length;
+      counts = counts.slice(counts.findIndex(function(n) { return n >= width; }));
+      if (matches < counts.length * 0.8) return;
+      if (!best || width > 1 && (best.width == 1 || matches > best.matches)) {
+        best = {rows: rows, width: width, matches: matches};
+      }
+    });
+    return best;
+  }
+
+  function findMode(arr) {
+    var index = {};
+    var mode = 0;
+    arr.forEach(function(n) {
+      index[n] = (index[n] || 0) + 1;
+    });
+    Object.keys(index).forEach(function(key) {
+      if (!mode || index[key] >= index[mode]) mode = +key;
+    });
+    return mode;
+  }
+
+  function isTableRow(row, width) {
+    if (row.length < width || isBlankRow(row)) return false;
+    if (width == 1) return true;
+    return countValues(row) > width / 2 || width == 2 && isBlank(row[0]);
+  }
+
+  function isComment(row) {
+    return row[0][0] == '#';
+  }
+
+  function isAboveHeader(nextRows, parseNumber) {
+    return nextRows.length > 0 && (isComment(nextRows[0]) || looksLikeHeader(nextRows, parseNumber));
+  }
+
+  function looksLikeData(records, parseNumber) {
+    var names = getNumericColumnNames(records, parseNumber);
+    return names.length > 0 && names.every(function(name) {
+      return parseNumber(name) !== null;
+    }) && !names.every(isYear) && !isNumberSequence(names);
+  }
+
+  function looksLikeHeader(records, parseNumber) {
+    return hasNumericColumn(records, parseNumber) && !looksLikeData(records, parseNumber);
+  }
+
+  function hasNumericColumn(records, parseNumber) {
+    return getNumericColumnNames(records, parseNumber).length > 0;
+  }
+
+  function getNumericColumnNames(records, parseNumber) {
+    return records[0].filter(function(name, col) {
+      var values = records.slice(1).map(function(row) {
+        return row[col];
+      }).filter(function(val) {
+        return !isBlank(val) && val != 'NA' && val != 'NaN';
+      });
+      return values.length > 0 && values.every(function(val) {
+        return parseNumber(val) !== null;
+      });
+    });
+  }
+
+  function isYear(name) {
+    return /^\s*(1[5-9]|20|21)\d\d\s*$/.test(name);
+  }
+
+  function isNumberSequence(names) {
+    return names.length > 1 && names.every(function(name, i) {
+      return i === 0 || +name == +names[i - 1] + 1;
+    });
+  }
+
+  function countValues(row) {
+    return row.filter(function(val) { return !isBlank(val); }).length;
+  }
+
+  function isBlankRow(row) {
+    return countValues(row) === 0;
+  }
+
+  function isBlank(val) {
+    return !val || val.trim() === '';
+  }
+
+  var SAMPLE_SIZE = 0x10000;
+
   function importDelim(str, opts) {
     return importDelim2({content: str}, opts);
   }
@@ -48182,7 +48327,7 @@ ${css.join('\n')}
     var readFromFile = !data.content && data.content !== '',
         content = data.content,
         encoding = opts && opts.encoding,
-        reader, input, records, delimiter, table, headerOffset;
+        reader, input, records, delimiter, table, headerOffset, sample, layout;
     opts = opts || {};
 
     if (readFromFile) {
@@ -48199,13 +48344,16 @@ ${css.join('\n')}
 
     input = openDelimReader(reader, encoding, opts);
     headerOffset = findLineOffset(input, opts.csv_skip_lines);
-    delimiter = guessDelimiter(bufferToString(input.reader.readSync(0, headerOffset + 2000).subarray(headerOffset)));
+    sample = input.reader.readSync(0, headerOffset + SAMPLE_SIZE).subarray(headerOffset);
+    layout = getTableLayout(sample, input.encoding, opts);
+    delimiter = guessDelimiter(bufferToString(sample.subarray(0, 2000)));
     if (delimiter == ' ') {
       records = readFixedWidthRecordsFromString(readTextFrom(input, headerOffset));
       adjustRecordTypes(records, opts);
     } else {
-      records = readTypedDelimRecords(input, delimiter, opts);
+      records = readTypedDelimRecords(input, delimiter, opts, layout);
     }
+    warnAboutLayout(layout, opts);
     if (records.length === 0) {
       message("Unable to read any data records");
     }
@@ -48217,30 +48365,92 @@ ${css.join('\n')}
     };
   }
 
+  function getTableLayout(sample, encoding, opts) {
+    if (opts.csv_field_names) return null;
+    return detectTableLayout(bufferToString(sample, encoding), {
+      truncated: sample.length >= SAMPLE_SIZE,
+      parseNumber: getNumberParser(opts)
+    });
+  }
+
+  function warnAboutLayout(layout, opts) {
+    if (layout && layout.extraLines > 0) {
+      warn(getExtraLinesMessage(layout, opts));
+    } else if (layout && layout.headerIsData) {
+      warn('The first line looks like data, not field names. If there is no header, use csv-field-names= to name the fields');
+    }
+  }
+
+  function getExtraLinesMessage(layout, opts) {
+    var n = (opts.csv_skip_lines || 0) + layout.extraLines;
+    return (n == 1 ? "The first line doesn't look like part of the table. To skip it" :
+      "The first " + n + " lines don't look like part of the table. To skip them") +
+      ", use csv-skip-lines=" + n;
+  }
+
+  function getNumberParser(opts) {
+    return opts.decimal_comma ? utils.parseIntlNumber : utils.parseNumber;
+  }
+
   function readTextFrom(input, offset) {
     return bufferToString(input.reader.readSync(0, Infinity).subarray(offset), input.encoding);
   }
 
-  function readTypedDelimRecords(input, delim, opts) {
+  function readTypedDelimRecords(input, delim, opts, layout) {
     var rows = [],
-        types = null;
+        types = null,
+        unnamed = null;
     readDelimRows(input, delim, opts, {
       header: function(fields) {
         types = new DelimFieldTypes(fields, opts);
+        unnamed = layout ? new UnnamedColumns(fields, opts, layout) : null;
       },
       row: function(row) {
         types.testRow(row);
+        if (unnamed) unnamed.testRow(row);
         rows.push(row);
       }
     });
     return types ? types.convertRows(rows) : [];
   }
 
+  function UnnamedColumns(fields, opts, layout) {
+    var columns = utils.range(fields.length).filter(function(col) {
+      return isInvalidFieldName(fields[col]);
+    });
+
+    this.testRow = function(row) {
+      for (var i=0; i<columns.length; i++) {
+        if (row[columns[i]].trim() !== '') {
+          handleData(columns[i]);
+          i--;
+        }
+      }
+    };
+
+    function handleData(col) {
+      if (col > 0) {
+        stop$1('Column ' + (col + 1) + ' contains data but has no name. ' + getAdvice());
+      }
+      if (layout.extraLines === 0) {
+        message('The first column was not imported, because it has no name');
+      }
+      columns.shift();
+    }
+
+    function getAdvice() {
+      var skip = (opts.csv_skip_lines || 0) + (layout.headerIsData ? 0 : 1);
+      if (layout.extraLines > 0) return getExtraLinesMessage(layout, opts);
+      return 'To name the columns, use ' + (skip > 0 ? 'csv-skip-lines=' + skip + ' ' : '') +
+        'csv-field-names=';
+    }
+  }
+
   function DelimFieldTypes(fields, opts) {
     var typeIndex = getFieldTypeHints(opts),
         singleType = typeIndex['*'],
-        parseNumber = opts.decimal_comma ? utils.parseIntlNumber : utils.parseNumber,
-        columns = getRecordColumns(fields),
+        parseNumber = getNumberParser(opts),
+        columns = getNamedColumns(fields),
         numeric = [],
         candidates = [],
         hasNumber = [];
@@ -48291,12 +48501,10 @@ ${css.join('\n')}
     };
   }
 
-  function getRecordColumns(fields) {
-    var index = new Map();
-    fields.forEach(function(name, col) {
-      index.set(name, col);
+  function getNamedColumns(fields) {
+    return utils.range(fields.length).filter(function(col) {
+      return !isInvalidFieldName(fields[col]);
     });
-    return Array.from(index.values());
   }
 
   function isMissingValue(raw) {
@@ -48320,7 +48528,7 @@ ${css.join('\n')}
         inQuotes = !inQuotes;
       } else if (!inQuotes) {
         if (c == '\r' || c == '\n') break;
-        if (i > 0 && isSupportedDelimiter(c)) separators.add(c);
+        if (isSupportedDelimiter(c) && (i > 0 || c != ' ')) separators.add(c);
       }
     }
     return utils.find(supportedDelimiters, function(delim) {
@@ -48364,7 +48572,7 @@ ${css.join('\n')}
         singleType = typeIndex['*'],
         fields = Object.keys(records[0] || []),
         detectedNumFields = [],
-        parseNumber = opts.decimal_comma ? utils.parseIntlNumber : utils.parseNumber,
+        parseNumber = getNumberParser(opts),
         replacements = {};
     fields.forEach(function(key) {
       var typeHint = typeIndex[key];
@@ -49744,8 +49952,7 @@ ${css.join('\n')}
         describe: '[CSV] comma-sep. list of field names to assign each column'
       })
       .option('csv-dedup-fields', {
-        type: 'flag',
-        describe: '[CSV] rename fields with duplicate names'
+        type: 'flag'
       })
       .option('csv-filter', {
         describe: '[CSV] JS expression for filtering records'
@@ -50880,6 +51087,10 @@ ${css.join('\n')}
       })
       .option('per-dot', {
         describe: 'number for scaling data values (e.g. 10 per dot)',
+        type: 'number'
+      })
+      .option('spread', {
+        describe: '(0-2) degrees of separation for sharing partial dots (default is 1)',
         type: 'number'
       })
       .option('copy-fields', {
@@ -66035,7 +66246,7 @@ ${css.join('\n')}
     if (lyr.geometry_type == 'polygon') {
       return getEmptyPolygonFilter(shapes, arcs);
     }
-    return function(i) {return !!shapes[i];};
+    return function(i) {return !!shapes && !!shapes[i];};
   }
 
   function getEmptyPolygonFilter(shapes, arcs) {
@@ -91524,6 +91735,98 @@ ${css.join('\n')}
     }
   }
 
+  function getDotCounts(values, getNeighbors, degrees) {
+    if (!degrees) {
+      return values.map(function(val) {
+        return val > 0 ? Math.round(val) : 0;
+      });
+    }
+    var sum = 0;
+    var fractions = [];
+    var counts = values.map(function(val, i) {
+      var n = val > 0 ? Math.floor(val + 1e-9) : 0;
+      var frac = val > 0 ? val - n : 0;
+      fractions[i] = frac > 1e-9 ? frac : 0;
+      sum += n + fractions[i];
+      return n;
+    });
+    var remaining = counts.reduce(function(memo, n) {return memo - n;}, Math.round(sum));
+    for (var i = 1; i <= degrees; i++) {
+      addWholeDots(i);
+    }
+    while (remaining > 0 && addPartialDots(degrees)) {}
+    return counts;
+
+    function addWholeDots(degrees) {
+      getIds().sort(function(a, b) {
+        return fractions[b] - fractions[a] || a - b;
+      }).forEach(function(id) {
+        if (remaining > 0 && fractions[id] > 0 && getAvailable(id, degrees) > 1 - 1e-9) {
+          addDot(id, degrees);
+        }
+      });
+    }
+
+    function addPartialDots(degrees) {
+      var items = getIds().map(function(id) {
+        return {id: id, available: getAvailable(id, degrees)};
+      });
+      items.sort(function(a, b) {
+        return b.available - a.available || fractions[b.id] - fractions[a.id] || a.id - b.id;
+      });
+      items.forEach(function(o) {
+        if (remaining > 0 && fractions[o.id] > 0 && getAvailable(o.id, degrees) >= o.available - 1e-9) {
+          addDot(o.id, degrees);
+        }
+      });
+      return items.length > 0;
+    }
+
+    function getIds() {
+      var ids = [];
+      fractions.forEach(function(frac, id) {
+        if (frac > 0) ids.push(id);
+      });
+      return ids;
+    }
+
+    function getAvailable(id, degrees) {
+      return findNearbyIds(id, getNeighbors, degrees).reduce(function(memo, id) {
+        return memo + fractions[id];
+      }, fractions[id]);
+    }
+
+    function addDot(id, degrees) {
+      var needed = 1 - fractions[id];
+      fractions[id] = 0;
+      var ids = findNearbyIds(id, getNeighbors, degrees).filter(function(id) {
+        return fractions[id] > 0;
+      }).sort(function(a, b) {
+        return fractions[a] - fractions[b] || a - b;
+      });
+      for (var i = 0; i < ids.length && needed > 0; i++) {
+        var part = Math.min(needed, fractions[ids[i]]);
+        fractions[ids[i]] -= part;
+        needed -= part;
+      }
+      counts[id]++;
+      remaining--;
+    }
+  }
+
+  function findNearbyIds(id, getNeighbors, degrees) {
+    var ids = getNeighbors(id);
+    if (degrees < 2) return ids;
+    var found = new Set(ids);
+    ids.forEach(function(id2) {
+      getNeighbors(id2).forEach(function(id3) {
+        found.add(id3);
+      });
+    });
+    found.delete(id);
+    return Array.from(found);
+  }
+
   cmd.dots = function(lyr, arcs, opts) {
     requirePolygonLayer(lyr);
     if (!Array.isArray(opts.fields)) {
@@ -91540,14 +91843,19 @@ ${css.join('\n')}
     if (Array.isArray(opts.colors)) {
       opts.colors.forEach(validateColor);
     }
+    validateSpreadOption(opts);
 
     var records = lyr.data ? lyr.data.getRecords() : [];
     var shapes2 = [];
     var records2 = [];
+    var scaledCounts = opts.per_dot > 0 ? getScaledCounts(lyr, arcs, records, opts) : null;
     lyr.shapes.forEach(function(shp, i) {
       var d = records[i];
       if (!d) return;
-      var data =  makeDotsForShape(shp, arcs, d, opts);
+      var counts = opts.fields.map(function(f, j) {
+        return scaledCounts ? scaledCounts[j][i] : d[f] || 0;
+      });
+      var data =  makeDotsForShape(shp, arcs, d, counts, opts);
       for (var j=0, n=data.shapes.length; j<n; j++) {
         shapes2.push(data.shapes[j]);
         records2.push(data.attributes[j]);
@@ -91563,19 +91871,53 @@ ${css.join('\n')}
     return [lyr2];
   };
 
-  function makeDotsForShape(shp, arcs, rec, opts) {
+  function validateSpreadOption(opts) {
+    if (opts.spread === undefined) return;
+    if (![0, 1, 2].includes(opts.spread)) {
+      stop$1('Expected spread= to be 0, 1 or 2');
+    }
+    if (!(opts.per_dot > 0)) {
+      stop$1('The spread= option requires the per-dot= option');
+    }
+  }
+
+  function getScaledCounts(lyr, arcs, records, opts) {
+    var degrees = opts.spread === undefined ? 1 : opts.spread;
+    var getNeighbors = degrees > 0 ? getCachedNeighborLookup(lyr, arcs) : null;
+    var summary = [];
+    var counts = opts.fields.map(function(f) {
+      var values = lyr.shapes.map(function(shp, i) {
+        var val = shp && records[i] ? records[i][f] / opts.per_dot : 0;
+        return val > 0 ? val : 0;
+      });
+      var counts = getDotCounts(values, getNeighbors, degrees);
+      summary.push(formatDotTotal(f, utils.sum(counts), utils.sum(values)));
+      return counts;
+    });
+    message('Dots drawn (and expected): ' + summary.join(', '));
+    return counts;
+  }
+
+  function formatDotTotal(name, drawn, expected) {
+    var decimals = expected < 10 ? 1 : 0;
+    return utils.format("%s %,d (%s)", name, drawn,
+      expected.toLocaleString('en-US', {maximumFractionDigits: decimals}));
+  }
+
+  function getCachedNeighborLookup(lyr, arcs) {
+    var getNeighbors = getNeighborLookupFunction(lyr, arcs);
+    var cache = [];
+    return function(id) {
+      return cache[id] || (cache[id] = getNeighbors(id));
+    };
+  }
+
+  function makeDotsForShape(shp, arcs, rec, counts, opts) {
     var retn = {
       shapes: [],
       attributes: []
     };
     if (!shp) return retn;
-    var counts = opts.fields.map(function(f) {
-      var val = rec[f] || 0;
-      if (opts.per_dot > 0) {
-        val = Math.round(val / opts.per_dot);
-      }
-      return val;
-    });
     var indexes = expandCounts(counts);
     var dots = placeDots(shp, arcs, indexes.length, opts);
 
@@ -91665,7 +92007,7 @@ ${css.join('\n')}
     layers.forEach(function(lyr) {
       var fields = lyr.data && opts.fields;
       var allFields = fields && fieldListContainsAll(fields, lyr.data.getFields());
-      var deletion = !fields && !opts.geometry && !opts.holes || allFields && opts.geometry;
+      var deletion = !opts.fields && !opts.geometry && !opts.holes || allFields && opts.geometry;
       if (opts.geometry) {
         noteLayerWillChange(lyr, {operation: 'drop-geometry'});
         updateArcs |= layerHasPaths(lyr);
@@ -112040,7 +112382,10 @@ ${css.join('\n')}
         outputLayers = cmd.eraseLayers(targetLayers, source, targetDataset, opts);
 
       } else if (name == 'explode') {
-        outputLayers = applyCommandToEachLayer(cmd.explodeFeatures, targetLayers, arcs, opts);
+        let explodeAll = !targetLayers.some(lyr => lyr.shapes);
+        outputLayers = applyCommandToEachLayer(function(lyr) {
+          return explodeAll || lyr.shapes ? cmd.explodeFeatures(lyr, arcs, opts) : lyr;
+        }, targetLayers);
 
 
       } else if (name == 'filter') {
@@ -112570,7 +112915,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.38";
+  var version = "0.8.39";
 
   function runCommands(argv) {
     var opts = importRunArgs.apply(null, arguments);

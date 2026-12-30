@@ -67,6 +67,12 @@ This is a curated list of recently added features. For the full list of changes,
 
 <div class="whats-new-entry">
 
+**More accurate dot density maps.** Small groups no longer lose dots when using the `per-dot=` option. Neighboring polygons now combine fractions of dots, so each group gets the correct total number of dots, with better accuracy at the local level. Use the new `spread=` option to change how far fractions are shared. → See [`-dots`](/docs/reference.html.md#-dots).
+
+</div>
+
+<div class="whats-new-entry">
+
 **Vector basemaps.** Fetch styled OpenStreetMap layers for the area of a map frame, using the new `protomaps` and `openfreemap` sources. → See [`-fetch`](/docs/reference.html.md#-fetch).
 
 </div>
@@ -654,8 +660,6 @@ mapshaper -i 'lat,lon,label\n48.86,2.35,Paris\n51.51,-0.13,London' \
 `csv-fields=` Comma-sep. list of fields to import from a CSV-formatted input file. Fields are filtered as the file is read, which reduces the memory needed to import very large CSV files.
 
 `decimal-comma`  Import numbers formatted with decimal commas, not decimal points. Accepted formats: `1.000,01`  `1 000,01` (both imported as as 1000.01).
-
-`csv-dedup-fields` Assign unique names to CSV fields with duplicate names.
 
 `csv-filter=` A JavaScript expression for importing a subset of the records in a CSV file. Records are filtered as the file is read, which reduces the memory needed to import very large CSV files.
 
@@ -1548,6 +1552,12 @@ Fill polygons with random points, for making dot density maps. This command shou
 `evenness=`	A value from 0-1. 0 corresponds to purely random placement, 1 maintains (fairly) even spacing between the dots within each polygon. The default is 1.
 
 `per-dot=` A number for scaling data values. For example, use `per-dot=100` to make a map that displays one dot per 100 people (or whatever entity is being visualized).
+
+`spread=` (0, 1 or 2) How far to share fractions of dots between polygons. Used with `per-dot=`. Values are rarely an exact number of dots, so each polygon has a fraction of a dot left over. By default (`spread=1`), polygons that share a border combine these fractions to make additional dots, and each field gets the correct total number of dots. `spread=2` also includes the neighbors of those neighbors, which can improve the distribution of groups that are thinly spread. `spread=0` rounds each polygon separately, which can cause small groups to disappear from the map. Mapshaper displays the number of dots drawn and the number expected for each field.
+
+![Three dot maps of Illinois. With spread=0, many Asian dots and all of the Other dots are missing. With spread=1 and spread=2, both groups are shown across the state.](/docs/images/dots-spread.png)
+
+Two of five population groups in Illinois census tracts, with one dot per 2,000 people. The correct totals are 374 dots (Asian) and 240 dots (Other).
 
 `copy-fields=` List of fields to copy from the original polygon layer to each dot feature.
 
@@ -7007,7 +7017,6 @@ mapshaper data.csv -o delimiter=";" out.csv
 - `csv-field-names=` &mdash; assign explicit field names. Combine with `csv-skip-lines=1` to override existing headers.
 - `csv-fields=` &mdash; import only the named columns. Filtering happens during the read, so this option dramatically reduces peak memory for wide CSVs.
 - `csv-filter=` &mdash; a JavaScript expression evaluated per row. Rows that return false are dropped before they ever reach the layer.
-- `csv-dedup-fields` &mdash; rename duplicate column headers (otherwise Mapshaper errors out).
 - `decimal-comma` &mdash; parse numbers using `1.000,01` European convention instead of `1,000.01`.
 
 ### Format-specific output options
@@ -7021,6 +7030,9 @@ mapshaper data.csv -o delimiter=";" out.csv
 
 - The delimiter is auto-detected from the extension (`.csv` &rarr; comma, `.tsv` &rarr; tab). Use `-i format=csv` to force CSV parsing for a differently-named file (e.g. `.txt`).
 - When exporting non-point geometry to CSV, Mapshaper writes only the attribute table. Use [`-points`](/docs/reference.html.md#-points) first if you want to export point coordinates as `lon`/`lat` columns, or add a [WKT column](#wkt-geometry) to export the full geometry.
+- The first line should contain field names. If there are titles or comments above the table, use `csv-skip-lines=`. If there is no header, use `csv-field-names=`. Mapshaper prints a warning if it detects either problem.
+- A column that contains data but has no name causes an error, except for the first column, which is ignored. (Some software adds an unnamed column of row numbers.)
+- If several columns have the same name, numbers are added to their names. For example, two columns named `pop` are imported as `pop1` and `pop2`.
 - BOM-prefixed files (typically from Excel) are handled transparently on read.
 - Output has no quoting unless a value contains the delimiter, a quote or a newline.
 

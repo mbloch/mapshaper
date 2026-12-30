@@ -222,8 +222,6 @@ mapshaper -i 'lat,lon,label\n48.86,2.35,Paris\n51.51,-0.13,London' \
 
 `decimal-comma`  Import numbers formatted with decimal commas, not decimal points. Accepted formats: `1.000,01`  `1 000,01` (both imported as as 1000.01).
 
-`csv-dedup-fields` Assign unique names to CSV fields with duplicate names.
-
 `csv-filter=` A JavaScript expression for importing a subset of the records in a CSV file. Records are filtered as the file is read, which reduces the memory needed to import very large CSV files.
 
 `json-path=` [JSON] Path to an array of data records or a GeoJSON object. For example, `json-path=data/counties` expects a JSON object with the following structure `{"data": {"counties": []}}`.
@@ -1115,6 +1113,12 @@ Fill polygons with random points, for making dot density maps. This command shou
 `evenness=`	A value from 0-1. 0 corresponds to purely random placement, 1 maintains (fairly) even spacing between the dots within each polygon. The default is 1.
 
 `per-dot=` A number for scaling data values. For example, use `per-dot=100` to make a map that displays one dot per 100 people (or whatever entity is being visualized).
+
+`spread=` (0, 1 or 2) How far to share fractions of dots between polygons. Used with `per-dot=`. Values are rarely an exact number of dots, so each polygon has a fraction of a dot left over. By default (`spread=1`), polygons that share a border combine these fractions to make additional dots, and each field gets the correct total number of dots. `spread=2` also includes the neighbors of those neighbors, which can improve the distribution of groups that are thinly spread. `spread=0` rounds each polygon separately, which can cause small groups to disappear from the map. Mapshaper displays the number of dots drawn and the number expected for each field.
+
+![Three dot maps of Illinois. With spread=0, many Asian dots and all of the Other dots are missing. With spread=1 and spread=2, both groups are shown across the state.](/docs/images/dots-spread.png)
+
+Two of five population groups in Illinois census tracts, with one dot per 2,000 people. The correct totals are 374 dots (Asian) and 240 dots (Other).
 
 `copy-fields=` List of fields to copy from the original polygon layer to each dot feature.
 

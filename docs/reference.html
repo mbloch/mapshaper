@@ -185,7 +185,7 @@ mapshaper states.geojson \
 <a href="#-verbose">-verbose</a>
 <a href="#-version">-version</a></p>
 <h2 id="i-o-commands" class="cmd-category">I/O Commands</h2>
-<section class="cmd-section" data-id="-i-input" data-name="-i (input)" data-options="mapshaper combine-files batch-mode files merge-files snap snap-interval precision no-topology encoding id-field string-fields field-types csv-skip-lines csv-lines csv-field-names csv-fields decimal-comma csv-dedup-fields csv-filter json-path layers none percentile scale-range percentile-range image categorical continuous rendition full overview-1 bands all resolution vertical-units ft us-ft cm mm km pixel-size name"><h3 id="-i-input">-i (input)</h3>
+<section class="cmd-section" data-id="-i-input" data-name="-i (input)" data-options="mapshaper combine-files batch-mode files merge-files snap snap-interval precision no-topology encoding id-field string-fields field-types csv-skip-lines csv-lines csv-field-names csv-fields decimal-comma csv-filter json-path layers none percentile scale-range percentile-range image categorical continuous rendition full overview-1 bands all resolution vertical-units ft us-ft cm mm km pixel-size name"><h3 id="-i-input">-i (input)</h3>
 <p>Input one or more files in a supported vector, table, or raster data format. Supported file types include: Shapefile, GeoJSON, TopoJSON, GeoPackage, FlatGeobuf, GeoParquet, KML, JSON data records, DBF, CSV/TSV, GeoTIFF, PNG and JPEG images with world files.</p>
 <p>The <code>-i</code> command is assumed if <code>mapshaper</code> is followed by the path of an input data file.</p>
 <p>Mapshaper does not fully support M and Z type Shapefiles. The M and Z data is lost when these files are imported.</p>
@@ -217,7 +217,6 @@ mapshaper states.geojson \
 <p><code>csv-field-names=</code> Comma-sep. list of names to assign each field. Can be used in conjunction with <code>csv-skip-lines=1</code> to replace names from an existing set of field headers.</p>
 <p><code>csv-fields=</code> Comma-sep. list of fields to import from a CSV-formatted input file. Fields are filtered as the file is read, which reduces the memory needed to import very large CSV files.</p>
 <p><code>decimal-comma</code>  Import numbers formatted with decimal commas, not decimal points. Accepted formats: <code>1.000,01</code>  <code>1 000,01</code> (both imported as as 1000.01).</p>
-<p><code>csv-dedup-fields</code> Assign unique names to CSV fields with duplicate names.</p>
 <p><code>csv-filter=</code> A JavaScript expression for importing a subset of the records in a CSV file. Records are filtered as the file is read, which reduces the memory needed to import very large CSV files.</p>
 <p><code>json-path=</code> [JSON] Path to an array of data records or a GeoJSON object. For example, <code>json-path=data/counties</code> expects a JSON object with the following structure <code>{&quot;data&quot;: {&quot;counties&quot;: []}}</code>.</p>
 <p><code>layers=</code> [GeoPackage] Comma-separated list of layer names to import from a GeoPackage file. If omitted, all layers are imported.</p>
@@ -825,7 +824,7 @@ mapshaper counties.shp \
 mapshaper counties.shp -divide rivers.shp -o divided_counties.shp
 </code></pre>
 </section>
-<section class="cmd-section" data-id="-dots" data-name="-dots" data-options="fields colors values save-as fill evenness per-dot copy-fields multipart name target"><h3 id="-dots">-dots</h3>
+<section class="cmd-section" data-id="-dots" data-name="-dots" data-options="fields colors values save-as fill evenness per-dot spread copy-fields multipart name target"><h3 id="-dots">-dots</h3>
 <p>Fill polygons with random points, for making dot density maps. This command should be applied to projected layers.</p>
 <p><code>&lt;fields&gt;</code> or <code>fields=</code>  List of one or more data fields containing data for the number of dots to place in each polygon.</p>
 <p><code>colors=</code>	List of dot colors (one color for each field  in the <code>fields=</code> parameter). Dots of different colors are placed in random sequence, so dots of one color do not consistently cover up dots of other colors in the densest areas.</p>
@@ -834,6 +833,9 @@ mapshaper counties.shp -divide rivers.shp -o divided_counties.shp
 <p><code>r=</code>	Dot radius in pixels.</p>
 <p><code>evenness=</code>	A value from 0-1. 0 corresponds to purely random placement, 1 maintains (fairly) even spacing between the dots within each polygon. The default is 1.</p>
 <p><code>per-dot=</code> A number for scaling data values. For example, use <code>per-dot=100</code> to make a map that displays one dot per 100 people (or whatever entity is being visualized).</p>
+<p><code>spread=</code> (0, 1 or 2) How far to share fractions of dots between polygons. Used with <code>per-dot=</code>. Values are rarely an exact number of dots, so each polygon has a fraction of a dot left over. By default (<code>spread=1</code>), polygons that share a border combine these fractions to make additional dots, and each field gets the correct total number of dots. <code>spread=2</code> also includes the neighbors of those neighbors, which can improve the distribution of groups that are thinly spread. <code>spread=0</code> rounds each polygon separately, which can cause small groups to disappear from the map. Mapshaper displays the number of dots drawn and the number expected for each field.</p>
+<p><img src="/docs/images/dots-spread.png" alt="Three dot maps of Illinois. With spread=0, many Asian dots and all of the Other dots are missing. With spread=1 and spread=2, both groups are shown across the state."></p>
+<p>Two of five population groups in Illinois census tracts, with one dot per 2,000 people. The correct totals are 374 dots (Asian) and 240 dots (Other).</p>
 <p><code>copy-fields=</code> List of fields to copy from the original polygon layer to each dot feature.</p>
 <p><code>multipart</code> Combine groups of same-color dots into multi-part features.</p>
 <p>Other options: <code>name=</code> <code>+</code> <code>target=</code></p>

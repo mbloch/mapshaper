@@ -11,6 +11,12 @@ This is a curated list of recently added features. For the full list of changes,
 
 <div class="whats-new-entry">
 
+**More accurate dot density maps.** Small groups no longer lose dots when using the `per-dot=` option. Neighboring polygons now combine fractions of dots, so each group gets the correct total number of dots, with better accuracy at the local level. Use the new `spread=` option to change how far fractions are shared. → See [`-dots`](/docs/reference.html.md#-dots).
+
+</div>
+
+<div class="whats-new-entry">
+
 **Vector basemaps.** Fetch styled OpenStreetMap layers for the area of a map frame, using the new `protomaps` and `openfreemap` sources. → See [`-fetch`](/docs/reference.html.md#-fetch).
 
 </div>
