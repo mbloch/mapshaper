@@ -1,5 +1,5 @@
 import GeoJSON, { getIdField } from '../geojson/geojson-export';
-import { message, stop } from '../utils/mapshaper-logging';
+import { message, stop, warn } from '../utils/mapshaper-logging';
 import require from '../mapshaper-require';
 import { loadOptionalLib } from '../mapshaper-optional-libs';
 import { isUsableWkt1Definition } from './mapshaper-geopackage-import';
@@ -25,8 +25,9 @@ export async function exportGeoPackage(dataset, opts) {
   gpkg = await createGeoPackageQuietly(geopackage.GeoPackageAPI);
   try {
     await gpkg.createRequiredTables();
-    for (var lyr of dataset.layers) {
-      await exportLayerToGeoPackage(lyr, dataset, gpkg, opts);
+    var tableNames = getTableNames(dataset.layers);
+    for (var i = 0; i < dataset.layers.length; i++) {
+      await exportLayerToGeoPackage(dataset.layers[i], tableNames[i], dataset, gpkg, opts);
     }
     return [{
       filename: filename,
@@ -51,12 +52,13 @@ async function createGeoPackageQuietly(geoPackageAPI) {
   }
 }
 
-async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
-  var schema, tableName, targetSrs, state;
-  if (!lyr.geometry_type) return;
+async function exportLayerToGeoPackage(lyr, tableName, dataset, gpkg, opts) {
+  var schema, targetSrs, state;
   schema = getTableSchema(lyr, dataset, opts);
   if (!schema) return;
-  tableName = getTableName(lyr.name);
+  if (!lyr.geometry_type) {
+    warn('GeoPackage export: layer has no geometry; writing attribute data only.');
+  }
   targetSrs = getExportSrs(dataset);
   await ensureSrsExists(gpkg, targetSrs);
   // createFeatureTableFromProperties() hardcodes EPSG:4326
@@ -64,30 +66,52 @@ async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
     getFeatureColumns(schema), getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
   var featureDao = gpkg.getFeatureDao(tableName);
   disableValueConversion(featureDao);
+  // The library puts the table name in single quotes in INSERT statements
+  featureDao.gpkgTableName = tableName.replace(/'/g, "''");
   // addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs() assumes source
   // GeoJSON is EPSG:4326 and reprojects unless given EPSG:4326 metadata.
   // Mapshaper output coords are already in target CRS, so suppress reprojection.
   var srs = getSourceSrsWithoutReprojection(featureDao && featureDao.srs, targetSrs);
   state = initLayerFeatureExportState(lyr, dataset, opts);
-  var featureIndex = 0;
   for (var i = 0; i < state.count; i++) {
-    var feat = exportFeatureAtIndex(state, i);
-    // GeoPackage's GeoJSON insert path does not store true NULL geometries
-    // (null becomes a NaN point). Skip them, matching prior behavior.
-    if (!feat || !feat.geometry) continue;
-    var normalized = normalizeFeature(feat, schema, schema.ids ? schema.ids[featureIndex] : null);
+    var feat = normalizeFeature(exportFeatureAtIndex(state, i), schema, schema.ids ? schema.ids[i] : null);
     try {
-      await gpkg.addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs(
-        normalized,
-        featureDao,
-        srs
-      );
+      if (feat.geometry) {
+        await gpkg.addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs(feat, featureDao, srs);
+      } else {
+        insertRowWithoutGeometry(feat, featureDao);
+      }
     } catch (e) {
       throw Error('GeoPackage insert failed at layer "' + tableName +
-        '", feature ' + featureIndex + ': ' + e.message);
+        '", feature ' + i + ': ' + (e.message || e)); // sql.js throws strings
     }
-    featureIndex++;
   }
+  renameDataColumns(gpkg, tableName, schema.fields);
+}
+
+// (The library's function for adding GeoJSON features would add an empty point)
+function insertRowWithoutGeometry(feat, featureDao) {
+  var row = featureDao.newRow();
+  row.geometry = null; // sql.js, used in the browser, can't insert undefined values
+  Object.keys(feat.properties).forEach(function(name) {
+    row.setValueWithColumnName(name, feat.properties[name]);
+  });
+  featureDao.create(row);
+}
+
+// Data columns have temporary names while rows are being inserted. The library
+// changes special characters to "_" in the names of SQL parameters, so columns
+// like "a b" and "a-b", or any two columns with Japanese names, would receive the
+// same values. It also doesn't escape quote marks.
+function renameDataColumns(gpkg, tableName, fields) {
+  fields.forEach(function(field) {
+    gpkg.connection.run('ALTER TABLE ' + quoteName(tableName) + ' RENAME COLUMN ' +
+      quoteName(field.tmpColumn) + ' TO ' + quoteName(field.column));
+  });
+}
+
+function quoteName(name) {
+  return '"' + name.replace(/"/g, '""') + '"';
 }
 
 // The GeoPackage library converts boolean and date values as it inserts them, but
@@ -140,7 +164,8 @@ async function exportGeoPackageBytes(gpkg) {
 }
 
 // Returns the contents of a layer's feature table:
-//   fields: array of {name, column, type} objects (column is the name in the table)
+//   fields: array of {name, column, tmpColumn, type} objects (column is the name
+//     in the table; see renameDataColumns())
 //   ids: row ids of the exported features, or null to number the rows
 //   idColumn, geomColumn: names of the row id and geometry columns
 function getTableSchema(lyr, dataset, opts) {
@@ -173,11 +198,8 @@ function getTableSchema(lyr, dataset, opts) {
   var columns = getColumnNames(Object.keys(index).filter(function(name) {
     return omitted.indexOf(name) == -1;
   }));
-  // Features without geometry are not exported
-  var records = lyr.data ? lyr.data.getRecords().filter(function(rec, i) {
-    return !!lyr.shapes[i];
-  }) : [];
-  var fields = Object.keys(columns).map(function(name) {
+  var records = lyr.data ? lyr.data.getRecords() : [];
+  var fields = Object.keys(columns).map(function(name, i) {
     var type = index[name] == 'EMPTY' ? 'TEXT' : index[name];
     if (type == 'TEXT') {
       reportMixedTextField(name, records);
@@ -186,7 +208,7 @@ function getTableSchema(lyr, dataset, opts) {
       message('Renamed data field "' + name + '" to "' + columns[name] +
         '" to avoid a conflict with another GeoPackage column');
     }
-    return {name: name, column: columns[name], type: type};
+    return {name: name, column: columns[name], tmpColumn: 'mapshaper_tmp_' + i, type: type};
   });
   var used = Object.values(columns);
   var idColumn = idField || getUnusedName(['id', 'fid'], used);
@@ -283,7 +305,7 @@ function getFeatureColumns(schema) {
     lib.FeatureColumn.createGeometryColumn(1, schema.geomColumn, lib.GeometryType.GEOMETRY, false, null)
   ];
   schema.fields.forEach(function(field) {
-    columns.push(lib.FeatureColumn.createColumn(columns.length, field.column,
+    columns.push(lib.FeatureColumn.createColumn(columns.length, field.tmpColumn,
       lib.GeoPackageDataType.fromName(field.type)));
   });
   return columns;
@@ -302,11 +324,8 @@ function getGeometryColumnInfo(tableName, columnName) {
 
 function forEachLayerExportFeature(lyr, dataset, opts, cb) {
   var state = initLayerFeatureExportState(lyr, dataset, opts);
-  var featureIndex = 0;
   for (var i = 0; i < state.count; i++) {
-    var feature = exportFeatureAtIndex(state, i);
-    if (!feature || !feature.geometry) continue;
-    cb(feature, featureIndex++, i);
+    cb(exportFeatureAtIndex(state, i));
   }
 }
 
@@ -391,7 +410,7 @@ function normalizeFeature(feature, schema, id) {
   schema.fields.forEach(function(field) {
     var value = feature.properties && Object.prototype.hasOwnProperty.call(feature.properties, field.name) ?
       feature.properties[field.name] : null;
-    props[field.column] = normalizeValue(value, field.type);
+    props[field.tmpColumn] = normalizeValue(value, field.type);
   });
   var output = {
     type: 'Feature',
@@ -669,11 +688,13 @@ function removeUndefinedValues(value) {
   return value;
 }
 
-function getTableName(name) {
-  if (name && String(name).trim()) {
-    return String(name);
-  }
-  return 'layer';
+// Returns a unique name for each layer's table (ignoring case, like SQLite)
+function getTableNames(layers) {
+  return layers.reduce(function(names, lyr) {
+    var name = String(lyr.name || '').trim() ? String(lyr.name) : 'layer';
+    // The library doesn't support table names containing double quotes
+    return names.concat(getUnusedName([name.replace(/"/g, "'")], names));
+  }, []);
 }
 
 function normalizeSrsForInsert(srs) {

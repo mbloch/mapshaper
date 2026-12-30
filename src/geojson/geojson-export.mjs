@@ -59,7 +59,7 @@ export function exportGeoJSON(dataset, opts) {
 // getFeature() returns null for a null geometry when asFeatures is false, so
 // that such shapes can be left out of a GeometryCollection.
 export function getFeatureCursor(lyr, dataset, opts, asFeatures) {
-  var properties = exportProperties(lyr.data, opts),
+  var properties = opts.ids_as_data ? exportTableProperties(lyr.data, opts) : exportProperties(lyr.data, opts),
       shapes = lyr.shapes,
       ids = exportIds(lyr.data, opts),
       exporter = GeoJSON.exporters[lyr.geometry_type];
@@ -405,6 +405,23 @@ export function exportProperties(table, opts) {
     properties = records;
   }
   return properties;
+}
+
+// Like exportProperties(), but for formats that don't have feature ids. A field with
+// the name of the default id field is exported as data, unless its values are the
+// same as in an "id" or "fid" field (e.g. in data from a GeoPackage).
+function exportTableProperties(table, opts) {
+  var fields = table ? table.getFields() : [];
+  var idField = GeoJSON.ID_FIELD;
+  var records, isDuplicate;
+  if (fields.length === 0 || opts.drop_table || opts.cut_table) return null;
+  records = table.getRecords();
+  isDuplicate = fields.includes(idField) && fields.some(function(name) {
+    return name != idField && /^f?id$/i.test(name) && records.every(function(rec) {
+      return rec[name] === rec[idField];
+    });
+  });
+  return isDuplicate ? exportProperties(table, {}) : records;
 }
 
 // @opt value of id-field option (empty, string or array of strings)

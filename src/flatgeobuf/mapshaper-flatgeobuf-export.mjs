@@ -29,11 +29,11 @@ export function exportFlatGeobuf(dataset, opts) {
   var crsMeta = resolveOutputCRS(dataset);
   return dataset.layers.map(function(lyr) {
     var name = lyr.name || 'layer';
-    var cursor = getFeatureCursor(lyr, dataset, opts, true);
+    var cursor = getFeatureCursor(lyr, dataset, Object.assign({ids_as_data: true}, opts), true);
     if (cursor.length === 0) {
       stop('FlatGeobuf export does not support empty layers');
     }
-    var columns = getFlatGeobufColumns(lyr);
+    var columns = getFlatGeobufColumns(cursor.properties || []);
     var content = serializeWithColumns(cursor, columns, name);
     var filename = name + '.' + extension;
     if (crsMeta) {
@@ -48,9 +48,8 @@ export function exportFlatGeobuf(dataset, opts) {
   });
 }
 
-function getFlatGeobufColumns(lyr) {
-  var records = lyr.data ? lyr.data.getRecords() : [];
-  return lyr.data ? lyr.data.getFields().map(function(name) {
+function getFlatGeobufColumns(records) {
+  return Object.keys(records[0] || {}).map(function(name) {
     return {
       name: name,
       type: getFlatGeobufColumnType(name, records),
@@ -63,7 +62,7 @@ function getFlatGeobufColumns(lyr) {
       unique: false,
       primary_key: false
     };
-  }) : [];
+  });
 }
 
 function getFlatGeobufColumnType(name, records) {

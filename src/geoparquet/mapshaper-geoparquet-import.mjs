@@ -128,16 +128,16 @@ export function convertGeoParquetRows(rows, geo, opts, geometryColumnArg) {
   var geometryColumn = geometryColumnArg === undefined ?
     getGeoParquetGeometryColumn(rows, geo) :
     geometryColumnArg;
-  var geometryColumns = getGeoParquetGeometryColumns(geo);
+  var omittedColumns = getGeoParquetGeometryColumns(geo).concat(getBboxColumns(geo));
   rows.forEach(function(row) {
     if (!utils.isObject(row)) return;
-    var feature = convertGeoParquetRow(row, geometryColumn, geometryColumns);
+    var feature = convertGeoParquetRow(row, geometryColumn, omittedColumns);
     importer.parseObject(feature);
   });
   return importer.done();
 }
 
-function convertGeoParquetRow(row, geometryColumn, geometryColumns) {
+function convertGeoParquetRow(row, geometryColumn, omittedColumns) {
   var feature = {
     type: 'Feature',
     properties: {},
@@ -148,7 +148,7 @@ function convertGeoParquetRow(row, geometryColumn, geometryColumns) {
   }
   for (var key in row) {
     if (!Object.prototype.hasOwnProperty.call(row, key)) continue;
-    if (key == geometryColumn || geometryColumns.indexOf(key) > -1) continue;
+    if (key == geometryColumn || omittedColumns.indexOf(key) > -1) continue;
     feature.properties[key] = normalizeGeoParquetValue(row[key], key);
   }
   return feature;
@@ -191,6 +191,16 @@ function normalizeBigIntValue(val, fieldName) {
 function getGeoParquetGeometryColumns(geo) {
   if (!geo || !utils.isObject(geo.columns)) return [];
   return Object.keys(geo.columns);
+}
+
+// Returns the names of columns containing the bounding box of each geometry. Many
+// GeoParquet files have one, to help programs find the features in an area.
+function getBboxColumns(geo) {
+  return getGeoParquetGeometryColumns(geo).map(function(name) {
+    var bbox = geo.columns[name]?.covering?.bbox;
+    // e.g. {xmin: ["bbox", "xmin"], ...}
+    return Array.isArray(bbox?.xmin) && bbox.xmin.length > 1 ? bbox.xmin[0] : null;
+  }).filter(Boolean);
 }
 
 function getGeoParquetGeometryColumn(rows, geo) {

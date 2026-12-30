@@ -11,6 +11,7 @@ import { getDatasetBounds, datasetHasPaths, copyDatasetForExport } from '../data
 import { layerHasPoints } from '../dataset/mapshaper-layer-utils';
 import { forEachArcId } from '../paths/mapshaper-path-utils';
 import { buildTopology } from '../topology/mapshaper-topology';
+import { parseDateAsUTC } from '../datatable/mapshaper-data-utils';
 
 // `input` is a {content, filename} object (as produced by the file-import
 // pipeline). We accept the wrapper rather than just the bytes so we can
@@ -439,6 +440,8 @@ function convertOrgToProjString(crs) {
 
 function readFeatureTable(gpkg, table, opts) {
   var featureDao = gpkg.getFeatureDao(table);
+  // The library puts the table name in single quotes in queries
+  featureDao.gpkgTableName = table.replace(/'/g, "''");
   var iterator = featureDao.queryForEach();
   var importer = new GeoJSONParser(opts);
   var crs = getTableCrs(gpkg, table);
@@ -491,16 +494,21 @@ function convertFeatureRow(featureRow) {
     // skip feature if geometry can't be parsed
     return null;
   }
-  var booleanType = require('@ngageoint/geopackage').GeoPackageDataType.BOOLEAN;
+  var types = require('@ngageoint/geopackage').GeoPackageDataType;
   var geomColName = featureRow.geometryColumn && featureRow.geometryColumn.name;
-  var val;
+  var val, type;
   for (var key in featureRow.values) {
     if (Object.prototype.hasOwnProperty.call(featureRow.values, key) &&
         key !== geomColName) {
       val = featureRow.values[key];
-      // SQLite stores booleans as 0 and 1
-      if ((val === 0 || val === 1) && featureRow.getRowColumnTypeWithColumnName(key) === booleanType) {
-        val = val === 1;
+      // SQLite stores booleans as 0 and 1, and dates as strings
+      if (val === 0 || val === 1 || utils.isString(val)) {
+        type = featureRow.getRowColumnTypeWithColumnName(key);
+        if (type === types.BOOLEAN && !utils.isString(val)) {
+          val = val === 1;
+        } else if ((type === types.DATE || type === types.DATETIME) && utils.isString(val)) {
+          val = parseDateAsUTC(val) || val;
+        }
       }
       feature.properties[key] = val;
     }

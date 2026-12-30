@@ -13,6 +13,7 @@ import { fromByteBuffer } from 'flatgeobuf/lib/mjs/header-meta.js';
 import { calcTreeSize } from 'flatgeobuf/lib/mjs/packedrtree.js';
 import { Feature } from 'flatgeobuf/lib/mjs/flat-geobuf/feature.js';
 import { formatDateValue } from '../datatable/mapshaper-date-format';
+import { parseDateAsUTC } from '../datatable/mapshaper-data-utils';
 import utils from '../utils/mapshaper-utils';
 
 
@@ -44,6 +45,11 @@ function getFeatureReader(bytes, headerMetaArg) {
   if (indexNodeSize > 0 && featuresCount > 0) {
     offset += calcTreeSize(featuresCount, indexNodeSize);
   }
+  var dateFields = (headerMeta.columns || []).filter(function(col) {
+    return col.type == 13; // ColumnType.DateTime
+  }).map(function(col) {
+    return col.name;
+  });
   var id = 0;
   return function readFeature() {
     var geojsonFeature;
@@ -55,6 +61,10 @@ function getFeatureReader(bytes, headerMetaArg) {
     var feature = Feature.getSizePrefixedRootAsFeature(bb);
     geojsonFeature = readGeoJSONFeature(feature, headerMeta, id++);
     delete geojsonFeature.id;
+    dateFields.forEach(function(name) {
+      var val = geojsonFeature.properties[name];
+      if (val) geojsonFeature.properties[name] = parseDateAsUTC(val) || val;
+    });
     offset += SIZE_PREFIX_LEN + featureLength;
     return geojsonFeature;
   };

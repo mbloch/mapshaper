@@ -106,10 +106,10 @@ describe('geopackage export', function () {
     assert.equal(types.t, 'DATETIME');
     assert.equal(types.mixed, 'TEXT');
     assert.equal(types.invalid, 'DATE');
-    assert.deepEqual(records.map(rec => rec.d), ['2024-02-29', null, '1999-12-31']);
-    assert.deepEqual(records.map(rec => rec.t), ['2024-02-29T00:00:00.000Z', null, '1999-12-31T23:30:00.000Z']);
+    assert.deepEqual(records.map(rec => rec.d), [new Date('2024-02-29'), null, new Date('1999-12-31')]);
+    assert.deepEqual(records.map(rec => rec.t), [new Date('2024-02-29'), null, new Date('1999-12-31T23:30:00Z')]);
     assert.deepEqual(records.map(rec => rec.mixed), ['2024-02-29', 'n/a', '']);
-    assert.deepEqual(records.map(rec => rec.invalid), [null, null, '2024-02-29']);
+    assert.deepEqual(records.map(rec => rec.invalid), [null, null, new Date('2024-02-29')]);
   });
 
   it('boolean and null values are preserved in a BOOLEAN column', async function () {
@@ -429,9 +429,7 @@ describe('geopackage export', function () {
     assert.deepEqual(geom.coordinates, [[0, 0], [1.235, 1.235]]);
   });
 
-  // Collapsed / null geometries are skipped on write (GeoPackage insert does
-  // not store true NULL geoms). Unlike GeoJSON, the feature is dropped.
-  it('drops a feature whose geometry collapses at the output precision', async function () {
+  it('a feature whose geometry collapses at the output precision has null geometry', async function () {
     var input = {
       type: 'FeatureCollection',
       features: [{
@@ -450,7 +448,32 @@ describe('geopackage export', function () {
     var dataset = await importGeoPackageOutput(output, Object.keys(output)[0], 'collapse');
     var lyr = dataset.layers[0];
 
-    assert.equal(lyr.shapes.length, 1);
-    assert.deepEqual(lyr.data.getRecords().map(rec => rec.name), ['kept']);
+    assert.deepEqual(lyr.shapes.map(Boolean), [true, false]);
+    assert.deepEqual(lyr.data.getRecords().map(rec => rec.name), ['kept', 'collapsed']);
+  });
+
+  it('layers with the same name are exported to different tables', async function () {
+    var input = {type: 'GeometryCollection', geometries: [
+      {type: 'Point', coordinates: [0, 0]},
+      {type: 'LineString', coordinates: [[0, 0], [1, 1]]}
+    ]};
+    var output = await api.applyCommands('-i in.json -o a.gpkg', {'in.json': input});
+    var info = await readGeoPackageTableInfo(output, 'a.gpkg', 'same-name');
+    assert.deepEqual(info.map(o => o.table).sort(), ['in', 'in_1']);
+  });
+
+  it('data without geometry is exported as a table', async function () {
+    var output = await api.applyCommands('-i a.csv -o a.gpkg', {'a.csv': 'a,b\n1,x\n2,y'});
+    var dataset = await importGeoPackageOutput(output, 'a.gpkg', 'data-only');
+    var records = dataset.layers[0].data.getRecords();
+    assert.deepEqual(records.map(rec => [rec.a, rec.b]), [[1, 'x'], [2, 'y']]);
+  });
+
+  it('layer names can contain quote marks', async function () {
+    var input = {type: 'Point', coordinates: [0, 0]};
+    var output = await api.applyCommands(`-i in.json -rename-layers "it's" -o a.gpkg`, {'in.json': input});
+    var dataset = await importGeoPackageOutput(output, 'a.gpkg', 'quotes');
+    assert.equal(dataset.layers[0].name, "it's");
+    assert.equal(dataset.layers[0].shapes.length, 1);
   });
 });

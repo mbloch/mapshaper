@@ -39,7 +39,7 @@ export async function exportGeoParquet(dataset, opts, filenameOverride) {
 // combined. Converting a group at a time makes that cost a function of the
 // row group size rather than of the layer size.
 function writeLayer(writer, lyr, dataset, opts, compression, rowGroupOverride) {
-  var cursor = getFeatureCursor(lyr, dataset, opts, true);
+  var cursor = getFeatureCursor(lyr, dataset, utils.defaults({ids_as_data: true}, opts), true);
   var rowCount = cursor.length;
   if (rowCount === 0) {
     stop('GeoParquet export requires at least one record');
@@ -252,6 +252,7 @@ function normalizeFieldValue(value, type) {
     return null;
   }
   if (type == 'JSON') return value;
+  if (type == 'STRING' && utils.isObject(value)) return JSON.stringify(value);
   if (type == 'BOOLEAN') return !!value;
   if (type == 'INT32' || type == 'DOUBLE') {
     var num = Number(value);

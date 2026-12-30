@@ -69,6 +69,18 @@ describe('geoparquet import helpers', function () {
     assert.equal(geo.columns.geom.crs.id.code, 2269);
   });
 
+  it('does not import bounding box columns', function () {
+    var rows = [{geom: {type: 'Point', coordinates: [1, 2]}, geom_bbox: {xmin: 1, ymin: 2, xmax: 1, ymax: 2}, name: 'a'}];
+    var geo = {
+      primary_column: 'geom',
+      columns: {geom: {encoding: 'WKB', covering: {bbox: {
+        xmin: ['geom_bbox', 'xmin'], ymin: ['geom_bbox', 'ymin'], xmax: ['geom_bbox', 'xmax'], ymax: ['geom_bbox', 'ymax']
+      }}}}
+    };
+    var dataset = convertGeoParquetRows(rows, geo, {});
+    assert.deepEqual(dataset.layers[0].data.getRecords(), [{name: 'a'}]);
+  });
+
   it('finds an authority code on the CRS itself', function () {
     var crs = {
       type: 'ProjectedCRS',
