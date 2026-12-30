@@ -1,5 +1,7 @@
 v0.8.40
 * Fixed a bug that caused `-dissolve multipart` and `-dissolve group-points` to change the original layer when used with `+`, or after an undo in the web app (PR #747).
+* Fixed CSV import merging columns or rows if an unquoted value contains a quote mark, like `35°16'55"S` or `5" pipe`.
+* `NaN` values are now exported as empty values in all formats. Previously, CSV files and some other formats contained the text "NaN".
 * Fixed several GeoParquet and GeoPackage i/o errors.
 * Fixed `format_dms()` and `parse_dms()` with `[NS]` in some DMS formats, like `'[NS] DD° MM′ SS″'` (PR #746).
 * More `parse_dms()` and `format_dms()` improvements.
