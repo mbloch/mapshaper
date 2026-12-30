@@ -1,3 +1,9 @@
+v0.8.40
+* Fixed a bug that caused `-dissolve multipart` and `-dissolve group-points` to change the original layer when used with `+`, or after an undo in the web app (PR #747).
+* Fixed several GeoParquet and GeoPackage i/o errors.
+* Fixed `format_dms()` and `parse_dms()` with `[NS]` in some DMS formats, like `'[NS] DD° MM′ SS″'` (PR #746).
+* More `parse_dms()` and `format_dms()` improvements.
+
 v0.8.39
 * When using `-dots per-dot=`, neighboring polygons now share fractions of dots, so that small groups are no longer undercounted (issue #609). Use the new `spread=` option to turn this off (`spread=0`) or to share more widely (`spread=2`).
 * Fixed a bug that caused point layers to lose their bounds if the last feature had no coordinates, causing errors in -proj and missing positions in SVG output (PR #741).
