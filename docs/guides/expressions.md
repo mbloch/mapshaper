@@ -262,7 +262,7 @@ mapshaper states.shp \
 These are always in scope inside feature expressions:
 
 - `round(num [, decimals])` &mdash; Round to N decimal places (default 0). Faster and easier than `Math.round`.
-- `sprintf(fmt, ...)` &mdash; printf-style formatter (uses [printj](https://github.com/SheetJS/printj) syntax).
+- `sprintf(fmt, ...)` &mdash; Insert values into a string, e.g. `sprintf('%s: %,d people, %.1f%%', NAME, POP, PCT)`. Supports a subset of C's `printf` codes: `%s` (string), `%d` (number), `%.1f` to `%.9f` (number with a fixed number of decimals), `%x` (hexadecimal) and `%%` (percent sign). Numbers can also have a thousands separator (`%,d`), a plus sign (`%+d`) or leading zeros (`%05d`). `%d` doesn't round to an integer; use `round()` first if needed.
 - `format_dms(coord [, fmt])` &mdash; Format a number as a degrees/minutes/seconds string. Common formats: `'DD° MM′ SS.SSSSS″ [NS]'`, `'DdMmSs [EW]'`, `'[+-]DDDMM.MMMMM'`, `'[-]DD.DDDDD°'`. Returns `null` if the value is empty or not a number.
 - `parse_dms(string [, fmt])` &mdash; Parse a DMS string back to a number. Returns `null` if the string is empty or isn't a valid coordinate.
 - `parse_date(value [, fmt])` &mdash; Convert a string to a `Date`. Without a format, the year must come first, like `2026-02-01` or `2026-02-01T10:30:00Z`. Other dates need a format, like `parse_date(d, 'DD/MM/YYYY')`. Returns `null` if the value is empty or isn't a valid date. See [Dates](#dates).

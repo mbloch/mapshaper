@@ -41,6 +41,13 @@ describe('mapshaper-expression-utils.js', function() {
   })
 
   describe('sprintf()', function() {
+    it('negative numbers can be parsed as numbers', async function() {
+      var cmd = `-i a.json -each 'b = sprintf("%.2f", a), c = sprintf("%,d", a * 1000), d = sprintf("%07.1f", a),
+        e = sprintf("%s: %+d, %x %%", "a", 5, 255)' -o out.json`;
+      var out = await api.applyCommands(cmd, {'a.json': [{a: -74.006}]});
+      assert.deepEqual(JSON.parse(out['out.json']), [{a: -74.006, b: '-74.01', c: '-74,006', d: '-0074.0', e: 'a: +5, ff %'}]);
+    })
+
 
     it ('test 1', function(done) {
       var data = 'a,b\n3000,3.001'

@@ -807,7 +807,7 @@ function formatValue(val, matches) {
     }
     if (!isZero) { // BUG: sign is added when num rounds to 0
       if (isNeg) {
-        sign = "\u2212"; // U+2212
+        sign = '-';
       } else if (flags.indexOf('+') != -1) {
         sign = '+';
       }

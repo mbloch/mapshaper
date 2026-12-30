@@ -4,6 +4,7 @@ v0.8.41
 * Date fields in GeoPackage and FlatGeobuf files are now imported as dates instead of text, like date fields in Shapefiles and GeoParquet files. Expressions that compare these fields to text, like `d > '2024-01-01'`, need to be changed (e.g. `d > parse_date('2024-01-01')`).
 * Added a `parse_date()` function for converting text to dates in expressions. Unlike `new Date()`, it doesn't depend on your computer's time zone. Dates like `1/2/2026` need a format, e.g. `parse_date(d, 'DD/MM/YYYY')`.
 * Empty keys no longer match each other in `-join keys=`.
+* `sprintf()` now writes negative numbers with an ordinary hyphen. Previously, it used a typographic minus sign (`−`), so the output couldn't be read as a number.
 * Fixed wrong values from `-point-to-grid calc=` if any of the points had no coordinates.
 * A field named `FID` is no longer lost when exporting to GeoParquet or FlatGeobuf.
 * The bounding box column in many GeoParquet files is no longer imported as data.
