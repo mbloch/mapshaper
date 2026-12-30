@@ -503,7 +503,11 @@ export async function runCommand(command, job) {
       outputLayers = cmd.eraseLayers(targetLayers, source, targetDataset, opts);
 
     } else if (name == 'explode') {
-      outputLayers = applyCommandToEachLayer(cmd.explodeFeatures, targetLayers, arcs, opts);
+      // If some layers have geometry, ignore layers that only contain data
+      let explodeAll = !targetLayers.some(lyr => lyr.shapes);
+      outputLayers = applyCommandToEachLayer(function(lyr) {
+        return explodeAll || lyr.shapes ? cmd.explodeFeatures(lyr, arcs, opts) : lyr;
+      }, targetLayers);
 
     // -require now incorporates functionality of -external
     // } else if (name == 'external') {

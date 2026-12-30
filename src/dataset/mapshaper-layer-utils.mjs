@@ -254,28 +254,32 @@ export function reportImplicitlySnappedLayers(dataset, targetLayers, filterFn) {
 
 // Divide a collection of features with mixed types into layers of a single type
 // (Used for importing TopoJSON and GeoJSON features)
+// types: array of geometry types. Features with no geometry don't have a type;
+//   their data goes in a separate layer without shapes.
 export function divideFeaturesByType(shapes, properties, types) {
-  var typeSet = utils.uniq(types);
-  var layers = typeSet.map(function(geoType) {
+  var featureTypes = shapes.map(function(shp, i) { return types[i] || null; });
+  var layers = utils.uniq(featureTypes).map(function(geoType) {
     var p = [],
         s = [],
         dataNulls = 0,
         rec;
 
     for (var i=0, n=shapes.length; i<n; i++) {
-      if (types[i] != geoType) continue;
-      if (geoType) s.push(shapes[i]);
+      if (featureTypes[i] != geoType) continue;
+      s.push(shapes[i]);
       rec = properties[i];
       p.push(rec);
       if (!rec) dataNulls++;
     }
-    return {
-      geometry_type: geoType,
-      shapes: s,
-      data: dataNulls < p.length ? new DataTable(p) : null
-    };
+    var data = dataNulls < p.length ? new DataTable(p) : null;
+    return geoType ? {geometry_type: geoType, shapes: s, data: data} : {data: data};
   });
-  return layers;
+  return layers.filter(function(lyr) {
+    // leave out features with no geometry if they don't have any data either
+    return lyr.geometry_type || lyr.data && lyr.data.getRecords().some(function(rec) {
+      return rec && Object.keys(rec).length > 0;
+    });
+  });
 }
 
 // make a stub copy if the no_replace option is given, else pass thru src layer

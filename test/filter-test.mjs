@@ -65,6 +65,11 @@ describe('mapshaper-filter.js', function () {
       });
     })
 
+    it('-filter remove-empty removes the records of a layer without shapes', async function() {
+      var output = await api.applyCommands('-i data.csv -filter remove-empty -o format=json', {'data.csv': 'a\n1\n2'});
+      assert.deepEqual(JSON.parse(output['data.json']), []);
+    })
+
     it ('-filter remove-empty with invert option', function(done) {
       api.applyCommands('-i input.json -filter invert remove-empty -o output.json', {'input.json': geojson}, function(err, json) {
         var output = JSON.parse(json['output.json']);

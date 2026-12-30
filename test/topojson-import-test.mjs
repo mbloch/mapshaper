@@ -159,6 +159,28 @@ describe('topojson-import.js', function () {
     })
   })
 
+  it('features with no geometry are imported as a layer without shapes if geometry types are mixed', function () {
+    var topology = {
+      type: 'Topology',
+      arcs: [[[3, 4], [4, 3]]],
+      objects: {
+        features: {
+          type: 'GeometryCollection',
+          geometries: [
+            {type: 'LineString', arcs: [0], properties: {id: 'a'}},
+            {type: null, properties: {id: 'b'}},
+            {type: 'Point', coordinates: [0, 0], properties: {id: 'c'}},
+            {type: null, properties: {id: 'd'}}
+          ]
+        }
+      }
+    };
+    var layers = api.internal.importTopoJSON(topology, {}).layers;
+    assert.deepEqual(layers.map(lyr => lyr.geometry_type), ['polyline', undefined, 'point']);
+    assert.deepEqual(layers.map(lyr => lyr.shapes), [[[[0]]], undefined, [[[0, 0]]]]);
+    assert.deepEqual(layers.map(lyr => lyr.data.getRecords()), [[{id: 'a'}], [{id: 'b'}, {id: 'd'}], [{id: 'c'}]]);
+  })
+
   describe('importObject()', function () {
     it('GeometryCollection with all null geometries is imported without shapes', function() {
       var obj = {

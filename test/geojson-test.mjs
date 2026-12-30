@@ -348,6 +348,56 @@ describe('mapshaper-geojson.js', function () {
       assert.deepEqual(JSON.parse(data), target);
     })
 
+    describe('Features with no geometry in a file with mixed geometry types', function() {
+      function feature(name, geometry) {
+        return {type: 'Feature', properties: name ? {name: name} : null, geometry: geometry || null};
+      }
+
+      var point = feature('point', {type: 'Point', coordinates: [0, 1]});
+      var line = feature('line', {type: 'LineString', coordinates: [[2, 3], [4, 5]]});
+      var a = feature('a');
+      var b = feature('b');
+
+      function importFeatures(features) {
+        var dataset = api.internal.importGeoJSON({type: 'FeatureCollection', features: features}, {});
+        return dataset.layers.map(function(lyr) {
+          return [lyr.geometry_type, lyr.shapes, lyr.data.getRecords().map(rec => rec.name)];
+        });
+      }
+
+      it('are imported as a layer without shapes', function() {
+        assert.deepEqual(importFeatures([point, a, line, b]), [
+          ['point', [[[0, 1]]], ['point']],
+          [undefined, undefined, ['a', 'b']],
+          ['polyline', [[[0]]], ['line']]
+        ]);
+      })
+
+      it('are not lost if they are at the end of the file', function() {
+        assert.deepEqual(importFeatures([point, line, a]), [
+          ['point', [[[0, 1]]], ['point']],
+          ['polyline', [[[0]]], ['line']],
+          [undefined, undefined, ['a']]
+        ]);
+      })
+
+      it('are ignored if they have no data', function() {
+        assert.equal(importFeatures([point, feature(), line]).length, 2);
+      })
+
+      it('do not cause an error in -explode', async function() {
+        var input = {type: 'FeatureCollection', features: [point, a, line]};
+        var output = await api.applyCommands('-i in.json -explode -o out.json combine-layers', {'in.json': input});
+        assert.deepEqual(JSON.parse(output['out.json']), input);
+      })
+
+      it('are included in GeoJSON output', async function() {
+        var input = {type: 'FeatureCollection', features: [point, a, line]};
+        var output = await api.applyCommands('-i in.json -each "id = this.id" -drop fields=id -o out.json combine-layers', {'in.json': input});
+        assert.deepEqual(JSON.parse(output['out.json']), input);
+      })
+    })
+
     it('Import Feature with id field', function () {
       var obj = {
         type: 'Feature',

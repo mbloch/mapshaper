@@ -106,7 +106,7 @@ function getNullGeometryFilter(lyr, arcs) {
   if (lyr.geometry_type == 'polygon') {
     return getEmptyPolygonFilter(shapes, arcs);
   }
-  return function(i) {return !!shapes[i];};
+  return function(i) {return !!shapes && !!shapes[i];};
 }
 
 function getEmptyPolygonFilter(shapes, arcs) {
