@@ -265,6 +265,7 @@ These are always in scope inside feature expressions:
 - `sprintf(fmt, ...)` &mdash; printf-style formatter (uses [printj](https://github.com/SheetJS/printj) syntax).
 - `format_dms(coord [, fmt])` &mdash; Format a number as a degrees/minutes/seconds string. Common formats: `'DD° MM′ SS.SSSSS″ [NS]'`, `'DdMmSs [EW]'`, `'[+-]DDDMM.MMMMM'`, `'[-]DD.DDDDD°'`. Returns `null` if the value is empty or not a number.
 - `parse_dms(string [, fmt])` &mdash; Parse a DMS string back to a number. Returns `null` if the string is empty or isn't a valid coordinate.
+- `parse_date(value [, fmt])` &mdash; Convert a string to a `Date`. Without a format, the year must come first, like `2026-02-01` or `2026-02-01T10:30:00Z`. Other dates need a format, like `parse_date(d, 'DD/MM/YYYY')`. Returns `null` if the value is empty or isn't a valid date. See [Dates](#dates).
 - `format_wkt(geometry [, decimals])` &mdash; Convert a GeoJSON geometry, like `this.geometry`, to a WKT string. Coordinates are not rounded unless `decimals` is given. Returns `null` if there is no geometry.
 - `parse_wkt(string)` &mdash; Convert a WKT string to a GeoJSON geometry, which can be assigned to `this.geometry`. Returns `null` if the string is empty. See [examples](/docs/formats/csv.html#wkt-geometry).
 - `blend(c1, c2, ...)` &mdash; Mix CSS color strings together (returns a hex string).
@@ -273,6 +274,23 @@ These are always in scope inside feature expressions:
 - `console.log(...)` &mdash; Write to stderr.
 
 JavaScript's built-in `Math`, `JSON`, `Number`, `String`, `Array`, `Date`, `Object` etc. are all available. Node-specific globals like `process`, `require` and `setTimeout` are not.
+
+## Dates
+
+Date fields in Shapefile, GeoPackage, GeoParquet and FlatGeobuf files are imported as JavaScript `Date` objects. Dates in CSV, JSON and GeoJSON files are imported as strings. `parse_date()` accepts both, so this works with any format:
+
+```bash
+mapshaper events.csv -filter 'parse_date(DATE) >= parse_date("2026-02-01")' -o recent.csv
+```
+
+Formats can contain `YYYY` or `YY`, `MM` (or `MMM` for English names like `Feb`), `DD`, `HH` (0-23), `mm` and `ss`:
+
+```bash
+mapshaper events.csv -each 'DATE = parse_date(DATE, "DD/MM/YYYY")' -o events.gpkg
+```
+
+- Use `parse_date()` instead of `new Date()` to convert strings. JavaScript uses your computer's time zone to read many kinds of date, which can change the day. `parse_date()` uses UTC, unless the string has an offset like `+02:00`.
+- For the same reason, use `getUTCFullYear()`, `getUTCMonth()` and `getUTCDate()` to get parts of a date, not `getFullYear()`, `getMonth()` and `getDate()`. For example, `YEAR = parse_date(DATE)?.getUTCFullYear()` (the `?.` is for empty dates).
 
 ## Calc expressions
 
@@ -464,7 +482,7 @@ mapshaper counties.shp \
 
 # Drop features outside a date window
 mapshaper events.csv \
-  -filter 'new Date(DATE) >= new Date("2020-01-01")' \
+  -filter 'parse_date(DATE) >= parse_date("2020-01-01")' \
   -o recent.csv
 
 # Sort polygons largest-first

@@ -1,3 +1,4 @@
+import { clearDateErrors, reportDateErrors } from '../datatable/mapshaper-parse-date';
 import { cleanupArcs, replaceLayers, splitApartLayers } from '../dataset/mapshaper-dataset-utils';
 import { dissolveArcs } from '../paths/mapshaper-arc-dissolve';
 import { initProjLibrary } from '../crs/mapshaper-projections';
@@ -217,7 +218,7 @@ export async function runCommand(command, job) {
   }
 
   job.startCommand(command);
-
+  clearDateErrors();
 
   try { // catch errors from synchronous functions
     T.start();
@@ -849,6 +850,7 @@ export async function runCommand(command, job) {
   return done(null);
 
   function done(err) {
+    if (!err) reportDateErrors();
     job.endCommand();
     verbose('-', T.stop());
     if (err) throw err;

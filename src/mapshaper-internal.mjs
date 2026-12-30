@@ -62,6 +62,7 @@ import { Heap } from './simplify/mapshaper-heap';
 import { IdLookupIndex } from './indexing/mapshaper-id-lookup-index';
 import { NodeCollection } from './topology/mapshaper-nodes';
 import { parseDMS, formatDMS } from './geom/mapshaper-dms';
+import { parseDate } from './datatable/mapshaper-parse-date';
 import { PathIndex } from './paths/mapshaper-path-index';
 import { PolygonIndex } from './polygons/mapshaper-polygon-index';
 import { ShpReader } from './shapefile/shp-reader';
@@ -93,6 +94,7 @@ Object.assign(internal, {
   IdLookupIndex,
   NodeCollection,
   parseDMS,
+  parseDate,
   formatDMS,
   PathIndex,
   PolygonIndex,
