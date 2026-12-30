@@ -39,7 +39,8 @@ function getParseRxp(fmt) {
     if (g2) s += '\\.[0-9]+';
     return `(?<m>${s})`;
   });
-  rxp = rxp.replace(/(SS?)(\.S+)?/, (m, g1, g2) => {
+  // (skip an S inside brackets, e.g. '[NS] DD MM SS')
+  rxp = rxp.replace(/(SS?)(\.S+)?(?![^[]*\])/, (m, g1, g2) => {
     var s = g1.length == 1 ? '[0-9]+' : '[0-9][0-9]';
     if (g2) s += '\\.[0-9]+';
     return `(?<s>${s})`;
@@ -94,12 +95,13 @@ export function formatDMS(coord, fmt) {
   } else {
     dstr = Math.abs(coord).toFixed(decimals);
   }
+  // replace number codes first, so SS doesn't match the S in 'S 35° 16′ SS″' or '[NS]'
+  str = str.replace(/D+(\.D+)?/, dstr);
+  if (gotMinutes) str = str.replace(/M+(\.M+)?/, mstr);
+  if (gotSeconds) str = str.replace(/S+(\.S+)?(?![^[]*\])/, sstr);
   str = str.replace(/\[-\]/, s => coord < 0 ? '-' : '');
   str = str.replace(/\[[+-]+\]/, s => coord < 0 ? '-' : '+');
   str = str.replace(/\[[NS, ]+\]/, s => coord < 0 ? 'S' : 'N');
   str = str.replace(/\[[EW, ]+\]/, s => coord < 0 ? 'W' : 'E');
-  str = str.replace(/D+(\.D+)?/, dstr);
-  if (gotMinutes) str = str.replace(/M+(\.M+)?/, mstr);
-  if (gotSeconds) str = str.replace(/S+(\.S+)?/, sstr);
   return str;
 }
