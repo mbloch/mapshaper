@@ -1585,6 +1585,10 @@ export function getOptionParser() {
       describe: 'number for scaling data values (e.g. 10 per dot)',
       type: 'number'
     })
+    .option('spread', {
+      describe: '(0-2) degrees of separation for sharing partial dots (default is 1)',
+      type: 'number'
+    })
     .option('copy-fields', {
       describe: 'list of fields to copy from polygons to dots',
       type: 'strings'
