@@ -173,7 +173,7 @@ export function guessDelimiter(content) {
       inQuotes = !inQuotes;
     } else if (!inQuotes) {
       if (c == '\r' || c == '\n') break;
-      if (i > 0 && isSupportedDelimiter(c)) separators.add(c);
+      if (isSupportedDelimiter(c) && (i > 0 || c != ' ')) separators.add(c);
     }
   }
   return utils.find(supportedDelimiters, function(delim) {
