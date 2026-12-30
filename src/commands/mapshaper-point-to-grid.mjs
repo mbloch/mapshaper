@@ -35,6 +35,9 @@ cmd.pointToGrid = function(targetLayers, targetDataset, opts) {
     if (countMultiPartFeatures(pointLyr.shapes) > 0) {
       stop('This command requires single points');
     }
+    if (opts.calc && !pointLyr.data) {
+      stop('The calc option requires a layer with attribute data');
+    }
     var dataset = getPolygonDataset(pointLyr, bbox, opts);
     var gridLyr = dataset.layers[0];
     datasets.push(dataset);
@@ -52,6 +55,7 @@ cmd.pointToGrid = function(targetLayers, targetDataset, opts) {
 
 function getPolygonDataset(pointLyr, gridBBox, opts) {
   var points = getPointsInLayer(pointLyr);
+  var featureIds = getPointFeatureIds(pointLyr);
   var cellSize = opts.interval;
   var grid = getSquareGridMaker(gridBBox, cellSize, opts);
   var pointCircleRadius = getPointCircleRadius(opts);
@@ -60,7 +64,10 @@ function getPolygonDataset(pointLyr, gridBBox, opts) {
     type: 'FeatureCollection',
     features: []
   };
-  var calc = opts.calc ? getJoinCalc(pointLyr.data, opts.calc) : null;
+  var joinCalc = opts.calc ? getJoinCalc(pointLyr.data, opts.calc) : null;
+  var calc = joinCalc ? function(pointIds, d) {
+    joinCalc(pointIds.map(function(i) { return featureIds[i]; }), d);
+  } : null;
   var candidateIds, weights, center, weight, d;
 
   for (var i=0, n=grid.cells(); i<n; i++) {
@@ -78,6 +85,15 @@ function getPolygonDataset(pointLyr, gridBBox, opts) {
     });
   }
   return importGeoJSON(geojson, {});
+}
+
+// Returns the feature id of each point (features can have null geometry)
+function getPointFeatureIds(lyr) {
+  var ids = [];
+  forEachPoint(lyr.shapes, function(p, i) {
+    ids.push(i);
+  });
+  return ids;
 }
 
 export function getPointCircleRadius(opts) {

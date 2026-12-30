@@ -13,6 +13,18 @@ describe('mapshaper-point-to-grid.js', function () {
       var geojson = JSON.parse(out['out.json']);
       assert.equal(geojson.features.length, 7);
     })
+
+    it('calc= uses the right records if some features have no geometry', async function() {
+      var input = {type: 'FeatureCollection', features: [
+        {type: 'Feature', properties: {n: 100}, geometry: null},
+        {type: 'Feature', properties: {n: 1}, geometry: {type: 'Point', coordinates: [0, 0]}},
+        {type: 'Feature', properties: {n: 5}, geometry: {type: 'Point', coordinates: [50, 50]}}
+      ]};
+      var cmd = '-i in.json -point-to-grid interval=1 calc="n = max(n)" -o out.json format=json';
+      var out = await api.applyCommands(cmd, {'in.json': input});
+      var values = JSON.parse(out['out.json']).map(rec => rec.n);
+      assert.deepEqual(Array.from(new Set(values)).sort(), [1, 5]);
+    })
   });
 
   describe('getAlignedGridBounds()', function() {

@@ -164,6 +164,7 @@ function getGridParams(layers, dataset, opts) {
   } else if (dataset) {
     dataset = utils.defaults({layers: layers}, dataset);
     params.bbox = getDatasetBounds(dataset).toArray();
+    if (params.bbox.length === 0) stop('Unable to make a grid: the target has no geometry');
   } else {
     stop('Missing grid bbox');
   }

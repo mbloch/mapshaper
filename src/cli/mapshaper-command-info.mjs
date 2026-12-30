@@ -1,9 +1,9 @@
 
 
+// Returns true if a command can read a data file or a text file
 export function commandTakesFileInput(name) {
-  return (name == 'i' || name == 'join' || name == 'erase' || name == 'clip' ||
-    name == 'include' || name == 'vars' || name == 'defaults' ||
-    name == 'run');
+  return ['i', 'blend', 'clip', 'defaults', 'deshadow', 'divide', 'erase', 'fuzzy-join',
+    'include', 'inlay', 'join', 'repel', 'run', 'slice', 'vars'].includes(name);
 }
 
 // TODO: implement these and other functions

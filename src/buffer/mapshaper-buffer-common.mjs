@@ -169,7 +169,7 @@ export function getBufferSimplifyFunction(dataset, opts) {
 // which geometry-based values like this.area could be different.
 // (Units are not converted here, because the CRS may also be different)
 export function resolveBufferRadius(lyr, dataset, opts) {
-  if (!opts.radius || parseConstantBufferDistance(opts.radius, getDatasetCRS(dataset))) {
+  if (!opts.radius || !lyr.shapes || parseConstantBufferDistance(opts.radius, getDatasetCRS(dataset))) {
     return opts;
   }
   var expr = compileFeatureExpression(opts.radius, lyr, dataset.arcs);

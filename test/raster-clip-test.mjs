@@ -214,6 +214,12 @@ describe('raster clipping', function () {
     });
   });
 
+  it('-clip + creates a new raster layer', async function () {
+    var catalog = await run([makeRasterDataset(4, 4, 1, new Uint8Array(16).fill(1))], '-clip bbox=1,1,3,3 + name=clipped');
+    assert.equal(findLayer(catalog, 'raster').raster.grid.width, 4);
+    assert.equal(findLayer(catalog, 'clipped').raster.grid.width, 2);
+  });
+
   it('clipRasterToBBox() keeps the pixel size when the rectangle splits pixels', function () {
     var lyr = makeRasterDataset(4, 1, 1, new Uint8Array([1, 2, 3, 4])).layers[0];
     internal.clipRasterToBBox(lyr, [0.5, 0, 2.5, 1], {});

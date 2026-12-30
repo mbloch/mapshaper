@@ -14,12 +14,12 @@ cmd.splitLayerOnGrid = function(lyr, arcs, opts) {
       type = lyr.geometry_type,
       setId = !!opts.id_field, // assign id but, don't split to layers
       fieldName = opts.id_field || "__split__",
-      classify = getShapeClassifier(getLayerBounds(lyr, arcs), opts.cols, opts.rows),
-      properties, layers;
+      classify, properties, layers;
 
   if (!type) {
     stop("Layer has no geometry");
   }
+  classify = getShapeClassifier(getLayerBounds(lyr, arcs), opts.cols, opts.rows);
 
   if (!lyr.data) {
     noteLayerWillChange(lyr, {operation: 'split-on-grid', unit: 'data'});

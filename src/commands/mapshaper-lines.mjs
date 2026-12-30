@@ -1,6 +1,6 @@
 import { traversePaths, getArcPresenceTest } from '../paths/mapshaper-path-utils';
 import { compileFeaturePairExpression } from '../expressions/mapshaper-feature-expressions';
-import { requireDataField, requirePolygonLayer, requirePointLayer, getLayerBounds, setOutputLayerName } from '../dataset/mapshaper-layer-utils';
+import { layerHasPaths, requireDataField, requirePolygonLayer, requirePointLayer, getLayerBounds, setOutputLayerName } from '../dataset/mapshaper-layer-utils';
 import { getArcClassifier } from '../topology/mapshaper-arc-classifier';
 import { forEachPoint } from '../points/mapshaper-point-utils';
 import { aggregateDataRecords, getCategoryClassifier } from '../dissolve/mapshaper-data-aggregation';
@@ -20,6 +20,8 @@ cmd.lines = function(lyr, dataset, opts) {
     return pointsToCallouts(lyr, dataset, opts);
   } else if (lyr.geometry_type == 'point') {
     return pointsToLines(lyr, dataset, opts);
+  } else if ((opts.segments || opts.arcs) && !layerHasPaths(lyr)) {
+    stop('Command requires a polygon, polyline or point layer');
   } else if (opts.segments) {
     return [convertShapesToSegments(lyr, dataset)];
   } else if (opts.arcs) {

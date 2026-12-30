@@ -2,7 +2,7 @@ import { filterClipSlivers } from '../commands/mapshaper-filter-slivers';
 import { clipPolylines } from '../clipping/mapshaper-polyline-clipping';
 import { clipPolygons } from '../clipping/mapshaper-polygon-clipping';
 import { clipPoints } from '../clipping/mapshaper-point-clipping';
-import { requirePolygonLayer, getLayerBounds, layerHasRaster, layerIsEmpty } from '../dataset/mapshaper-layer-utils';
+import { copyLayer, requirePolygonLayer, getLayerBounds, layerHasRaster, layerIsEmpty } from '../dataset/mapshaper-layer-utils';
 import { addIntersectionCuts } from '../paths/mapshaper-intersection-cuts';
 import { mergeLayersForOverlay2, normalizeOverlaySource } from '../clipping/mapshaper-overlay-utils';
 import { divideDatasetByBBox } from '../clipping/mapshaper-bbox2-clipping';
@@ -179,6 +179,7 @@ function clipRasterLayers(targetLayers, clipSrc, targetDataset, type, opts) {
     bbox = clipBounds.toArray();
   }
   return targetLayers.map(function(lyr) {
+    if (opts.no_replace) lyr = copyLayer(lyr);
     if (clipLyr && clipLyr.geometry_type == 'polygon') {
       clipRasterToPolygons(lyr, clipLyr, clipDataset.arcs, bbox, opts);
     } else {
@@ -229,7 +230,8 @@ function clipLayerByLayer(targetLyr, clipLyr, nodes, type, opts) {
   var nullCount = 0, sliverCount = 0;
   var clippedShapes, outputLyr;
   if (shapeCount === 0) {
-    return targetLyr; // ignore empty layer
+    // ignore empty layer (with the + option, the output must be a different object)
+    return opts.no_replace ? copyLayer(targetLyr) : targetLyr;
   }
   if (targetLyr === clipLyr) {
     stop('Can\'t clip a layer with itself');
