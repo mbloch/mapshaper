@@ -1,3 +1,15 @@
+v0.8.39
+* When using `-dots per-dot=`, neighboring polygons now share fractions of dots, so that small groups are no longer undercounted (issue #609). Use the new `spread=` option to turn this off (`spread=0`) or to share more widely (`spread=2`).
+* Fixed a bug that caused point layers to lose their bounds if the last feature had no coordinates, causing errors in -proj and missing positions in SVG output (PR #741).
+* Fixed `-drop fields=` deleting layers that have no attribute data (PR #740).
+* Fixed invalid JSON output when using the `prettify` option with some attribute data containing lists of strings (PR #742).
+* Fixed errors and lost data when importing GeoJSON, TopoJSON and KML files that contain several geometry types and some features with no geometry. The data from these features is imported as a separate layer (PR #743).
+* Fixed an error when using `-filter remove-empty` on a layer without geometry.
+* Importing a CSV file now causes an error if a column contains data but has no name. An unnamed first column is still ignored, with a message.
+* CSV columns with the same name are now renamed (e.g. `pop1`, `pop2`). Previously, only the last one was imported unless `csv-dedup-fields` was used. That option is no longer needed.
+* Added warnings when the first line of a CSV file doesn't seem to contain field names, because there are titles or comments above the table or there is no header.
+* Fixed import of tab-delimited files with two columns and no name for the first column (PR #744).
+
 v0.8.38
 * Functions like `mean()`, `median()` and `min()` in -calc and calc= expressions now ignore missing values. Previously, missing values were usually counted as 0 (PR #737).
 * Multipoint features can now be joined to polygons and polygons can be joined to multipoint features, using all of the points. Previously, only the first point was used (PR #738).
