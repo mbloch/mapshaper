@@ -498,12 +498,12 @@
     return decimals >= 0 ? num.toFixed(decimals) : String(num);
   }
 
-  function formatNumber$1(val) {
+  function formatNumber(val) {
     return val + '';
   }
 
   function formatIntlNumber(val) {
-    var str = formatNumber$1(val);
+    var str = formatNumber(val);
     return '"' + str.replace('.', ',') + '"';
   }
 
@@ -988,7 +988,7 @@
     endsWith, every, expandoBuffer, extend: extend$1, extendBuffer,
     find: find$1, findMedian, findQuantile, findRankByValue, findStringPrefix,
     findValueByPct, findValueByRank, forEach, forEachProperty, format,
-    formatDateISO, formatIntlNumber, formatNumber: formatNumber$1, formatNumberForDisplay,
+    formatDateISO, formatIntlNumber, formatNumber, formatNumberForDisplay,
     formatVersionedName, formatter,
     genericSort, getArrayBounds, getGenericComparator, getKeyComparator,
     getSortedIds, getUniqueName, groupBy,
@@ -3786,6 +3786,18 @@
     });
   }
 
+  function getUnusedName(names, used) {
+    var index = {};
+    var name, i = 0;
+    used.forEach(function(name) { index[name.toLowerCase()] = true; });
+    do {
+      name = i < names.length ? names[i] :
+        names[names.length - 1] + '_' + (i - names.length + 1);
+      i++;
+    } while (name.toLowerCase() in index);
+    return name;
+  }
+
   function getFieldValues(records, field) {
     return records.map(function(rec) {
       return rec ? rec[field] : undefined;
@@ -3932,6 +3944,7 @@
     getInputParser: getInputParser,
     getUniqFieldNames: getUniqFieldNames,
     getUniqFieldValues: getUniqFieldValues,
+    getUnusedName: getUnusedName,
     getValueType: getValueType,
     isInvalidFieldName: isInvalidFieldName,
     isMissing: isMissing,
@@ -20569,102 +20582,136 @@
   }
 
   function parseDMS(str, fmt) {
-    var defaultRxp = /^(?<prefix>[nsew+-]?)(?<d>[0-9.]+)[d°]? ?(?<m>[0-9.]*)[m'′]? ?(?<s>[0-9.]*)["″]? ?(?<suffix>[nsew]?)$/i;
-    var rxp = fmt ? getParseRxp(fmt) : defaultRxp;
-    var match = rxp.exec(str.trim());
-    var d = NaN;
-    var deg, min, sec;
-    if (match) {
-      deg = match.groups.d || '0';
-      min = match.groups.m || '0';
-      sec = match.groups.s || '0';
-      d = (+deg) + (+min) / 60 + (+sec) / 3600;
-      if (/[sw-]/i.test(match.groups.prefix || '') || /[sw]/i.test(match.groups.suffix || '')) {
-        d = -d;
-      }
+    if (utils.isFiniteNumber(str)) {
+      if (!fmt) return str;
+      str = String(str);
     }
-    return d;
+    if (!utils.isString(str)) return null;
+    var match = fmt ? getParsedFormat(fmt).rxp.exec(str.trim()) :
+      defaultRxp.exec(standardizeDMS(str));
+    var d, min, sec;
+    if (!match) return null;
+    min = +(match.groups.m || 0);
+    sec = +(match.groups.s || 0);
+    if (min > 60 || sec > 60) return null;
+    d = +(match.groups.d || 0) + min / 60 + sec / 3600;
+    if (/[sw-]/i.test(match.groups.prefix || '') || /[sw]/i.test(match.groups.suffix || '')) {
+      d = -d;
+    }
+    return isNaN(d) ? null : d;
   }
 
-  var cache$1 = {};
+  var defaultRxp = /^(?<prefix>[nsew+-]?) ?(?<d>[0-9.]+)[d°:]? ?(?<m>[0-9.]*)[m':]? ?(?<s>[0-9.]*)"? ?(?<suffix>[nsew]?)$/i;
 
-  function getParseRxp(fmt) {
-    if (fmt in cache$1) return cache$1[fmt];
-    var rxp = fmt;
-    rxp = rxp.replace('[-]', '(?<prefix>-)?');
-    rxp = rxp.replace(/\[[NSEW, +-]{2,}\]/, '(?<prefix>$&)');
-    rxp = rxp.replace(/D+(\.D+)?/, (m, g1) => {
-      var s = '[0-9]+';
-      if (g1) s += `\\.[0-9]+`;
-      return `(?<d>${s})`;
-    });
-    rxp = rxp.replace(/(MM?)(\.M+)?/, (m, g1, g2) => {
-      var s = g1.length == 1 ? '[0-9]+' : '[0-9][0-9]';
-      if (g2) s += '\\.[0-9]+';
-      return `(?<m>${s})`;
-    });
-    rxp = rxp.replace(/(SS?)(\.S+)?/, (m, g1, g2) => {
-      var s = g1.length == 1 ? '[0-9]+' : '[0-9][0-9]';
-      if (g2) s += '\\.[0-9]+';
-      return `(?<s>${s})`;
-    });
-    rxp = '^' + rxp + '$';
-    try {
-      cache$1[fmt] = new RegExp(rxp);
-    } catch(e) {
-      stop$1('Invalid DMS format string:', fmt);
-    }
-    return cache$1[fmt];
+  function standardizeDMS(str) {
+    return str.trim()
+      .replace(/\u2212/g, '-')
+      .replace(/[º˚]/g, '°')
+      .replace(/[′’‘´`]/g, "'")
+      .replace(/[″”“]|''/g, '"')
+      .replace(/(m[0-9.]+)s|(M[0-9.]+)S/, '$1$2"')
+      .replace(/\s+/g, ' ')
+      .replace(/ (?=[°'":])/g, '');
   }
 
-  function formatNumber(val, integers, decimals) {
-    var str = val.toFixed(decimals);
-    var parts = str.split('.');
-    if (parts.length > 0) {
-      parts[0] = parts[0].padStart(integers, '0');
-      str = parts.join('.');
+  var formatCache = new Map();
+
+  function getParsedFormat(fmt) {
+    if (!formatCache.has(fmt)) formatCache.set(fmt, parseFormat(fmt));
+    return formatCache.get(fmt);
+  }
+
+  function parseFormat(fmt) {
+    var codeRxp = /\[[^\]]*\]|D+(\.D+)?|M+(\.M+)?|S+(\.S+)?/g;
+    var o = {parts: []};
+    var numbers = '';
+    var end = 0;
+    for (var match of fmt.matchAll(codeRxp)) {
+      var code = match[0];
+      var type = code[0] == '[' ? 'sign' : code[0].toLowerCase();
+      if (type != 'sign' && type in o) continue;
+      if (type in o || type == 'sign' && !getSignType(code)) stopOnInvalidFormat(fmt);
+      if (type != 'sign') numbers += type;
+      addText(fmt.slice(end, match.index));
+      o[type] = {
+        type: type,
+        text: code,
+        integers: code.split('.')[0].length,
+        decimals: (code.split('.')[1] || '').length
+      };
+      o.parts.push(o[type]);
+      end = match.index + code.length;
     }
-    return str;
+    addText(fmt.slice(end));
+    if (!['d', 'dm', 'dms'].includes(numbers) || o.m && o.d.decimals || o.s && o.m.decimals) {
+      stopOnInvalidFormat(fmt);
+    }
+    o.rxp = new RegExp('^' + o.parts.map(getPartPattern).join('') + '$');
+    return o;
+
+    function addText(text) {
+      if (text) o.parts.push({type: 'text', text: text});
+    }
+  }
+
+  function stopOnInvalidFormat(fmt) {
+    stop$1('Invalid DMS format string:', fmt);
+  }
+
+  function getSignType(code) {
+    var chars = Array.from('+-NSEW').filter(c => code.includes(c)).join('');
+    var isValid = /^\[[NSEW, +-]+\]$/.test(code) && ['-', '+-', 'NS', 'EW', 'NSEW'].includes(chars);
+    return isValid ? chars : null;
+  }
+
+  function getPartPattern(part) {
+    if (part.type == 'text') return utils.regexEscape(part.text);
+    if (part.type == 'sign') {
+      return part.text == '[-]' ? '(?<prefix>-)?' : '(?<prefix>[' + getSignType(part.text) + '])';
+    }
+    var digits = part.type == 'd' || part.integers == 1 ? '[0-9]+' : '[0-9]{' + part.integers + '}';
+    return '(?<' + part.type + '>' + digits + (part.decimals ? '\\.[0-9]+' : '') + ')';
   }
 
   function formatDMS(coord, fmt) {
+    if (utils.isString(coord) && coord.trim()) coord = Number(coord);
+    if (!utils.isFiniteNumber(coord)) return null;
     if (!fmt) fmt = '[-]D°M\'S.SSS';
-    var str = fmt;
-    var dstr, mstr, sstr;
-    var match = /(D+)[^M]*(M+)?[^S[\]]*(S+)?/.exec(fmt);
-    var gotSeconds = match && !!match[3];
-    var gotMinutes = match && !!match[2];
-    if (!match || gotSeconds && !gotMinutes) {
-      stop$1('Invalid DMS format string:', fmt);
+    var o = getParsedFormat(fmt);
+    if (o.sign && getSignType(o.sign.text) == 'NSEW') stopOnInvalidFormat(fmt);
+    var values = formatNumbers(Math.abs(coord), o);
+    if (o.sign) values.sign = formatSign(coord < 0, o.sign.text);
+    return o.parts.map(part => part.type == 'text' ? part.text : values[part.type]).join('');
+  }
+
+  function formatSign(isNegative, code) {
+    var type = getSignType(code);
+    if (type == '-') return isNegative ? '-' : '';
+    if (type == '+-') return isNegative ? '-' : '+';
+    if (type == 'NS') return isNegative ? 'S' : 'N';
+    return isNegative ? 'W' : 'E';
+  }
+
+  function formatNumbers(val, o) {
+    if (!o.m) return {d: val.toFixed(o.d.decimals)};
+    var last = o.s || o.m;
+    var scale = Math.pow(10, last.decimals);
+    var r = Math.floor(val * (o.s ? 3600 : 60) * scale + 0.5);
+    var values = {};
+    values[last.type] = padInteger(((r / scale) % 60).toFixed(last.decimals), last.integers);
+    r = Math.floor(r / scale);
+    if (o.s) {
+      r = Math.floor(r / 60);
+      values.m = padInteger(r % 60, o.m.integers);
     }
-    var integers = gotSeconds && match[3].length || gotMinutes && match[2].length || match[1].length;
-    var decimalRxp = gotSeconds && /S\.(S+)/ || gotMinutes && /M\.(M+)/ || /D\.(D+)/;
-    var decimals = decimalRxp.test(fmt) ? decimalRxp.exec(fmt)[1].length : 0;
-    if (gotMinutes) {
-      var RES = Math.pow(10, decimals);
-      var CONV = gotSeconds ? 3600 * RES : 60 * RES;
-      var r = Math.floor(Math.abs(coord) * CONV + 0.5);
-      var lastPart = formatNumber((r / RES) % 60, integers, decimals);
-      if (gotSeconds) {
-        r = Math.floor(r / (RES * 60));
-        sstr = lastPart;
-        mstr = String(r % 60).padStart(match[2].length, '0');
-      } else {
-        r = Math.floor(r / RES);
-        mstr = lastPart;
-      }
-      dstr = String(Math.floor(r / 60)).padStart(match[1].length, '0');
-    } else {
-      dstr = Math.abs(coord).toFixed(decimals);
-    }
-    str = str.replace(/\[-\]/, s => coord < 0 ? '-' : '');
-    str = str.replace(/\[[+-]+\]/, s => coord < 0 ? '-' : '+');
-    str = str.replace(/\[[NS, ]+\]/, s => coord < 0 ? 'S' : 'N');
-    str = str.replace(/\[[EW, ]+\]/, s => coord < 0 ? 'W' : 'E');
-    str = str.replace(/D+(\.D+)?/, dstr);
-    if (gotMinutes) str = str.replace(/M+(\.M+)?/, mstr);
-    if (gotSeconds) str = str.replace(/S+(\.S+)?/, sstr);
-    return str;
+    values.d = padInteger(Math.floor(r / 60), o.d.integers);
+    return values;
+  }
+
+  function padInteger(val, integers) {
+    var parts = String(val).split('.');
+    parts[0] = parts[0].padStart(integers, '0');
+    return parts.join('.');
   }
 
 
@@ -38468,6 +38515,7 @@ ${css.join('\n')}
         hasEmptyString = true;
         continue;
       }
+      if (val !== val) continue;
       type = getValueType(val);
       if (type !== null && types.indexOf(type) == -1) {
         types.push(type);
@@ -38971,7 +39019,7 @@ ${css.join('\n')}
 
   function convertValueToString(s) {
     if (s instanceof Date) s = formatDateValue(s);
-    return s === undefined || s === null ? '' : String(s);
+    return s === undefined || s === null || s !== s ? '' : String(s);
   }
 
   function initStringField(info, arr, name, encoding) {
@@ -39131,6 +39179,7 @@ ${css.join('\n')}
 
   function getDbfValueType(val) {
     if (utils.isString(val)) return "C";
+    if (val !== val) return null;
     if (utils.isNumber(val)) return "N";
     if (utils.isBoolean(val)) return "L";
     if (val instanceof Date) return "D";
@@ -41728,7 +41777,7 @@ ${css.join('\n')}
 
   function formatFixedWidthValue(val, opts) {
     var s;
-    if (val == null) {
+    if (isMissing(val)) {
       s = '';
     } else if (utils.isString(val)) {
       s = val;
@@ -41911,7 +41960,7 @@ ${css.join('\n')}
     }
     return function(val) {
       var s;
-      if (val == null) {
+      if (isMissing(val)) {
         s = '';
       } else if (utils.isString(val)) {
         s = formatString(val);
@@ -44405,7 +44454,7 @@ ${css.join('\n')}
       } else if (val === '' && column.type != 11 && column.type != 12) {
         val = null;
       }
-      copy[column.name] = val === undefined ? null : val;
+      copy[column.name] = val === undefined || val !== val ? null : val;
     });
     return copy;
   }
@@ -44516,7 +44565,7 @@ ${css.join('\n')}
     var val;
     for (var i = 0; i < records.length; i++) {
       val = records[i] ? records[i][name] : null;
-      if (val === null || val === undefined || val === '') continue;
+      if (isMissing(val)) continue;
       if (!Number.isFinite(val) || Math.floor(val) !== val) {
         return 10;
       }
@@ -44673,6 +44722,966 @@ ${css.join('\n')}
     });
   }
 
+  function cleanPathsAfterImport(dataset, opts) {
+    var arcs = dataset.arcs;
+    var snapDist;
+    if (opts.snap || opts.auto_snap || opts.snap_interval) {
+      if (opts.snap_interval) {
+        snapDist = convertIntervalParam(opts.snap_interval, getDatasetCRS(dataset));
+      }
+      if (arcs) {
+        snapCoords(arcs, snapDist);
+      }
+    }
+    dataset.layers.forEach(function(lyr) {
+      if (layerHasPaths(lyr)) {
+        cleanShapes(lyr.shapes, arcs, lyr.geometry_type);
+      }
+    });
+  }
+
+  function pointHasValidCoords(p) {
+    return p[0] > -1e38 && p[1] > -1e38;
+  }
+
+  function warnPathZM() {
+    warn('Z/M values in lines and polygons are not supported and will be lost.');
+  }
+
+  function PathImportStream(drain) {
+    var buflen = 10000,
+        xx = new Float64Array(buflen),
+        yy = new Float64Array(buflen),
+        i = 0;
+
+    this.endPath = function() {
+      drain(xx, yy, i);
+      i = 0;
+    };
+
+    this.addPoint = function(x, y) {
+      if (i >= buflen) {
+        buflen = Math.ceil(buflen * 1.3);
+        xx = utils.extendBuffer(xx, buflen);
+        yy = utils.extendBuffer(yy, buflen);
+      }
+      xx[i] = x;
+      yy[i] = y;
+      i++;
+    };
+  }
+
+  function PathImporter(opts) {
+    var reservedPoints = opts.reserved_points > 0 ? opts.reserved_points : 0,
+        xx = new Float64Array(20000),
+        yy = new Float64Array(20000),
+        shapes = [],
+        properties = [],
+        nn = [],
+        types = [],
+        collectionType = opts.type || null,
+        round = null,
+        pathId = -1,
+        shapeId = -1,
+        pointId = 0,
+        dupeCount = 0,
+        foundZM = false,
+        openRingCount = 0;
+
+    if (opts.precision) {
+      round = getRoundingFunction(opts.precision);
+    }
+
+    utils.extend(this, new PathImportStream(importPathCoords));
+
+    this.startShape = function(d) {
+      shapes[++shapeId] = null;
+      if (d) properties[shapeId] = d;
+    };
+
+    this.importLine = function(points) {
+      if (points.length < 2) {
+        verbose("Skipping a defective line");
+        return;
+      }
+      setShapeType('polyline');
+      this.importPath(points);
+    };
+
+    this.importPoints = function(points) {
+      setShapeType('point');
+      points = points.filter(pointHasValidCoords);
+      if (round) {
+        points.forEach(function(p) {
+          p[0] = round(p[0]);
+          p[1] = round(p[1]);
+        });
+      }
+      points.forEach(appendToShape);
+    };
+
+    this.importRing = function(points, isHole) {
+      var area = geom.getPlanarPathArea2(points);
+      if (!area || points.length < 4) {
+        verbose("Skipping a defective ring");
+        return;
+      }
+      setShapeType('polygon');
+      this.importPath(points, isHole === true && area > 0 || isHole === false && area < 0);
+    };
+
+    this.importPath = function importPath(points, reversed) {
+      var n = points.length, p;
+      for (var i=0; i<n; i++) {
+        p = points[reversed ? n - 1 - i : i];
+        this.addPoint(p[0], p[1]);
+        if (p.length > 2 && !foundZM) foundZM = !!(p[2] || p[3]);
+      }
+      this.endPath();
+    };
+
+    this.done = function() {
+      var arcs;
+      var layers;
+      var lyr = {name: ''};
+
+      if (foundZM) {
+        warnPathZM();
+      }
+      if (dupeCount > 0) {
+        verbose(utils.format("Removed %,d duplicate point%s", dupeCount, utils.pluralSuffix(dupeCount)));
+      }
+      if (openRingCount > 0) {
+        message(utils.format("Closed %,d open polygon ring%s", openRingCount, utils.pluralSuffix(openRingCount)));
+      }
+      if (pointId > 0) {
+         if (pointId < xx.length) {
+          xx = xx.subarray(0, pointId);
+          yy = yy.subarray(0, pointId);
+        }
+        arcs = new ArcCollection(nn, xx, yy);
+
+      }
+
+      if (collectionType == 'mixed') {
+        layers = divideFeaturesByType(shapes, properties, types);
+
+      } else {
+        lyr = {geometry_type: collectionType};
+        if (collectionType) {
+          lyr.shapes = shapes;
+        }
+        if (properties.length > 0) {
+          lyr.data = new DataTable(properties);
+        }
+        layers = [lyr];
+      }
+
+      layers.forEach(function(lyr) {
+        if (lyr.data) {
+          fixInconsistentFields(lyr.data.getRecords());
+        }
+      });
+
+      return {
+        arcs: arcs || null,
+        info: {},
+        layers: layers
+      };
+    };
+
+    function setShapeType(t) {
+      var currType = shapeId < types.length ? types[shapeId] : null;
+      if (!currType) {
+        types[shapeId] = t;
+        if (!collectionType) {
+          collectionType = t;
+        } else if (t != collectionType) {
+          collectionType = 'mixed';
+        }
+      } else if (currType != t) {
+        stop$1("Unable to import mixed-geometry features");
+      }
+    }
+
+    function checkBuffers(needed) {
+      if (needed > xx.length) {
+        var newLen = Math.max(needed, reservedPoints, Math.ceil(xx.length * 1.5));
+        xx = utils.extendBuffer(xx, newLen, pointId);
+        yy = utils.extendBuffer(yy, newLen, pointId);
+      }
+    }
+
+    function appendToShape(part) {
+      var currShape = shapes[shapeId] || (shapes[shapeId] = []);
+      currShape.push(part);
+    }
+
+    function appendPath(n) {
+      pathId++;
+      nn[pathId] = n;
+      appendToShape([pathId]);
+    }
+
+    function importPathCoords(xsrc, ysrc, n) {
+      var count = 0;
+      var x, y, prevX, prevY;
+      checkBuffers(pointId + n);
+      for (var i=0; i<n; i++) {
+        x = xsrc[i];
+        y = ysrc[i];
+        if (round) {
+          x = round(x);
+          y = round(y);
+        }
+        if (i > 0 && x == prevX && y == prevY) {
+          dupeCount++;
+        } else {
+          xx[pointId] = x;
+          yy[pointId] = y;
+          pointId++;
+          count++;
+        }
+        prevY = y;
+        prevX = x;
+      }
+
+      if (collectionType == 'polygon' && count > 0) {
+        if (xsrc[0] != xsrc[n-1] || ysrc[0] != ysrc[n-1]) {
+          checkBuffers(pointId + 1);
+          xx[pointId] = xsrc[0];
+          yy[pointId] = ysrc[0];
+          openRingCount++;
+          pointId++;
+          count++;
+        }
+      }
+
+      appendPath(count);
+    }
+  }
+
+  var PathImport = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    PathImporter: PathImporter,
+    cleanPathsAfterImport: cleanPathsAfterImport,
+    pointHasValidCoords: pointHasValidCoords,
+    warnPathZM: warnPathZM
+  });
+
+  function importGeoJSON(src, optsArg) {
+    var opts = optsArg || {};
+    var supportedGeometries = Object.keys(GeoJSON.pathImporters),
+        srcObj = utils.isString(src) ? JSON.parse(src) : src,
+        importer = new GeoJSONParser(opts),
+        srcCollection, dataset;
+
+    if (srcObj.type == 'Feature') {
+      srcCollection = {
+        type: 'FeatureCollection',
+        features: [srcObj]
+      };
+    } else if (supportedGeometries.includes(srcObj.type)) {
+      srcCollection = {
+        type: 'GeometryCollection',
+        geometries: [srcObj]
+      };
+    } else {
+      srcCollection = srcObj;
+    }
+    (srcCollection.features || srcCollection.geometries || []).forEach(importer.parseObject);
+    dataset = importer.done();
+    importCRS(dataset, srcObj);
+    captureGeoJSONMetadata(dataset, srcObj);
+    warnIfProjectedCoords(dataset, srcObj, opts);
+    return dataset;
+  }
+
+  function warnIfProjectedCoords(dataset, jsonObj, opts) {
+    if (!opts.warn_projected_coords) return;
+    if (jsonObj && jsonObj.crs) return;
+    var bounds = getRoughDatasetBounds(dataset);
+    if (!bounds || !bounds.hasBounds()) return;
+    if (probablyDecimalDegreeBounds(bounds)) return;
+    warn('Imported GeoJSON has coordinates outside the lat-long range -- ' +
+      ' importing as projected geometry with unknown CRS. Commands ' +
+      'like -proj that require a CRS will not work until you set a source ' +
+      'CRS, e.g. -proj init=EPSG:3857.');
+  }
+
+  function getRoughDatasetBounds(dataset) {
+    var bounds = new Bounds();
+    if (dataset.arcs) {
+      bounds.mergeBounds(dataset.arcs.getBounds());
+    }
+    (dataset.layers || []).forEach(function(lyr) {
+      if (lyr.geometry_type !== 'point' || !lyr.shapes) return;
+      lyr.shapes.forEach(function(shape) {
+        if (!shape) return;
+        shape.forEach(function(pt) {
+          if (pt && pt.length >= 2) bounds.mergePoint(pt[0], pt[1]);
+        });
+      });
+    });
+    return bounds;
+  }
+
+  function GeoJSONParser(opts) {
+    var idField = opts.id_field || GeoJSON.ID_FIELD,
+        importer = new PathImporter(opts);
+
+    this.parseObject = function(o) {
+      var geom, rec;
+      if (!o || !o.type) {
+        geom = null;
+      } else if (o.type == 'Feature') {
+        geom = o.geometry;
+        rec = o.properties || {};
+        if ('id' in o) {
+          rec[idField] = o.id;
+        }
+      } else {
+        geom = o;
+      }
+      if (geom && geom.type == 'GeometryCollection') {
+        GeoJSON.importComplexFeature(importer, geom, rec, opts);
+      } else if (opts.single_part && isMultiPartGeometry(geom)) {
+        GeoJSON.importMultiAsSingles(importer, geom, rec, opts);
+      } else {
+        GeoJSON.importSimpleFeature(importer, geom, rec, opts);
+      }
+    };
+
+    this.done = function() {
+      return importer.done();
+    };
+  }
+
+  GeoJSON.importComplexFeature = function(importer, geom, rec, opts) {
+    var types = divideGeometriesByType(geom.geometries || []);
+    if (types.length === 0) {
+      importer.startShape(rec);
+      return;
+    }
+    types.forEach(function(geometries, i) {
+      importer.startShape(copyRecord(rec));
+      geometries.forEach(function(geom) {
+        GeoJSON.importSimpleGeometry(importer, geom, opts);
+      });
+    });
+  };
+
+  function divideGeometriesByType(geometries, index) {
+    index = index || {};
+    geometries.forEach(function(geom) {
+      if (!geom) return;
+      var mtype = GeoJSON.translateGeoJSONType(geom.type);
+      if (mtype) {
+        if (mtype in index === false) {
+          index[mtype] = [];
+        }
+        index[mtype].push(geom);
+      } else if (geom.type == 'GeometryCollection') {
+        divideGeometriesByType(geom.geometries || [], index);
+      }
+    });
+    return Object.values(index);
+  }
+
+  function isMultiPartGeometry(geom) {
+    return geom && geom.type && geom.type.indexOf('Multi') === 0;
+  }
+
+  GeoJSON.importSimpleFeature = function(importer, geom, rec, opts) {
+    importer.startShape(rec);
+    GeoJSON.importSimpleGeometry(importer, geom, opts);
+  };
+
+  GeoJSON.importMultiAsSingles = function(importer, geom, rec, opts) {
+    geom.coordinates.forEach(function(coords, i) {
+      var geom2 = {
+        type: geom.type.substr(5),
+        coordinates: coords
+      };
+      var rec2 = i === 0 ? rec : copyRecord(rec);
+      GeoJSON.importSimpleFeature(importer, geom2, rec2, opts);
+    });
+  };
+
+  GeoJSON.importSimpleGeometry = function(importer, geom, opts) {
+    var type = geom ? geom.type : null;
+    if (type === null) ; else if (type in GeoJSON.pathImporters) {
+      if (opts.geometry_type && opts.geometry_type != GeoJSON.translateGeoJSONType(type)) {
+        return;
+      }
+      GeoJSON.pathImporters[type](geom.coordinates, importer);
+    } else {
+      verbose("Unsupported geometry type:", geom.type);
+    }
+  };
+
+
+  GeoJSON.pathImporters = {
+    LineString: function(coords, importer) {
+      importer.importLine(coords);
+    },
+    MultiLineString: function(coords, importer) {
+      for (var i=0; i<coords.length; i++) {
+        GeoJSON.pathImporters.LineString(coords[i], importer);
+      }
+    },
+    Polygon: function(coords, importer) {
+      for (var i=0; i<coords.length; i++) {
+        importer.importRing(coords[i], i > 0);
+      }
+    },
+    MultiPolygon: function(coords, importer) {
+      for (var i=0; i<coords.length; i++) {
+        GeoJSON.pathImporters.Polygon(coords[i], importer);
+      }
+    },
+    Point: function(coord, importer) {
+      importer.importPoints([coord]);
+    },
+    MultiPoint: function(coords, importer) {
+      importer.importPoints(coords);
+    }
+  };
+
+
+  function importCRS(dataset, jsonObj) {
+    if ('crs' in jsonObj) {
+      dataset.info.input_geojson_crs = jsonObj.crs;
+    }
+  }
+
+  var GEOJSON_STRUCTURAL_MEMBERS = ['type', 'bbox', 'features', 'geometries',
+    'geometry', 'coordinates', 'properties'];
+
+  function captureGeoJSONMetadata(dataset, jsonObj) {
+    if (!jsonObj || typeof jsonObj != 'object') return;
+    var meta = {};
+    var found = false;
+    Object.keys(jsonObj).forEach(function(key) {
+      if (GEOJSON_STRUCTURAL_MEMBERS.indexOf(key) > -1) return;
+      meta[key] = jsonObj[key];
+      found = true;
+    });
+    if (found) {
+      dataset.info.input_geojson_metadata = meta;
+    }
+  }
+
+  var GeojsonImport = /*#__PURE__*/Object.freeze({
+    __proto__: null,
+    GeoJSONParser: GeoJSONParser,
+    captureGeoJSONMetadata: captureGeoJSONMetadata,
+    importCRS: importCRS,
+    importGeoJSON: importGeoJSON
+  });
+
+  async function importGeoPackage(input, optsArg) {
+    var opts = optsArg || {};
+    var geopackage, gpkg;
+    var datasets;
+    var tmpPath = null;
+    var sourceFilename = utils.isString(input.content) ? input.content : input.filename;
+
+    if (runningInBrowser()) await loadOptionalLib('geopackage');
+    geopackage = require$1('@ngageoint/geopackage');
+    if (!geopackage || !geopackage.GeoPackageAPI) {
+      stop$1('GeoPackage library is not loaded');
+    }
+
+    ({gpkg, tmpPath} = await openGeoPackage(input, geopackage));
+    var availableLayers;
+    var filterApplied;
+    var unreadableLayers;
+    try {
+      try {
+        ({datasets, availableLayers, filterApplied, unreadableLayers} = readFeatureTableDatasets(gpkg, opts));
+      } catch (e) {
+        if (!runningInBrowser() && isLocalCsProjError(e)) {
+          gpkg.close();
+          if (tmpPath) {
+            sanitizeGeoPackageCrsMetadata(tmpPath);
+          } else if (sourceFilename) {
+            tmpPath = copyGeoPackageTempFile(sourceFilename);
+            sanitizeGeoPackageCrsMetadata(tmpPath);
+          } else {
+            throw e;
+          }
+          gpkg = await geopackage.GeoPackageAPI.open(tmpPath);
+          ({datasets, availableLayers, filterApplied, unreadableLayers} = readFeatureTableDatasets(gpkg, opts));
+        } else {
+          throw e;
+        }
+      }
+    } finally {
+      gpkg.close();
+      removeTempGeoPackageFile(tmpPath);
+    }
+
+    if (datasets.length === 0) {
+      return {
+        layers: [{name: '', data: null}],
+        info: {
+          _gpkg_available_layers: availableLayers,
+          _gpkg_unreadable_layers: unreadableLayers,
+          _gpkg_placeholder: !!filterApplied
+        }
+      };
+    }
+
+    await initProjLib(datasets);
+    var merged = mergeGeoPackageDatasets(datasets);
+    var mergedArr = Array.isArray(merged) ? merged : [merged];
+    mergedArr.forEach(function(ds) {
+      ds.info = ds.info || {};
+      ds.info._gpkg_available_layers = availableLayers;
+      ds.info._gpkg_unreadable_layers = unreadableLayers;
+    });
+    return merged;
+  }
+
+  async function openGeoPackage(input, geopackage) {
+    var content = input.content || input.filename;
+    var source;
+    var tmpPath = null;
+    if (utils.isString(content)) {
+      if (!runningInBrowser()) {
+        try {
+          return {
+            gpkg: await geopackage.GeoPackageAPI.open(content),
+            tmpPath: null
+          };
+        } catch (e) {
+          if (!isLocalCsProjError(e)) throw e;
+          tmpPath = copyGeoPackageTempFile(content);
+          sanitizeGeoPackageCrsMetadata(tmpPath);
+          return {
+            gpkg: await geopackage.GeoPackageAPI.open(tmpPath),
+            tmpPath: tmpPath
+          };
+        }
+      }
+      source = content;
+    } else if (!runningInBrowser()) {
+      tmpPath = writeGeoPackageTempFile(content);
+      input.content = null;
+      content = null;
+      try {
+        return {
+          gpkg: await geopackage.GeoPackageAPI.open(tmpPath),
+          tmpPath: tmpPath
+        };
+      } catch (e) {
+        if (!isLocalCsProjError(e)) throw e;
+        sanitizeGeoPackageCrsMetadata(tmpPath);
+        return {
+          gpkg: await geopackage.GeoPackageAPI.open(tmpPath),
+          tmpPath: tmpPath
+        };
+      }
+    } else {
+      source = new Uint8Array(content);
+    }
+    return {
+      gpkg: await geopackage.GeoPackageAPI.open(source),
+      tmpPath: null
+    };
+  }
+
+  function isLocalCsProjError(err) {
+    var msg = err && err.message ? String(err.message) : '';
+    return msg.includes("havn't handled \"_\" in keyword yet") ||
+      msg.includes('LOCAL_CS');
+  }
+
+  function writeGeoPackageTempFile(content) {
+    var fs = require$1('fs');
+    var os = require$1('os');
+    var path = require$1('path');
+    var unique = Date.now() + '-' + process.pid + '-' + Math.random().toString(36).slice(2);
+    var tmpPath = path.join(os.tmpdir(), 'mapshaper-gpkg-import-' + unique + '.gpkg');
+    if (Buffer.isBuffer(content)) {
+      fs.writeFileSync(tmpPath, content);
+    } else if (content instanceof Uint8Array) {
+      fs.writeFileSync(tmpPath, Buffer.from(content.buffer, content.byteOffset, content.byteLength));
+    } else if (content instanceof ArrayBuffer) {
+      fs.writeFileSync(tmpPath, Buffer.from(content));
+    } else {
+      fs.writeFileSync(tmpPath, Buffer.from(new Uint8Array(content)));
+    }
+    return tmpPath;
+  }
+
+  function copyGeoPackageTempFile(filepath) {
+    var fs = require$1('fs');
+    var os = require$1('os');
+    var path = require$1('path');
+    var unique = Date.now() + '-' + process.pid + '-' + Math.random().toString(36).slice(2);
+    var tmpPath = path.join(os.tmpdir(), 'mapshaper-gpkg-import-' + unique + '.gpkg');
+    fs.copyFileSync(filepath, tmpPath);
+    return tmpPath;
+  }
+
+  function sanitizeGeoPackageCrsMetadata(filepath) {
+    var Database = require$1('better-sqlite3');
+    var db = new Database(filepath);
+    try {
+      db.prepare("UPDATE gpkg_spatial_ref_sys SET definition = 'undefined' WHERE definition LIKE 'LOCAL_CS[%'").run();
+    } finally {
+      db.close();
+    }
+  }
+
+  function removeTempGeoPackageFile(filepath) {
+    if (!filepath) return;
+    var fs = require$1('fs');
+    if (fs.existsSync(filepath)) {
+      fs.unlinkSync(filepath);
+    }
+  }
+
+  async function initProjLib(datasets) {
+    for (const dataset of datasets) {
+      if (dataset.info?.crs_string) {
+        await initProjLibrary({crs: dataset.info.crs_string});
+      }
+    }
+  }
+
+  function readFeatureTableDatasets(gpkg, opts) {
+    var selected = getSelectedGeoPackageLayers(opts);
+    var availableLayers = gpkg.getFeatureTables() || [];
+    var tables = filterGeoPackageTables(availableLayers, selected);
+    var filterApplied = Array.isArray(selected) && selected.length > 0;
+    var unreadableLayers = [];
+    var datasets = [];
+    tables.forEach(function(table) {
+      try {
+        datasets.push(readFeatureTable(gpkg, table, opts));
+      } catch (e) {
+        if (isLocalCsProjError(e)) throw e;
+        unreadableLayers.push(table);
+        warn(formatUnreadableTableMessage(table, e));
+      }
+    });
+    return {
+      datasets: datasets,
+      availableLayers: availableLayers,
+      filterApplied: filterApplied,
+      unreadableLayers: unreadableLayers
+    };
+  }
+
+  function formatUnreadableTableMessage(table, err) {
+    var msg = err && err.message ? String(err.message) : '';
+    var reason = /^Table does not exist:/.test(msg) ?
+      'the table is listed in the GeoPackage metadata but is missing from the file' :
+      msg || 'unknown error';
+    return 'Skipping GeoPackage layer "' + table + '": ' + reason;
+  }
+
+  function getSelectedGeoPackageLayers(opts) {
+    if (!opts) return null;
+    return opts.gpkg_layers || opts.layers || null;
+  }
+
+  function filterGeoPackageTables(tables, selected) {
+    if (!Array.isArray(selected) || selected.length === 0) return tables;
+    var index = selected.reduce(function(memo, name) {
+      memo[name] = true;
+      return memo;
+    }, {});
+    return tables.filter(function(name) {
+      return !!index[name];
+    });
+  }
+
+  function mergeGeoPackageDatasets(datasets) {
+    var groups = groupGeoPackageDatasets(datasets);
+    var merged = groups.reduce(function(memo, group) {
+      return memo.concat(mergeGeoPackageDatasetGroup(group));
+    }, []);
+    return merged.length == 1 ? merged[0] : merged;
+  }
+
+  function mergeGeoPackageDatasetGroup(group) {
+    var pathDatasets = [];
+    var pointDatasets = [];
+    var dataDatasets = [];
+
+    group.forEach(function(dataset) {
+      var kind = getDatasetGeometryKind(dataset);
+      if (kind == 'path') {
+        pathDatasets.push(dataset);
+      } else if (kind == 'point') {
+        pointDatasets.push(dataset);
+      } else {
+        dataDatasets.push(dataset);
+      }
+    });
+
+    var output = [];
+    if (dataDatasets.length > 0) {
+      output.push(dataDatasets.length == 1 ? dataDatasets[0] : mergeDatasets(dataDatasets));
+    }
+    if (pointDatasets.length > 0) {
+      output.push(pointDatasets.length == 1 ? pointDatasets[0] : mergeDatasets(pointDatasets));
+    }
+    if (pathDatasets.length > 0) {
+      var groupedPaths = groupPathDatasetsBySharedArcs(pathDatasets);
+      if (groupedPaths.mergedDataset) {
+        output.push(groupedPaths.mergedDataset);
+      } else {
+        groupedPaths.components.forEach(function(component) {
+          output.push(component.length == 1 ? component[0] : mergeDatasets(component));
+        });
+      }
+    }
+    return output;
+  }
+
+  function groupGeoPackageDatasets(datasets) {
+    var index = {};
+    datasets.forEach(function(dataset) {
+      var key = getGeoPackageDatasetGroupKey(dataset);
+      if (!index[key]) index[key] = [];
+      index[key].push(dataset);
+    });
+    return Object.keys(index).map(function(key) {
+      return index[key];
+    });
+  }
+
+  function getGeoPackageDatasetGroupKey(dataset) {
+    var info = dataset.info || {};
+    var crs = info.geopackage_crs || null;
+    if (isDataOnlyDataset(dataset)) {
+      return 'data-only';
+    }
+    if (crs) {
+      var org = normalizeCrsOrg(crs.organization);
+      var code = normalizeNumericCode(crs.organization_coordsys_id);
+      if (isTrustedCrsAuthority(org) && code !== null && !(org == 'NONE' && code <= 0)) {
+        return 'crs:' + org + ':' + code;
+      }
+      if (isUsableWkt1Definition(crs.definition)) {
+        return 'wkt:' + crs.definition;
+      }
+    }
+    return probablyDecimalDegreeBounds(getDatasetBounds(dataset)) ?
+      'unknown:unprojected' :
+      'unknown:projected';
+  }
+
+  function isDataOnlyDataset(dataset) {
+    return (dataset.layers || []).every(function(lyr) {
+      return !lyr.geometry_type;
+    });
+  }
+
+  function getDatasetGeometryKind(dataset) {
+    if (isDataOnlyDataset(dataset)) return 'data';
+    if (datasetHasPaths(dataset)) return 'path';
+    var hasPoints = (dataset.layers || []).some(function(lyr) {
+      return layerHasPoints(lyr);
+    });
+    return hasPoints ? 'point' : 'data';
+  }
+
+  function groupPathDatasetsBySharedArcs(datasets) {
+    if (datasets.length < 2) {
+      return {
+        mergedDataset: datasets[0] || null,
+        components: []
+      };
+    }
+    var copy = datasets.map(copyDatasetForExport);
+    var merged = mergeDatasets(copy);
+    if (!merged.arcs || merged.arcs.size() === 0) {
+      return {
+        mergedDataset: null,
+        components: datasets.map(function(dataset) { return [dataset]; })
+      };
+    }
+    buildTopology(merged);
+    var parent = datasets.map(function(_, i) { return i; });
+    var arcOwner = new Map();
+    merged.layers.forEach(function(layer, layerIdx) {
+      var seen = new Set();
+      forEachArcId(layer.shapes || [], function(arcId) {
+        seen.add(arcId < 0 ? ~arcId : arcId);
+      });
+      seen.forEach(function(absId) {
+        if (!arcOwner.has(absId)) {
+          arcOwner.set(absId, layerIdx);
+        } else {
+          union(parent, layerIdx, arcOwner.get(absId));
+        }
+      });
+    });
+    var components = {};
+    datasets.forEach(function(dataset, i) {
+      var root = find(parent, i);
+      if (!components[root]) components[root] = [];
+      components[root].push(dataset);
+    });
+    var grouped = Object.keys(components).map(function(key) {
+      return components[key];
+    });
+    if (grouped.length == 1) {
+      return {
+        mergedDataset: merged,
+        components: []
+      };
+    }
+    return {
+      mergedDataset: null,
+      components: grouped
+    };
+  }
+
+  function find(parent, i) {
+    var p = parent[i];
+    if (p !== i) {
+      parent[i] = find(parent, p);
+    }
+    return parent[i];
+  }
+
+  function union(parent, a, b) {
+    var ra = find(parent, a);
+    var rb = find(parent, b);
+    if (ra !== rb) {
+      parent[rb] = ra;
+    }
+  }
+
+  function normalizeNumericCode(val) {
+    var n = +val;
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function normalizeCrsOrg(org) {
+    if (!org || org == 'undefined') return null;
+    return String(org).toUpperCase();
+  }
+
+  function isTrustedCrsAuthority(org) {
+    return org == 'EPSG' || org == 'ESRI' || org == 'NONE';
+  }
+
+  function convertOrgToProjString(crs) {
+    var org = crs.organization.toLowerCase();
+    if (org == 'epsg' || org == 'esri') {
+      return org + ':' + crs.organization_coordsys_id;
+    }
+    return null;
+  }
+
+  function readFeatureTable(gpkg, table, opts) {
+    var featureDao = gpkg.getFeatureDao(table);
+    var iterator = featureDao.queryForEach();
+    var importer = new GeoJSONParser(opts);
+    var crs = getTableCrs(gpkg, table);
+
+    for (var row of iterator) {
+      var featureRow = featureDao.getRow(row);
+      var feature = convertFeatureRow(featureRow);
+      if (feature) {
+        importer.parseObject(feature);
+      }
+    }
+
+    var dataset = importer.done();
+    dataset.layers.forEach(function(lyr) {
+      lyr.name = table;
+    });
+    dataset.info = dataset.info || {};
+    dataset.info.geopackage_crs = crs;
+    if (isUsableWkt1Definition(crs?.definition)) {
+      dataset.info.wkt1 = crs.definition;
+    } else if (crs?.organization && crs.organization !== 'undefined') {
+      var crsString = convertOrgToProjString(crs);
+      if (crsString) {
+        dataset.info.crs_string = crsString;
+      }
+    }
+    return dataset;
+  }
+
+  function isUsableWkt1Definition(defn) {
+    if (!defn || defn === 'undefined') return false;
+    if (/^\s*LOCAL_CS\[/i.test(defn)) return false;
+    return true;
+  }
+
+  function convertFeatureRow(featureRow) {
+    var feature = {
+      type: 'Feature',
+      properties: {},
+      geometry: null
+    };
+    try {
+      var geomData = featureRow.geometry;
+      if (geomData) {
+        feature.geometry = geomData.toGeoJSON();
+      }
+    } catch (e) {
+      return null;
+    }
+    var booleanType = require$1('@ngageoint/geopackage').GeoPackageDataType.BOOLEAN;
+    var geomColName = featureRow.geometryColumn && featureRow.geometryColumn.name;
+    var val;
+    for (var key in featureRow.values) {
+      if (Object.prototype.hasOwnProperty.call(featureRow.values, key) &&
+          key !== geomColName) {
+        val = featureRow.values[key];
+        if ((val === 0 || val === 1) && featureRow.getRowColumnTypeWithColumnName(key) === booleanType) {
+          val = val === 1;
+        }
+        feature.properties[key] = val;
+      }
+    }
+    feature.id = featureRow.id;
+    return feature;
+  }
+
+  function getTableCrs(gpkg, table) {
+    var contents, srsId, srs;
+    try {
+      contents = gpkg.getTableContents(table);
+      srsId = contents && (contents.srs_id ?? contents.srsId);
+      if (srsId > -1) {
+        srs = gpkg.getSrs(srsId);
+      }
+    } catch (e) {
+      srs = null;
+    }
+    return srs ? normalizeSrs(srs) : null;
+  }
+
+  function normalizeSrs(srs) {
+    var obj = {
+      id: srs.srs_id ?? srs.srsId ?? null,
+      organization: srs.organization ?? null,
+      organization_coordsys_id: srs.organization_coordsys_id ?? srs.organizationCoordsysId ?? null,
+      definition: srs.definition ?? null,
+      description: srs.description ?? null
+    };
+    var wkt2 = srs.definition_12_063 ?? srs.definition12063 ?? null;
+    if (wkt2 && wkt2 !== 'undefined') {
+      obj.definition_12_063 = wkt2;
+      if (!obj.definition) {
+        warnOnce('Unable to import WKT2 CRS from GeoPackage');
+      }
+    }
+    return obj;
+  }
+
   async function exportGeoPackage(dataset, opts) {
     var geopackage, gpkg;
     var filename = getOutputFilename(opts);
@@ -44710,20 +45719,15 @@ ${css.join('\n')}
   }
 
   async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
-    var fields, columns, tableName, targetSrs, state;
+    var schema, tableName, targetSrs, state;
     if (!lyr.geometry_type) return;
-    fields = inferFieldTypesFromLayer(lyr, dataset, opts);
-    if (!fields) return;
+    schema = getTableSchema(lyr, dataset, opts);
+    if (!schema) return;
     tableName = getTableName(lyr.name);
-    columns = fields.map(function(field) {
-      return {
-        name: field.name,
-        dataType: field.type
-      };
-    });
     targetSrs = getExportSrs(dataset);
     await ensureSrsExists(gpkg, targetSrs);
-    await gpkg.createFeatureTable(tableName, null, columns, getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
+    await gpkg.createFeatureTable(tableName, getGeometryColumnInfo(tableName, schema.geomColumn),
+      getFeatureColumns(schema), getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
     var featureDao = gpkg.getFeatureDao(tableName);
     disableValueConversion(featureDao);
     var srs = getSourceSrsWithoutReprojection(featureDao && featureDao.srs, targetSrs);
@@ -44732,7 +45736,7 @@ ${css.join('\n')}
     for (var i = 0; i < state.count; i++) {
       var feat = exportFeatureAtIndex(state, i);
       if (!feat || !feat.geometry) continue;
-      var normalized = normalizeFeature(feat, fields);
+      var normalized = normalizeFeature(feat, schema, schema.ids ? schema.ids[featureIndex] : null);
       try {
         await gpkg.addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs(
           normalized,
@@ -44785,16 +45789,17 @@ ${css.join('\n')}
     stop$1('Unable to export GeoPackage bytes');
   }
 
-  function inferFieldTypesFromLayer(lyr, dataset, opts) {
-    var sawFeature = false;
+  function getTableSchema(lyr, dataset, opts) {
+    var rows = [];
+    var featureIds = [];
     var index = {};
     forEachLayerExportFeature(lyr, dataset, opts, function(feat) {
-      sawFeature = true;
       var props = feat.properties || {};
+      rows.push(props);
+      featureIds.push(feat.id);
       Object.keys(props).forEach(function(name) {
-        if (!isSupportedPropertyName(name)) return;
-        var value = props[name];
-        var next = inferValueType$1(value);
+        if (!name.trim()) return;
+        var next = inferValueType$1(props[name]);
         if (!next) return;
         if (!(name in index)) {
           index[name] = next;
@@ -44803,16 +45808,127 @@ ${css.join('\n')}
         }
       });
     });
-    if (!sawFeature) return null;
+    if (rows.length === 0) return null;
+    var ids = getRowIds$1(rows, featureIds, useIdFieldOption(lyr, opts));
+    var idField = getIdFieldNames(rows).find(function(name) {
+      return isEqualArray(getColumnValues(rows, name), ids);
+    });
+    var omitted = [idField];
+    if (isRedundantFeatureIdField(rows, ids)) omitted.push(GeoJSON.ID_FIELD);
+    var columns = getColumnNames$1(Object.keys(index).filter(function(name) {
+      return omitted.indexOf(name) == -1;
+    }));
     var records = lyr.data ? lyr.data.getRecords().filter(function(rec, i) {
       return !!lyr.shapes[i];
     }) : [];
-    return Object.keys(index).map(function(name) {
+    var fields = Object.keys(columns).map(function(name) {
       var type = index[name] == 'EMPTY' ? 'TEXT' : index[name];
       if (type == 'TEXT') {
         reportMixedTextField(name, records);
       }
-      return {name: name, type: type};
+      if (columns[name] != name) {
+        message('Renamed data field "' + name + '" to "' + columns[name] +
+          '" to avoid a conflict with another GeoPackage column');
+      }
+      return {name: name, column: columns[name], type: type};
+    });
+    var used = Object.values(columns);
+    var idColumn = idField || getUnusedName(['id', 'fid'], used);
+    return {
+      fields: fields,
+      ids: ids,
+      idColumn: idColumn,
+      geomColumn: getUnusedName(['geometry', 'geom'], used.concat(idColumn))
+    };
+  }
+
+  function getRowIds$1(rows, featureIds, useOption) {
+    if (useOption) {
+      if (!areValidRowIds(featureIds)) {
+        stop$1('GeoPackage ids must be unique integers (check the id-field= option)');
+      }
+      return featureIds;
+    }
+    var candidates = getIdFieldNames(rows).map(function(name) {
+      return getColumnValues(rows, name);
+    }).filter(areValidRowIds);
+    return candidates.find(function(ids) {
+      return isEqualArray(ids, getColumnValues(rows, GeoJSON.ID_FIELD));
+    }) || candidates[0] || areValidRowIds(featureIds) && featureIds || null;
+  }
+
+  function useIdFieldOption(lyr, opts) {
+    var fields = lyr.data ? lyr.data.getFields() : [];
+    return [].concat(opts.id_field || []).some(function(name) {
+      return fields.indexOf(name) > -1;
+    });
+  }
+
+  function areValidRowIds(ids) {
+    return !!ids && ids.every(Number.isSafeInteger) && new Set(ids).size == ids.length;
+  }
+
+  function getIdFieldNames(rows) {
+    var names = Object.keys(rows[0]);
+    return ['id', 'fid'].map(function(id) {
+      return names.find(function(name) {
+        return name.toLowerCase() == id && name != GeoJSON.ID_FIELD;
+      });
+    }).filter(Boolean);
+  }
+
+  function isRedundantFeatureIdField(rows, ids) {
+    var featureIds = getColumnValues(rows, GeoJSON.ID_FIELD);
+    return isEqualArray(featureIds, ids) || getIdFieldNames(rows).some(function(name) {
+      return isEqualArray(featureIds, getColumnValues(rows, name));
+    });
+  }
+
+  function getColumnNames$1(names) {
+    var columns = {};
+    names.forEach(function(name) {
+      var used = Object.values(columns);
+      if (name == GeoJSON.ID_FIELD || getUnusedName([name], used) != name) {
+        columns[name] = getUnusedName([name + '_1', name], used.concat(names));
+      } else {
+        columns[name] = name;
+      }
+    });
+    return columns;
+  }
+
+  function getColumnValues(rows, name) {
+    if (name in rows[0] === false) return null;
+    return rows.map(function(row) { return row[name]; });
+  }
+
+  function isEqualArray(a, b) {
+    return !!a && !!b && a.length == b.length && a.every(function(val, i) {
+      return val === b[i];
+    });
+  }
+
+  function getFeatureColumns(schema) {
+    var lib = require$1('@ngageoint/geopackage');
+    var columns = [
+      lib.FeatureColumn.createPrimaryKeyColumn(0, schema.idColumn),
+      lib.FeatureColumn.createGeometryColumn(1, schema.geomColumn, lib.GeometryType.GEOMETRY, false, null)
+    ];
+    schema.fields.forEach(function(field) {
+      columns.push(lib.FeatureColumn.createColumn(columns.length, field.column,
+        lib.GeoPackageDataType.fromName(field.type)));
+    });
+    return columns;
+  }
+
+  function getGeometryColumnInfo(tableName, columnName) {
+    var info = new (require$1('@ngageoint/geopackage').GeometryColumns)();
+    return Object.assign(info, {
+      table_name: tableName,
+      column_name: columnName,
+      geometry_type_name: 'GEOMETRY',
+      z: 0,
+      m: 0
     });
   }
 
@@ -44852,12 +45968,7 @@ ${css.join('\n')}
     var rec = state.records ? state.records[i] : null;
     var props = null;
     if (state.useProps && rec) {
-      if (state.idField == GeoJSON.ID_FIELD) {
-        props = Object.assign({}, rec);
-        delete props[state.idField];
-      } else {
-        props = rec;
-      }
+      props = rec;
     }
     var feat = GeoJSON.toFeature(geom, props);
     if (state.idField && rec) {
@@ -44879,12 +45990,11 @@ ${css.join('\n')}
   }
 
   function useFeatureProperties(fields, opts) {
-    return !(opts.drop_table || opts.cut_table || fields.length === 0 ||
-        fields.length == 1 && fields[0] == GeoJSON.ID_FIELD);
+    return !(opts.drop_table || opts.cut_table || fields.length === 0);
   }
 
   function inferValueType$1(value) {
-    if (value === null || value === undefined) return null;
+    if (value === null || value === undefined || value !== value) return null;
     if (value === '') return 'EMPTY';
     if (utils.isDate(value)) {
       if (isNaN(+value)) return null;
@@ -44908,25 +46018,25 @@ ${css.join('\n')}
     return 'TEXT';
   }
 
-  function normalizeFeature(feature, fields) {
+  function normalizeFeature(feature, schema, id) {
     var props = {};
-    fields.forEach(function(field) {
+    schema.fields.forEach(function(field) {
       var value = feature.properties && Object.prototype.hasOwnProperty.call(feature.properties, field.name) ?
         feature.properties[field.name] : null;
-      props[field.name] = normalizeValue(value, field.type);
+      props[field.column] = normalizeValue(value, field.type);
     });
     var output = {
       type: 'Feature',
       geometry: feature.geometry,
       properties: props
     };
-    output.properties.id = feature.id !== undefined && feature.id !== null ? feature.id : null;
+    output.properties[schema.idColumn] = id;
     return removeUndefinedValues(output);
   }
 
   function getExportSrs(dataset) {
     var info = dataset.info || {};
-    var gpkgCrs = resolveExportSrs(normalizeSrsForInsert(info.geopackage_crs), info.wkt1);
+    var gpkgCrs = resolveExportSrs(getSourceSrs(info), info.wkt1);
     if (gpkgCrs) {
       return gpkgCrs;
     }
@@ -44971,6 +46081,14 @@ ${css.join('\n')}
     } catch (e) {
       return null;
     }
+  }
+
+  function getSourceSrs(info) {
+    var srs = normalizeSrsForInsert(info.geopackage_crs);
+    if (!srs || !srs.srs_id || isUsableWkt1Definition(srs.definition)) return srs;
+    if (info.crs_string || srs.organization != 'EPSG') return null;
+    srs.definition = null;
+    return srs;
   }
 
   function resolveExportSrs(srs, fallbackWkt) {
@@ -45122,7 +46240,7 @@ ${css.join('\n')}
   }
 
   function normalizeValue(value, type) {
-    if (value === null || value === undefined) return null;
+    if (value === null || value === undefined || value !== value) return null;
     if (value === '' && type != 'TEXT') return null;
     if (type == 'TEXT' && utils.isDate(value)) {
       return formatDateValue(value);
@@ -45173,12 +46291,6 @@ ${css.join('\n')}
       return String(name);
     }
     return 'layer';
-  }
-
-  function isSupportedPropertyName(name) {
-    if (!name || !String(name).trim()) return false;
-    var lower = String(name).toLowerCase();
-    return lower != 'id' && lower != 'geometry';
   }
 
   function normalizeSrsForInsert(srs) {
@@ -45236,8 +46348,6 @@ ${css.join('\n')}
     return files;
   }
 
-  var GEOMETRY_COLUMN = 'geometry';
-
   function writeLayer(writer, lyr, dataset, opts, compression, rowGroupOverride) {
     var cursor = getFeatureCursor(lyr, dataset, opts, true);
     var rowCount = cursor.length;
@@ -45252,11 +46362,13 @@ ${css.join('\n')}
     if (!hasGeometry) {
       warn('GeoParquet export: layer has no geometry; writing attribute data only.');
     }
+    var geomColumn = hasGeometry ?
+      getUnusedName(['geometry', 'geom'], utils.pluck(fields, 'name')) : null;
     var crs = hasGeometry ? getGeoMetadataCrs(dataset) : null;
     var byteWriter = new writer.ByteWriter();
     var pq = new writer.ParquetWriter({
       writer: byteWriter,
-      schema: buildSchema(writer, fields, hasGeometry, crs),
+      schema: buildSchema(writer, fields, geomColumn, crs),
       codec: compression.codec,
       compressors: compression.compressors
     });
@@ -45264,7 +46376,7 @@ ${css.join('\n')}
     var plan = getRowGroupSize(cursor, fields, hasGeometry, rowCount, rowGroupOverride);
     eachRowGroupRange(rowCount, plan, function(start, end) {
       pq.write({
-        columnData: buildChunkColumns(cursor, fields, hasGeometry, start, end, geometryTypes),
+        columnData: buildChunkColumns(cursor, fields, geomColumn, start, end, geometryTypes),
         rowGroupSize: end - start,
         pageSize: compression.pageSize
       });
@@ -45272,7 +46384,7 @@ ${css.join('\n')}
     if (hasGeometry) {
       pq.kvMetadata = [{
         key: 'geo',
-        value: JSON.stringify(buildGeoMetadata(Object.keys(geometryTypes), crs))
+        value: JSON.stringify(buildGeoMetadata(geomColumn, Object.keys(geometryTypes), crs))
       }];
     }
     avoidIntegerBboxBounds(pq.row_groups);
@@ -45330,14 +46442,14 @@ ${css.join('\n')}
     }
   }
 
-  function buildChunkColumns(cursor, fields, hasGeometry, start, end, geometryTypes) {
+  function buildChunkColumns(cursor, fields, geomColumn, start, end, geometryTypes) {
     var n = end - start;
-    var geometry = hasGeometry ? new Array(n) : null;
+    var geometry = geomColumn ? new Array(n) : null;
     var values = fields.map(function() { return new Array(n); });
     for (var i = 0; i < n; i++) {
       var feat = cursor.getFeature(start + i);
       var props = feat.properties;
-      if (hasGeometry) {
+      if (geomColumn) {
         var geom = feat.geometry || null;
         geometry[i] = geom;
         if (geom && geom.type) geometryTypes[geom.type] = true;
@@ -45346,7 +46458,7 @@ ${css.join('\n')}
         values[j][i] = normalizeFieldValue(props ? props[fields[j].name] : null, fields[j].type);
       }
     }
-    var columnData = hasGeometry ? [{name: GEOMETRY_COLUMN, data: geometry}] : [];
+    var columnData = geomColumn ? [{name: geomColumn, data: geometry}] : [];
     fields.forEach(function(field, j) {
       columnData.push({name: field.name, data: values[j]});
     });
@@ -45389,7 +46501,7 @@ ${css.join('\n')}
   }
 
   function inferValueType(value) {
-    if (value === null || value === undefined || value === '') return null;
+    if (isMissing(value)) return null;
     if (typeof value == 'boolean') return 'BOOLEAN';
     if (typeof value == 'number') {
       if (!Number.isFinite(value)) return 'STRING';
@@ -45411,7 +46523,7 @@ ${css.join('\n')}
 
   function normalizeFieldValue(value, type) {
     if (value === undefined) return null;
-    if (value === null) return null;
+    if (value === null || value !== value) return null;
     if (value === '' && type != 'STRING') return null;
     if (utils.isDate(value)) {
       if (isNaN(+value)) return null;
@@ -45533,9 +46645,9 @@ ${css.join('\n')}
     stop$1('The rowgroup= option must be a positive integer number of rows');
   }
 
-  function buildSchema(writer, fields, hasGeometry, crs) {
-    var columnData = hasGeometry ?
-      [{name: GEOMETRY_COLUMN, type: 'GEOMETRY'}] : [];
+  function buildSchema(writer, fields, geomColumn, crs) {
+    var columnData = geomColumn ?
+      [{name: geomColumn, type: 'GEOMETRY'}] : [];
     var overrides = {};
     fields.forEach(function(field) {
       if (field.type == 'DATE') {
@@ -45550,14 +46662,14 @@ ${css.join('\n')}
         columnData.push({name: field.name, type: field.type});
       }
     });
-    if (hasGeometry && crs) {
-      overrides[GEOMETRY_COLUMN] = {
-        name: GEOMETRY_COLUMN,
+    if (geomColumn && crs) {
+      overrides[geomColumn] = {
+        name: geomColumn,
         type: 'BYTE_ARRAY',
         repetition_type: 'OPTIONAL',
         logical_type: {type: 'GEOMETRY', crs: JSON.stringify(crs)}
       };
-      columnData[0] = {name: GEOMETRY_COLUMN};
+      columnData[0] = {name: geomColumn};
     }
     return writer.schemaFromColumnData({
       columnData: columnData,
@@ -45565,7 +46677,7 @@ ${css.join('\n')}
     });
   }
 
-  function buildGeoMetadata(geomTypes, crs) {
+  function buildGeoMetadata(geomColumn, geomTypes, crs) {
     var geomMeta = {
       encoding: 'WKB',
       geometry_types: geomTypes
@@ -45575,9 +46687,9 @@ ${css.join('\n')}
     }
     return {
       version: '1.1.0',
-      primary_column: 'geometry',
+      primary_column: geomColumn,
       columns: {
-        geometry: geomMeta
+        [geomColumn]: geomMeta
       }
     };
   }
@@ -47862,7 +48974,8 @@ ${css.join('\n')}
   });
 
 
-  var CR = 13, LF = 10, DQUOTE$1 = 34;
+  var TAB = 9, CR = 13, LF = 10, SPACE = 32, DQUOTE$1 = 34;
+  var DELIMITERS$1 = [',', '\t', '|', ';'].map(function(c) { return c.charCodeAt(0); });
   var DEFAULT_CHUNK_SIZE = 0x1000000;
 
   function readDelimRecords(reader, delim, optsArg) {
@@ -47906,7 +49019,6 @@ ${css.join('\n')}
 
   function readDelimRows(input, delim, opts, consumer) {
     var parser = getDelimLineParser(delim, input.encoding),
-        linesToSkip = opts.csv_skip_lines || 0,
         maxRows = opts.csv_lines > 0 ? opts.csv_lines : Infinity,
         rowCount = 0,
         fields = null,
@@ -47916,11 +49028,7 @@ ${css.join('\n')}
       initFields(opts.csv_field_names);
     }
 
-    readLines(input, parser, opts.chunk_size || DEFAULT_CHUNK_SIZE, function(values, count) {
-      if (linesToSkip > 0) {
-        linesToSkip--;
-        return true;
-      }
+    readLines(input, parser, findLineOffset(input, opts.csv_skip_lines), opts.chunk_size || DEFAULT_CHUNK_SIZE, function(values, count) {
       if (!fields) {
         initFields(values.slice(0, count));
         return true;
@@ -47973,7 +49081,8 @@ ${css.join('\n')}
   }
 
   function findLineOffset(input, linesToSkip) {
-    var parser = getDelimLineParser(',', input.encoding),
+    var parser = getDelimLineParser(',', input.encoding, true),
+        start = startsWithUtf8BOM(input) ? 3 : 0,
         size = 2000,
         offset = 0,
         isLast = false,
@@ -47983,7 +49092,7 @@ ${css.join('\n')}
       remaining = linesToSkip;
       buf = input.reader.readSync(0, size);
       isLast = buf.length < size;
-      offset = parser.parseLines(buf, isLast, function() {
+      offset = start + parser.parseLines(buf.subarray(start), isLast, function() {
         return --remaining > 0;
       });
       size *= 2;
@@ -47991,9 +49100,9 @@ ${css.join('\n')}
     return offset;
   }
 
-  function readLines(input, parser, chunkSize, onLine) {
+  function readLines(input, parser, offset, chunkSize, onLine) {
     var reader = input.reader,
-        pos = startsWithUtf8BOM(input) ? 3 : 0,
+        pos = offset || (startsWithUtf8BOM(input) ? 3 : 0),
         stopped = false,
         buf, isLast, bytesParsed;
     while (!stopped) {
@@ -48017,7 +49126,7 @@ ${css.join('\n')}
       detectEncodingFromBOM(input.reader.readSync(0, 3)) == 'utf8';
   }
 
-  function getDelimLineParser(delim, encoding) {
+  function getDelimLineParser(delim, encoding, anyDelim) {
     var DELIM = delim.charCodeAt(0),
         decode = getValueDecoder(encoding),
         keep = null,
@@ -48056,6 +49165,7 @@ ${css.join('\n')}
           skipCol = skipFrom,
           col = 0,
           fieldStart = i,
+          isQuoted = false,
           inQuotes = false,
           c, eol;
       count = 0;
@@ -48067,11 +49177,14 @@ ${css.join('\n')}
           if (c == DQUOTE$1) inQuotes = false;
           i++;
         } else if (c == DQUOTE$1) {
-          inQuotes = true;
+          if (isQuoted || isStartOfQuotedText(i, fieldStart)) {
+            isQuoted = inQuotes = true;
+          }
           i++;
         } else if (c == delimByte) {
           if (keepAll || flags[col] === true) values[count++] = readValue(fieldStart, i);
           fieldStart = ++i;
+          isQuoted = false;
           if (++col == skipCol) {
             eol = findUnquotedLineBreak(i);
             if (eol > -1) return endLine(eol);
@@ -48086,6 +49199,16 @@ ${css.join('\n')}
       if (!isLast) return -1;
       if (keepAll || flags[col] === true) values[count++] = readValue(fieldStart, i);
       return n;
+    }
+
+    function isStartOfQuotedText(i, fieldStart) {
+      var c;
+      while (--i >= fieldStart) {
+        c = buf[i];
+        if (anyDelim && DELIMITERS$1.indexOf(c) > -1) return true;
+        if (c != SPACE && c != TAB) return false;
+      }
+      return true;
     }
 
     function endLine(i) {
@@ -48136,8 +49259,8 @@ ${css.join('\n')}
     };
   }
 
-  function parseDelimText(text, delim) {
-    var parser = getDelimLineParser(delim, 'utf8'),
+  function parseDelimText(text, delim, anyDelim) {
+    var parser = getDelimLineParser(delim, 'utf8', anyDelim),
         rows = [];
     parser.parseLines(encodeString(text, 'utf8'), true, function(values, count) {
       rows.push(values.slice(0, count));
@@ -48221,7 +49344,7 @@ ${css.join('\n')}
   function findTable(text, truncated) {
     var best = null;
     DELIMITERS.forEach(function(delim) {
-      var rows = parseDelimText(text, delim);
+      var rows = parseDelimText(text, delim, true);
       var counts, width, matches;
       if (truncated) rows.pop();
       rows = rows.slice(0, MAX_LINES);
@@ -48520,15 +49643,20 @@ ${css.join('\n')}
 
   function guessDelimiter(content) {
     var separators = new Set(),
+        isQuoted = false,
         inQuotes = false,
         c;
     for (var i = 0; i < content.length; i++) {
       c = content[i];
       if (c == '"') {
-        inQuotes = !inQuotes;
+        isQuoted = isQuoted || i === 0 || isSupportedDelimiter(content[i-1]);
+        inQuotes = isQuoted && !inQuotes;
       } else if (!inQuotes) {
         if (c == '\r' || c == '\n') break;
-        if (isSupportedDelimiter(c) && (i > 0 || c != ' ')) separators.add(c);
+        if (isSupportedDelimiter(c)) {
+          if (i > 0 || c != ' ') separators.add(c);
+          isQuoted = false;
+        }
       }
     }
     return utils.find(supportedDelimiters, function(delim) {
@@ -53902,253 +55030,6 @@ ${css.join('\n')}
     return this.header().type;
   };
 
-  function cleanPathsAfterImport(dataset, opts) {
-    var arcs = dataset.arcs;
-    var snapDist;
-    if (opts.snap || opts.auto_snap || opts.snap_interval) {
-      if (opts.snap_interval) {
-        snapDist = convertIntervalParam(opts.snap_interval, getDatasetCRS(dataset));
-      }
-      if (arcs) {
-        snapCoords(arcs, snapDist);
-      }
-    }
-    dataset.layers.forEach(function(lyr) {
-      if (layerHasPaths(lyr)) {
-        cleanShapes(lyr.shapes, arcs, lyr.geometry_type);
-      }
-    });
-  }
-
-  function pointHasValidCoords(p) {
-    return p[0] > -1e38 && p[1] > -1e38;
-  }
-
-  function warnPathZM() {
-    warn('Z/M values in lines and polygons are not supported and will be lost.');
-  }
-
-  function PathImportStream(drain) {
-    var buflen = 10000,
-        xx = new Float64Array(buflen),
-        yy = new Float64Array(buflen),
-        i = 0;
-
-    this.endPath = function() {
-      drain(xx, yy, i);
-      i = 0;
-    };
-
-    this.addPoint = function(x, y) {
-      if (i >= buflen) {
-        buflen = Math.ceil(buflen * 1.3);
-        xx = utils.extendBuffer(xx, buflen);
-        yy = utils.extendBuffer(yy, buflen);
-      }
-      xx[i] = x;
-      yy[i] = y;
-      i++;
-    };
-  }
-
-  function PathImporter(opts) {
-    var reservedPoints = opts.reserved_points > 0 ? opts.reserved_points : 0,
-        xx = new Float64Array(20000),
-        yy = new Float64Array(20000),
-        shapes = [],
-        properties = [],
-        nn = [],
-        types = [],
-        collectionType = opts.type || null,
-        round = null,
-        pathId = -1,
-        shapeId = -1,
-        pointId = 0,
-        dupeCount = 0,
-        foundZM = false,
-        openRingCount = 0;
-
-    if (opts.precision) {
-      round = getRoundingFunction(opts.precision);
-    }
-
-    utils.extend(this, new PathImportStream(importPathCoords));
-
-    this.startShape = function(d) {
-      shapes[++shapeId] = null;
-      if (d) properties[shapeId] = d;
-    };
-
-    this.importLine = function(points) {
-      if (points.length < 2) {
-        verbose("Skipping a defective line");
-        return;
-      }
-      setShapeType('polyline');
-      this.importPath(points);
-    };
-
-    this.importPoints = function(points) {
-      setShapeType('point');
-      points = points.filter(pointHasValidCoords);
-      if (round) {
-        points.forEach(function(p) {
-          p[0] = round(p[0]);
-          p[1] = round(p[1]);
-        });
-      }
-      points.forEach(appendToShape);
-    };
-
-    this.importRing = function(points, isHole) {
-      var area = geom.getPlanarPathArea2(points);
-      if (!area || points.length < 4) {
-        verbose("Skipping a defective ring");
-        return;
-      }
-      setShapeType('polygon');
-      this.importPath(points, isHole === true && area > 0 || isHole === false && area < 0);
-    };
-
-    this.importPath = function importPath(points, reversed) {
-      var n = points.length, p;
-      for (var i=0; i<n; i++) {
-        p = points[reversed ? n - 1 - i : i];
-        this.addPoint(p[0], p[1]);
-        if (p.length > 2 && !foundZM) foundZM = !!(p[2] || p[3]);
-      }
-      this.endPath();
-    };
-
-    this.done = function() {
-      var arcs;
-      var layers;
-      var lyr = {name: ''};
-
-      if (foundZM) {
-        warnPathZM();
-      }
-      if (dupeCount > 0) {
-        verbose(utils.format("Removed %,d duplicate point%s", dupeCount, utils.pluralSuffix(dupeCount)));
-      }
-      if (openRingCount > 0) {
-        message(utils.format("Closed %,d open polygon ring%s", openRingCount, utils.pluralSuffix(openRingCount)));
-      }
-      if (pointId > 0) {
-         if (pointId < xx.length) {
-          xx = xx.subarray(0, pointId);
-          yy = yy.subarray(0, pointId);
-        }
-        arcs = new ArcCollection(nn, xx, yy);
-
-      }
-
-      if (collectionType == 'mixed') {
-        layers = divideFeaturesByType(shapes, properties, types);
-
-      } else {
-        lyr = {geometry_type: collectionType};
-        if (collectionType) {
-          lyr.shapes = shapes;
-        }
-        if (properties.length > 0) {
-          lyr.data = new DataTable(properties);
-        }
-        layers = [lyr];
-      }
-
-      layers.forEach(function(lyr) {
-        if (lyr.data) {
-          fixInconsistentFields(lyr.data.getRecords());
-        }
-      });
-
-      return {
-        arcs: arcs || null,
-        info: {},
-        layers: layers
-      };
-    };
-
-    function setShapeType(t) {
-      var currType = shapeId < types.length ? types[shapeId] : null;
-      if (!currType) {
-        types[shapeId] = t;
-        if (!collectionType) {
-          collectionType = t;
-        } else if (t != collectionType) {
-          collectionType = 'mixed';
-        }
-      } else if (currType != t) {
-        stop$1("Unable to import mixed-geometry features");
-      }
-    }
-
-    function checkBuffers(needed) {
-      if (needed > xx.length) {
-        var newLen = Math.max(needed, reservedPoints, Math.ceil(xx.length * 1.5));
-        xx = utils.extendBuffer(xx, newLen, pointId);
-        yy = utils.extendBuffer(yy, newLen, pointId);
-      }
-    }
-
-    function appendToShape(part) {
-      var currShape = shapes[shapeId] || (shapes[shapeId] = []);
-      currShape.push(part);
-    }
-
-    function appendPath(n) {
-      pathId++;
-      nn[pathId] = n;
-      appendToShape([pathId]);
-    }
-
-    function importPathCoords(xsrc, ysrc, n) {
-      var count = 0;
-      var x, y, prevX, prevY;
-      checkBuffers(pointId + n);
-      for (var i=0; i<n; i++) {
-        x = xsrc[i];
-        y = ysrc[i];
-        if (round) {
-          x = round(x);
-          y = round(y);
-        }
-        if (i > 0 && x == prevX && y == prevY) {
-          dupeCount++;
-        } else {
-          xx[pointId] = x;
-          yy[pointId] = y;
-          pointId++;
-          count++;
-        }
-        prevY = y;
-        prevX = x;
-      }
-
-      if (collectionType == 'polygon' && count > 0) {
-        if (xsrc[0] != xsrc[n-1] || ysrc[0] != ysrc[n-1]) {
-          checkBuffers(pointId + 1);
-          xx[pointId] = xsrc[0];
-          yy[pointId] = ysrc[0];
-          openRingCount++;
-          pointId++;
-          count++;
-        }
-      }
-
-      appendPath(count);
-    }
-  }
-
-  var PathImport = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    PathImporter: PathImporter,
-    cleanPathsAfterImport: cleanPathsAfterImport,
-    pointHasValidCoords: pointHasValidCoords,
-    warnPathZM: warnPathZM
-  });
-
   function importShp(shp, shx, opts, deletedRows) {
     var reader = new ShpReader(shp, shx),
         shpType = reader.type(),
@@ -54183,217 +55064,6 @@ ${css.join('\n')}
   var ShpImport = /*#__PURE__*/Object.freeze({
     __proto__: null,
     importShp: importShp
-  });
-
-  function importGeoJSON(src, optsArg) {
-    var opts = optsArg || {};
-    var supportedGeometries = Object.keys(GeoJSON.pathImporters),
-        srcObj = utils.isString(src) ? JSON.parse(src) : src,
-        importer = new GeoJSONParser(opts),
-        srcCollection, dataset;
-
-    if (srcObj.type == 'Feature') {
-      srcCollection = {
-        type: 'FeatureCollection',
-        features: [srcObj]
-      };
-    } else if (supportedGeometries.includes(srcObj.type)) {
-      srcCollection = {
-        type: 'GeometryCollection',
-        geometries: [srcObj]
-      };
-    } else {
-      srcCollection = srcObj;
-    }
-    (srcCollection.features || srcCollection.geometries || []).forEach(importer.parseObject);
-    dataset = importer.done();
-    importCRS(dataset, srcObj);
-    captureGeoJSONMetadata(dataset, srcObj);
-    warnIfProjectedCoords(dataset, srcObj, opts);
-    return dataset;
-  }
-
-  function warnIfProjectedCoords(dataset, jsonObj, opts) {
-    if (!opts.warn_projected_coords) return;
-    if (jsonObj && jsonObj.crs) return;
-    var bounds = getRoughDatasetBounds(dataset);
-    if (!bounds || !bounds.hasBounds()) return;
-    if (probablyDecimalDegreeBounds(bounds)) return;
-    warn('Imported GeoJSON has coordinates outside the lat-long range -- ' +
-      ' importing as projected geometry with unknown CRS. Commands ' +
-      'like -proj that require a CRS will not work until you set a source ' +
-      'CRS, e.g. -proj init=EPSG:3857.');
-  }
-
-  function getRoughDatasetBounds(dataset) {
-    var bounds = new Bounds();
-    if (dataset.arcs) {
-      bounds.mergeBounds(dataset.arcs.getBounds());
-    }
-    (dataset.layers || []).forEach(function(lyr) {
-      if (lyr.geometry_type !== 'point' || !lyr.shapes) return;
-      lyr.shapes.forEach(function(shape) {
-        if (!shape) return;
-        shape.forEach(function(pt) {
-          if (pt && pt.length >= 2) bounds.mergePoint(pt[0], pt[1]);
-        });
-      });
-    });
-    return bounds;
-  }
-
-  function GeoJSONParser(opts) {
-    var idField = opts.id_field || GeoJSON.ID_FIELD,
-        importer = new PathImporter(opts);
-
-    this.parseObject = function(o) {
-      var geom, rec;
-      if (!o || !o.type) {
-        geom = null;
-      } else if (o.type == 'Feature') {
-        geom = o.geometry;
-        rec = o.properties || {};
-        if ('id' in o) {
-          rec[idField] = o.id;
-        }
-      } else {
-        geom = o;
-      }
-      if (geom && geom.type == 'GeometryCollection') {
-        GeoJSON.importComplexFeature(importer, geom, rec, opts);
-      } else if (opts.single_part && isMultiPartGeometry(geom)) {
-        GeoJSON.importMultiAsSingles(importer, geom, rec, opts);
-      } else {
-        GeoJSON.importSimpleFeature(importer, geom, rec, opts);
-      }
-    };
-
-    this.done = function() {
-      return importer.done();
-    };
-  }
-
-  GeoJSON.importComplexFeature = function(importer, geom, rec, opts) {
-    var types = divideGeometriesByType(geom.geometries || []);
-    if (types.length === 0) {
-      importer.startShape(rec);
-      return;
-    }
-    types.forEach(function(geometries, i) {
-      importer.startShape(copyRecord(rec));
-      geometries.forEach(function(geom) {
-        GeoJSON.importSimpleGeometry(importer, geom, opts);
-      });
-    });
-  };
-
-  function divideGeometriesByType(geometries, index) {
-    index = index || {};
-    geometries.forEach(function(geom) {
-      if (!geom) return;
-      var mtype = GeoJSON.translateGeoJSONType(geom.type);
-      if (mtype) {
-        if (mtype in index === false) {
-          index[mtype] = [];
-        }
-        index[mtype].push(geom);
-      } else if (geom.type == 'GeometryCollection') {
-        divideGeometriesByType(geom.geometries || [], index);
-      }
-    });
-    return Object.values(index);
-  }
-
-  function isMultiPartGeometry(geom) {
-    return geom && geom.type && geom.type.indexOf('Multi') === 0;
-  }
-
-  GeoJSON.importSimpleFeature = function(importer, geom, rec, opts) {
-    importer.startShape(rec);
-    GeoJSON.importSimpleGeometry(importer, geom, opts);
-  };
-
-  GeoJSON.importMultiAsSingles = function(importer, geom, rec, opts) {
-    geom.coordinates.forEach(function(coords, i) {
-      var geom2 = {
-        type: geom.type.substr(5),
-        coordinates: coords
-      };
-      var rec2 = i === 0 ? rec : copyRecord(rec);
-      GeoJSON.importSimpleFeature(importer, geom2, rec2, opts);
-    });
-  };
-
-  GeoJSON.importSimpleGeometry = function(importer, geom, opts) {
-    var type = geom ? geom.type : null;
-    if (type === null) ; else if (type in GeoJSON.pathImporters) {
-      if (opts.geometry_type && opts.geometry_type != GeoJSON.translateGeoJSONType(type)) {
-        return;
-      }
-      GeoJSON.pathImporters[type](geom.coordinates, importer);
-    } else {
-      verbose("Unsupported geometry type:", geom.type);
-    }
-  };
-
-
-  GeoJSON.pathImporters = {
-    LineString: function(coords, importer) {
-      importer.importLine(coords);
-    },
-    MultiLineString: function(coords, importer) {
-      for (var i=0; i<coords.length; i++) {
-        GeoJSON.pathImporters.LineString(coords[i], importer);
-      }
-    },
-    Polygon: function(coords, importer) {
-      for (var i=0; i<coords.length; i++) {
-        importer.importRing(coords[i], i > 0);
-      }
-    },
-    MultiPolygon: function(coords, importer) {
-      for (var i=0; i<coords.length; i++) {
-        GeoJSON.pathImporters.Polygon(coords[i], importer);
-      }
-    },
-    Point: function(coord, importer) {
-      importer.importPoints([coord]);
-    },
-    MultiPoint: function(coords, importer) {
-      importer.importPoints(coords);
-    }
-  };
-
-
-  function importCRS(dataset, jsonObj) {
-    if ('crs' in jsonObj) {
-      dataset.info.input_geojson_crs = jsonObj.crs;
-    }
-  }
-
-  var GEOJSON_STRUCTURAL_MEMBERS = ['type', 'bbox', 'features', 'geometries',
-    'geometry', 'coordinates', 'properties'];
-
-  function captureGeoJSONMetadata(dataset, jsonObj) {
-    if (!jsonObj || typeof jsonObj != 'object') return;
-    var meta = {};
-    var found = false;
-    Object.keys(jsonObj).forEach(function(key) {
-      if (GEOJSON_STRUCTURAL_MEMBERS.indexOf(key) > -1) return;
-      meta[key] = jsonObj[key];
-      found = true;
-    });
-    if (found) {
-      dataset.info.input_geojson_metadata = meta;
-    }
-  }
-
-  var GeojsonImport = /*#__PURE__*/Object.freeze({
-    __proto__: null,
-    GeoJSONParser: GeoJSONParser,
-    captureGeoJSONMetadata: captureGeoJSONMetadata,
-    importCRS: importCRS,
-    importGeoJSON: importGeoJSON
   });
 
 
@@ -55917,508 +56587,6 @@ ${css.join('\n')}
     return crs;
   }
 
-  async function importGeoPackage(input, optsArg) {
-    var opts = optsArg || {};
-    var geopackage, gpkg;
-    var datasets;
-    var tmpPath = null;
-    var sourceFilename = utils.isString(input.content) ? input.content : input.filename;
-
-    if (runningInBrowser()) await loadOptionalLib('geopackage');
-    geopackage = require$1('@ngageoint/geopackage');
-    if (!geopackage || !geopackage.GeoPackageAPI) {
-      stop$1('GeoPackage library is not loaded');
-    }
-
-    ({gpkg, tmpPath} = await openGeoPackage(input, geopackage));
-    var availableLayers;
-    var filterApplied;
-    var unreadableLayers;
-    try {
-      try {
-        ({datasets, availableLayers, filterApplied, unreadableLayers} = readFeatureTableDatasets(gpkg, opts));
-      } catch (e) {
-        if (!runningInBrowser() && isLocalCsProjError(e)) {
-          gpkg.close();
-          if (tmpPath) {
-            sanitizeGeoPackageCrsMetadata(tmpPath);
-          } else if (sourceFilename) {
-            tmpPath = copyGeoPackageTempFile(sourceFilename);
-            sanitizeGeoPackageCrsMetadata(tmpPath);
-          } else {
-            throw e;
-          }
-          gpkg = await geopackage.GeoPackageAPI.open(tmpPath);
-          ({datasets, availableLayers, filterApplied, unreadableLayers} = readFeatureTableDatasets(gpkg, opts));
-        } else {
-          throw e;
-        }
-      }
-    } finally {
-      gpkg.close();
-      removeTempGeoPackageFile(tmpPath);
-    }
-
-    if (datasets.length === 0) {
-      return {
-        layers: [{name: '', data: null}],
-        info: {
-          _gpkg_available_layers: availableLayers,
-          _gpkg_unreadable_layers: unreadableLayers,
-          _gpkg_placeholder: !!filterApplied
-        }
-      };
-    }
-
-    await initProjLib(datasets);
-    var merged = mergeGeoPackageDatasets(datasets);
-    var mergedArr = Array.isArray(merged) ? merged : [merged];
-    mergedArr.forEach(function(ds) {
-      ds.info = ds.info || {};
-      ds.info._gpkg_available_layers = availableLayers;
-      ds.info._gpkg_unreadable_layers = unreadableLayers;
-    });
-    return merged;
-  }
-
-  async function openGeoPackage(input, geopackage) {
-    var content = input.content || input.filename;
-    var source;
-    var tmpPath = null;
-    if (utils.isString(content)) {
-      if (!runningInBrowser()) {
-        try {
-          return {
-            gpkg: await geopackage.GeoPackageAPI.open(content),
-            tmpPath: null
-          };
-        } catch (e) {
-          if (!isLocalCsProjError(e)) throw e;
-          tmpPath = copyGeoPackageTempFile(content);
-          sanitizeGeoPackageCrsMetadata(tmpPath);
-          return {
-            gpkg: await geopackage.GeoPackageAPI.open(tmpPath),
-            tmpPath: tmpPath
-          };
-        }
-      }
-      source = content;
-    } else if (!runningInBrowser()) {
-      tmpPath = writeGeoPackageTempFile(content);
-      input.content = null;
-      content = null;
-      try {
-        return {
-          gpkg: await geopackage.GeoPackageAPI.open(tmpPath),
-          tmpPath: tmpPath
-        };
-      } catch (e) {
-        if (!isLocalCsProjError(e)) throw e;
-        sanitizeGeoPackageCrsMetadata(tmpPath);
-        return {
-          gpkg: await geopackage.GeoPackageAPI.open(tmpPath),
-          tmpPath: tmpPath
-        };
-      }
-    } else {
-      source = new Uint8Array(content);
-    }
-    return {
-      gpkg: await geopackage.GeoPackageAPI.open(source),
-      tmpPath: null
-    };
-  }
-
-  function isLocalCsProjError(err) {
-    var msg = err && err.message ? String(err.message) : '';
-    return msg.includes("havn't handled \"_\" in keyword yet") ||
-      msg.includes('LOCAL_CS');
-  }
-
-  function writeGeoPackageTempFile(content) {
-    var fs = require$1('fs');
-    var os = require$1('os');
-    var path = require$1('path');
-    var unique = Date.now() + '-' + process.pid + '-' + Math.random().toString(36).slice(2);
-    var tmpPath = path.join(os.tmpdir(), 'mapshaper-gpkg-import-' + unique + '.gpkg');
-    if (Buffer.isBuffer(content)) {
-      fs.writeFileSync(tmpPath, content);
-    } else if (content instanceof Uint8Array) {
-      fs.writeFileSync(tmpPath, Buffer.from(content.buffer, content.byteOffset, content.byteLength));
-    } else if (content instanceof ArrayBuffer) {
-      fs.writeFileSync(tmpPath, Buffer.from(content));
-    } else {
-      fs.writeFileSync(tmpPath, Buffer.from(new Uint8Array(content)));
-    }
-    return tmpPath;
-  }
-
-  function copyGeoPackageTempFile(filepath) {
-    var fs = require$1('fs');
-    var os = require$1('os');
-    var path = require$1('path');
-    var unique = Date.now() + '-' + process.pid + '-' + Math.random().toString(36).slice(2);
-    var tmpPath = path.join(os.tmpdir(), 'mapshaper-gpkg-import-' + unique + '.gpkg');
-    fs.copyFileSync(filepath, tmpPath);
-    return tmpPath;
-  }
-
-  function sanitizeGeoPackageCrsMetadata(filepath) {
-    var Database = require$1('better-sqlite3');
-    var db = new Database(filepath);
-    try {
-      db.prepare("UPDATE gpkg_spatial_ref_sys SET definition = 'undefined' WHERE definition LIKE 'LOCAL_CS[%'").run();
-    } finally {
-      db.close();
-    }
-  }
-
-  function removeTempGeoPackageFile(filepath) {
-    if (!filepath) return;
-    var fs = require$1('fs');
-    if (fs.existsSync(filepath)) {
-      fs.unlinkSync(filepath);
-    }
-  }
-
-  async function initProjLib(datasets) {
-    for (const dataset of datasets) {
-      if (dataset.info?.crs_string) {
-        await initProjLibrary({crs: dataset.info.crs_string});
-      }
-    }
-  }
-
-  function readFeatureTableDatasets(gpkg, opts) {
-    var selected = getSelectedGeoPackageLayers(opts);
-    var availableLayers = gpkg.getFeatureTables() || [];
-    var tables = filterGeoPackageTables(availableLayers, selected);
-    var filterApplied = Array.isArray(selected) && selected.length > 0;
-    var unreadableLayers = [];
-    var datasets = [];
-    tables.forEach(function(table) {
-      try {
-        datasets.push(readFeatureTable(gpkg, table, opts));
-      } catch (e) {
-        if (isLocalCsProjError(e)) throw e;
-        unreadableLayers.push(table);
-        warn(formatUnreadableTableMessage(table, e));
-      }
-    });
-    return {
-      datasets: datasets,
-      availableLayers: availableLayers,
-      filterApplied: filterApplied,
-      unreadableLayers: unreadableLayers
-    };
-  }
-
-  function formatUnreadableTableMessage(table, err) {
-    var msg = err && err.message ? String(err.message) : '';
-    var reason = /^Table does not exist:/.test(msg) ?
-      'the table is listed in the GeoPackage metadata but is missing from the file' :
-      msg || 'unknown error';
-    return 'Skipping GeoPackage layer "' + table + '": ' + reason;
-  }
-
-  function getSelectedGeoPackageLayers(opts) {
-    if (!opts) return null;
-    return opts.gpkg_layers || opts.layers || null;
-  }
-
-  function filterGeoPackageTables(tables, selected) {
-    if (!Array.isArray(selected) || selected.length === 0) return tables;
-    var index = selected.reduce(function(memo, name) {
-      memo[name] = true;
-      return memo;
-    }, {});
-    return tables.filter(function(name) {
-      return !!index[name];
-    });
-  }
-
-  function mergeGeoPackageDatasets(datasets) {
-    var groups = groupGeoPackageDatasets(datasets);
-    var merged = groups.reduce(function(memo, group) {
-      return memo.concat(mergeGeoPackageDatasetGroup(group));
-    }, []);
-    return merged.length == 1 ? merged[0] : merged;
-  }
-
-  function mergeGeoPackageDatasetGroup(group) {
-    var pathDatasets = [];
-    var pointDatasets = [];
-    var dataDatasets = [];
-
-    group.forEach(function(dataset) {
-      var kind = getDatasetGeometryKind(dataset);
-      if (kind == 'path') {
-        pathDatasets.push(dataset);
-      } else if (kind == 'point') {
-        pointDatasets.push(dataset);
-      } else {
-        dataDatasets.push(dataset);
-      }
-    });
-
-    var output = [];
-    if (dataDatasets.length > 0) {
-      output.push(dataDatasets.length == 1 ? dataDatasets[0] : mergeDatasets(dataDatasets));
-    }
-    if (pointDatasets.length > 0) {
-      output.push(pointDatasets.length == 1 ? pointDatasets[0] : mergeDatasets(pointDatasets));
-    }
-    if (pathDatasets.length > 0) {
-      var groupedPaths = groupPathDatasetsBySharedArcs(pathDatasets);
-      if (groupedPaths.mergedDataset) {
-        output.push(groupedPaths.mergedDataset);
-      } else {
-        groupedPaths.components.forEach(function(component) {
-          output.push(component.length == 1 ? component[0] : mergeDatasets(component));
-        });
-      }
-    }
-    return output;
-  }
-
-  function groupGeoPackageDatasets(datasets) {
-    var index = {};
-    datasets.forEach(function(dataset) {
-      var key = getGeoPackageDatasetGroupKey(dataset);
-      if (!index[key]) index[key] = [];
-      index[key].push(dataset);
-    });
-    return Object.keys(index).map(function(key) {
-      return index[key];
-    });
-  }
-
-  function getGeoPackageDatasetGroupKey(dataset) {
-    var info = dataset.info || {};
-    var crs = info.geopackage_crs || null;
-    if (isDataOnlyDataset(dataset)) {
-      return 'data-only';
-    }
-    if (crs) {
-      var org = normalizeCrsOrg(crs.organization);
-      var code = normalizeNumericCode(crs.organization_coordsys_id);
-      if (isTrustedCrsAuthority(org) && code !== null && !(org == 'NONE' && code <= 0)) {
-        return 'crs:' + org + ':' + code;
-      }
-      if (isUsableWkt1Definition(crs.definition)) {
-        return 'wkt:' + crs.definition;
-      }
-    }
-    return probablyDecimalDegreeBounds(getDatasetBounds(dataset)) ?
-      'unknown:unprojected' :
-      'unknown:projected';
-  }
-
-  function isDataOnlyDataset(dataset) {
-    return (dataset.layers || []).every(function(lyr) {
-      return !lyr.geometry_type;
-    });
-  }
-
-  function getDatasetGeometryKind(dataset) {
-    if (isDataOnlyDataset(dataset)) return 'data';
-    if (datasetHasPaths(dataset)) return 'path';
-    var hasPoints = (dataset.layers || []).some(function(lyr) {
-      return layerHasPoints(lyr);
-    });
-    return hasPoints ? 'point' : 'data';
-  }
-
-  function groupPathDatasetsBySharedArcs(datasets) {
-    if (datasets.length < 2) {
-      return {
-        mergedDataset: datasets[0] || null,
-        components: []
-      };
-    }
-    var copy = datasets.map(copyDatasetForExport);
-    var merged = mergeDatasets(copy);
-    if (!merged.arcs || merged.arcs.size() === 0) {
-      return {
-        mergedDataset: null,
-        components: datasets.map(function(dataset) { return [dataset]; })
-      };
-    }
-    buildTopology(merged);
-    var parent = datasets.map(function(_, i) { return i; });
-    var arcOwner = new Map();
-    merged.layers.forEach(function(layer, layerIdx) {
-      var seen = new Set();
-      forEachArcId(layer.shapes || [], function(arcId) {
-        seen.add(arcId < 0 ? ~arcId : arcId);
-      });
-      seen.forEach(function(absId) {
-        if (!arcOwner.has(absId)) {
-          arcOwner.set(absId, layerIdx);
-        } else {
-          union(parent, layerIdx, arcOwner.get(absId));
-        }
-      });
-    });
-    var components = {};
-    datasets.forEach(function(dataset, i) {
-      var root = find(parent, i);
-      if (!components[root]) components[root] = [];
-      components[root].push(dataset);
-    });
-    var grouped = Object.keys(components).map(function(key) {
-      return components[key];
-    });
-    if (grouped.length == 1) {
-      return {
-        mergedDataset: merged,
-        components: []
-      };
-    }
-    return {
-      mergedDataset: null,
-      components: grouped
-    };
-  }
-
-  function find(parent, i) {
-    var p = parent[i];
-    if (p !== i) {
-      parent[i] = find(parent, p);
-    }
-    return parent[i];
-  }
-
-  function union(parent, a, b) {
-    var ra = find(parent, a);
-    var rb = find(parent, b);
-    if (ra !== rb) {
-      parent[rb] = ra;
-    }
-  }
-
-  function normalizeNumericCode(val) {
-    var n = +val;
-    return Number.isFinite(n) ? n : null;
-  }
-
-  function normalizeCrsOrg(org) {
-    if (!org || org == 'undefined') return null;
-    return String(org).toUpperCase();
-  }
-
-  function isTrustedCrsAuthority(org) {
-    return org == 'EPSG' || org == 'ESRI' || org == 'NONE';
-  }
-
-  function convertOrgToProjString(crs) {
-    var org = crs.organization.toLowerCase();
-    if (org == 'epsg' || org == 'esri') {
-      return org + ':' + crs.organization_coordsys_id;
-    }
-    return null;
-  }
-
-  function readFeatureTable(gpkg, table, opts) {
-    var featureDao = gpkg.getFeatureDao(table);
-    var iterator = featureDao.queryForEach();
-    var importer = new GeoJSONParser(opts);
-    var crs = getTableCrs(gpkg, table);
-
-    for (var row of iterator) {
-      var featureRow = featureDao.getRow(row);
-      var feature = convertFeatureRow(featureRow);
-      if (feature) {
-        importer.parseObject(feature);
-      }
-    }
-
-    var dataset = importer.done();
-    dataset.layers.forEach(function(lyr) {
-      lyr.name = table;
-    });
-    dataset.info = dataset.info || {};
-    dataset.info.geopackage_crs = crs;
-    if (isUsableWkt1Definition(crs?.definition)) {
-      dataset.info.wkt1 = crs.definition;
-    } else if (crs?.organization && crs.organization !== 'undefined') {
-      var crsString = convertOrgToProjString(crs);
-      if (crsString) {
-        dataset.info.crs_string = crsString;
-      }
-    }
-    return dataset;
-  }
-
-  function isUsableWkt1Definition(defn) {
-    if (!defn || defn === 'undefined') return false;
-    if (/^\s*LOCAL_CS\[/i.test(defn)) return false;
-    return true;
-  }
-
-  function convertFeatureRow(featureRow) {
-    var feature = {
-      type: 'Feature',
-      properties: {},
-      geometry: null
-    };
-    try {
-      var geomData = featureRow.geometry;
-      if (geomData) {
-        feature.geometry = geomData.toGeoJSON();
-      }
-    } catch (e) {
-      return null;
-    }
-    var booleanType = require$1('@ngageoint/geopackage').GeoPackageDataType.BOOLEAN;
-    var geomColName = featureRow.geometryColumn && featureRow.geometryColumn.name;
-    var val;
-    for (var key in featureRow.values) {
-      if (Object.prototype.hasOwnProperty.call(featureRow.values, key) &&
-          key !== geomColName) {
-        val = featureRow.values[key];
-        if ((val === 0 || val === 1) && featureRow.getRowColumnTypeWithColumnName(key) === booleanType) {
-          val = val === 1;
-        }
-        feature.properties[key] = val;
-      }
-    }
-    feature.id = featureRow.id;
-    return feature;
-  }
-
-  function getTableCrs(gpkg, table) {
-    var contents, srsId, srs;
-    try {
-      contents = gpkg.getTableContents(table);
-      srsId = contents && (contents.srs_id ?? contents.srsId);
-      if (srsId > -1) {
-        srs = gpkg.getSrs(srsId);
-      }
-    } catch (e) {
-      srs = null;
-    }
-    return srs ? normalizeSrs(srs) : null;
-  }
-
-  function normalizeSrs(srs) {
-    var obj = {
-      id: srs.srs_id ?? srs.srsId ?? null,
-      organization: srs.organization ?? null,
-      organization_coordsys_id: srs.organization_coordsys_id ?? srs.organizationCoordsysId ?? null,
-      definition: srs.definition ?? null,
-      description: srs.description ?? null
-    };
-    var wkt2 = srs.definition_12_063 ?? srs.definition12063 ?? null;
-    if (wkt2 && wkt2 !== 'undefined') {
-      obj.definition_12_063 = wkt2;
-      if (!obj.definition) {
-        warnOnce('Unable to import WKT2 CRS from GeoPackage');
-      }
-    }
-    return obj;
-  }
-
   var hyparquetPromise = null;
   var compressorsPromise = null;
   var dynamicImportModule$2 = Function('id', 'return import(id)');
@@ -56622,11 +56790,10 @@ ${css.join('\n')}
       if (candidate) return candidate;
       return null;
     }
-    if (keys.indexOf('geometry') > -1) {
-      return 'geometry';
-    }
+    keys.sort(function(a, b) { return (b == 'geometry') - (a == 'geometry'); });
     candidate = keys.find(function(key) {
-      return looksLikeGeoJSONGeometry(row[key]);
+      var firstRow = rows.find(function(row) { return row[key]; });
+      return firstRow && looksLikeGeoJSONGeometry(firstRow[key]);
     });
     return candidate || null;
   }
@@ -56647,7 +56814,8 @@ ${css.join('\n')}
   }
 
   function looksLikeGeoJSONGeometry(obj) {
-    return !!(obj && utils.isObject(obj) && utils.isString(obj.type));
+    return !!obj && utils.isObject(obj) &&
+      /^(Multi)?(Point|LineString|Polygon)$|^GeometryCollection$/.test(obj.type);
   }
 
   function parseGeoParquetMetadata(metadata) {
@@ -91114,9 +91282,9 @@ ${css.join('\n')}
     if (!lyr.shapes || !lyr.geometry_type) {
       stop$1('Layer is missing geometry');
     }
-    cloneShapes(lyr.shapes);
+    var shapes = cloneShapes(lyr.shapes);
     var shapes2 = [];
-    lyr.shapes.forEach(function(shp, i) {
+    shapes.forEach(function(shp, i) {
       var groupId = getGroupId(i);
       if (!shp) return;
       if (!shapes2[groupId]) {
@@ -112915,7 +113083,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.39";
+  var version = "0.8.40";
 
   function runCommands(argv) {
     var opts = importRunArgs.apply(null, arguments);

@@ -436,8 +436,8 @@
 <ul>
 <li><code>round(num [, decimals])</code> &mdash; Round to N decimal places (default 0). Faster and easier than <code>Math.round</code>.</li>
 <li><code>sprintf(fmt, ...)</code> &mdash; printf-style formatter (uses <a href="https://github.com/SheetJS/printj">printj</a> syntax).</li>
-<li><code>format_dms(coord [, fmt])</code> &mdash; Format a number as a degrees/minutes/seconds string. Common formats: <code>&#39;DD° MM′ SS.SSSSS″ [NS]&#39;</code>, <code>&#39;DdMmSs [EW]&#39;</code>, <code>&#39;[+-]DDDMM.MMMMM&#39;</code>, <code>&#39;[-]DD.DDDDD°&#39;</code>.</li>
-<li><code>parse_dms(string [, fmt])</code> &mdash; Parse a DMS string back to a number.</li>
+<li><code>format_dms(coord [, fmt])</code> &mdash; Format a number as a degrees/minutes/seconds string. Common formats: <code>&#39;DD° MM′ SS.SSSSS″ [NS]&#39;</code>, <code>&#39;DdMmSs [EW]&#39;</code>, <code>&#39;[+-]DDDMM.MMMMM&#39;</code>, <code>&#39;[-]DD.DDDDD°&#39;</code>. Returns <code>null</code> if the value is empty or not a number.</li>
+<li><code>parse_dms(string [, fmt])</code> &mdash; Parse a DMS string back to a number. Returns <code>null</code> if the string is empty or isn&#39;t a valid coordinate.</li>
 <li><code>format_wkt(geometry [, decimals])</code> &mdash; Convert a GeoJSON geometry, like <code>this.geometry</code>, to a WKT string. Coordinates are not rounded unless <code>decimals</code> is given. Returns <code>null</code> if there is no geometry.</li>
 <li><code>parse_wkt(string)</code> &mdash; Convert a WKT string to a GeoJSON geometry, which can be assigned to <code>this.geometry</code>. Returns <code>null</code> if the string is empty. See <a href="/docs/formats/csv.html#wkt-geometry">examples</a>.</li>
 <li><code>blend(c1, c2, ...)</code> &mdash; Mix CSS color strings together (returns a hex string).</li>

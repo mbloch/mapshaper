@@ -66,7 +66,7 @@ mapshaper roads.geojson -o roads.parquet
 <h3 id="practical-notes">Practical notes</h3>
 <ul>
 <li>Mapshaper imports one geometry column per file (the GeoParquet <code>primary_column</code> when present). Additional geometry columns are currently ignored.</li>
-<li>Mapshaper writes a single WKB geometry column named <code>geometry</code>.</li>
+<li>Mapshaper writes a single WKB geometry column named <code>geometry</code> (or <code>geom</code>, if the layer has a data field named <code>geometry</code>).</li>
 <li>There is no fixed maximum GeoParquet file size. Limits are memory-driven:<ul>
 <li>In the regular CLI, the limit is your Node heap. For very large files, use <code>mapshaper-xl</code>, which starts with an 8 GB heap by default (and can be increased, e.g. <code>mapshaper-xl 16gb ...</code>).</li>
 <li>In the web app, very large imports (often in the hundreds of MB, depending on browser/device) can run out of memory and crash the tab. For large GeoParquet files, prefer the CLI / <code>mapshaper-xl</code>.</li>

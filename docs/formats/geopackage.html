@@ -63,11 +63,15 @@ mapshaper a.shp b.shp -o combined.gpkg
 <li><code>layers=</code> &mdash; comma-separated list of layer names to import. Useful for picking a subset out of a large multi-layer GeoPackage. Omit to import everything.</li>
 </ul>
 <h3 id="format-specific-output-options">Format-specific output options</h3>
-<p>There are no GeoPackage-specific <code>-o</code> options. The format honors the general flags (<code>precision=</code>, <code>gzip</code>, <code>zip</code>, etc.) where they apply.</p>
+<ul>
+<li><code>id-field=</code> &mdash; name of a data field containing unique whole numbers, to use as the row ids.</li>
+</ul>
+<p>The format also honors the general flags (<code>precision=</code>, <code>gzip</code>, <code>zip</code>, etc.) where they apply.</p>
 <h3 id="practical-notes">Practical notes</h3>
 <ul>
 <li>By default, every vector layer in the file is imported as a separate Mapshaper layer. To pick a subset, use the <code>layers=</code> option on the CLI; in the web app, tick the <strong>with advanced options</strong> checkbox in the import dialog to bring up a per-layer selection list.</li>
 <li>When multiple layers are exported to a single <code>.gpkg</code>, each becomes a separate layer table inside the database, named after the source layer.</li>
+<li>Each row in a GeoPackage layer has an id, which must be a unique whole number. If your data has an <code>id</code> field with this kind of value, it is used for the row ids. Otherwise the rows are numbered, and the <code>id</code> field is exported as ordinary data. Use <code>id-field=</code> to take the row ids from a different field.</li>
 <li>Raster tile layers (the OGC GeoPackage spec also covers tiles) are ignored &mdash; Mapshaper is vector-only.</li>
 </ul>
 <h2 id="external-resources">External resources</h2>

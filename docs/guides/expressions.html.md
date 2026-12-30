@@ -263,8 +263,8 @@ These are always in scope inside feature expressions:
 
 - `round(num [, decimals])` &mdash; Round to N decimal places (default 0). Faster and easier than `Math.round`.
 - `sprintf(fmt, ...)` &mdash; printf-style formatter (uses [printj](https://github.com/SheetJS/printj) syntax).
-- `format_dms(coord [, fmt])` &mdash; Format a number as a degrees/minutes/seconds string. Common formats: `'DD° MM′ SS.SSSSS″ [NS]'`, `'DdMmSs [EW]'`, `'[+-]DDDMM.MMMMM'`, `'[-]DD.DDDDD°'`.
-- `parse_dms(string [, fmt])` &mdash; Parse a DMS string back to a number.
+- `format_dms(coord [, fmt])` &mdash; Format a number as a degrees/minutes/seconds string. Common formats: `'DD° MM′ SS.SSSSS″ [NS]'`, `'DdMmSs [EW]'`, `'[+-]DDDMM.MMMMM'`, `'[-]DD.DDDDD°'`. Returns `null` if the value is empty or not a number.
+- `parse_dms(string [, fmt])` &mdash; Parse a DMS string back to a number. Returns `null` if the string is empty or isn't a valid coordinate.
 - `format_wkt(geometry [, decimals])` &mdash; Convert a GeoJSON geometry, like `this.geometry`, to a WKT string. Coordinates are not rounded unless `decimals` is given. Returns `null` if there is no geometry.
 - `parse_wkt(string)` &mdash; Convert a WKT string to a GeoJSON geometry, which can be assigned to `this.geometry`. Returns `null` if the string is empty. See [examples](/docs/formats/csv.html.md#wkt-geometry).
 - `blend(c1, c2, ...)` &mdash; Mix CSS color strings together (returns a hex string).

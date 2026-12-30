@@ -25,12 +25,15 @@ mapshaper a.shp b.shp -o combined.gpkg
 
 ### Format-specific output options
 
-There are no GeoPackage-specific `-o` options. The format honors the general flags (`precision=`, `gzip`, `zip`, etc.) where they apply.
+- `id-field=` &mdash; name of a data field containing unique whole numbers, to use as the row ids.
+
+The format also honors the general flags (`precision=`, `gzip`, `zip`, etc.) where they apply.
 
 ### Practical notes
 
 - By default, every vector layer in the file is imported as a separate Mapshaper layer. To pick a subset, use the `layers=` option on the CLI; in the web app, tick the **with advanced options** checkbox in the import dialog to bring up a per-layer selection list.
 - When multiple layers are exported to a single `.gpkg`, each becomes a separate layer table inside the database, named after the source layer.
+- Each row in a GeoPackage layer has an id, which must be a unique whole number. If your data has an `id` field with this kind of value, it is used for the row ids. Otherwise the rows are numbered, and the `id` field is exported as ordinary data. Use `id-field=` to take the row ids from a different field.
 - Raster tile layers (the OGC GeoPackage spec also covers tiles) are ignored &mdash; Mapshaper is vector-only.
 
 
