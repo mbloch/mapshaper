@@ -14,6 +14,10 @@ describe('mapshaper-dms.js', function () {
     tests('DD° MM′ SS.SSSSS″ [N S]');
     tests('[+-]DDMM.MMMMM', true);
     tests('[EW] DDD° MM\' SS.S"', true);
+    tests('[NS] DD° MM\' SS.S"');
+    tests('[NS]DDMMSS');
+    tests('DD.DDDDD° [NS]');
+    tests('DD° MM.MMM\' [SN]');
 
     function tests(fmt, isLon) {
       function test(coord) {
@@ -92,6 +96,12 @@ describe('mapshaper-dms.js', function () {
       assert.equal(formatDMS(32.30642, fmt5), "032° 18.385' N")
       assert.equal(formatDMS(-122.61458, fmt5), "122° 36.875' S")
     })
+
+    var fmt6 = '[NS] DD° MM′ SS.SSS″';
+    it(fmt6, function() {
+      assert.equal(formatDMS(35.282, fmt6), 'N 35° 16′ 55.200″')
+      assert.equal(formatDMS(-35.282, fmt6), 'S 35° 16′ 55.200″')
+    })
   })
 
 
@@ -152,6 +162,18 @@ describe('mapshaper-dms.js', function () {
     it(fmt2, function() {
       assert.equal(parseDMS('45.9334°', fmt2), 45.9334);
       assert.equal(parseDMS('-50.0°', fmt2), -50);
+    })
+
+    var fmt3 = '[NS]DDMMSS';
+    it(fmt3, function() {
+      assert.equal(parseDMS('S110636', fmt3), -11.11);
+      assert.equal(parseDMS('N110636', fmt3), 11.11);
+    })
+
+    var fmt4 = 'DD° MM.MMM\' [NS]';
+    it(fmt4, function() {
+      assert.equal(parseDMS("11° 30.000' S", fmt4), -11.5);
+      assert.equal(parseDMS("11° 30.000' N", fmt4), 11.5);
     })
 
     it('invalid DMS values', function () {
