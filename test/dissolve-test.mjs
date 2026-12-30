@@ -160,6 +160,19 @@ describe('mapshaper-dissolve.js', function () {
 
     });
 
+    it('multipart option does not change other layers', async function() {
+      var a = {type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [0, 0]]]};
+      var b = {type: 'Polygon', coordinates: [[[2, 0], [2, 1], [3, 1], [2, 0]]]};
+      var input = {type: 'GeometryCollection', geometries: [a, b]};
+      var countParts = async function(cmd) {
+        var out = await api.applyCommands('-i a.json ' + cmd + ' -each "n = this.partCount" target=* -o target=* format=csv', {'a.json': input});
+        return [out['a.csv'], out['b.csv']];
+      };
+      assert.deepEqual(await countParts('-dissolve multipart + name=b'), ['n\n1\n1', 'n\n2']);
+      // layers made with -filter + share shapes with the original layer
+      assert.deepEqual(await countParts('-filter true + name=b -dissolve multipart'), ['n\n1\n1', 'n\n2']);
+    });
+
     it('dissolve CSV on three fields', function(done) {
       var str = 'id1,id2,id3\na,1,x\na,1,x\na,2,x\nb,1,x\nb,2,x\nb,2,x\nc,2,x\na,1,y\na,1,y';
       api.applyCommands('-i in.csv -dissolve id1,id2,id3 -o out.csv', {'in.csv': str}, function(err, out) {
