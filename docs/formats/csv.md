@@ -29,7 +29,6 @@ mapshaper data.csv -o delimiter=";" out.csv
 - `csv-field-names=` &mdash; assign explicit field names. Combine with `csv-skip-lines=1` to override existing headers.
 - `csv-fields=` &mdash; import only the named columns. Filtering happens during the read, so this option dramatically reduces peak memory for wide CSVs.
 - `csv-filter=` &mdash; a JavaScript expression evaluated per row. Rows that return false are dropped before they ever reach the layer.
-- `csv-dedup-fields` &mdash; rename duplicate column headers (otherwise Mapshaper errors out).
 - `decimal-comma` &mdash; parse numbers using `1.000,01` European convention instead of `1,000.01`.
 
 ### Format-specific output options
@@ -43,6 +42,9 @@ mapshaper data.csv -o delimiter=";" out.csv
 
 - The delimiter is auto-detected from the extension (`.csv` &rarr; comma, `.tsv` &rarr; tab). Use `-i format=csv` to force CSV parsing for a differently-named file (e.g. `.txt`).
 - When exporting non-point geometry to CSV, Mapshaper writes only the attribute table. Use [`-points`](/docs/reference.html#-points) first if you want to export point coordinates as `lon`/`lat` columns, or add a [WKT column](#wkt-geometry) to export the full geometry.
+- The first line should contain field names. If there are titles or comments above the table, use `csv-skip-lines=`. If there is no header, use `csv-field-names=`. Mapshaper prints a warning if it detects either problem.
+- A column that contains data but has no name causes an error, except for the first column, which is ignored. (Some software adds an unnamed column of row numbers.)
+- If several columns have the same name, numbers are added to their names. For example, two columns named `pop` are imported as `pop1` and `pop2`.
 - BOM-prefixed files (typically from Excel) are handled transparently on read.
 - Output has no quoting unless a value contains the delimiter, a quote or a newline.
 

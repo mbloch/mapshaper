@@ -3,7 +3,8 @@ import { detectEncodingFromBOM } from '../text/mapshaper-encoding-detection';
 import { getExpressionFunction } from '../expressions/mapshaper-expressions';
 import { requireBooleanResult } from '../expressions/mapshaper-expression-utils';
 import utils from '../utils/mapshaper-utils';
-import { stop } from '../utils/mapshaper-logging';
+import { message, stop } from '../utils/mapshaper-logging';
+import { isInvalidFieldName } from '../datatable/mapshaper-data-utils';
 import { BufferReader, TranscodingReader } from '../io/mapshaper-file-reader';
 import { readFixedWidthRecords, readFixedWidthRecordsFromString } from '../text/mapshaper-fixed-width';
 
@@ -94,11 +95,9 @@ export function readDelimRows(input, delim, opts, consumer) {
     return ++rowCount < maxRows;
   });
 
-  function initFields(headers) {
-    var colFilter;
-    if (opts.csv_dedup_fields) {
-      headers = utils.uniqifyNames(headers);
-    }
+  function initFields(names) {
+    var headers = renameDuplicateFields(names),
+        colFilter, renamed;
     if (opts.csv_fields) {
       colFilter = getDelimFieldFilter(headers, opts.csv_fields);
       fields = headers.filter(function(name, i) { return colFilter(i); });
@@ -108,12 +107,30 @@ export function readDelimRows(input, delim, opts, consumer) {
       parser.setColumns(headers.map(function() { return true; }));
     }
     fieldCount = fields.length;
+    renamed = headers.filter(function(name, i) {
+      return name != names[i] && (!colFilter || colFilter(i));
+    });
+    if (renamed.length > 0) {
+      message('Renamed fields with duplicate names:', renamed.join(', '));
+    }
     if (opts.csv_filter) {
       rowFilter = getDelimRecordFilterFunction(opts.csv_filter);
       toRecord = getRowConverter(fields);
     }
     consumer.header(fields);
   }
+}
+
+// Add numbers to duplicate names (e.g. pop,pop -> pop1,pop2).
+// Blank names are not changed, because unnamed columns are not imported.
+function renameDuplicateFields(names) {
+  var validNames = names.filter(function(name) { return !isInvalidFieldName(name); }),
+      uniqNames;
+  if (new Set(validNames).size == validNames.length) return names;
+  uniqNames = utils.uniqifyNames(validNames);
+  return names.map(function(name) {
+    return isInvalidFieldName(name) ? name : uniqNames.shift();
+  });
 }
 
 // Returns the byte offset of the line that follows @linesToSkip lines, using the

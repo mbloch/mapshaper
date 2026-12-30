@@ -81,6 +81,19 @@ describe('mapshaper-delim-import.js', function() {
       });
     })
 
+    it('duplicate field names are changed by default', function() {
+      stringifyEqual(importRecords('name,pop,pop\na,1,2'), [{name: 'a', pop1: 1, pop2: 2}]);
+      stringifyEqual(importRecords('pop,pop,pop2\n1,2,3'), [{pop1: 1, pop3: 2, pop2: 3}]);
+      stringifyEqual(importRecords('name,pop,pop\na,1,2', {csv_fields: ['pop2']}), [{pop2: 2}]);
+    })
+
+    it('blank field names are not changed', function() {
+      stringifyEqual(importRecords('name,pop,pop,,\na,1,2,,'), [{name: 'a', pop1: 1, pop2: 2}]);
+      assert.throws(function() {
+        importRecords('name,,\na,1,2', {csv_dedup_fields: true});
+      }, /Column 2 contains data but has no name/);
+    })
+
     it('-i csv-lines= csv-field-names= csv-fields= options', function(done) {
       var cmd = '-i test/data/text/states.csv csv-fields=A,D ' +
         'csv-field-names=A,B,C,D,E,F csv-skip-lines=1 csv-lines=2 -o format=json';
@@ -249,11 +262,37 @@ LOS ANGELES,,`;
 
     it('ignore unnamed columns', function() {
       stringifyEqual(importRecords('\n\n'), [{}]);
-      stringifyEqual(importRecords(',foo,\na,b,c\n'), [{foo:'b'}]);
+      stringifyEqual(importRecords(',foo,\na,b,\n'), [{foo:'b'}]);
+    })
+
+    it('error if an unnamed column contains data (except the first column)', function() {
+      assert.throws(function() {
+        importRecords('name,,pop\nAlabama,,1\nAlaska,02,2\n');
+      }, /Column 2 contains data but has no name.*csv-skip-lines=1 csv-field-names=/);
+      assert.throws(function() {
+        importRecords(',foo,\na,b,c\n');
+      }, /Column 3 contains data/);
+    })
+
+    it('unnamed columns are allowed if they are excluded by csv-fields= or named by csv-field-names=', function() {
+      var str = 'name,,pop\nAlabama,01,a\n';
+      stringifyEqual(importRecords(str, {csv_fields: ['name', 'pop']}), [{name: 'Alabama', pop: 'a'}]);
+      stringifyEqual(importRecords(str, {csv_skip_lines: 1, csv_field_names: ['name', 'id', 'pop'], string_fields: ['id']}),
+        [{name: 'Alabama', id: '01', pop: 'a'}]);
+    })
+
+    it('error about an unnamed column mentions lines above the table', function() {
+      var str = 'Population by state,,\nReleased 2021,,\nname,fips,pop\nAlabama,01,5\nAlaska,02,6\n';
+      assert.throws(function() {
+        importRecords(str);
+      }, /first 2 lines.*csv-skip-lines=2/);
+      assert.throws(function() {
+        importRecords(str, {csv_skip_lines: 1});
+      }, /first 2 lines.*csv-skip-lines=2/);
     })
 
     it('ignore whitespace column names', function() {
-      stringifyEqual(importRecords(' ,  ,foo, \na,b,c,d\n'), [{foo: 'c'}]);
+      stringifyEqual(importRecords(' ,  ,foo, \na, ,c,\n'), [{foo: 'c'}]);
     })
   })
 

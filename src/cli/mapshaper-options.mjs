@@ -350,8 +350,8 @@ export function getOptionParser() {
       describe: '[CSV] comma-sep. list of field names to assign each column'
     })
     .option('csv-dedup-fields', {
-      type: 'flag',
-      describe: '[CSV] rename fields with duplicate names'
+      // no effect: duplicate names are always changed
+      type: 'flag'
     })
     .option('csv-filter', {
       describe: '[CSV] JS expression for filtering records'

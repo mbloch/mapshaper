@@ -1,12 +1,16 @@
 import { isInvalidFieldName, deleteFields } from '../datatable/mapshaper-data-utils';
 import { openDelimReader, readDelimRows, findLineOffset } from '../text/mapshaper-delim-reader';
+import { detectTableLayout } from '../text/mapshaper-delim-layout';
 import { readFixedWidthRecordsFromString } from '../text/mapshaper-fixed-width';
 import { bufferToString, encodeString } from '../text/mapshaper-encodings';
 import utils from '../utils/mapshaper-utils';
-import { error, message } from '../utils/mapshaper-logging';
+import { error, message, stop, warn } from '../utils/mapshaper-logging';
 import { DataTable } from '../datatable/mapshaper-data-table';
 import { FileReader, BufferReader } from '../io/mapshaper-file-reader';
 import { Buffer } from '../utils/mapshaper-node-buffer';
+
+// Number of bytes to read for detecting the layout of a file
+var SAMPLE_SIZE = 0x10000;
 
 // Convert a string containing delimited text data into a dataset object
 export function importDelim(str, opts) {
@@ -19,7 +23,7 @@ export function importDelim2(data, opts) {
   var readFromFile = !data.content && data.content !== '',
       content = data.content,
       encoding = opts && opts.encoding,
-      reader, input, records, delimiter, table, headerOffset;
+      reader, input, records, delimiter, table, headerOffset, sample, layout;
   opts = opts || {};
 
   if (readFromFile) {
@@ -40,13 +44,16 @@ export function importDelim2(data, opts) {
 
   input = openDelimReader(reader, encoding, opts);
   headerOffset = findLineOffset(input, opts.csv_skip_lines);
-  delimiter = guessDelimiter(bufferToString(input.reader.readSync(0, headerOffset + 2000).subarray(headerOffset)));
+  sample = input.reader.readSync(0, headerOffset + SAMPLE_SIZE).subarray(headerOffset);
+  layout = getTableLayout(sample, input.encoding, opts);
+  delimiter = guessDelimiter(bufferToString(sample.subarray(0, 2000)));
   if (delimiter == ' ') {
     records = readFixedWidthRecordsFromString(readTextFrom(input, headerOffset));
     adjustRecordTypes(records, opts);
   } else {
-    records = readTypedDelimRecords(input, delimiter, opts);
+    records = readTypedDelimRecords(input, delimiter, opts, layout);
   }
+  warnAboutLayout(layout, opts);
   if (records.length === 0) {
     message("Unable to read any data records");
   }
@@ -58,6 +65,34 @@ export function importDelim2(data, opts) {
   };
 }
 
+// Returns null if the user has provided field names
+function getTableLayout(sample, encoding, opts) {
+  if (opts.csv_field_names) return null;
+  return detectTableLayout(bufferToString(sample, encoding), {
+    truncated: sample.length >= SAMPLE_SIZE,
+    parseNumber: getNumberParser(opts)
+  });
+}
+
+function warnAboutLayout(layout, opts) {
+  if (layout && layout.extraLines > 0) {
+    warn(getExtraLinesMessage(layout, opts));
+  } else if (layout && layout.headerIsData) {
+    warn('The first line looks like data, not field names. If there is no header, use csv-field-names= to name the fields');
+  }
+}
+
+function getExtraLinesMessage(layout, opts) {
+  var n = (opts.csv_skip_lines || 0) + layout.extraLines;
+  return (n == 1 ? "The first line doesn't look like part of the table. To skip it" :
+    "The first " + n + " lines don't look like part of the table. To skip them") +
+    ", use csv-skip-lines=" + n;
+}
+
+function getNumberParser(opts) {
+  return opts.decimal_comma ? utils.parseIntlNumber : utils.parseNumber;
+}
+
 function readTextFrom(input, offset) {
   return bufferToString(input.reader.readSync(0, Infinity).subarray(offset), input.encoding);
 }
@@ -65,19 +100,56 @@ function readTextFrom(input, offset) {
 // Read records from delimited text, converting numeric fields to numbers.
 // Field types are detected as rows are read, which is much faster than a
 // separate pass over the records when there are many fields.
-function readTypedDelimRecords(input, delim, opts) {
+function readTypedDelimRecords(input, delim, opts, layout) {
   var rows = [],
-      types = null;
+      types = null,
+      unnamed = null;
   readDelimRows(input, delim, opts, {
     header: function(fields) {
       types = new DelimFieldTypes(fields, opts);
+      unnamed = layout ? new UnnamedColumns(fields, opts, layout) : null;
     },
     row: function(row) {
       types.testRow(row);
+      if (unnamed) unnamed.testRow(row);
       rows.push(row);
     }
   });
   return types ? types.convertRows(rows) : [];
+}
+
+// Unnamed columns are not imported. This is an error if a column contains data,
+// except in the first column, where some software puts unnamed row numbers.
+function UnnamedColumns(fields, opts, layout) {
+  var columns = utils.range(fields.length).filter(function(col) {
+    return isInvalidFieldName(fields[col]);
+  });
+
+  this.testRow = function(row) {
+    for (var i=0; i<columns.length; i++) {
+      if (row[columns[i]].trim() !== '') {
+        handleData(columns[i]);
+        i--; // the current column was removed
+      }
+    }
+  };
+
+  function handleData(col) {
+    if (col > 0) {
+      stop('Column ' + (col + 1) + ' contains data but has no name. ' + getAdvice());
+    }
+    if (layout.extraLines === 0) {
+      message('The first column was not imported, because it has no name');
+    }
+    columns.shift();
+  }
+
+  function getAdvice() {
+    var skip = (opts.csv_skip_lines || 0) + (layout.headerIsData ? 0 : 1);
+    if (layout.extraLines > 0) return getExtraLinesMessage(layout, opts);
+    return 'To name the columns, use ' + (skip > 0 ? 'csv-skip-lines=' + skip + ' ' : '') +
+      'csv-field-names=';
+  }
 }
 
 // Detects the type of each field, one row at a time (using the same rules as
@@ -85,8 +157,8 @@ function readTypedDelimRecords(input, delim, opts) {
 function DelimFieldTypes(fields, opts) {
   var typeIndex = getFieldTypeHints(opts),
       singleType = typeIndex['*'],
-      parseNumber = opts.decimal_comma ? utils.parseIntlNumber : utils.parseNumber,
-      columns = getRecordColumns(fields),
+      parseNumber = getNumberParser(opts),
+      columns = getNamedColumns(fields),
       numeric = [],    // true for columns that are converted to numbers
       candidates = [], // columns that may contain numbers
       hasNumber = [];  // true for candidate columns that contain a number
@@ -138,15 +210,11 @@ function DelimFieldTypes(fields, opts) {
   };
 }
 
-// Returns the column that supplies the value of each field in a record.
-// If a name is repeated, the last column with the name supplies the value
-// (matching an object literal with a repeated key).
-function getRecordColumns(fields) {
-  var index = new Map();
-  fields.forEach(function(name, col) {
-    index.set(name, col); // Map keeps the insertion order of the first occurrence
+// Returns the indexes of columns that have a name
+function getNamedColumns(fields) {
+  return utils.range(fields.length).filter(function(col) {
+    return !isInvalidFieldName(fields[col]);
   });
-  return Array.from(index.values());
 }
 
 // Empty values and NA values (e.g. from R) are allowed in numeric fields
@@ -220,7 +288,7 @@ export function adjustRecordTypes(records, optsArg) {
       singleType = typeIndex['*'], // support for setting all fields to a single type
       fields = Object.keys(records[0] || []),
       detectedNumFields = [],
-      parseNumber = opts.decimal_comma ? utils.parseIntlNumber : utils.parseNumber,
+      parseNumber = getNumberParser(opts),
       replacements = {};
   fields.forEach(function(key) {
     var typeHint = typeIndex[key];
