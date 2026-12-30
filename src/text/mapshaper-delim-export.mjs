@@ -1,5 +1,5 @@
 import { encodingIsUtf8, encodeString } from '../text/mapshaper-encodings';
-import { findFieldNames } from '../datatable/mapshaper-data-utils';
+import { findFieldNames, isMissing } from '../datatable/mapshaper-data-utils';
 import { formatDateFields } from '../datatable/mapshaper-date-format';
 import utils from '../utils/mapshaper-utils';
 import { Buffer } from '../utils/mapshaper-node-buffer';
@@ -94,7 +94,7 @@ export function getDelimValueFormatter(delim, opts) {
   }
   return function(val) {
     var s;
-    if (val == null) {
+    if (isMissing(val)) {
       s = '';
     } else if (utils.isString(val)) {
       s = formatString(val);

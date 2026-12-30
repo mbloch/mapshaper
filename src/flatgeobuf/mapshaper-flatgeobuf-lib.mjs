@@ -257,7 +257,7 @@ function normalizeProperties(properties, columns) {
     } else if (val === '' && column.type != 11 && column.type != 12) {
       val = null; // e.g. an empty string would become 0 in a numeric column
     }
-    copy[column.name] = val === undefined ? null : val;
+    copy[column.name] = val === undefined || val !== val ? null : val; // (NaN -> null)
   });
   return copy;
 }

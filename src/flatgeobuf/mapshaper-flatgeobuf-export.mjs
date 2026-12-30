@@ -7,6 +7,7 @@ import {
   SIZE_PREFIX_LEN
 } from '../flatgeobuf/mapshaper-flatgeobuf-lib';
 import { getFieldTypes, reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
+import { isMissing } from '../datatable/mapshaper-data-utils';
 import { stop, message } from '../utils/mapshaper-logging';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
 import {
@@ -86,7 +87,7 @@ function getFlatGeobufNumberType(name, records) {
   var val;
   for (var i = 0; i < records.length; i++) {
     val = records[i] ? records[i][name] : null;
-    if (val === null || val === undefined || val === '') continue;
+    if (isMissing(val)) continue;
     if (!Number.isFinite(val) || Math.floor(val) !== val) {
       return 10; // ColumnType.Double
     }

@@ -220,7 +220,7 @@ function initDateField(info, arr, name) {
 function convertValueToString(s) {
   // Dates can occur in text fields, if a field contains mixed types
   if (s instanceof Date) s = formatDateValue(s);
-  return s === undefined || s === null ? '' : String(s);
+  return s === undefined || s === null || s !== s ? '' : String(s); // (NaN -> '')
 }
 
 function initStringField(info, arr, name, encoding) {
@@ -415,6 +415,7 @@ function discoverFieldType(arr, name) {
 // Returns a DBF type code, the JS type of a value that can't be exported or null
 function getDbfValueType(val) {
   if (utils.isString(val)) return "C";
+  if (val !== val) return null; // NaN
   if (utils.isNumber(val)) return "N";
   if (utils.isBoolean(val)) return "L";
   if (val instanceof Date) return "D";

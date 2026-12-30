@@ -1,4 +1,5 @@
 import utils from '../utils/mapshaper-utils';
+import { isMissing } from '../datatable/mapshaper-data-utils';
 
 export function exportRecordsAsFixedWidthString(fields, records, opts) {
   var rows = [], col;
@@ -33,7 +34,7 @@ function formatFixedWidthColumn(field, records, opts) {
 function formatFixedWidthValue(val, opts) {
   // TODO: remove duplication with mapshaper-delim-export.js
   var s;
-  if (val == null) {
+  if (isMissing(val)) {
     s = '';
   } else if (utils.isString(val)) {
     s = val; // TODO: handle wide characters, newlines etc.

@@ -6,8 +6,8 @@ import { message } from '../utils/mapshaper-logging';
 // expressions. File formats that have one type per field export these as text.
 
 // Returns the types of the values in a field, in order of first appearance (see
-// getValueType()). Empty strings are treated as missing values, unless the field
-// contains nothing else.
+// getValueType()). NaN is treated as a missing value, and so are empty strings,
+// unless the field contains nothing else.
 export function getFieldTypes(name, records) {
   var types = [];
   var hasEmptyString = false;
@@ -18,6 +18,7 @@ export function getFieldTypes(name, records) {
       hasEmptyString = true;
       continue;
     }
+    if (val !== val) continue; // NaN
     type = getValueType(val);
     if (type !== null && types.indexOf(type) == -1) {
       types.push(type);
