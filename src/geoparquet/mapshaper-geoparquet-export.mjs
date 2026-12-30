@@ -5,6 +5,7 @@ import { getFileExtension } from '../utils/mapshaper-filename-utils';
 import { stop, warn } from '../utils/mapshaper-logging';
 import { formatDateValue, isMidnightUTC } from '../datatable/mapshaper-date-format';
 import { reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
+import { getUnusedName, isMissing } from '../datatable/mapshaper-data-utils';
 import utils from '../utils/mapshaper-utils';
 import require from '../mapshaper-require';
 import { loadOptionalLib } from '../mapshaper-optional-libs';
@@ -31,8 +32,6 @@ export async function exportGeoParquet(dataset, opts, filenameOverride) {
   return files;
 }
 
-var GEOMETRY_COLUMN = 'geometry';
-
 // Rows are converted and handed to the writer one row group at a time. The
 // GeoJSON form of a geometry is several times larger than the WKB the writer
 // encodes it into, so materializing a whole layer of it was the largest
@@ -53,11 +52,14 @@ function writeLayer(writer, lyr, dataset, opts, compression, rowGroupOverride) {
   if (!hasGeometry) {
     warn('GeoParquet export: layer has no geometry; writing attribute data only.');
   }
+  // The geometry column is renamed if a data field is named "geometry"
+  var geomColumn = hasGeometry ?
+    getUnusedName(['geometry', 'geom'], utils.pluck(fields, 'name')) : null;
   var crs = hasGeometry ? getGeoMetadataCrs(dataset) : null;
   var byteWriter = new writer.ByteWriter();
   var pq = new writer.ParquetWriter({
     writer: byteWriter,
-    schema: buildSchema(writer, fields, hasGeometry, crs),
+    schema: buildSchema(writer, fields, geomColumn, crs),
     codec: compression.codec,
     compressors: compression.compressors
   });
@@ -65,7 +67,7 @@ function writeLayer(writer, lyr, dataset, opts, compression, rowGroupOverride) {
   var plan = getRowGroupSize(cursor, fields, hasGeometry, rowCount, rowGroupOverride);
   eachRowGroupRange(rowCount, plan, function(start, end) {
     pq.write({
-      columnData: buildChunkColumns(cursor, fields, hasGeometry, start, end, geometryTypes),
+      columnData: buildChunkColumns(cursor, fields, geomColumn, start, end, geometryTypes),
       rowGroupSize: end - start,
       pageSize: compression.pageSize
     });
@@ -75,7 +77,7 @@ function writeLayer(writer, lyr, dataset, opts, compression, rowGroupOverride) {
     // types aren't known until every group has been converted.
     pq.kvMetadata = [{
       key: 'geo',
-      value: JSON.stringify(buildGeoMetadata(Object.keys(geometryTypes), crs))
+      value: JSON.stringify(buildGeoMetadata(geomColumn, Object.keys(geometryTypes), crs))
     }];
   }
   avoidIntegerBboxBounds(pq.row_groups);
@@ -151,14 +153,15 @@ function eachRowGroupRange(rowCount, plan, cb) {
   }
 }
 
-function buildChunkColumns(cursor, fields, hasGeometry, start, end, geometryTypes) {
+// geomColumn: name of the geometry column, or null if there is no geometry
+function buildChunkColumns(cursor, fields, geomColumn, start, end, geometryTypes) {
   var n = end - start;
-  var geometry = hasGeometry ? new Array(n) : null;
+  var geometry = geomColumn ? new Array(n) : null;
   var values = fields.map(function() { return new Array(n); });
   for (var i = 0; i < n; i++) {
     var feat = cursor.getFeature(start + i);
     var props = feat.properties;
-    if (hasGeometry) {
+    if (geomColumn) {
       var geom = feat.geometry || null;
       geometry[i] = geom;
       if (geom && geom.type) geometryTypes[geom.type] = true;
@@ -167,7 +170,7 @@ function buildChunkColumns(cursor, fields, hasGeometry, start, end, geometryType
       values[j][i] = normalizeFieldValue(props ? props[fields[j].name] : null, fields[j].type);
     }
   }
-  var columnData = hasGeometry ? [{name: GEOMETRY_COLUMN, data: geometry}] : [];
+  var columnData = geomColumn ? [{name: geomColumn, data: geometry}] : [];
   fields.forEach(function(field, j) {
     columnData.push({name: field.name, data: values[j]});
   });
@@ -209,10 +212,10 @@ function inferColumnType(properties, name) {
   return type || 'STRING';
 }
 
-// Empty strings are treated as missing values (a field that contains nothing
-// else is exported as text)
+// Empty strings and NaN are treated as missing values (a field that contains
+// nothing else is exported as text)
 function inferValueType(value) {
-  if (value === null || value === undefined || value === '') return null;
+  if (isMissing(value)) return null;
   if (typeof value == 'boolean') return 'BOOLEAN';
   if (typeof value == 'number') {
     if (!Number.isFinite(value)) return 'STRING';
@@ -234,7 +237,7 @@ function inferValueType(value) {
 
 function normalizeFieldValue(value, type) {
   if (value === undefined) return null;
-  if (value === null) return null;
+  if (value === null || value !== value) return null; // (NaN is not equal to itself)
   if (value === '' && type != 'STRING') return null;
   if (utils.isDate(value)) {
     if (isNaN(+value)) return null;
@@ -390,9 +393,9 @@ function validateRowGroupSize(rowgroup) {
 // type carries no CRS the spec default is OGC:CRS84, so projected data was
 // being reported as WGS 84. Write the CRS in both places, as GDAL does, so
 // that GeoParquet 1.x readers keep working.
-function buildSchema(writer, fields, hasGeometry, crs) {
-  var columnData = hasGeometry ?
-    [{name: GEOMETRY_COLUMN, type: 'GEOMETRY'}] : [];
+function buildSchema(writer, fields, geomColumn, crs) {
+  var columnData = geomColumn ?
+    [{name: geomColumn, type: 'GEOMETRY'}] : [];
   var overrides = {};
   fields.forEach(function(field) {
     if (field.type == 'DATE') {
@@ -408,15 +411,15 @@ function buildSchema(writer, fields, hasGeometry, crs) {
       columnData.push({name: field.name, type: field.type});
     }
   });
-  if (hasGeometry && crs) {
-    overrides[GEOMETRY_COLUMN] = {
-      name: GEOMETRY_COLUMN,
+  if (geomColumn && crs) {
+    overrides[geomColumn] = {
+      name: geomColumn,
       type: 'BYTE_ARRAY',
       repetition_type: 'OPTIONAL',
       logical_type: {type: 'GEOMETRY', crs: JSON.stringify(crs)}
     };
     // An overridden column must not also declare a type.
-    columnData[0] = {name: GEOMETRY_COLUMN};
+    columnData[0] = {name: geomColumn};
   }
   return writer.schemaFromColumnData({
     columnData: columnData,
@@ -424,7 +427,7 @@ function buildSchema(writer, fields, hasGeometry, crs) {
   });
 }
 
-function buildGeoMetadata(geomTypes, crs) {
+function buildGeoMetadata(geomColumn, geomTypes, crs) {
   var geomMeta = {
     encoding: 'WKB',
     geometry_types: geomTypes
@@ -434,9 +437,9 @@ function buildGeoMetadata(geomTypes, crs) {
   }
   return {
     version: '1.1.0',
-    primary_column: 'geometry',
+    primary_column: geomColumn,
     columns: {
-      geometry: geomMeta
+      [geomColumn]: geomMeta
     }
   };
 }

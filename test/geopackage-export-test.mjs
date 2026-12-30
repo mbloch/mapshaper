@@ -124,6 +124,87 @@ describe('geopackage export', function () {
     assert.deepStrictEqual(records.map(rec => rec.n), [1, 0, null]);
   });
 
+  describe('data fields named "id" and "geometry"', function () {
+    async function roundTrip(records, opts) {
+      var input = records.map((rec, i) => Object.assign({x: i, y: i}, rec));
+      var output = await api.applyCommands('-i a.json -points x=x y=y -drop fields=x,y -o a.gpkg ' + (opts || ''), {'a.json': input});
+      return readOutput(output);
+    }
+
+    async function readOutput(output) {
+      var lyr = (await importGeoPackageOutput(output, 'a.gpkg', 'names')).layers[0];
+      assert.equal(lyr.geometry_type, 'point');
+      return {
+        columns: Object.keys(await readGeoPackageColumnTypes(output, 'a.gpkg', 'names')),
+        records: lyr.data.getRecords()
+      };
+    }
+
+    it('unique integers in an "id" field are used as row ids', async function () {
+      var out = await roundTrip([{id: 205, n: 'a'}, {id: 101, n: 'b'}]);
+      assert.deepEqual(out.columns, ['id', 'geometry', 'n']);
+      assert.deepEqual(out.records, [{id: 101, n: 'b', FID: 101}, {id: 205, n: 'a', FID: 205}]);
+    });
+
+    it('other kinds of "id" field are exported as data', async function () {
+      for (var ids of [['a', 'b'], [7, 7], [5, null], [1.5, 2]]) {
+        var out = await roundTrip(ids.map(id => ({id})));
+        assert.deepEqual(out.columns, ['fid', 'geometry', 'id']);
+        assert.deepEqual(out.records.map(rec => rec.id), ids);
+        assert.deepEqual(out.records.map(rec => rec.fid), [1, 2]);
+      }
+    });
+
+    it('"geometry" fields keep their name', async function () {
+      var out = await roundTrip([{geometry: 'a'}]);
+      assert.deepEqual(out.columns, ['id', 'geom', 'geometry']);
+      assert.deepEqual(out.records, [{id: 1, geometry: 'a', FID: 1}]);
+      out = await roundTrip([{Geometry: 'a', geom: 'b', id: 'c', fid: 'd'}]);
+      assert.deepEqual(out.columns, ['fid_1', 'geom_1', 'Geometry', 'geom', 'id', 'fid']);
+      assert.deepEqual(out.records, [{fid_1: 1, Geometry: 'a', geom: 'b', id: 'c', fid: 'd', FID: 1}]);
+    });
+
+    it('fields with names that only differ by case are renamed', async function () {
+      var out = await roundTrip([{name: 'a', Name: 'b', name_1: 'c'}]);
+      assert.deepEqual(out.columns, ['id', 'geometry', 'name', 'Name_2', 'name_1']);
+      assert.deepEqual(out.records, [{id: 1, name: 'a', Name_2: 'b', name_1: 'c', FID: 1}]);
+    });
+
+    it('id-field= has priority over an "id" field', async function () {
+      var out = await roundTrip([{id: 1, k: 8}, {id: 2, k: 9}], 'id-field=k');
+      assert.deepEqual(out.records, [{fid: 8, id: 1, k: 8, FID: 8}, {fid: 9, id: 2, k: 9, FID: 9}]);
+    });
+
+    it('error if id-field= does not contain unique integers', async function () {
+      await assert.rejects(roundTrip([{k: 'a'}, {k: 'b'}], 'id-field=k'), /must be unique integers/);
+    });
+
+    it('row ids and column names of an imported file are preserved', async function () {
+      var records = [{id: 'a', fid: 12}, {id: 'b', fid: 15}];
+      var out = await roundTrip(records);
+      assert.deepEqual(out.columns, ['fid', 'geometry', 'id']);
+      records = [{id: 6, fid: 12, FID: 12}, {id: 7, fid: 15, FID: 15}];
+      out = await roundTrip(records);
+      assert.deepEqual(out.columns, ['fid', 'geometry', 'id']);
+      assert.deepEqual(out.records, records);
+    });
+
+    it('GeoPackage files with the same ids can be merged', async function () {
+      var a = await api.applyCommands('-i a.json -points -o a.gpkg', {'a.json': [{x: 0, y: 0, n: 'a'}]});
+      var b = await api.applyCommands('-i b.json -points -o b.gpkg', {'b.json': [{x: 1, y: 1, n: 'b'}]});
+      var out = await readOutput(await api.applyCommands(
+        '-i a.gpkg b.gpkg combine-files -merge-layers -o a.gpkg', Object.assign(a, b)));
+      assert.deepEqual(out.records.map(rec => [rec.fid, rec.id, rec.n]), [[1, 1, 'a'], [2, 1, 'b']]);
+    });
+  });
+
+  it('exports a GeoPackage that was imported with an undefined CRS', async function () {
+    var input = fs.readFileSync(fixPath('data/geopackage/null_crs_gdal.gpkg'));
+    var output = await api.applyCommands('-i a.gpkg -o b.gpkg', {'a.gpkg': input});
+    var info = await readGeoPackageTableInfo(output, 'b.gpkg', 'null-crs');
+    assert([-1, 4326].includes(info[0].srsId));
+  });
+
   it('exports multiple layers to one .gpkg file', async function () {
     var a = {
       type: 'FeatureCollection',

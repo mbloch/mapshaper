@@ -1,7 +1,8 @@
 import GeoJSON, { getIdField } from '../geojson/geojson-export';
-import { stop } from '../utils/mapshaper-logging';
+import { message, stop } from '../utils/mapshaper-logging';
 import require from '../mapshaper-require';
 import { loadOptionalLib } from '../mapshaper-optional-libs';
+import { isUsableWkt1Definition } from './mapshaper-geopackage-import';
 import { getFileExtension } from '../utils/mapshaper-filename-utils';
 import { runningInBrowser } from '../mapshaper-env';
 import { probablyDecimalDegreeBounds } from '../geom/mapshaper-latlon';
@@ -10,6 +11,7 @@ import { getLayerBounds } from '../dataset/mapshaper-layer-utils';
 import { crsToPrj, tryParseCrsString } from '../crs/mapshaper-projections';
 import { formatDateValue, isMidnightUTC } from '../datatable/mapshaper-date-format';
 import { reportMixedTextField } from '../datatable/mapshaper-mixed-fields';
+import { getUnusedName } from '../datatable/mapshaper-data-utils';
 import utils from '../utils/mapshaper-utils';
 
 export async function exportGeoPackage(dataset, opts) {
@@ -50,21 +52,16 @@ async function createGeoPackageQuietly(geoPackageAPI) {
 }
 
 async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
-  var fields, columns, tableName, targetSrs, state;
+  var schema, tableName, targetSrs, state;
   if (!lyr.geometry_type) return;
-  fields = inferFieldTypesFromLayer(lyr, dataset, opts);
-  if (!fields) return;
+  schema = getTableSchema(lyr, dataset, opts);
+  if (!schema) return;
   tableName = getTableName(lyr.name);
-  columns = fields.map(function(field) {
-    return {
-      name: field.name,
-      dataType: field.type
-    };
-  });
   targetSrs = getExportSrs(dataset);
   await ensureSrsExists(gpkg, targetSrs);
   // createFeatureTableFromProperties() hardcodes EPSG:4326
-  await gpkg.createFeatureTable(tableName, null, columns, getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
+  await gpkg.createFeatureTable(tableName, getGeometryColumnInfo(tableName, schema.geomColumn),
+    getFeatureColumns(schema), getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
   var featureDao = gpkg.getFeatureDao(tableName);
   disableValueConversion(featureDao);
   // addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs() assumes source
@@ -78,7 +75,7 @@ async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
     // GeoPackage's GeoJSON insert path does not store true NULL geometries
     // (null becomes a NaN point). Skip them, matching prior behavior.
     if (!feat || !feat.geometry) continue;
-    var normalized = normalizeFeature(feat, fields);
+    var normalized = normalizeFeature(feat, schema, schema.ids ? schema.ids[featureIndex] : null);
     try {
       await gpkg.addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs(
         normalized,
@@ -142,16 +139,21 @@ async function exportGeoPackageBytes(gpkg) {
   stop('Unable to export GeoPackage bytes');
 }
 
-function inferFieldTypesFromLayer(lyr, dataset, opts) {
-  var sawFeature = false;
+// Returns the contents of a layer's feature table:
+//   fields: array of {name, column, type} objects (column is the name in the table)
+//   ids: row ids of the exported features, or null to number the rows
+//   idColumn, geomColumn: names of the row id and geometry columns
+function getTableSchema(lyr, dataset, opts) {
+  var rows = [];
+  var featureIds = [];
   var index = {};
   forEachLayerExportFeature(lyr, dataset, opts, function(feat) {
-    sawFeature = true;
     var props = feat.properties || {};
+    rows.push(props);
+    featureIds.push(feat.id);
     Object.keys(props).forEach(function(name) {
-      if (!isSupportedPropertyName(name)) return;
-      var value = props[name];
-      var next = inferValueType(value);
+      if (!name.trim()) return;
+      var next = inferValueType(props[name]);
       if (!next) return;
       if (!(name in index)) {
         index[name] = next;
@@ -160,17 +162,141 @@ function inferFieldTypesFromLayer(lyr, dataset, opts) {
       }
     });
   });
-  if (!sawFeature) return null;
+  if (rows.length === 0) return null;
+  var ids = getRowIds(rows, featureIds, useIdFieldOption(lyr, opts));
+  // Data field that becomes the row id column
+  var idField = getIdFieldNames(rows).find(function(name) {
+    return isEqualArray(getColumnValues(rows, name), ids);
+  });
+  var omitted = [idField];
+  if (isRedundantFeatureIdField(rows, ids)) omitted.push(GeoJSON.ID_FIELD);
+  var columns = getColumnNames(Object.keys(index).filter(function(name) {
+    return omitted.indexOf(name) == -1;
+  }));
   // Features without geometry are not exported
   var records = lyr.data ? lyr.data.getRecords().filter(function(rec, i) {
     return !!lyr.shapes[i];
   }) : [];
-  return Object.keys(index).map(function(name) {
+  var fields = Object.keys(columns).map(function(name) {
     var type = index[name] == 'EMPTY' ? 'TEXT' : index[name];
     if (type == 'TEXT') {
       reportMixedTextField(name, records);
     }
-    return {name: name, type: type};
+    if (columns[name] != name) {
+      message('Renamed data field "' + name + '" to "' + columns[name] +
+        '" to avoid a conflict with another GeoPackage column');
+    }
+    return {name: name, column: columns[name], type: type};
+  });
+  var used = Object.values(columns);
+  var idColumn = idField || getUnusedName(['id', 'fid'], used);
+  return {
+    fields: fields,
+    ids: ids,
+    idColumn: idColumn,
+    geomColumn: getUnusedName(['geometry', 'geom'], used.concat(idColumn))
+  };
+}
+
+// GeoPackage row ids are unique integers. Use the first of these that is suitable:
+// the id-field= option, a data field named "id" or "fid", feature ids from the
+// source file (the default id field).
+function getRowIds(rows, featureIds, useOption) {
+  if (useOption) {
+    if (!areValidRowIds(featureIds)) {
+      stop('GeoPackage ids must be unique integers (check the id-field= option)');
+    }
+    return featureIds;
+  }
+  var candidates = getIdFieldNames(rows).map(function(name) {
+    return getColumnValues(rows, name);
+  }).filter(areValidRowIds);
+  // Prefer the id column of an imported GeoPackage
+  return candidates.find(function(ids) {
+    return isEqualArray(ids, getColumnValues(rows, GeoJSON.ID_FIELD));
+  }) || candidates[0] || areValidRowIds(featureIds) && featureIds || null;
+}
+
+// Returns true if a layer contains a field named by the id-field= option
+function useIdFieldOption(lyr, opts) {
+  var fields = lyr.data ? lyr.data.getFields() : [];
+  return [].concat(opts.id_field || []).some(function(name) {
+    return fields.indexOf(name) > -1;
+  });
+}
+
+function areValidRowIds(ids) {
+  return !!ids && ids.every(Number.isSafeInteger) && new Set(ids).size == ids.length;
+}
+
+// Returns the names of data fields that can be used as the row id column
+function getIdFieldNames(rows) {
+  var names = Object.keys(rows[0]);
+  return ['id', 'fid'].map(function(id) {
+    return names.find(function(name) {
+      return name.toLowerCase() == id && name != GeoJSON.ID_FIELD;
+    });
+  }).filter(Boolean);
+}
+
+// The default id field doesn't need its own column if the same values are in the
+// row id column or in another id field.
+function isRedundantFeatureIdField(rows, ids) {
+  var featureIds = getColumnValues(rows, GeoJSON.ID_FIELD);
+  return isEqualArray(featureIds, ids) || getIdFieldNames(rows).some(function(name) {
+    return isEqualArray(featureIds, getColumnValues(rows, name));
+  });
+}
+
+// Returns an index of column names. A field is renamed if its name only differs by
+// case from the name of another field, or if it would be replaced by the row ids
+// when the file is imported.
+function getColumnNames(names) {
+  var columns = {};
+  names.forEach(function(name) {
+    var used = Object.values(columns);
+    if (name == GeoJSON.ID_FIELD || getUnusedName([name], used) != name) {
+      columns[name] = getUnusedName([name + '_1', name], used.concat(names));
+    } else {
+      columns[name] = name;
+    }
+  });
+  return columns;
+}
+
+function getColumnValues(rows, name) {
+  if (name in rows[0] === false) return null;
+  return rows.map(function(row) { return row[name]; });
+}
+
+function isEqualArray(a, b) {
+  return !!a && !!b && a.length == b.length && a.every(function(val, i) {
+    return val === b[i];
+  });
+}
+
+// (The library's default names for these columns are "id" and "geometry")
+function getFeatureColumns(schema) {
+  var lib = require('@ngageoint/geopackage');
+  var columns = [
+    lib.FeatureColumn.createPrimaryKeyColumn(0, schema.idColumn),
+    lib.FeatureColumn.createGeometryColumn(1, schema.geomColumn, lib.GeometryType.GEOMETRY, false, null)
+  ];
+  schema.fields.forEach(function(field) {
+    columns.push(lib.FeatureColumn.createColumn(columns.length, field.column,
+      lib.GeoPackageDataType.fromName(field.type)));
+  });
+  return columns;
+}
+
+function getGeometryColumnInfo(tableName, columnName) {
+  var info = new (require('@ngageoint/geopackage').GeometryColumns)();
+  return Object.assign(info, {
+    table_name: tableName,
+    column_name: columnName,
+    geometry_type_name: 'GEOMETRY',
+    z: 0,
+    m: 0
   });
 }
 
@@ -210,12 +336,7 @@ function exportFeatureAtIndex(state, i) {
   var rec = state.records ? state.records[i] : null;
   var props = null;
   if (state.useProps && rec) {
-    if (state.idField == GeoJSON.ID_FIELD) {
-      props = Object.assign({}, rec);
-      delete props[state.idField];
-    } else {
-      props = rec;
-    }
+    props = rec;
   }
   var feat = GeoJSON.toFeature(geom, props);
   if (state.idField && rec) {
@@ -237,12 +358,11 @@ function exportFeatureAtIndex(state, i) {
 }
 
 function useFeatureProperties(fields, opts) {
-  return !(opts.drop_table || opts.cut_table || fields.length === 0 ||
-      fields.length == 1 && fields[0] == GeoJSON.ID_FIELD);
+  return !(opts.drop_table || opts.cut_table || fields.length === 0);
 }
 
 function inferValueType(value) {
-  if (value === null || value === undefined) return null;
+  if (value === null || value === undefined || value !== value) return null;
   if (value === '') return 'EMPTY'; // treated as a missing value
   if (utils.isDate(value)) {
     if (isNaN(+value)) return null; // invalid dates are exported as null
@@ -266,12 +386,12 @@ function mergeFieldTypes(a, b) {
   return 'TEXT';
 }
 
-function normalizeFeature(feature, fields) {
+function normalizeFeature(feature, schema, id) {
   var props = {};
-  fields.forEach(function(field) {
+  schema.fields.forEach(function(field) {
     var value = feature.properties && Object.prototype.hasOwnProperty.call(feature.properties, field.name) ?
       feature.properties[field.name] : null;
-    props[field.name] = normalizeValue(value, field.type);
+    props[field.column] = normalizeValue(value, field.type);
   });
   var output = {
     type: 'Feature',
@@ -279,13 +399,13 @@ function normalizeFeature(feature, fields) {
     properties: props
   };
   // Explicitly set id to avoid binding undefined in browser/sql.js.
-  output.properties.id = feature.id !== undefined && feature.id !== null ? feature.id : null;
+  output.properties[schema.idColumn] = id;
   return removeUndefinedValues(output);
 }
 
 function getExportSrs(dataset) {
   var info = dataset.info || {};
-  var gpkgCrs = resolveExportSrs(normalizeSrsForInsert(info.geopackage_crs), info.wkt1);
+  var gpkgCrs = resolveExportSrs(getSourceSrs(info), info.wkt1);
   if (gpkgCrs) {
     return gpkgCrs;
   }
@@ -340,6 +460,15 @@ function getWktFromDatasetCrs(dataset) {
   } catch (e) {
     return null;
   }
+}
+
+// Returns the CRS of an imported GeoPackage, or null if it can't be reused
+function getSourceSrs(info) {
+  var srs = normalizeSrsForInsert(info.geopackage_crs);
+  if (!srs || !srs.srs_id || isUsableWkt1Definition(srs.definition)) return srs;
+  if (info.crs_string || srs.organization != 'EPSG') return null;
+  srs.definition = null;
+  return srs;
 }
 
 function resolveExportSrs(srs, fallbackWkt) {
@@ -494,7 +623,7 @@ function getSourceSrsWithoutReprojection(tableSrs, fallbackSrs) {
 
 // Convert a value to the format that is stored in the database
 function normalizeValue(value, type) {
-  if (value === null || value === undefined) return null;
+  if (value === null || value === undefined || value !== value) return null; // (includes NaN)
   if (value === '' && type != 'TEXT') return null;
   if (type == 'TEXT' && utils.isDate(value)) { // field contains mixed types
     return formatDateValue(value);
@@ -545,12 +674,6 @@ function getTableName(name) {
     return String(name);
   }
   return 'layer';
-}
-
-function isSupportedPropertyName(name) {
-  if (!name || !String(name).trim()) return false;
-  var lower = String(name).toLowerCase();
-  return lower != 'id' && lower != 'geometry';
 }
 
 function normalizeSrsForInsert(srs) {

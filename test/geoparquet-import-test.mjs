@@ -1,6 +1,7 @@
 import assert from 'assert';
 import { createRequire } from 'module';
 import { asyncBufferFromFile, parquetMetadataAsync } from 'hyparquet';
+import { parquetWriteBuffer } from 'hyparquet-writer';
 import api from '../mapshaper.js';
 import {
   convertGeoParquetRows,
@@ -148,6 +149,26 @@ describe('geoparquet import helpers', function () {
 });
 
 describe('geoparquet fixture import', function () {
+  it('imports a column of text named "geometry" as data', async function () {
+    var content = parquetWriteBuffer({columnData: [
+      {name: 'geometry', data: [null, 'round', 'square'], type: 'STRING'},
+      {name: 'n', data: [1, 2, 3], type: 'INT32'}
+    ]});
+    var output = await api.applyCommands('-i a.parquet -o a.json format=json', {'a.parquet': Buffer.from(content)});
+    assert.deepEqual(JSON.parse(output['a.json']), [
+      {geometry: null, n: 1}, {geometry: 'round', n: 2}, {geometry: 'square', n: 3}]);
+  });
+
+  it('finds the geometry column if there is no geo metadata and the first geometry is null', function () {
+    var point = {type: 'Point', coordinates: [1, 2]};
+    ['geometry', 'geom'].forEach(function(name) {
+      var dataset = convertGeoParquetRows([{n: 1, [name]: null}, {n: 2, [name]: point}], null, {});
+      var lyr = dataset.layers.find(lyr => lyr.geometry_type == 'point');
+      assert.deepEqual(lyr.shapes.filter(Boolean), [[[1, 2]]]);
+      assert(!lyr.data.fieldExists(name));
+    });
+  });
+
   it('imports ZSTD-compressed GeoParquet files', async function () {
     var file = fixPath('data/geoparquet/sample-zstd.parquet');
     var metadata = await parquetMetadataAsync(await asyncBufferFromFile(file));

@@ -127,6 +127,20 @@ export function getUniqFieldNames(fields, maxLen, encoding) {
   });
 }
 
+// Returns the first of several names that is not in use, or adds a number to the
+// last one. Case is ignored, because column names are not case-sensitive in SQL.
+export function getUnusedName(names, used) {
+  var index = {};
+  var name, i = 0;
+  used.forEach(function(name) { index[name.toLowerCase()] = true; });
+  do {
+    name = i < names.length ? names[i] :
+      names[names.length - 1] + '_' + (i - names.length + 1);
+    i++;
+  } while (name.toLowerCase() in index);
+  return name;
+}
+
 export function getFieldValues(records, field) {
   return records.map(function(rec) {
     return rec ? rec[field] : undefined;

@@ -209,11 +209,11 @@ function getGeoParquetGeometryColumn(rows, geo) {
     if (candidate) return candidate;
     return null;
   }
-  if (keys.indexOf('geometry') > -1) {
-    return 'geometry';
-  }
+  // Prefer a column named "geometry", unless it contains some other kind of data
+  keys.sort(function(a, b) { return (b == 'geometry') - (a == 'geometry'); });
   candidate = keys.find(function(key) {
-    return looksLikeGeoJSONGeometry(row[key]);
+    var firstRow = rows.find(function(row) { return row[key]; });
+    return firstRow && looksLikeGeoJSONGeometry(firstRow[key]);
   });
   return candidate || null;
 }
@@ -234,7 +234,8 @@ function hasUnsupportedGeometryEncoding(geo) {
 }
 
 function looksLikeGeoJSONGeometry(obj) {
-  return !!(obj && utils.isObject(obj) && utils.isString(obj.type));
+  return !!obj && utils.isObject(obj) &&
+    /^(Multi)?(Point|LineString|Polygon)$|^GeometryCollection$/.test(obj.type);
 }
 
 export function parseGeoParquetMetadata(metadata) {

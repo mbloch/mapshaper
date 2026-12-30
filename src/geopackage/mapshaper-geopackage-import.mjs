@@ -468,7 +468,7 @@ function readFeatureTable(gpkg, table, opts) {
   return dataset;
 }
 
-function isUsableWkt1Definition(defn) {
+export function isUsableWkt1Definition(defn) {
   if (!defn || defn === 'undefined') return false;
   // GDAL may emit LOCAL_CS["Undefined SRS", ...] for null CRS;
   // this is not a usable projected/geographic CRS for mapshaper.
