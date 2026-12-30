@@ -20,6 +20,14 @@ describe('mapshaper-join.js', function () {
       assert.equal(String(out['out.csv']), '');
     })
 
+    it('empty keys do not match each other', async function() {
+      var target = [{id: 'a'}, {id: ''}, {id: null}, {id: 'constructor'}];
+      var source = [{key: 'a', n: 1}, {key: '', n: 2}, {key: null, n: 3}];
+      var cmd = '-i a.json -join b.json keys=id,key -o out.json';
+      var out = await api.applyCommands(cmd, {'a.json': target, 'b.json': source});
+      assert.deepEqual(JSON.parse(out['out.json']).map(rec => rec.n), [1, null, null, null]);
+    })
+
     it('self join works with calc= expressions', async function() {
       var data = 'type\na\nb\na\nb\nb';
       var cmd = 'data.csv -join data keys=type,type calc="n = count()" -o';

@@ -1,4 +1,4 @@
-import { getColumnType } from '../datatable/mapshaper-data-utils';
+import { getColumnType, isMissing } from '../datatable/mapshaper-data-utils';
 import { requireDataField } from '../dataset/mapshaper-layer-utils';
 import { joinPolygonsToPolygons } from '../join/mapshaper-polygon-polygon-join';
 import { joinPolylinesToPolygons, joinPolygonsToPolylines } from '../join/mapshaper-polyline-polygon-join';
@@ -109,7 +109,7 @@ export function joinAttributesToFeatures(destLyr, srcTable, opts) {
 }
 
 // Return a function for translating a target id to an array of source ids based on values
-// of two key fields.
+// of two key fields. Records with an empty key are not matched.
 function getJoinByKey(dest, destKey, src, srcKey) {
   if (!dest) {
     stop('Target layer is missing an attribute table');
@@ -138,7 +138,7 @@ function getJoinByKey(dest, destKey, src, srcKey) {
     var destRec = destRecords[i],
         val = destRec ? destRec[destKey] : null,
         retn = null;
-    if (destRec && val in index) {
+    if (!isMissing(val) && val in index) {
       retn = index[val];
       if (!Array.isArray(retn)) retn = [retn];
     }
@@ -153,10 +153,11 @@ function validateJoinFieldType(field, type) {
 }
 
 function createTableIndex(records, f) {
-  var index = {}, rec, key;
+  var index = Object.create(null), rec, key;
   for (var i=0, n=records.length; i<n; i++) {
     rec = records[i];
     key = rec[f];
+    if (isMissing(key)) continue;
     if (key in index === false) {
       index[key] = i;
     } else if (Array.isArray(index[key])) {
