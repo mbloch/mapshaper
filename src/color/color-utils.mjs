@@ -42,12 +42,18 @@ function testChannel(c) {
 
 export function parseRGBA(arg) {
   var str = rgbaRxp.exec(arg)[1];
-  var parts = str.split(',').map(function(part) { return parseFloat(part); });
+  var parts = str.split(',');
+  var channels = parts.slice(0, 3).map(function(part) {
+    var val = parseFloat(part);
+    return /%\s*$/.test(part) ? val / 100 * 255 : val;
+  });
+  var alpha = parts.length > 3 ? parseFloat(parts[3]) : NaN;
+  if (parts.length > 3 && /%\s*$/.test(parts[3])) alpha = alpha / 100;
   return {
-    r: parts[0],
-    g: parts[1],
-    b: parts[2],
-    a: parts[3] >= 0 ? parts[3] : 1
+    r: channels[0],
+    g: channels[1],
+    b: channels[2],
+    a: alpha >= 0 ? alpha : 1
   };
 }
 
