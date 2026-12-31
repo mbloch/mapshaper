@@ -148,6 +148,51 @@ describe('mapshaper-projections.js', function() {
     });
   })
 
+  // Expected values are from GDAL 3.6 and PROJ 9.1
+  describe('datum shifts to and from Web Mercator', function () {
+    var ed50 = '+proj=longlat +ellps=intl +towgs84=-87,-98,-121';
+    var bng = 'EPSG:27700'; // British National Grid
+    var prj = api.internal.crsToPrj(api.internal.parseCrsString('webmercator'));
+    var fromPrj = api.internal.wkt1ToProj(prj);
+    ['webmercator', 'EPSG:3857', fromPrj].forEach(function(merc) {
+      it(ed50 + ' <-> ' + merc, function () {
+        test(ed50, merc, [2.35, 48.85], [261457.697, 6249293.007], 1e-7);
+      });
+      it(bng + ' <-> ' + merc, function () {
+        test(bng, merc, [530000, 180000], [-14288.300, 6710932.763], 1e-2);
+      });
+    });
+    it('WGS 84 is not shifted', function () {
+      test('wgs84', 'webmercator', [2.35, 48.85], [261600.803, 6249447.753], 1e-7);
+    });
+
+    function test(src, dest, xy, expected, e) {
+      ['getProjTransform', 'getProjTransform2'].forEach(function(name) {
+        var a = api.internal.parseCrsString(src);
+        var b = api.internal.parseCrsString(dest);
+        var fwd = api.internal[name](a, b)(xy[0], xy[1]);
+        var inv = api.internal[name](b, a)(expected[0], expected[1]);
+        util.almostEqual(fwd[0], expected[0], 0.01);
+        util.almostEqual(fwd[1], expected[1], 0.01);
+        util.almostEqual(inv[0], xy[0], e);
+        util.almostEqual(inv[1], xy[1], e);
+      });
+    }
+  });
+
+  it('isWGS84()', function () {
+    var isWGS84 = function(str) {
+      return api.internal.isWGS84(api.internal.parseCrsString(str));
+    };
+    assert(isWGS84('wgs84'));
+    assert(isWGS84('EPSG:4326'));
+    assert(isWGS84('+proj=longlat +ellps=WGS84'));
+    assert(!isWGS84('EPSG:4269')); // NAD83
+    assert(!isWGS84('+proj=longlat +ellps=intl +towgs84=-87,-98,-121'));
+    assert(!isWGS84('+proj=longlat +ellps=WGS84 +towgs84=1,2,3'));
+    assert(!isWGS84('+proj=utm +zone=15 +datum=WGS84'));
+  });
+
   describe('parseAuthorityCodeString()', function () {
     var fn = api.internal.parseAuthorityCodeString;
     it('parses "epsg:4326"', function () {

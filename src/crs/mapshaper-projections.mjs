@@ -31,7 +31,8 @@ var asyncLoader = null;
 
 var projectionAliases = {
   robinson: '+proj=robin +datum=WGS84',
-  webmercator: '+proj=merc +a=6378137 +b=6378137',
+  // @null means that the datum is WGS84, so data in other datums gets shifted
+  webmercator: '+proj=merc +a=6378137 +b=6378137 +nadgrids=@null',
   wgs84: '+proj=longlat +datum=WGS84',
   albersusa: AlbersUSA
 };
@@ -489,10 +490,10 @@ export function isLatLngCRS(P) {
   return P && P.is_latlong || false;
 }
 
+// Returns false for similar CRSs like NAD83 and ETRS89
 export function isWGS84(P) {
-  if (!isLatLngCRS(P)) return false;
-  var proj4 = crsToProj4(P);
-  return proj4.toLowerCase().includes('84');
+  return isLatLngCRS(P) && /\+(datum|ellps)=WGS84( |$)/i.test(crsToProj4(P)) &&
+    crsHaveSameTransform(P, parseCrsString('wgs84'));
 }
 
 export function isWebMercator(P) {

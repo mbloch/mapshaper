@@ -346,6 +346,14 @@ describe('geopackage export', function () {
     assert(/Lambert_Conformal_Conic/.test(dataset.info.wkt1));
   });
 
+  it('exports CRSs with a datum shift', async function () {
+    var input = {type: 'Point', coordinates: [530000, 180000]};
+    var out = await api.applyCommands('-i a.json -proj init=EPSG:27700 -o a.gpkg', {'a.json': input});
+    var dataset = await importGeoPackageOutput(out, 'a.gpkg', 'datum-shift');
+    assert.equal(dataset.info.geopackage_crs.organization_coordsys_id, 27700);
+    assert.deepEqual(dataset.layers[0].shapes, [[[530000, 180000]]]);
+  });
+
   it('writes layer extents to gpkg_contents', async function () {
     var points = {
       type: 'FeatureCollection',

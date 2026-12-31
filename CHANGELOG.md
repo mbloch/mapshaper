@@ -1,4 +1,6 @@
 v0.8.41
+* Fixed data in older datums, like British National Grid and ED50, being misplaced by up to several hundred meters when converted to or from Web Mercator, or shown on a basemap (PR #749). Coordinates from these conversions will be different from before. Data in WGS 84, NAD83 and ETRS89 is not affected.
+* Fixed an error when exporting GeoPackage files in British National Grid, ED50 and some other coordinate systems.
 * Fixed wrong values in GeoPackage output when field names differ only in their spaces or punctuation (like `a b` and `a-b`), or when several field names have no Latin letters or numbers (like `名前` and `人口`).
 * GeoPackage output now includes features that have no geometry, and data that has no geometry, like CSV files. Previously, these were left out.
 * Date fields in GeoPackage and FlatGeobuf files are now imported as dates instead of text, like date fields in Shapefiles and GeoParquet files. Expressions that compare these fields to text, like `d > '2024-01-01'`, need to be changed (e.g. `d > parse_date('2024-01-01')`).
