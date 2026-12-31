@@ -98,6 +98,34 @@ describe('mapshaper-filter-rename-fields.js', function () {
       })
     })
 
+    describe('new name is the name of an existing field', function() {
+      async function run(cmd) {
+        var out = await api.applyCommands(`-i data.csv ${cmd} -o`, {'data.csv': 'a,b,c\n1,2,3'});
+        return String(out['data.csv']);
+      }
+
+      it('the renamed field replaces the existing field', async function() {
+        assert.equal(await run('-rename-fields a=b'), 'a,c\n2,3');
+        assert.equal(await run('-rename-fields c=a'), 'c,b\n1,2');
+        assert.equal(await run('-rename-fields a=c,x=d allow-missing'), 'a,b\n3,2');
+        assert.equal(await run('-rename-fields a=d allow-missing'), 'a,b,c\n1,2,3');
+      })
+
+      it('a message lists the replaced fields', async function() {
+        var capture = await captureLogCallsAsync(function() {
+          return run('-rename-fields a=b');
+        });
+        assert(JSON.stringify(capture.log).includes('Replaced existing field: a'),
+          JSON.stringify(capture.log));
+      })
+
+      it('fields can be swapped or shifted', async function() {
+        assert.equal(await run('-rename-fields a=b,b=a'), 'a,b,c\n2,1,3');
+        assert.equal(await run('-rename-fields a=b,b=c'), 'a,b\n2,3');
+        assert.equal(await run('-rename-fields a=a'), 'a,b,c\n1,2,3');
+      })
+    })
+
   });
 
 });

@@ -1849,7 +1849,7 @@ Create a new layer containing a rectangular polygon for each feature in the laye
 
 ### -rename-fields
 
-Rename data fields. To rename a field from A to B, use the assignment operator: B=A.
+Rename data fields. To rename a field from A to B, use the assignment operator: B=A. If there is already a field named B, it gets replaced.
 
 `<fields>` or `fields=`  List of fields to rename as a comma-separated list. 
 

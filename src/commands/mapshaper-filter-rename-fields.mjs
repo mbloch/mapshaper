@@ -33,9 +33,21 @@ cmd.renameFields = function(lyr, names, opts) {
   } else {
     requireDataFields(lyr.data, Object.keys(map));
   }
-  utils.defaults(map, mapFieldNames(lyr.data.getFields()));
+  var replaced = getReplacedFields(map, lyr.data.getFields());
+  if (replaced.length > 0) {
+    message(`Replaced existing field${utils.pluralSuffix(replaced.length)}: ${replaced.join(', ')}`);
+  }
+  utils.defaults(map, mapFieldNames(utils.difference(lyr.data.getFields(), replaced)));
   replaceTableFields(lyr.data, map, {operation: 'rename-fields'});
 };
+
+// Returns the names of fields that are overwritten by renamed fields
+function getReplacedFields(map, fields) {
+  var newNames = Object.values(map);
+  return fields.filter(function(name) {
+    return newNames.includes(name) && !Object.hasOwn(map, name);
+  });
+}
 
 // Returns the names of fields that exist in a layer; prints the names of any others
 function removeMissingFields(names, lyr) {
