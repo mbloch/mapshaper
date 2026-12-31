@@ -11,7 +11,7 @@ cmd.splitLayer = function(src, expression, optsArg) {
       lyr0 = opts.no_replace ? copyLayer(src) : src,
       properties = lyr0.data ? lyr0.data.getRecords() : null,
       shapes = lyr0.shapes,
-      index = {},
+      index = Object.create(null),
       splitLayers = [],
       n = getFeatureCount(lyr0),
       namer;

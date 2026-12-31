@@ -7,7 +7,7 @@ export function getCategoricalClassifier(classValues, nullVal, opts) {
   var index = categories.reduce((memo, key, i) => {
     memo[key] = i;
     return memo;
-  }, {});
+  }, Object.create(null));
   var classToValue = getDiscreteValueGetter(classValues, nullVal, opts.other);
   return function(val) {
     var i;
