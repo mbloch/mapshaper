@@ -5,6 +5,7 @@ v0.8.41
 * Added a `parse_date()` function for converting text to dates in expressions. Unlike `new Date()`, it doesn't depend on your computer's time zone. Dates like `1/2/2026` need a format, e.g. `parse_date(d, 'DD/MM/YYYY')`.
 * Commands now accept the same color formats as the web app, including percentages in `rgb()`, `hsl()` and `oklch()`, with or without transparency. Percentages were previously read as numbers from 0 to 255 (PR #751). SVG and PNG output uses hex or `rgba()` for these colors, so other programs can read them.
 * Fixed an error when exporting SVG files containing percent signs in labels or colors.
+* Fixed `-rename-fields` losing the renamed field's data if the new name was already in use. The renamed field now replaces the existing one (PR #750).
 * Empty keys no longer match each other in `-join keys=`.
 * `sprintf()` now writes negative numbers with an ordinary hyphen. Previously, it used a typographic minus sign (`−`), so the output couldn't be read as a number.
 * Fixed wrong values from `-point-to-grid calc=` if any of the points had no coordinates.
