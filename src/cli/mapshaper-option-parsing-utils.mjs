@@ -98,14 +98,20 @@ export function parseStringList(token) {
 // Accept spaces and/or commas as delimiters
 export function parseColorList(token) {
   var delim = ', ';
-  // accept rgb(0 0 0) rgb(0,0,0) rgb(0, 0, 0)
-  var token2 = token.replace(/[ ,] *(?=[^(]*\))/g, '~~~'); // kludge: protect rgba() functions from being split apart
+  // accept rgb(0 0 0) rgb(0,0,0) rgb(0, 0, 0) oklch(0.5 0.1 120 / 50%)
+  // kludge: protect the commas and spaces in functions, so they are not split apart
+  var token2 = token.replace(/\([^()]*\)/g, function(str) {
+    str = str.replace(/ *, */g, ',').replace(/ +/g, ' ').replace('( ', '(').replace(' )', ')');
+    return str.replace(/,/g, '~~~').replace(/ /g, '~~');
+  });
   var list = splitOptionList(token2, delim);
   if (list.length == 1) {
     list = splitOptionList(list[0], delim);
   }
   list = list.map(function(str) {
-    return str.replace(/~~~/g, ',');
+    str = str.replace(/~~~/g, ',').replace(/~~/g, ' ');
+    // use the older syntax for rgb(0 0 0), which more programs can read
+    return /(rgba?|cmyk)\([0-9. ]+\)$/i.test(str) ? str.replace(/ /g, ',') : str;
   });
   return list;
 }

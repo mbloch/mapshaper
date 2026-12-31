@@ -1,23 +1,27 @@
 import { stop } from '../utils/mapshaper-logging';
 import utils from '../utils/mapshaper-utils';
 import { lookupColorName } from '../color/color-names';
+import { oklchToRgb } from '../color/oklab-conversion';
 
-var rgbaRxp = /^rgba?\(([^)]+)\)/;
-var hexRxp = /^#([a-f0-9]{3,8})/i;
+var hexRxp = /^#([a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i;
+var numberRxp = /^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)%?$/;
 
+// Parses a CSS color: a name, hex code, rgb(), hsl() or oklch(), with or without
+// alpha. Functions can have commas or spaces between the values.
+// Returns {r, g, b, a} (r, g and b are 0-255 and may be fractional; a is 0-1), or
+// null if the color is invalid or not supported.
 export function parseColor(arg) {
-  arg = arg ? String(arg) : '';
-  var hexStr = hexRxp.test(arg) ? arg : lookupColorName(arg);
-  var rgb = null;
-  if (hexStr) {
-    rgb = parseHexColor(hexStr);
-  } else if (rgbaRxp.test(arg)) {
-    rgb = parseRGBA(arg);
-  }
-  if (rgb && !testRGB(rgb)) {
-    rgb = null;
-  }
-  return rgb;
+  var str = arg ? String(arg).trim().toLowerCase() : '';
+  var hexStr = hexRxp.test(str) ? str : lookupColorName(str);
+  return hexStr ? parseHexColor(hexStr) : parseColorFunction(str);
+}
+
+// Converts colors that some programs can't read, like oklch() and
+// rgb(255 0 0 / 50%), to hex or rgba(). Other values are returned unchanged.
+export function getPortableColor(val) {
+  var isFunction = utils.isString(val) && val.includes('(');
+  var rgb = isFunction && !/^rgba?\([0-9., ]+,[0-9., ]+\)$/.test(val) ? parseColor(val) : null;
+  return rgb ? formatColor(rgb) : val;
 }
 
 export function validateColor(arg) {
@@ -27,28 +31,80 @@ export function validateColor(arg) {
   return true;
 }
 
-function testRGB(o) {
-  return !!o && testChannel(o.r) && testChannel(o.g) && testChannel(o.b) &&
-    testAlpha(o.a);
+function parseColorFunction(str) {
+  var match = /^(rgb|hsl|oklch)a?\(([^()]*)\)$/.exec(str);
+  var args = match ? match[2].trim().split(/\s*[\s,/]\s*/) : [];
+  var parse = match && {rgb: parseRgbArgs, hsl: parseHslArgs, oklch: parseOklchArgs}[match[1]];
+  var rgb, alpha;
+  if (args.length != 3 && args.length != 4) return null;
+  rgb = parse(args);
+  alpha = args.length == 4 ? parseNumberOrPercent(args[3], 1) : 1;
+  if (!rgb || isNaN(alpha)) return null;
+  return {r: rgb.r, g: rgb.g, b: rgb.b, a: utils.clamp(alpha, 0, 1)};
 }
 
-function testAlpha(a) {
-  return a >= 0 && a <= 1;
+function parseRgbArgs(args) {
+  var channels = args.slice(0, 3).map(function(arg) {
+    return utils.clamp(parseNumberOrPercent(arg, 255), 0, 255);
+  });
+  if (channels.some(isNaN)) return null;
+  return {r: channels[0], g: channels[1], b: channels[2]};
 }
 
-function testChannel(c) {
-  return c >= 0 && c < 256; // allow fractional values
+function parseHslArgs(args) {
+  var h = parseHue(args[0]);
+  var sat = parsePercent(args[1]);
+  var light = parsePercent(args[2]);
+  return isNaN(h) || isNaN(sat) || isNaN(light) ? null : hslToRgb(h, sat, light);
 }
 
-export function parseRGBA(arg) {
-  var str = rgbaRxp.exec(arg)[1];
-  var parts = str.split(',').map(function(part) { return parseFloat(part); });
-  return {
-    r: parts[0],
-    g: parts[1],
-    b: parts[2],
-    a: parts[3] >= 0 ? parts[3] : 1
-  };
+// L is 0-1 or a percent; C is a number, or a percent of 0.4, as in CSS
+function parseOklchArgs(args) {
+  var l = parseNumberOrPercent(args[0], 1);
+  var c = parseNumberOrPercent(args[1], 0.4);
+  var h = parseHue(args[2]);
+  if (isNaN(l) || isNaN(c) || isNaN(h)) return null;
+  return oklchToRgb({l: utils.clamp(l, 0, 1), c: Math.max(c, 0), h: h});
+}
+
+// Returns NaN if the value is invalid. 100% is converted to pctScale.
+function parseNumberOrPercent(arg, pctScale) {
+  if (arg == 'none') return 0;
+  if (!numberRxp.test(arg)) return NaN;
+  return arg.endsWith('%') ? parseFloat(arg) / 100 * pctScale : parseFloat(arg);
+}
+
+// degrees, from a number or an angle with a CSS unit
+function parseHue(arg) {
+  var match = /^([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+))(deg|rad|grad|turn)?$/.exec(arg);
+  var val, unit;
+  if (arg == 'none') return 0;
+  if (!match) return NaN;
+  val = parseFloat(match[1]);
+  unit = match[2] || 'deg';
+  if (unit == 'rad') val = val * 180 / Math.PI;
+  if (unit == 'grad') val = val * 0.9;
+  if (unit == 'turn') val = val * 360;
+  return ((val % 360) + 360) % 360;
+}
+
+// 0-1; the percent sign is optional, as in the space-separated syntax
+function parsePercent(arg) {
+  if (arg == 'none') return 0;
+  if (!numberRxp.test(arg)) return NaN;
+  return utils.clamp(parseFloat(arg), 0, 100) / 100;
+}
+
+function hslToRgb(h, s, l) {
+  var c = (1 - Math.abs(2 * l - 1)) * s;
+  var x = c * (1 - Math.abs((h / 60) % 2 - 1));
+  var m = l - c / 2;
+  var rgb = h < 60 ? [c, x, 0] :
+    h < 120 ? [x, c, 0] :
+    h < 180 ? [0, c, x] :
+    h < 240 ? [0, x, c] :
+    h < 300 ? [x, 0, c] : [c, 0, x];
+  return {r: (rgb[0] + m) * 255, g: (rgb[1] + m) * 255, b: (rgb[2] + m) * 255};
 }
 
 export function formatColor(o) {
@@ -82,14 +138,15 @@ function formatHexChannel(arg) {
   return snapHexChannel(arg).toString(16).padStart(2, '0');
 }
 
-// returns {r, g, b} object
+// returns {r, g, b, a} object, or null
 export function parseHexColor(str) {
-  var hex = hexRxp.exec(str)[1];
+  var match = hexRxp.exec(str);
+  var hex = match ? match[1] : '';
+  if (!hex) return null;
   if (hex.length == 3 || hex.length == 4) {
     // expand shorthand, e.g. #f90 -> #ffcc00
     hex = hex.split('').map(function(c) { return c + c; }).join('');
   }
-  if (hex.length != 6 && hex.length != 8) return null;
   return {
     r: parseInt(hex.substr(0, 2), 16),
     g: parseInt(hex.substr(2, 2), 16),

@@ -1,6 +1,7 @@
 import GeoJSON from '../geojson/geojson-common';
 import { renderPoint, getTransform } from './svg-symbols';
 import { applyStyleAttributes, isSvgColor } from '../svg/svg-properties';
+import { parseColor } from '../color/color-utils';
 import { featureIsPathLabel, renderPathLabel } from '../svg/svg-label-paths';
 import { shapeIsCurve, renderCurveSymbol } from '../svg/svg-curve-symbols';
 import { labelHasHalo, splitLabelHalos } from '../svg/svg-label-halo';
@@ -115,7 +116,7 @@ function applySeamStroke(svgObj, rec, width) {
 export function getSeamStrokeColor(rec) {
   var fill = rec.fill;
   if (!fill || !isSvgColor(fill) || /^(none|transparent)$/i.test(fill) ||
-      /^(rgba|hsla)\(/i.test(fill) || /^#([0-9a-f]{4}|[0-9a-f]{8})$/i.test(fill)) {
+      parseColor(fill)?.a < 1) {
     return null;
   }
   if (rec.stroke && rec.stroke != 'none' && rec['stroke-width'] !== 0 &&

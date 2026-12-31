@@ -2133,7 +2133,7 @@ On a raster layer, `-style` accepts only `opacity=` (0-1) and `clear`.
 
 `css=`             Inline CSS to use as the `style=` attribute of each SVG symbol.
 
-`fill=`            Fill color (e.g. `#eee` `pink` `rgba(0, 0, 0, 0.2)`)
+`fill=`            Fill color (e.g. `#eee` `pink` `rgba(0, 0, 0, 0.2)`). Colors can be names, hex codes, `rgb()`, `hsl()` or `oklch()`.
 
 `fill-pattern=`    Definition string for a pattern. There are four pattern types: hatches, dots, squares and dashes. The syntax for each pattern is:
 

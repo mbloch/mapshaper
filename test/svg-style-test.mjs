@@ -189,6 +189,39 @@ describe('mapshaper-svg-style.js', function () {
   })
 
 
+  describe('color formats', function() {
+    var square = {type: 'Polygon', coordinates: [[[0, 0], [0, 1], [1, 1], [1, 0], [0, 0]]]};
+    async function getSvg(cmd, props) {
+      var input = {type: 'Feature', properties: props || {}, geometry: square};
+      var out = await api.applyCommands('-i in.json ' + cmd + ' -o out.svg', {'in.json': input});
+      return String(out['out.svg']);
+    }
+
+    it('newer formats are converted in SVG output', async function() {
+      var svg = await getSvg('-style fill="rgb(255 153 0 / 50%)" stroke="oklch(1 0 0)"');
+      assert(svg.includes('fill="rgba(255,153,0,0.5)"'));
+      assert(svg.includes('stroke="#ffffff"'));
+    });
+
+    it('colors in patterns and glows are converted', async function() {
+      var svg = await getSvg('-style fill-pattern="hatches 2px hsl(36 100% 50%) 2px white" outer-glow-color="hsl(0 100% 50%)"');
+      assert(svg.includes('fill="#ff9900"'));
+      assert(svg.includes('flood-color="#ff0000"'));
+    });
+
+    it('common formats are not changed', async function() {
+      var svg = await getSvg('-style fill="rgba(255, 153, 0, 0.5)" stroke=#F90');
+      assert(svg.includes('fill="rgba(255, 153, 0, 0.5)"'));
+      assert(svg.includes('stroke="#F90"'));
+    });
+
+    it('data values can contain percent signs', async function() {
+      var svg = await getSvg('-points -style fill=fill label-text=name', {fill: 'rgb(100%,60%,0%)', name: '%d %s 5%'});
+      assert(svg.includes('%d %s 5%'));
+      assert(svg.includes('fill="#ff9900"'));
+    });
+  })
+
   describe('isSvgColor()', function () {
     var isSvgColor = api.internal.isSvgColor;
     it('hits', function () {
@@ -197,10 +230,14 @@ describe('mapshaper-svg-style.js', function () {
       assert(isSvgColor('none'))
       assert(isSvgColor('rgb(0,32,0)'))
       assert(isSvgColor('rgba(0, 255, 92, 0.2)'))
+      assert(isSvgColor('rgb(100%, 60%, 0%)'))
+      assert(isSvgColor('hsl(36 100% 50% / 50%)'))
+      assert(isSvgColor('oklch(0.7 0.1 120)'))
     })
     it('misses', function() {
       assert.equal(isSvgColor('#'), false)
       assert.equal(isSvgColor('33'), false)
+      assert.equal(isSvgColor('#ff9900zz'), false)
     })
   })
 

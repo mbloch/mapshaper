@@ -1,7 +1,7 @@
 import { stop, error } from '../utils/mapshaper-logging';
 import { interpolate as d3_interpolate } from 'd3-interpolate';
 import { interpolateOklch, getVibrantColor, getVibranceChroma } from '../color/oklab';
-import { parseColor } from '../color/color-utils';
+import { parseColor, getPortableColor } from '../color/color-utils';
 
 // TODO: support three or more stops
 export function getGradientFunction(stops) {
@@ -47,7 +47,7 @@ export function getPairInterpolator(a, b, opts) {
   if (method == 'oklch' && parseColor(a) && parseColor(b)) {
     return interpolateOklch(a, b, opts);
   }
-  return d3_interpolate(a, b);
+  return d3_interpolate(getPortableColor(a), getPortableColor(b)); // (d3 can't read all colors)
 }
 
 // opts: interpolation options (see getPairInterpolator())

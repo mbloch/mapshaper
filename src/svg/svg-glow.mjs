@@ -1,4 +1,5 @@
 import { isSvgNumber } from './svg-properties';
+import { getPortableColor } from '../color/color-utils';
 
 // Soft glows along the edges of polygons: an outer glow outside the shape and
 // an inner glow inside it, each with a color, an opacity and a width.
@@ -151,7 +152,7 @@ export function renderGlowFilter(id, spec) {
   if (spec.outer) {
     parts.push(
       `<feGaussianBlur in="SourceAlpha" stdDeviation="${getGlowDeviation(spec.outer)}" result="outer-blur"/>`,
-      `<feFlood flood-color="${escapeAttr(spec.outer.color)}" flood-opacity="${spec.outer.opacity}"/>`,
+      `<feFlood flood-color="${escapeAttr(getPortableColor(spec.outer.color))}" flood-opacity="${spec.outer.opacity}"/>`,
       '<feComposite in2="outer-blur" operator="in"/>',
       '<feComposite in2="SourceAlpha" operator="out" result="outer"/>');
     merge.push('outer');
@@ -162,7 +163,7 @@ export function renderGlowFilter(id, spec) {
       '<feFlood flood-color="#000000" flood-opacity="1"/>',
       '<feComposite in2="SourceAlpha" operator="out"/>',
       `<feGaussianBlur stdDeviation="${getGlowDeviation(spec.inner)}" result="inner-blur"/>`,
-      `<feFlood flood-color="${escapeAttr(spec.inner.color)}" flood-opacity="${spec.inner.opacity}"/>`,
+      `<feFlood flood-color="${escapeAttr(getPortableColor(spec.inner.color))}" flood-opacity="${spec.inner.opacity}"/>`,
       '<feComposite in2="inner-blur" operator="in"/>',
       '<feComposite in2="SourceAlpha" operator="in" result="inner"/>');
     merge.push('inner');

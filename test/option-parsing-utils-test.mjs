@@ -168,6 +168,11 @@ describe('mapshaper-option-parsing-utils.js', function () {
       var expect = ['cmyk(0,0,0,0)', 'cmyk(100,100,100,100)', 'cmyk(0,0,0,0)']
       assert.deepEqual(parseColorList(list), expect);
     })
+    it('newer color functions are accepted', function() {
+      var list = 'rgb(255 153 0 / 50%), oklch(0.5  0.1 120),hsl(36, 100%, 50%) red';
+      assert.deepEqual(parseColorList(list),
+        ['rgb(255 153 0 / 50%)', 'oklch(0.5 0.1 120)', 'hsl(36,100%,50%)', 'red']);
+    })
     it('color scheme names are accepted', function() {
       var list = 'Category20b';
       var expect = ['Category20b']

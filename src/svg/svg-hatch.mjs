@@ -1,5 +1,6 @@
 import utils from '../utils/mapshaper-utils';
 import { message } from '../utils/mapshaper-logging';
+import { getPortableColor } from '../color/color-utils';
 
 /* example patterns
 hatches 1px black 1px red 1px white
@@ -178,7 +179,7 @@ function mergeColorFunctions(tokens) {
   var tok, argc, args;
   for (var i=0; i<tokens.length; i++) {
     tok = tokens[i];
-    if (/^(rgb|hsl)a?$/i.test(tok)) {
+    if (/^(rgb|hsl|oklch)a?$/i.test(tok)) {
       argc = /a$/i.test(tok) ? 4 : 3;
       args = tokens.slice(i + 1, i + 1 + argc);
       i += args.length;
@@ -187,7 +188,7 @@ function mergeColorFunctions(tokens) {
         out.push(tok + '(' + args.join(' ') + ' / ' + tokens[i + 2] + ')');
         i += 2;
       } else {
-        out.push(tok + '(' + args.join(',') + ')');
+        out.push(tok + '(' + args.join(/^oklch/i.test(tok) ? ' ' : ',') + ')');
       }
     } else {
       out.push(tok);
@@ -275,7 +276,7 @@ export function convertFillPattern(properties, defs) {
   // The feature's own fill is kept as the paint's fallback colour, which SVG
   // draws only if the pattern cannot be. It is also how the fill survives
   // being exported and imported again.
-  properties.fill = properties.fill ? hash.href + ' ' + properties.fill : hash.href;
+  properties.fill = properties.fill ? hash.href + ' ' + getPortableColor(properties.fill) : hash.href;
 }
 
 function makeSVGPatternFill(str, id) {
@@ -304,7 +305,7 @@ function wrapSVGPattern(o, id, str) {
   var h = o.tileSize[1];
   var svg = `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${ w }" height="${ h }" patternTransform="rotate(${ o.rotation })">`;
   if (o.background) {
-    svg += `<rect x="0" y="0" width="${ w }" height="${ h }" fill="${ o.background }"></rect>`;
+    svg += `<rect x="0" y="0" width="${ w }" height="${ h }" fill="${ getPortableColor(o.background) }"></rect>`;
   }
   return svg + str + '</pattern>';
 }
@@ -312,7 +313,7 @@ function wrapSVGPattern(o, id, str) {
 function makeDashPatternSVG(o) {
   var svg = '';
   for (var i=0, x=0; i<o.colors.length; i++) {
-    svg += `<rect x="${ x }" y="0" width="${ o.width }" height="${ o.dashes[0] }" fill="${ o.colors[i] }"></rect>`;
+    svg += `<rect x="${ x }" y="0" width="${ o.width }" height="${ o.dashes[0] }" fill="${ getPortableColor(o.colors[i]) }"></rect>`;
     x += o.width + o.spacing;
   }
   return svg;
@@ -322,7 +323,7 @@ function makeHatchPatternSVG(o) {
   var h = o.tileSize[1];
   var svg = '';
   for (var i=0, x=0; i<o.widths.length; i++) {
-    svg += `<rect x="${ x }" y="0" width="${ o.widths[i] }" height="${ h }" fill="${ o.colors[i] }"></rect>`;
+    svg += `<rect x="${ x }" y="0" width="${ o.widths[i] }" height="${ h }" fill="${ getPortableColor(o.colors[i]) }"></rect>`;
     x += o.widths[i];
   }
   return svg;
@@ -345,9 +346,9 @@ function makeDotPatternSVG(o) {
 
 function makeCircle(x, y, size, fill) {
   const r = size / 2;
-  return `<circle cx="${x + r}" cy="${y + r}" r="${r}" fill="${ fill }"></circle>`;
+  return `<circle cx="${x + r}" cy="${y + r}" r="${r}" fill="${ getPortableColor(fill) }"></circle>`;
 }
 
 function makeSquare(x, y, size, fill) {
-  return `<rect x="${x}" y="${y}" width="${ size }" height="${ size }" fill="${ fill }"></rect>`;
+  return `<rect x="${x}" y="${y}" width="${ size }" height="${ size }" fill="${ getPortableColor(fill) }"></rect>`;
 }

@@ -169,9 +169,9 @@ function fillWithColor(grid, raster, color) {
     if (display.color.length == 1) {
       samples[k + display.color[0]] = gray;
     } else {
-      samples[k + display.color[0]] = color.r;
-      samples[k + display.color[1]] = color.g;
-      samples[k + display.color[2]] = color.b;
+      samples[k + display.color[0]] = Math.round(color.r);
+      samples[k + display.color[1]] = Math.round(color.g);
+      samples[k + display.color[2]] = Math.round(color.b);
     }
     if (display.alpha > -1) samples[k + display.alpha] = alpha;
   }

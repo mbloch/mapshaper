@@ -103,11 +103,10 @@ export function renderSVGDocument(dataset, frame, layers, opts) {
 ${svg}
 </svg>`;
   }
-  var template = `<?xml version="1.0"?>
-<svg ${namespace} version="1.2" baseProfile="tiny" width="%d" height="%d" viewBox="%s %s %s %s" ${lineProps}>${style}
+  return `<?xml version="1.0"?>
+<svg ${namespace} version="1.2" baseProfile="tiny" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}" ${lineProps}>${style}
 ${svg}
 </svg>`;
-  return utils.format(template, frame.width, frame.height, 0, 0, frame.width, frame.height);
 }
 
 // The contents of a map's <svg> element: its definitions, the frame's

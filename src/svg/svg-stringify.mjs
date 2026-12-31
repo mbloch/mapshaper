@@ -1,4 +1,7 @@
 import utils from '../utils/mapshaper-utils';
+import { getPortableColor } from '../color/color-utils';
+
+var colorAttributes = ['fill', 'stroke', 'color', 'stop-color', 'flood-color'];
 
 // Tags whose content is rendered text, where whitespace added for legibility
 // would show up in the output.
@@ -54,6 +57,7 @@ export function stringifyProperties(o) {
         strval;
     if (!val && val !== 0) return memo; // omit undefined / empty / null values
     strval = utils.isString(val) ? val : JSON.stringify(val);
+    if (colorAttributes.includes(key)) strval = getPortableColor(strval);
     if (key == 'href') {
       key = 'xlink:href';
     }

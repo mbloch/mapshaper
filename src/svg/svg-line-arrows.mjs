@@ -4,7 +4,7 @@ import {
 } from './svg-arrowheads';
 import { parseLineEnd, isSvgNumber } from './svg-properties';
 import { importLineString, importMultiLineString } from './svg-geom-primitives';
-import { parseColor } from '../color/color-utils';
+import { parseColor, getPortableColor } from '../color/color-utils';
 import {
   parseLineTaper, getTaperWidths, getTaperedOutline, getTaperedLinePathData,
   makeTaperOutlineOpts
@@ -324,7 +324,7 @@ export function inlineLineFades(obj) {
 }
 
 function getLineFadeGradientBody(f) {
-  var color = String(f.color).replace(/"/g, '');
+  var color = String(getPortableColor(f.color)).replace(/"/g, '');
   return 'gradientUnits="userSpaceOnUse" x1="' + f.x1 + '" y1="' + f.y1 +
     '" x2="' + f.x2 + '" y2="' + f.y2 + '"><stop offset="0" stop-color="' + color +
     '" stop-opacity="0"/><stop offset="1" stop-color="' + color + '"/></linearGradient>';

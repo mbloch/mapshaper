@@ -222,7 +222,7 @@ function parseColorValue(val) {
 // Text that is nothing but colors (hex codes or names, rgb()...), separated
 // by spaces, commas or lines, and possibly quoted or in brackets
 function parseColorList(str) {
-  var tokens = (str.match(/rgba?\([^)]*\)|[^\s,;]+/g) || []).map(function(tok) {
+  var tokens = (str.match(/(?:rgb|hsl|oklch)a?\([^)]*\)|[^\s,;]+/gi) || []).map(function(tok) {
     return tok.replace(/^["'“”‘’[\]]+|["'“”‘’[\]]+$/g, '');
   }).filter(Boolean);
   var colors = tokens.map(function(tok) {

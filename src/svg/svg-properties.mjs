@@ -2,6 +2,7 @@ import { compileFeatureExpression } from '../expressions/mapshaper-feature-expre
 import { splitListItems } from '../cli/mapshaper-option-parsing-utils';
 import utils from '../utils/mapshaper-utils';
 import { stop } from '../utils/mapshaper-logging';
+import { parseColor } from '../color/color-utils';
 import { parsePattern } from '../svg/svg-hatch';
 import { parseLabelAlign, getAlignmentAnchor } from '../svg/svg-label-align';
 import { parseLabelPadding, getLabelPadding, getPositionPaddingShift,
@@ -597,6 +598,5 @@ export function parseSvgMeasure(str) {
 }
 
 export function isSvgColor(str) {
-  return /^[a-z]+$/i.test(str) ||
-    /^#[0-9a-f]+$/i.test(str) || /^rgba?\([0-9,. ]+\)$/.test(str);
+  return /^[a-z]+$/i.test(str) || !!parseColor(str); // (e.g. none, currentColor)
 }

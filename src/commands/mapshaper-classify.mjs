@@ -29,11 +29,11 @@ import cmd from '../mapshaper-cmd';
 import { getUniqFieldValues, getColumnType } from '../datatable/mapshaper-data-utils';
 import { getClassValues, getDivergingClassValues, getNullValue } from '../classification/mapshaper-classify-ramps';
 import { getClassifyMethod } from '../classification/mapshaper-classify-methods';
-import { color as d3_color } from 'd3-color';
 import { getBlackiClassifier } from '../classification/mapshaper-blacki';
 import { getInterpolationOptions } from '../classification/mapshaper-interpolation';
 import { hasPercentBreaks, resolvePercentBreaks } from '../classification/mapshaper-percent-breaks';
 import { layerHasRaster } from '../dataset/mapshaper-layer-utils';
+import { parseColor, formatColor } from '../color/color-utils';
 import { getRasterGrid, getRasterGridBandIndex } from '../rasters/mapshaper-raster-utils';
 import { noteLayerWillChange, markLayerChanged } from '../undo/mapshaper-undo-tracking';
 import { getDatasetCRS } from '../crs/mapshaper-projections';
@@ -449,8 +449,8 @@ function formatValuesForLogging(arr) {
 
 function formatColorsAsHex(colors) {
   return colors.map(function(col) {
-    var o = d3_color(col);
-    if (!o) stop('Unable to parse color:', col);
-    return o.formatHex();
+    var rgb = parseColor(col);
+    if (!rgb) stop('Unable to parse color:', col);
+    return formatColor(rgb);
   });
 }

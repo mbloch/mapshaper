@@ -314,7 +314,7 @@ function getLastColor(c) {
 
 function formatGmtColor(color) {
   var rgb = internal.parseColor(color);
-  return [rgb.r, rgb.g, rgb.b].join('/');
+  return [rgb.r, rgb.g, rgb.b].map(Math.round).join('/');
 }
 
 function formatGmtNumber(val) {
