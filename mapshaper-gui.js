@@ -4909,7 +4909,7 @@
     var fromWGS84 = internal.getProjTransform2(wgs84, dest);
 
     try {
-      if (!internal.isWGS84(src)) {
+      if (!internal.crsHaveSameTransform(src, wgs84)) {
         internal.projectArcs(copy, toWGS84);
       }
       if (destIsWebMerc) {
@@ -4927,7 +4927,7 @@
 
   function getDisplayProjectionTransform(src, dest) {
     var wgs84 = internal.parseCrsString('wgs84');
-    var toWGS84 = internal.isWGS84(src) ? null :
+    var toWGS84 = internal.crsHaveSameTransform(src, wgs84) ? null :
       internal.getProjTransform2(src, wgs84);
     var fromWGS84 = internal.getProjTransform2(wgs84, dest);
     var clampLat = internal.isWebMercator(dest);
@@ -13830,23 +13830,8 @@
   }
 
   function parseColorInput(str) {
-    var s = String(str || '').trim().toLowerCase();
-    var rgb;
-    if (!s) return null;
-    if (/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(s)) {
-      s = '#' + s;
-    }
-    if (s[0] == '#') {
-      rgb = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(s) ? internal.parseHexColor(s) : null;
-    } else if (/^rgba?\(/.test(s)) {
-      rgb = parseRgbFunction(s);
-    } else if (/^hsla?\(/.test(s)) {
-      rgb = parseHslFunction(s);
-    } else if (/^oklch\(/.test(s)) {
-      rgb = parseOklchFunction(s);
-    } else if (/^[a-z]+$/.test(s)) {
-      rgb = internal.parseColor(s);
-    }
+    var s = String(str || '').trim();
+    var rgb = internal.parseColor(/^[0-9a-f]+$/i.test(s) ? '#' + s : s);
     return rgb ? formatHex(rgb) : null;
   }
 
@@ -13875,84 +13860,6 @@
         (lch.c < 0.00005 ? 0 : round$3(lch.h, 2)) + ')';
     }
     return internal.formatColor({r: rgb.r, g: rgb.g, b: rgb.b, a: 1});
-  }
-
-  function getFunctionArgs(s) {
-    var match = /^[a-z]+\(([^)]*)\)$/.exec(s);
-    var args;
-    if (!match) return null;
-    args = match[1].split(/[\s,/]+/).filter(Boolean);
-    return args.length == 3 || args.length == 4 ? args : null;
-  }
-
-  function parseRgbFunction(s) {
-    var args = getFunctionArgs(s);
-    var channels;
-    if (!args) return null;
-    channels = args.slice(0, 3).map(function(arg) {
-      var val = parseFloat(arg);
-      if (!/^-?[0-9.]+%?$/.test(arg) || !isFinite(val)) return NaN;
-      return clamp$6(/%$/.test(arg) ? val / 100 * 255 : val, 0, 255);
-    });
-    if (channels.some(isNaN)) return null;
-    return {r: channels[0], g: channels[1], b: channels[2]};
-  }
-
-  function parseHslFunction(s) {
-    var args = getFunctionArgs(s);
-    var h, sat, light;
-    if (!args) return null;
-    h = parseHue(args[0]);
-    sat = parsePercent(args[1]);
-    light = parsePercent(args[2]);
-    if (isNaN(h) || isNaN(sat) || isNaN(light)) return null;
-    return hslToRgb(h, sat, light);
-  }
-
-  function parseOklchFunction(s) {
-    var args = getFunctionArgs(s);
-    var l, c, h;
-    if (!args) return null;
-    l = parseNumberOrPercent(args[0], 1);
-    c = parseNumberOrPercent(args[1], 0.4);
-    h = args[2] == 'none' ? 0 : parseHue(args[2]);
-    if (isNaN(l) || isNaN(c) || isNaN(h)) return null;
-    return internal.oklchToRgb({l: clamp$6(l, 0, 1), c: Math.max(c, 0), h: h});
-  }
-
-  function parseNumberOrPercent(arg, pctScale) {
-    if (arg == 'none') return 0;
-    if (!/^-?[0-9.]+%?$/.test(arg) || !isFinite(parseFloat(arg))) return NaN;
-    return /%$/.test(arg) ? parseFloat(arg) / 100 * pctScale : parseFloat(arg);
-  }
-
-  function parseHue(arg) {
-    var match = /^(-?[0-9.]+)(deg|rad|grad|turn)?$/.exec(arg);
-    var val, unit;
-    if (!match) return NaN;
-    val = parseFloat(match[1]);
-    unit = match[2] || 'deg';
-    if (unit == 'rad') val = val * 180 / Math.PI;
-    if (unit == 'grad') val = val * 0.9;
-    if (unit == 'turn') val = val * 360;
-    return ((val % 360) + 360) % 360;
-  }
-
-  function parsePercent(arg) {
-    if (!/^-?[0-9.]+%?$/.test(arg)) return NaN;
-    return clamp$6(parseFloat(arg), 0, 100) / 100;
-  }
-
-  function hslToRgb(h, s, l) {
-    var c = (1 - Math.abs(2 * l - 1)) * s;
-    var x = c * (1 - Math.abs((h / 60) % 2 - 1));
-    var m = l - c / 2;
-    var rgb = h < 60 ? [c, x, 0] :
-      h < 120 ? [x, c, 0] :
-      h < 180 ? [0, c, x] :
-      h < 240 ? [0, x, c] :
-      h < 300 ? [x, 0, c] : [c, 0, x];
-    return {r: (rgb[0] + m) * 255, g: (rgb[1] + m) * 255, b: (rgb[2] + m) * 255};
   }
 
   function rgbToHsl(rgb) {
@@ -22352,7 +22259,7 @@
 
   function formatGmtColor(color) {
     var rgb = internal.parseColor(color);
-    return [rgb.r, rgb.g, rgb.b].join('/');
+    return [rgb.r, rgb.g, rgb.b].map(Math.round).join('/');
   }
 
   function formatGmtNumber(val) {
@@ -22657,7 +22564,7 @@
   }
 
   function parseColorList(str) {
-    var tokens = (str.match(/rgba?\([^)]*\)|[^\s,;]+/g) || []).map(function(tok) {
+    var tokens = (str.match(/(?:rgb|hsl|oklch)a?\([^)]*\)|[^\s,;]+/gi) || []).map(function(tok) {
       return tok.replace(/^["'“”‘’[\]]+|["'“”‘’[\]]+$/g, '');
     }).filter(Boolean);
     var colors = tokens.map(function(tok) {

@@ -761,7 +761,7 @@
       }
       if (!isZero) {
         if (isNeg) {
-          sign = "\u2212";
+          sign = '-';
         } else if (flags.indexOf('+') != -1) {
           sign = '+';
         }
@@ -1291,6 +1291,119 @@
     warn: warn,
     warnOnce: warnOnce
   });
+
+  var yearFirstRxp = new RegExp('^(?<Y>\\d{4})(([-/.])(?<M>\\d{1,2})(\\3(?<D>\\d{1,2})' +
+    '((T| +)(?<H>\\d{1,2}):(?<m>\\d\\d)(:(?<s>\\d\\d(\\.\\d+)?))?' +
+    ' ?(?<zone>Z|UTC|GMT|[+-]\\d\\d(:?\\d\\d)?)?)?)?)?$', 'i');
+
+  var yearLastRxp = /^\d{1,2}([-/.])\d{1,2}\1(\d{4}|\d\d)(?!\d)/;
+
+  var months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
+    'september', 'october', 'november', 'december'];
+
+  var patterns = {
+    YYYY: '(?<Y>\\d{4})',
+    YY: '(?<Y>\\d\\d)',
+    MMM: '(?<M>[a-z]{3,9})\\.?',
+    M: '(?<M>\\d{1,2})',
+    D: '(?<D>\\d{1,2})',
+    H: '(?<H>\\d{1,2})',
+    m: '(?<m>\\d\\d)',
+    s: '(?<s>\\d\\d(?:\\.\\d+)?)'
+  };
+
+  var failed = new Set();
+
+  function parseDate(val, fmt) {
+    var str, match, date;
+    if (utils.isDate(val)) return isNaN(+val) ? null : val;
+    if (fmt !== undefined) fmt = getParsedFormat$1(fmt);
+    if (utils.isFiniteNumber(val)) val = String(val);
+    str = utils.isString(val) ? val.trim() : '';
+    if (!str) return null;
+    match = (fmt || yearFirstRxp).exec(str);
+    if (!match && !fmt && yearLastRxp.test(str)) stopOnAmbiguousDate(str);
+    date = match ? makeDate(match.groups) : null;
+    if (!date) failed.add(str);
+    return date;
+  }
+
+  function reportDateErrors() {
+    var examples = Array.from(failed);
+    clearDateErrors();
+    if (examples.length === 0) return;
+    warn(examples.length == 1 ?
+      utils.format('parse_date() was unable to read this value: "%s"', examples[0]) :
+      utils.format('parse_date() was unable to read %d different values, including "%s"', examples.length, examples[0]));
+  }
+
+  function clearDateErrors() {
+    failed.clear();
+  }
+
+  function stopOnAmbiguousDate(str) {
+    var match = yearLastRxp.exec(str);
+    var end = match[1] + (match[2].length == 4 ? 'YYYY' : 'YY');
+    if (/^[T ]+\d+:\d\d/.test(str.slice(match[0].length))) {
+      end += ' HH:mm' + (/:\d\d:\d\d/.test(str) ? ':ss' : '');
+    }
+    stop$1(utils.format('Ambiguous date: %s. Add a format, e.g. parse_date(d, \'%s\') or parse_date(d, \'%s\')',
+      str, 'MM' + match[1] + 'DD' + end, 'DD' + match[1] + 'MM' + end));
+  }
+
+  function makeDate(o) {
+    var year = +o.Y, month = o.M ? parseMonth(o.M) : 1, day = +(o.D || 1);
+    var hours = +(o.H || 0), minutes = +(o.m || 0), seconds = +(o.s || 0);
+    var d = new Date(0);
+    if (o.Y.length == 2) year += year < 69 ? 2000 : 1900;
+    d.setUTCFullYear(year, month - 1, day);
+    if (d.getUTCMonth() != month - 1 || d.getUTCDate() != day) return null;
+    if (hours > 23 || minutes > 59 || seconds >= 60) return null;
+    d.setUTCHours(hours, minutes, 0, Math.floor(seconds * 1000 + 1e-6));
+    return new Date(+d - parseOffset$1(o.zone) * 6e4);
+  }
+
+  function parseMonth(str) {
+    if (/^\d/.test(str)) return +str;
+    var i = months.findIndex(name => name.startsWith(str.toLowerCase()) || str.toLowerCase() == 'sept' && name == 'september');
+    return i == -1 ? NaN : i + 1;
+  }
+
+  function parseOffset$1(str) {
+    var match = /^([+-])(\d\d):?(\d\d)?$/.exec(str || '');
+    return match ? (match[1] == '-' ? -1 : 1) * (match[2] * 60 + +(match[3] || 0)) : 0;
+  }
+
+  var formatCache$1 = new Map();
+
+  function getParsedFormat$1(fmt) {
+    if (!formatCache$1.has(fmt)) formatCache$1.set(fmt, parseFormat$1(fmt));
+    return formatCache$1.get(fmt);
+  }
+
+  function parseFormat$1(fmt) {
+    var codes = '', pattern = '', end = 0;
+    if (!utils.isString(fmt)) stopOnInvalidFormat$1(fmt);
+    for (var match of fmt.matchAll(/YYYY|YY|MMMM?|MM?|DD?|HH?|mm|ss/g)) {
+      var code = match[0];
+      var key = patterns[code] ? code : code.slice(0, code.length > 2 ? 3 : 1);
+      var next = match.index + code.length;
+      var isJoined = end == match.index && end > 0 || /^[YMDHms]/.test(fmt.slice(next));
+      if (codes.includes(code[0])) stopOnInvalidFormat$1(fmt);
+      codes += code[0];
+      pattern += utils.regexEscape(fmt.slice(end, match.index)) +
+        (isJoined && code.length == 2 ? patterns[key].replace('{1,2}', '{2}') : patterns[key]);
+      end = next;
+    }
+    if (!['Y', 'MY', 'DMY', 'DHMY', 'DHMYm', 'DHMYms'].includes(Array.from(codes).sort().join(''))) {
+      stopOnInvalidFormat$1(fmt);
+    }
+    return new RegExp('^' + pattern + utils.regexEscape(fmt.slice(end)) + '$', 'i');
+  }
+
+  function stopOnInvalidFormat$1(fmt) {
+    stop$1('Invalid date format:', fmt + '.', 'Use codes like YYYY, MM, DD, HH, mm and ss, e.g. DD/MM/YYYY');
+  }
 
 
 
@@ -4671,22 +4784,105 @@
     yellowgreen: '#9acd32'
   };
 
-  var rgbaRxp = /^rgba?\(([^)]+)\)/;
-  var hexRxp = /^#([a-f0-9]{3,8})/i;
+
+  function rgbToOklab(rgb) {
+    var r = toLinear(rgb.r / 255),
+        g = toLinear(rgb.g / 255),
+        b = toLinear(rgb.b / 255);
+    var l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b),
+        m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+        s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return {
+      l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+      a: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+      b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    };
+  }
+
+  function oklabToRgb(lab) {
+    var rgb = oklabToLinearRgb(lab);
+    return {
+      r: fromLinear(rgb.r) * 255,
+      g: fromLinear(rgb.g) * 255,
+      b: fromLinear(rgb.b) * 255
+    };
+  }
+
+  function oklabToOklch(lab) {
+    var h = Math.atan2(lab.b, lab.a) * 180 / Math.PI;
+    return {l: lab.l, c: Math.sqrt(lab.a * lab.a + lab.b * lab.b), h: h < 0 ? h + 360 : h};
+  }
+
+  function oklchToOklab(lch) {
+    var rad = lch.h * Math.PI / 180;
+    return {l: lch.l, a: lch.c * Math.cos(rad), b: lch.c * Math.sin(rad)};
+  }
+
+  function oklchToRgb(lch) {
+    var lab = oklchToOklab(lch);
+    if (!oklabIsInGamut(lab)) {
+      lab = oklchToOklab({l: lch.l, c: findMaxChroma(lch.l, lch.h, lch.c), h: lch.h});
+    }
+    return oklabToRgb(lab);
+  }
+
+  function findMaxChroma(l, h, maxChroma) {
+    var lo = 0, hi = maxChroma, mid;
+    for (var i=0; i<24; i++) {
+      mid = (lo + hi) / 2;
+      if (oklabIsInGamut(oklchToOklab({l: l, c: mid, h: h}))) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  function oklabIsInGamut(lab) {
+    var rgb = oklabToLinearRgb(lab);
+    var e = 1e-6;
+    return rgb.r >= -e && rgb.r <= 1 + e && rgb.g >= -e && rgb.g <= 1 + e &&
+      rgb.b >= -e && rgb.b <= 1 + e;
+  }
+
+  function oklabToLinearRgb(lab) {
+    var l = cube(lab.l + 0.3963377774 * lab.a + 0.2158037573 * lab.b),
+        m = cube(lab.l - 0.1055613458 * lab.a - 0.0638541728 * lab.b),
+        s = cube(lab.l - 0.0894841775 * lab.a - 1.2914855480 * lab.b);
+    return {
+      r: 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      g: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      b: -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    };
+  }
+
+  function toLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function fromLinear(c) {
+    c = c < 0 ? 0 : c > 1 ? 1 : c;
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+  }
+
+  function cube(x) {
+    return x * x * x;
+  }
+
+  var hexRxp = /^#([a-f0-9]{3,4}|[a-f0-9]{6}|[a-f0-9]{8})$/i;
+  var numberRxp = /^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)%?$/;
 
   function parseColor(arg) {
-    arg = arg ? String(arg) : '';
-    var hexStr = hexRxp.test(arg) ? arg : lookupColorName(arg);
-    var rgb = null;
-    if (hexStr) {
-      rgb = parseHexColor(hexStr);
-    } else if (rgbaRxp.test(arg)) {
-      rgb = parseRGBA(arg);
-    }
-    if (rgb && !testRGB(rgb)) {
-      rgb = null;
-    }
-    return rgb;
+    var str = arg ? String(arg).trim().toLowerCase() : '';
+    var hexStr = hexRxp.test(str) ? str : lookupColorName(str);
+    return hexStr ? parseHexColor(hexStr) : parseColorFunction(str);
+  }
+
+  function getPortableColor(val) {
+    var isFunction = utils.isString(val) && val.includes('(');
+    var rgb = isFunction && !/^rgba?\([0-9., ]+,[0-9., ]+\)$/.test(val) ? parseColor(val) : null;
+    return rgb ? formatColor(rgb) : val;
   }
 
   function validateColor(arg) {
@@ -4696,28 +4892,76 @@
     return true;
   }
 
-  function testRGB(o) {
-    return !!o && testChannel(o.r) && testChannel(o.g) && testChannel(o.b) &&
-      testAlpha(o.a);
+  function parseColorFunction(str) {
+    var match = /^(rgb|hsl|oklch)a?\(([^()]*)\)$/.exec(str);
+    var args = match ? match[2].trim().split(/\s*[\s,/]\s*/) : [];
+    var parse = match && {rgb: parseRgbArgs, hsl: parseHslArgs, oklch: parseOklchArgs}[match[1]];
+    var rgb, alpha;
+    if (args.length != 3 && args.length != 4) return null;
+    rgb = parse(args);
+    alpha = args.length == 4 ? parseNumberOrPercent(args[3], 1) : 1;
+    if (!rgb || isNaN(alpha)) return null;
+    return {r: rgb.r, g: rgb.g, b: rgb.b, a: utils.clamp(alpha, 0, 1)};
   }
 
-  function testAlpha(a) {
-    return a >= 0 && a <= 1;
+  function parseRgbArgs(args) {
+    var channels = args.slice(0, 3).map(function(arg) {
+      return utils.clamp(parseNumberOrPercent(arg, 255), 0, 255);
+    });
+    if (channels.some(isNaN)) return null;
+    return {r: channels[0], g: channels[1], b: channels[2]};
   }
 
-  function testChannel(c) {
-    return c >= 0 && c < 256;
+  function parseHslArgs(args) {
+    var h = parseHue(args[0]);
+    var sat = parsePercent$1(args[1]);
+    var light = parsePercent$1(args[2]);
+    return isNaN(h) || isNaN(sat) || isNaN(light) ? null : hslToRgb(h, sat, light);
   }
 
-  function parseRGBA(arg) {
-    var str = rgbaRxp.exec(arg)[1];
-    var parts = str.split(',').map(function(part) { return parseFloat(part); });
-    return {
-      r: parts[0],
-      g: parts[1],
-      b: parts[2],
-      a: parts[3] >= 0 ? parts[3] : 1
-    };
+  function parseOklchArgs(args) {
+    var l = parseNumberOrPercent(args[0], 1);
+    var c = parseNumberOrPercent(args[1], 0.4);
+    var h = parseHue(args[2]);
+    if (isNaN(l) || isNaN(c) || isNaN(h)) return null;
+    return oklchToRgb({l: utils.clamp(l, 0, 1), c: Math.max(c, 0), h: h});
+  }
+
+  function parseNumberOrPercent(arg, pctScale) {
+    if (arg == 'none') return 0;
+    if (!numberRxp.test(arg)) return NaN;
+    return arg.endsWith('%') ? parseFloat(arg) / 100 * pctScale : parseFloat(arg);
+  }
+
+  function parseHue(arg) {
+    var match = /^([+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+))(deg|rad|grad|turn)?$/.exec(arg);
+    var val, unit;
+    if (arg == 'none') return 0;
+    if (!match) return NaN;
+    val = parseFloat(match[1]);
+    unit = match[2] || 'deg';
+    if (unit == 'rad') val = val * 180 / Math.PI;
+    if (unit == 'grad') val = val * 0.9;
+    if (unit == 'turn') val = val * 360;
+    return ((val % 360) + 360) % 360;
+  }
+
+  function parsePercent$1(arg) {
+    if (arg == 'none') return 0;
+    if (!numberRxp.test(arg)) return NaN;
+    return utils.clamp(parseFloat(arg), 0, 100) / 100;
+  }
+
+  function hslToRgb(h, s, l) {
+    var c = (1 - Math.abs(2 * l - 1)) * s;
+    var x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    var m = l - c / 2;
+    var rgb = h < 60 ? [c, x, 0] :
+      h < 120 ? [x, c, 0] :
+      h < 180 ? [0, c, x] :
+      h < 240 ? [0, x, c] :
+      h < 300 ? [x, 0, c] : [c, 0, x];
+    return {r: (rgb[0] + m) * 255, g: (rgb[1] + m) * 255, b: (rgb[2] + m) * 255};
   }
 
   function formatColor(o) {
@@ -4751,11 +4995,12 @@
   }
 
   function parseHexColor(str) {
-    var hex = hexRxp.exec(str)[1];
+    var match = hexRxp.exec(str);
+    var hex = match ? match[1] : '';
+    if (!hex) return null;
     if (hex.length == 3 || hex.length == 4) {
       hex = hex.split('').map(function(c) { return c + c; }).join('');
     }
-    if (hex.length != 6 && hex.length != 8) return null;
     return {
       r: parseInt(hex.substr(0, 2), 16),
       g: parseInt(hex.substr(2, 2), 16),
@@ -4767,9 +5012,9 @@
   var ColorUtils = /*#__PURE__*/Object.freeze({
     __proto__: null,
     formatColor: formatColor,
+    getPortableColor: getPortableColor,
     parseColor: parseColor,
     parseHexColor: parseHexColor,
-    parseRGBA: parseRGBA,
     validateColor: validateColor
   });
 
@@ -4958,9 +5203,9 @@
       if (display.color.length == 1) {
         samples[k + display.color[0]] = gray;
       } else {
-        samples[k + display.color[0]] = color.r;
-        samples[k + display.color[1]] = color.g;
-        samples[k + display.color[2]] = color.b;
+        samples[k + display.color[0]] = Math.round(color.r);
+        samples[k + display.color[1]] = Math.round(color.g);
+        samples[k + display.color[2]] = Math.round(color.b);
       }
       if (display.alpha > -1) samples[k + display.alpha] = alpha;
     }
@@ -5809,40 +6054,6 @@
     };
   }
 
-
-  function rgbToOklab(rgb) {
-    var r = toLinear(rgb.r / 255),
-        g = toLinear(rgb.g / 255),
-        b = toLinear(rgb.b / 255);
-    var l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b),
-        m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
-        s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-    return {
-      l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
-      a: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
-      b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
-    };
-  }
-
-  function oklabToRgb(lab) {
-    var rgb = oklabToLinearRgb(lab);
-    return {
-      r: fromLinear(rgb.r) * 255,
-      g: fromLinear(rgb.g) * 255,
-      b: fromLinear(rgb.b) * 255
-    };
-  }
-
-  function oklabToOklch(lab) {
-    var h = Math.atan2(lab.b, lab.a) * 180 / Math.PI;
-    return {l: lab.l, c: Math.sqrt(lab.a * lab.a + lab.b * lab.b), h: h < 0 ? h + 360 : h};
-  }
-
-  function oklchToOklab(lch) {
-    var rad = lch.h * Math.PI / 180;
-    return {l: lch.l, a: lch.c * Math.cos(rad), b: lch.c * Math.sin(rad)};
-  }
-
   var ACHROMATIC = 0.002;
 
   var MAX_LIGHTNESS_SHIFT = 0.05;
@@ -6043,62 +6254,10 @@
     return findMaxChroma(l, h, 0.4);
   }
 
-  function oklchToRgb(lch) {
-    var lab = oklchToOklab(lch);
-    if (!oklabIsInGamut(lab)) {
-      lab = oklchToOklab({l: lch.l, c: findMaxChroma(lch.l, lch.h, lch.c), h: lch.h});
-    }
-    return oklabToRgb(lab);
-  }
-
-  function findMaxChroma(l, h, maxChroma) {
-    var lo = 0, hi = maxChroma, mid;
-    for (var i=0; i<24; i++) {
-      mid = (lo + hi) / 2;
-      if (oklabIsInGamut(oklchToOklab({l: l, c: mid, h: h}))) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    return lo;
-  }
-
-  function oklabIsInGamut(lab) {
-    var rgb = oklabToLinearRgb(lab);
-    var e = 1e-6;
-    return rgb.r >= -e && rgb.r <= 1 + e && rgb.g >= -e && rgb.g <= 1 + e &&
-      rgb.b >= -e && rgb.b <= 1 + e;
-  }
-
-  function oklabToLinearRgb(lab) {
-    var l = cube(lab.l + 0.3963377774 * lab.a + 0.2158037573 * lab.b),
-        m = cube(lab.l - 0.1055613458 * lab.a - 0.0638541728 * lab.b),
-        s = cube(lab.l - 0.0894841775 * lab.a - 1.2914855480 * lab.b);
-    return {
-      r: 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
-      g: -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
-      b: -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
-    };
-  }
-
   function parseColorOrStop(color) {
     var rgb = parseColor(color);
     if (!rgb) stop$1('Unsupported color:', color);
     return rgb;
-  }
-
-  function toLinear(c) {
-    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  }
-
-  function fromLinear(c) {
-    c = c < 0 ? 0 : c > 1 ? 1 : c;
-    return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-  }
-
-  function cube(x) {
-    return x * x * x;
   }
 
   var Oklab = /*#__PURE__*/Object.freeze({
@@ -6156,7 +6315,7 @@
     if (method == 'oklch' && parseColor(a) && parseColor(b)) {
       return interpolateOklch(a, b, opts);
     }
-    return d3_interpolate(a, b);
+    return d3_interpolate(getPortableColor(a), getPortableColor(b));
   }
 
   function getStoppedValues(values, stops, opts) {
@@ -12944,7 +13103,7 @@
 
   var projectionAliases = {
     robinson: '+proj=robin +datum=WGS84',
-    webmercator: '+proj=merc +a=6378137 +b=6378137',
+    webmercator: '+proj=merc +a=6378137 +b=6378137 +nadgrids=@null',
     wgs84: '+proj=longlat +datum=WGS84',
     albersusa: AlbersUSA
   };
@@ -13339,9 +13498,8 @@
   }
 
   function isWGS84(P) {
-    if (!isLatLngCRS(P)) return false;
-    var proj4 = crsToProj4(P);
-    return proj4.toLowerCase().includes('84');
+    return isLatLngCRS(P) && /\+(datum|ellps)=WGS84( |$)/i.test(crsToProj4(P)) &&
+      crsHaveSameTransform(P, parseCrsString$1('wgs84'));
   }
 
   function isWebMercator(P) {
@@ -21012,6 +21170,7 @@
       blend: blend,
       format_dms: formatDMS,
       parse_dms: parseDMS,
+      parse_date: parseDate,
       format_wkt: formatWKT,
       parse_wkt: parseWKT,
       distance_xy: distance_xy,
@@ -28122,7 +28281,7 @@
   }
 
   function getFeatureCursor(lyr, dataset, opts, asFeatures) {
-    var properties = exportProperties(lyr.data, opts),
+    var properties = opts.ids_as_data ? exportTableProperties(lyr.data, opts) : exportProperties(lyr.data, opts),
         shapes = lyr.shapes,
         ids = exportIds(lyr.data, opts),
         exporter = GeoJSON.exporters[lyr.geometry_type];
@@ -28434,6 +28593,20 @@
       properties = records;
     }
     return properties;
+  }
+
+  function exportTableProperties(table, opts) {
+    var fields = table ? table.getFields() : [];
+    var idField = GeoJSON.ID_FIELD;
+    var records, isDuplicate;
+    if (fields.length === 0 || opts.drop_table || opts.cut_table) return null;
+    records = table.getRecords();
+    isDuplicate = fields.includes(idField) && fields.some(function(name) {
+      return name != idField && /^f?id$/i.test(name) && records.every(function(rec) {
+        return rec[name] === rec[idField];
+      });
+    });
+    return isDuplicate ? exportProperties(table, {}) : records;
   }
 
   function getIdField(fields, opts) {
@@ -29191,13 +29364,17 @@
 
   function parseColorList(token) {
     var delim = ', ';
-    var token2 = token.replace(/[ ,] *(?=[^(]*\))/g, '~~~');
+    var token2 = token.replace(/\([^()]*\)/g, function(str) {
+      str = str.replace(/ *, */g, ',').replace(/ +/g, ' ').replace('( ', '(').replace(' )', ')');
+      return str.replace(/,/g, '~~~').replace(/ /g, '~~');
+    });
     var list = splitOptionList(token2, delim);
     if (list.length == 1) {
       list = splitOptionList(list[0], delim);
     }
     list = list.map(function(str) {
-      return str.replace(/~~~/g, ',');
+      str = str.replace(/~~~/g, ',').replace(/~~/g, ' ');
+      return /(rgba?|cmyk)\([0-9. ]+\)$/i.test(str) ? str.replace(/ /g, ',') : str;
     });
     return list;
   }
@@ -29431,7 +29608,7 @@
     var tok, argc, args;
     for (var i=0; i<tokens.length; i++) {
       tok = tokens[i];
-      if (/^(rgb|hsl)a?$/i.test(tok)) {
+      if (/^(rgb|hsl|oklch)a?$/i.test(tok)) {
         argc = /a$/i.test(tok) ? 4 : 3;
         args = tokens.slice(i + 1, i + 1 + argc);
         i += args.length;
@@ -29439,7 +29616,7 @@
           out.push(tok + '(' + args.join(' ') + ' / ' + tokens[i + 2] + ')');
           i += 2;
         } else {
-          out.push(tok + '(' + args.join(',') + ')');
+          out.push(tok + '(' + args.join(/^oklch/i.test(tok) ? ' ' : ',') + ')');
         }
       } else {
         out.push(tok);
@@ -29513,7 +29690,7 @@
       if (!hash) return;
       defs.push(hash);
     }
-    properties.fill = properties.fill ? hash.href + ' ' + properties.fill : hash.href;
+    properties.fill = properties.fill ? hash.href + ' ' + getPortableColor(properties.fill) : hash.href;
   }
 
   function makeSVGPatternFill(str, id) {
@@ -29542,7 +29719,7 @@
     var h = o.tileSize[1];
     var svg = `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${ w }" height="${ h }" patternTransform="rotate(${ o.rotation })">`;
     if (o.background) {
-      svg += `<rect x="0" y="0" width="${ w }" height="${ h }" fill="${ o.background }"></rect>`;
+      svg += `<rect x="0" y="0" width="${ w }" height="${ h }" fill="${ getPortableColor(o.background) }"></rect>`;
     }
     return svg + str + '</pattern>';
   }
@@ -29550,7 +29727,7 @@
   function makeDashPatternSVG(o) {
     var svg = '';
     for (var i=0, x=0; i<o.colors.length; i++) {
-      svg += `<rect x="${ x }" y="0" width="${ o.width }" height="${ o.dashes[0] }" fill="${ o.colors[i] }"></rect>`;
+      svg += `<rect x="${ x }" y="0" width="${ o.width }" height="${ o.dashes[0] }" fill="${ getPortableColor(o.colors[i]) }"></rect>`;
       x += o.width + o.spacing;
     }
     return svg;
@@ -29560,7 +29737,7 @@
     var h = o.tileSize[1];
     var svg = '';
     for (var i=0, x=0; i<o.widths.length; i++) {
-      svg += `<rect x="${ x }" y="0" width="${ o.widths[i] }" height="${ h }" fill="${ o.colors[i] }"></rect>`;
+      svg += `<rect x="${ x }" y="0" width="${ o.widths[i] }" height="${ h }" fill="${ getPortableColor(o.colors[i]) }"></rect>`;
       x += o.widths[i];
     }
     return svg;
@@ -29583,11 +29760,11 @@
 
   function makeCircle$1(x, y, size, fill) {
     const r = size / 2;
-    return `<circle cx="${x + r}" cy="${y + r}" r="${r}" fill="${ fill }"></circle>`;
+    return `<circle cx="${x + r}" cy="${y + r}" r="${r}" fill="${ getPortableColor(fill) }"></circle>`;
   }
 
   function makeSquare(x, y, size, fill) {
-    return `<rect x="${x}" y="${y}" width="${ size }" height="${ size }" fill="${ fill }"></rect>`;
+    return `<rect x="${x}" y="${y}" width="${ size }" height="${ size }" fill="${ getPortableColor(fill) }"></rect>`;
   }
 
   var SvgHatch = /*#__PURE__*/Object.freeze({
@@ -30297,8 +30474,7 @@
   }
 
   function isSvgColor(str) {
-    return /^[a-z]+$/i.test(str) ||
-      /^#[0-9a-f]+$/i.test(str) || /^rgba?\([0-9,. ]+\)$/.test(str);
+    return /^[a-z]+$/i.test(str) || !!parseColor(str);
   }
 
   var SvgProperties = /*#__PURE__*/Object.freeze({
@@ -33588,6 +33764,8 @@
     setOverlayPlacement: setOverlayPlacement
   });
 
+  var colorAttributes = ['fill', 'stroke', 'color', 'stop-color', 'flood-color'];
+
   var textTags = {text: true, tspan: true, textPath: true};
 
   function stringify(obj) {
@@ -33637,6 +33815,7 @@
           strval;
       if (!val && val !== 0) return memo;
       strval = utils.isString(val) ? val : JSON.stringify(val);
+      if (colorAttributes.includes(key)) strval = getPortableColor(strval);
       if (key == 'href') {
         key = 'xlink:href';
       }
@@ -34481,7 +34660,7 @@
     if (spec.outer) {
       parts.push(
         `<feGaussianBlur in="SourceAlpha" stdDeviation="${getGlowDeviation(spec.outer)}" result="outer-blur"/>`,
-        `<feFlood flood-color="${escapeAttr(spec.outer.color)}" flood-opacity="${spec.outer.opacity}"/>`,
+        `<feFlood flood-color="${escapeAttr(getPortableColor(spec.outer.color))}" flood-opacity="${spec.outer.opacity}"/>`,
         '<feComposite in2="outer-blur" operator="in"/>',
         '<feComposite in2="SourceAlpha" operator="out" result="outer"/>');
       merge.push('outer');
@@ -34492,7 +34671,7 @@
         '<feFlood flood-color="#000000" flood-opacity="1"/>',
         '<feComposite in2="SourceAlpha" operator="out"/>',
         `<feGaussianBlur stdDeviation="${getGlowDeviation(spec.inner)}" result="inner-blur"/>`,
-        `<feFlood flood-color="${escapeAttr(spec.inner.color)}" flood-opacity="${spec.inner.opacity}"/>`,
+        `<feFlood flood-color="${escapeAttr(getPortableColor(spec.inner.color))}" flood-opacity="${spec.inner.opacity}"/>`,
         '<feComposite in2="inner-blur" operator="in"/>',
         '<feComposite in2="SourceAlpha" operator="in" result="inner"/>');
       merge.push('inner');
@@ -35210,7 +35389,7 @@
   }
 
   function getLineFadeGradientBody(f) {
-    var color = String(f.color).replace(/"/g, '');
+    var color = String(getPortableColor(f.color)).replace(/"/g, '');
     return 'gradientUnits="userSpaceOnUse" x1="' + f.x1 + '" y1="' + f.y1 +
       '" x2="' + f.x2 + '" y2="' + f.y2 + '"><stop offset="0" stop-color="' + color +
       '" stop-opacity="0"/><stop offset="1" stop-color="' + color + '"/></linearGradient>';
@@ -35565,7 +35744,7 @@
   function getSeamStrokeColor(rec) {
     var fill = rec.fill;
     if (!fill || !isSvgColor(fill) || /^(none|transparent)$/i.test(fill) ||
-        /^(rgba|hsla)\(/i.test(fill) || /^#([0-9a-f]{4}|[0-9a-f]{8})$/i.test(fill)) {
+        parseColor(fill)?.a < 1) {
       return null;
     }
     if (rec.stroke && rec.stroke != 'none' && rec['stroke-width'] !== 0 &&
@@ -35819,11 +35998,10 @@
 ${svg}
 </svg>`;
     }
-    var template = `<?xml version="1.0"?>
-<svg ${namespace} version="1.2" baseProfile="tiny" width="%d" height="%d" viewBox="%s %s %s %s" ${lineProps}>${style}
+    return `<?xml version="1.0"?>
+<svg ${namespace} version="1.2" baseProfile="tiny" width="${frame.width}" height="${frame.height}" viewBox="0 0 ${frame.width} ${frame.height}" ${lineProps}>${style}
 ${svg}
 </svg>`;
-    return utils.format(template, frame.width, frame.height, 0, 0, frame.width, frame.height);
   }
 
   function renderSVGContent(dataset, frame, layers, opts) {
@@ -44275,6 +44453,11 @@ ${css.join('\n')}
     if (indexNodeSize > 0 && featuresCount > 0) {
       offset += calcTreeSize(featuresCount, indexNodeSize);
     }
+    var dateFields = (headerMeta.columns || []).filter(function(col) {
+      return col.type == 13;
+    }).map(function(col) {
+      return col.name;
+    });
     var id = 0;
     return function readFeature() {
       var geojsonFeature;
@@ -44286,6 +44469,10 @@ ${css.join('\n')}
       var feature = Feature.getSizePrefixedRootAsFeature(bb);
       geojsonFeature = readGeoJSONFeature(feature, headerMeta, id++);
       delete geojsonFeature.id;
+      dateFields.forEach(function(name) {
+        var val = geojsonFeature.properties[name];
+        if (val) geojsonFeature.properties[name] = parseDateAsUTC(val) || val;
+      });
       offset += SIZE_PREFIX_LEN + featureLength;
       return geojsonFeature;
     };
@@ -44508,11 +44695,11 @@ ${css.join('\n')}
     var crsMeta = resolveOutputCRS(dataset);
     return dataset.layers.map(function(lyr) {
       var name = lyr.name || 'layer';
-      var cursor = getFeatureCursor(lyr, dataset, opts, true);
+      var cursor = getFeatureCursor(lyr, dataset, Object.assign({ids_as_data: true}, opts), true);
       if (cursor.length === 0) {
         stop$1('FlatGeobuf export does not support empty layers');
       }
-      var columns = getFlatGeobufColumns(lyr);
+      var columns = getFlatGeobufColumns(cursor.properties || []);
       var content = serializeWithColumns(cursor, columns, name);
       var filename = name + '.' + extension;
       if (crsMeta) {
@@ -44527,9 +44714,8 @@ ${css.join('\n')}
     });
   }
 
-  function getFlatGeobufColumns(lyr) {
-    var records = lyr.data ? lyr.data.getRecords() : [];
-    return lyr.data ? lyr.data.getFields().map(function(name) {
+  function getFlatGeobufColumns(records) {
+    return Object.keys(records[0] || {}).map(function(name) {
       return {
         name: name,
         type: getFlatGeobufColumnType(name, records),
@@ -44542,7 +44728,7 @@ ${css.join('\n')}
         unique: false,
         primary_key: false
       };
-    }) : [];
+    });
   }
 
   function getFlatGeobufColumnType(name, records) {
@@ -45584,6 +45770,7 @@ ${css.join('\n')}
 
   function readFeatureTable(gpkg, table, opts) {
     var featureDao = gpkg.getFeatureDao(table);
+    featureDao.gpkgTableName = table.replace(/'/g, "''");
     var iterator = featureDao.queryForEach();
     var importer = new GeoJSONParser(opts);
     var crs = getTableCrs(gpkg, table);
@@ -45633,15 +45820,20 @@ ${css.join('\n')}
     } catch (e) {
       return null;
     }
-    var booleanType = require$1('@ngageoint/geopackage').GeoPackageDataType.BOOLEAN;
+    var types = require$1('@ngageoint/geopackage').GeoPackageDataType;
     var geomColName = featureRow.geometryColumn && featureRow.geometryColumn.name;
-    var val;
+    var val, type;
     for (var key in featureRow.values) {
       if (Object.prototype.hasOwnProperty.call(featureRow.values, key) &&
           key !== geomColName) {
         val = featureRow.values[key];
-        if ((val === 0 || val === 1) && featureRow.getRowColumnTypeWithColumnName(key) === booleanType) {
-          val = val === 1;
+        if (val === 0 || val === 1 || utils.isString(val)) {
+          type = featureRow.getRowColumnTypeWithColumnName(key);
+          if (type === types.BOOLEAN && !utils.isString(val)) {
+            val = val === 1;
+          } else if ((type === types.DATE || type === types.DATETIME) && utils.isString(val)) {
+            val = parseDateAsUTC(val) || val;
+          }
         }
         feature.properties[key] = val;
       }
@@ -45693,8 +45885,9 @@ ${css.join('\n')}
     gpkg = await createGeoPackageQuietly(geopackage.GeoPackageAPI);
     try {
       await gpkg.createRequiredTables();
-      for (var lyr of dataset.layers) {
-        await exportLayerToGeoPackage(lyr, dataset, gpkg, opts);
+      var tableNames = getTableNames(dataset.layers);
+      for (var i = 0; i < dataset.layers.length; i++) {
+        await exportLayerToGeoPackage(dataset.layers[i], tableNames[i], dataset, gpkg, opts);
       }
       return [{
         filename: filename,
@@ -45718,37 +45911,56 @@ ${css.join('\n')}
     }
   }
 
-  async function exportLayerToGeoPackage(lyr, dataset, gpkg, opts) {
-    var schema, tableName, targetSrs, state;
-    if (!lyr.geometry_type) return;
+  async function exportLayerToGeoPackage(lyr, tableName, dataset, gpkg, opts) {
+    var schema, targetSrs, state;
     schema = getTableSchema(lyr, dataset, opts);
     if (!schema) return;
-    tableName = getTableName(lyr.name);
+    if (!lyr.geometry_type) {
+      warn('GeoPackage export: layer has no geometry; writing attribute data only.');
+    }
     targetSrs = getExportSrs(dataset);
     await ensureSrsExists(gpkg, targetSrs);
     await gpkg.createFeatureTable(tableName, getGeometryColumnInfo(tableName, schema.geomColumn),
       getFeatureColumns(schema), getLayerBoundingBox(lyr, dataset), targetSrs.srs_id);
     var featureDao = gpkg.getFeatureDao(tableName);
     disableValueConversion(featureDao);
+    featureDao.gpkgTableName = tableName.replace(/'/g, "''");
     var srs = getSourceSrsWithoutReprojection(featureDao && featureDao.srs, targetSrs);
     state = initLayerFeatureExportState(lyr, dataset, opts);
-    var featureIndex = 0;
     for (var i = 0; i < state.count; i++) {
-      var feat = exportFeatureAtIndex(state, i);
-      if (!feat || !feat.geometry) continue;
-      var normalized = normalizeFeature(feat, schema, schema.ids ? schema.ids[featureIndex] : null);
+      var feat = normalizeFeature(exportFeatureAtIndex(state, i), schema, schema.ids ? schema.ids[i] : null);
       try {
-        await gpkg.addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs(
-          normalized,
-          featureDao,
-          srs
-        );
+        if (feat.geometry) {
+          await gpkg.addGeoJSONFeatureToGeoPackageWithFeatureDaoAndSrs(feat, featureDao, srs);
+        } else {
+          insertRowWithoutGeometry(feat, featureDao);
+        }
       } catch (e) {
         throw Error('GeoPackage insert failed at layer "' + tableName +
-          '", feature ' + featureIndex + ': ' + e.message);
+          '", feature ' + i + ': ' + (e.message || e));
       }
-      featureIndex++;
     }
+    renameDataColumns(gpkg, tableName, schema.fields);
+  }
+
+  function insertRowWithoutGeometry(feat, featureDao) {
+    var row = featureDao.newRow();
+    row.geometry = null;
+    Object.keys(feat.properties).forEach(function(name) {
+      row.setValueWithColumnName(name, feat.properties[name]);
+    });
+    featureDao.create(row);
+  }
+
+  function renameDataColumns(gpkg, tableName, fields) {
+    fields.forEach(function(field) {
+      gpkg.connection.run('ALTER TABLE ' + quoteName(tableName) + ' RENAME COLUMN ' +
+        quoteName(field.tmpColumn) + ' TO ' + quoteName(field.column));
+    });
+  }
+
+  function quoteName(name) {
+    return '"' + name.replace(/"/g, '""') + '"';
   }
 
   function disableValueConversion(featureDao) {
@@ -45818,10 +46030,8 @@ ${css.join('\n')}
     var columns = getColumnNames$1(Object.keys(index).filter(function(name) {
       return omitted.indexOf(name) == -1;
     }));
-    var records = lyr.data ? lyr.data.getRecords().filter(function(rec, i) {
-      return !!lyr.shapes[i];
-    }) : [];
-    var fields = Object.keys(columns).map(function(name) {
+    var records = lyr.data ? lyr.data.getRecords() : [];
+    var fields = Object.keys(columns).map(function(name, i) {
       var type = index[name] == 'EMPTY' ? 'TEXT' : index[name];
       if (type == 'TEXT') {
         reportMixedTextField(name, records);
@@ -45830,7 +46040,7 @@ ${css.join('\n')}
         message('Renamed data field "' + name + '" to "' + columns[name] +
           '" to avoid a conflict with another GeoPackage column');
       }
-      return {name: name, column: columns[name], type: type};
+      return {name: name, column: columns[name], tmpColumn: 'mapshaper_tmp_' + i, type: type};
     });
     var used = Object.values(columns);
     var idColumn = idField || getUnusedName(['id', 'fid'], used);
@@ -45915,7 +46125,7 @@ ${css.join('\n')}
       lib.FeatureColumn.createGeometryColumn(1, schema.geomColumn, lib.GeometryType.GEOMETRY, false, null)
     ];
     schema.fields.forEach(function(field) {
-      columns.push(lib.FeatureColumn.createColumn(columns.length, field.column,
+      columns.push(lib.FeatureColumn.createColumn(columns.length, field.tmpColumn,
         lib.GeoPackageDataType.fromName(field.type)));
     });
     return columns;
@@ -45934,11 +46144,8 @@ ${css.join('\n')}
 
   function forEachLayerExportFeature(lyr, dataset, opts, cb) {
     var state = initLayerFeatureExportState(lyr, dataset, opts);
-    var featureIndex = 0;
     for (var i = 0; i < state.count; i++) {
-      var feature = exportFeatureAtIndex(state, i);
-      if (!feature || !feature.geometry) continue;
-      cb(feature, featureIndex++, i);
+      cb(exportFeatureAtIndex(state, i));
     }
   }
 
@@ -46023,7 +46230,7 @@ ${css.join('\n')}
     schema.fields.forEach(function(field) {
       var value = feature.properties && Object.prototype.hasOwnProperty.call(feature.properties, field.name) ?
         feature.properties[field.name] : null;
-      props[field.column] = normalizeValue(value, field.type);
+      props[field.tmpColumn] = normalizeValue(value, field.type);
     });
     var output = {
       type: 'Feature',
@@ -46286,11 +46493,11 @@ ${css.join('\n')}
     return value;
   }
 
-  function getTableName(name) {
-    if (name && String(name).trim()) {
-      return String(name);
-    }
-    return 'layer';
+  function getTableNames(layers) {
+    return layers.reduce(function(names, lyr) {
+      var name = String(lyr.name || '').trim() ? String(lyr.name) : 'layer';
+      return names.concat(getUnusedName([name.replace(/"/g, "'")], names));
+    }, []);
   }
 
   function normalizeSrsForInsert(srs) {
@@ -46349,7 +46556,7 @@ ${css.join('\n')}
   }
 
   function writeLayer(writer, lyr, dataset, opts, compression, rowGroupOverride) {
-    var cursor = getFeatureCursor(lyr, dataset, opts, true);
+    var cursor = getFeatureCursor(lyr, dataset, utils.defaults({ids_as_data: true}, opts), true);
     var rowCount = cursor.length;
     if (rowCount === 0) {
       stop$1('GeoParquet export requires at least one record');
@@ -46537,6 +46744,7 @@ ${css.join('\n')}
       return null;
     }
     if (type == 'JSON') return value;
+    if (type == 'STRING' && utils.isObject(value)) return JSON.stringify(value);
     if (type == 'BOOLEAN') return !!value;
     if (type == 'INT32' || type == 'DOUBLE') {
       var num = Number(value);
@@ -56709,16 +56917,16 @@ ${css.join('\n')}
     var geometryColumn = geometryColumnArg === undefined ?
       getGeoParquetGeometryColumn(rows, geo) :
       geometryColumnArg;
-    var geometryColumns = getGeoParquetGeometryColumns(geo);
+    var omittedColumns = getGeoParquetGeometryColumns(geo).concat(getBboxColumns(geo));
     rows.forEach(function(row) {
       if (!utils.isObject(row)) return;
-      var feature = convertGeoParquetRow(row, geometryColumn, geometryColumns);
+      var feature = convertGeoParquetRow(row, geometryColumn, omittedColumns);
       importer.parseObject(feature);
     });
     return importer.done();
   }
 
-  function convertGeoParquetRow(row, geometryColumn, geometryColumns) {
+  function convertGeoParquetRow(row, geometryColumn, omittedColumns) {
     var feature = {
       type: 'Feature',
       properties: {},
@@ -56729,7 +56937,7 @@ ${css.join('\n')}
     }
     for (var key in row) {
       if (!Object.prototype.hasOwnProperty.call(row, key)) continue;
-      if (key == geometryColumn || geometryColumns.indexOf(key) > -1) continue;
+      if (key == geometryColumn || omittedColumns.indexOf(key) > -1) continue;
       feature.properties[key] = normalizeGeoParquetValue(row[key], key);
     }
     return feature;
@@ -56772,6 +56980,13 @@ ${css.join('\n')}
   function getGeoParquetGeometryColumns(geo) {
     if (!geo || !utils.isObject(geo.columns)) return [];
     return Object.keys(geo.columns);
+  }
+
+  function getBboxColumns(geo) {
+    return getGeoParquetGeometryColumns(geo).map(function(name) {
+      var bbox = geo.columns[name]?.covering?.bbox;
+      return Array.isArray(bbox?.xmin) && bbox.xmin.length > 1 ? bbox.xmin[0] : null;
+    }).filter(Boolean);
   }
 
   function getGeoParquetGeometryColumn(rows, geo) {
@@ -69938,7 +70153,7 @@ ${css.join('\n')}
   }
 
   function resolveBufferRadius(lyr, dataset, opts) {
-    if (!opts.radius || parseConstantBufferDistance(opts.radius, getDatasetCRS(dataset))) {
+    if (!opts.radius || !lyr.shapes || parseConstantBufferDistance(opts.radius, getDatasetCRS(dataset))) {
       return opts;
     }
     var expr = compileFeatureExpression(opts.radius, lyr, dataset.arcs);
@@ -76829,6 +77044,7 @@ ${css.join('\n')}
       bbox = clipBounds.toArray();
     }
     return targetLayers.map(function(lyr) {
+      if (opts.no_replace) lyr = copyLayer(lyr);
       if (clipLyr && clipLyr.geometry_type == 'polygon') {
         clipRasterToPolygons(lyr, clipLyr, clipDataset.arcs, bbox, opts);
       } else {
@@ -76878,7 +77094,7 @@ ${css.join('\n')}
     var nullCount = 0, sliverCount = 0;
     var clippedShapes, outputLyr;
     if (shapeCount === 0) {
-      return targetLyr;
+      return opts.no_replace ? copyLayer(targetLyr) : targetLyr;
     }
     if (targetLyr === clipLyr) {
       stop$1('Can\'t clip a layer with itself');
@@ -79244,6 +79460,8 @@ ${css.join('\n')}
       return pointsToCallouts(lyr, dataset, opts);
     } else if (lyr.geometry_type == 'point') {
       return pointsToLines(lyr, dataset, opts);
+    } else if ((opts.segments || opts.arcs) && !layerHasPaths(lyr)) {
+      stop$1('Command requires a polygon, polyline or point layer');
     } else if (opts.segments) {
       return [convertShapesToSegments(lyr, dataset)];
     } else if (opts.arcs) {
@@ -83028,9 +83246,9 @@ ${css.join('\n')}
 
   function formatColorsAsHex(colors) {
     return colors.map(function(col) {
-      var o = color(col);
-      if (!o) stop$1('Unable to parse color:', col);
-      return o.formatHex();
+      var rgb = parseColor(col);
+      if (!rgb) stop$1('Unable to parse color:', col);
+      return formatColor(rgb);
     });
   }
 
@@ -98712,9 +98930,20 @@ ${css.join('\n')}
     } else {
       requireDataFields(lyr.data, Object.keys(map));
     }
-    utils.defaults(map, mapFieldNames(lyr.data.getFields()));
+    var replaced = getReplacedFields(map, lyr.data.getFields());
+    if (replaced.length > 0) {
+      message(`Replaced existing field${utils.pluralSuffix(replaced.length)}: ${replaced.join(', ')}`);
+    }
+    utils.defaults(map, mapFieldNames(utils.difference(lyr.data.getFields(), replaced)));
     replaceTableFields(lyr.data, map, {operation: 'rename-fields'});
   };
+
+  function getReplacedFields(map, fields) {
+    var newNames = Object.values(map);
+    return fields.filter(function(name) {
+      return newNames.includes(name) && !Object.hasOwn(map, name);
+    });
+  }
 
   function removeMissingFields(names, lyr) {
     var fields = lyr.data ? lyr.data.getFields() : [];
@@ -106479,7 +106708,7 @@ ${css.join('\n')}
       var destRec = destRecords[i],
           val = destRec ? destRec[destKey] : null,
           retn = null;
-      if (destRec && val in index) {
+      if (!isMissing(val) && val in index) {
         retn = index[val];
         if (!Array.isArray(retn)) retn = [retn];
       }
@@ -106494,10 +106723,11 @@ ${css.join('\n')}
   }
 
   function createTableIndex(records, f) {
-    var index = {}, rec, key;
+    var index = Object.create(null), rec, key;
     for (var i=0, n=records.length; i<n; i++) {
       rec = records[i];
       key = rec[f];
+      if (isMissing(key)) continue;
       if (key in index === false) {
         index[key] = i;
       } else if (Array.isArray(index[key])) {
@@ -107061,6 +107291,7 @@ ${css.join('\n')}
     } else if (dataset) {
       dataset = utils.defaults({layers: layers}, dataset);
       params.bbox = getDatasetBounds(dataset).toArray();
+      if (params.bbox.length === 0) stop$1('Unable to make a grid: the target has no geometry');
     } else {
       stop$1('Missing grid bbox');
     }
@@ -107680,6 +107911,9 @@ ${css.join('\n')}
       if (countMultiPartFeatures(pointLyr.shapes) > 0) {
         stop$1('This command requires single points');
       }
+      if (opts.calc && !pointLyr.data) {
+        stop$1('The calc option requires a layer with attribute data');
+      }
       var dataset = getPolygonDataset(pointLyr, bbox, opts);
       var gridLyr = dataset.layers[0];
       datasets.push(dataset);
@@ -107695,6 +107929,7 @@ ${css.join('\n')}
 
   function getPolygonDataset(pointLyr, gridBBox, opts) {
     var points = getPointsInLayer(pointLyr);
+    var featureIds = getPointFeatureIds(pointLyr);
     var cellSize = opts.interval;
     var grid = getSquareGridMaker(gridBBox, cellSize, opts);
     var pointCircleRadius = getPointCircleRadius(opts);
@@ -107703,7 +107938,10 @@ ${css.join('\n')}
       type: 'FeatureCollection',
       features: []
     };
-    var calc = opts.calc ? getJoinCalc(pointLyr.data, opts.calc) : null;
+    var joinCalc = opts.calc ? getJoinCalc(pointLyr.data, opts.calc) : null;
+    var calc = joinCalc ? function(pointIds, d) {
+      joinCalc(pointIds.map(function(i) { return featureIds[i]; }), d);
+    } : null;
     var candidateIds, weights, center, d;
 
     for (var i=0, n=grid.cells(); i<n; i++) {
@@ -107721,6 +107959,14 @@ ${css.join('\n')}
       });
     }
     return importGeoJSON(geojson, {});
+  }
+
+  function getPointFeatureIds(lyr) {
+    var ids = [];
+    forEachPoint(lyr.shapes, function(p, i) {
+      ids.push(i);
+    });
+    return ids;
   }
 
   function getPointCircleRadius(opts) {
@@ -109056,9 +109302,8 @@ ${css.join('\n')}
   }
 
   function commandTakesFileInput(name) {
-    return (name == 'i' || name == 'join' || name == 'erase' || name == 'clip' ||
-      name == 'include' || name == 'vars' || name == 'defaults' ||
-      name == 'run');
+    return ['i', 'blend', 'clip', 'defaults', 'deshadow', 'divide', 'erase', 'fuzzy-join',
+      'include', 'inlay', 'join', 'repel', 'run', 'slice', 'vars'].includes(name);
   }
 
 
@@ -112074,12 +112319,12 @@ ${css.join('\n')}
         type = lyr.geometry_type,
         setId = !!opts.id_field,
         fieldName = opts.id_field || "__split__",
-        classify = getShapeClassifier(getLayerBounds(lyr, arcs), opts.cols, opts.rows),
-        properties;
+        classify, properties;
 
     if (!type) {
       stop$1("Layer has no geometry");
     }
+    classify = getShapeClassifier(getLayerBounds(lyr, arcs), opts.cols, opts.rows);
 
     if (!lyr.data) {
       noteLayerWillChange(lyr, {operation: 'split-on-grid', unit: 'data'});
@@ -112287,7 +112532,7 @@ ${css.join('\n')}
     }
 
     job.startCommand(command);
-
+    clearDateErrors();
 
     try {
       T$1.start();
@@ -112866,6 +113111,7 @@ ${css.join('\n')}
     return done(null);
 
     function done(err) {
+      if (!err) reportDateErrors();
       job.endCommand();
       verbose('-', T$1.stop());
       if (err) throw err;
@@ -113083,7 +113329,7 @@ ${css.join('\n')}
     return name == 'rectangle' || name == 'rectangles' || name == 'circles' || name == 'filter' && opts.cleanup;
   }
 
-  var version = "0.8.40";
+  var version = "0.8.41";
 
   function runCommands(argv) {
     var opts = importRunArgs.apply(null, arguments);
@@ -115235,6 +115481,7 @@ ${css.join('\n')}
     IdLookupIndex,
     NodeCollection,
     parseDMS,
+    parseDate,
     formatDMS,
     PathIndex,
     PolygonIndex,

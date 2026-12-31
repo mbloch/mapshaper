@@ -72,6 +72,7 @@ mapshaper a.shp b.shp -o combined.gpkg
 <li>By default, every vector layer in the file is imported as a separate Mapshaper layer. To pick a subset, use the <code>layers=</code> option on the CLI; in the web app, tick the <strong>with advanced options</strong> checkbox in the import dialog to bring up a per-layer selection list.</li>
 <li>When multiple layers are exported to a single <code>.gpkg</code>, each becomes a separate layer table inside the database, named after the source layer.</li>
 <li>Each row in a GeoPackage layer has an id, which must be a unique whole number. If your data has an <code>id</code> field with this kind of value, it is used for the row ids. Otherwise the rows are numbered, and the <code>id</code> field is exported as ordinary data. Use <code>id-field=</code> to take the row ids from a different field.</li>
+<li>Features without geometry are included in the output. A layer that has no geometry at all, like data from a CSV file, is exported as a table with an empty geometry column.</li>
 <li>Raster tile layers (the OGC GeoPackage spec also covers tiles) are ignored &mdash; Mapshaper is vector-only.</li>
 </ul>
 <h2 id="external-resources">External resources</h2>

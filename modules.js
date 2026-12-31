@@ -18021,7 +18021,11 @@
 	  }
 
 	  nadgrids = pj_param(P.params, "snadgrids");
-	  if (nadgrids && nadgrids != '@null') {
+	  if (nadgrids == '@null') {
+	    P.datum_type = PJD_GRIDSHIFT;
+	    return;
+	  }
+	  if (nadgrids) {
 	    fatal("+nadgrids is not implemented");
 	  }
 	  if (pj_param(P.params, "scatalog")) {
@@ -18497,7 +18501,8 @@
 
 	function is_wgs84(P) {
 	  return P.datum_type == PJD_3PARAM &&
-	    P.datum_params[0] == P.datum_params[1] == P.datum_params[2] === 0 &&
+	    P.datum_params[0] === 0 && P.datum_params[1] === 0 &&
+	    P.datum_params[2] === 0 &&
 	    P.a == 6378137 && Math.abs(P.es - 0.006694379990) < 0.000000000050;
 	}
 
@@ -18851,7 +18856,6 @@
 	  }
 
 	  if (srcdefn.datum_type == PJD_GRIDSHIFT) {
-	    fatal("gridshift not implemented");
 	    src_a = SRS_WGS84_SEMIMAJOR;
 	    src_es = SRS_WGS84_ESQUARED;
 	  }
@@ -18861,7 +18865,7 @@
 	    dst_es = SRS_WGS84_ESQUARED;
 	  }
 
-	  if (src_es != dst_es || src_a != dst_a ||
+	  if (Math.abs(src_es - dst_es) > 0.000000000050 || src_a != dst_a ||
 	      srcdefn.datum_type == PJD_3PARAM || srcdefn.datum_type == PJD_7PARAM ||
 	      dstdefn.datum_type == PJD_3PARAM || dstdefn.datum_type == PJD_7PARAM) {
 
@@ -18876,10 +18880,6 @@
 	    }
 
 	    pj_geocentric_to_geodetic(dst_a, dst_es, xx, yy, zz);
-
-	    if (dstdefn.datum_type == PJD_GRIDSHIFT) {
-	      pj_apply_gridshift_2(dstdefn, 1, xx, yy, zz);
-	    }
 	  }
 	}
 
@@ -19363,7 +19363,7 @@
 
 	  wkt_check_units(geogcs.UNIT, 'degree');
 	  if (aux_sphere) {
-	    str = '+a=' + spheroid[1];
+	    str = '+a=' + spheroid[1] + ' +b=' + spheroid[1] + ' +nadgrids=@null';
 	  } else if (datumId) {
 	    str = '+datum=' + datumId;
 	  } else if (ellId) {
@@ -19485,7 +19485,7 @@
 	  };
 	  var towgs84 = pj_param(P.params, 'stowgs84');
 	  if (/[1-9]/.test(towgs84)) {
-	    datum.TOWGS84 = towgs84;
+	    datum.TOWGS84 = towgs84.split(',').map(Number);
 	  }
 	  return datum;
 	}
@@ -21620,6 +21620,9 @@
 	    for (var j = 1; j < params[i].length; j++) {
 	      if (typeof params[i][j] === 'number') { val = params[i][j]; break; }
 	    }
+	    if (pcode === 8611 && val != null && !wkt2_find(params[i], 'SCALEUNIT')) {
+	      val = +((val - 1) * 1e6).toFixed(8);
+	    }
 	    if (pcode != null && val != null) map[pcode] = val;
 	  }
 	  var seven = [8605, 8606, 8607, 8608, 8609, 8610, 8611];
@@ -21654,7 +21657,7 @@
 	  var x_0 = wkt2_find_param_by_name(projcs, 'false_easting');
 	  var y_0 = wkt2_find_param_by_name(projcs, 'false_northing');
 	  var parts = ['+proj=merc'];
-	  parts.push('+a=6378137');
+	  parts.push('+a=6378137', '+b=6378137', '+nadgrids=@null');
 	  if (lon_0) parts.push('+lon_0=' + lon_0);
 	  if (x_0) parts.push('+x_0=' + x_0);
 	  if (y_0) parts.push('+y_0=' + y_0);
@@ -21728,11 +21731,20 @@
 	}
 
 	function wkt2_from_proj4(P, opts) {
-	  if (typeof P === 'string' || P instanceof String) {
-	    P = pj_init(String(P));
-	  }
-	  var tree = wkt2_make(P);
+	  var tree = wkt2_make(wkt2_init_proj(P));
+	  wkt2_abridge_transformation(wkt2_find(tree, 'ABRIDGEDTRANSFORMATION'));
 	  return wkt2_stringify(tree, opts);
+	}
+
+	function wkt2_init_proj(P) {
+	  return typeof P === 'string' || P instanceof String ? pj_init(String(P)) : P;
+	}
+
+	function wkt2_abridge_transformation(node) {
+	  wkt2_find_all(node, 'PARAMETER').forEach(function(param) {
+	    if (wkt2_id_code(param) === 8611) param[2] = 1 + param[2] * 1e-6;
+	    param.splice(3, 1);
+	  });
 	}
 
 
@@ -21745,7 +21757,7 @@
 	}
 
 	function projjson_from_proj4(P, opts) {
-	  var wkt = wkt2_from_proj4(P);
+	  var wkt = wkt2_stringify(wkt2_make(wkt2_init_proj(P)));
 	  var tree = wkt2_parse(wkt);
 	  var obj = wkt2_tree_to_projjson(tree);
 	  if (opts && opts.as_object) return obj;

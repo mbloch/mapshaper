@@ -1378,7 +1378,7 @@ Join attribute data from a source layer or file to a target layer. If the `keys=
 
 `<file|layer>` or `source=` File or layer containing data records to join, or a raster.
 
-`keys=`  Names of two fields to use as join keys, separated by a comma. The key field from the destination table is followed by the key field from the source table. If the `keys=` option is missing, mapshaper performs a spatial join.
+`keys=`  Names of two fields to use as join keys, separated by a comma. The key field from the destination table is followed by the key field from the source table. Empty keys are not matched. If the `keys=` option is missing, mapshaper performs a spatial join.
 
 `calc=` Use JS assignments and built-in functions to convert values from the source table to (new) fields the target table. See the [`-calc` command reference](#-calc) for a list of supported functions. Useful for handling many-to-one joins. Use `target.` to refer to fields of the target layer, e.g. `calc='n = count(), per_capita = n / target.POP'`. See examples below.
 
@@ -1849,7 +1849,7 @@ Create a new layer containing a rectangular polygon for each feature in the laye
 
 ### -rename-fields
 
-Rename data fields. To rename a field from A to B, use the assignment operator: B=A.
+Rename data fields. To rename a field from A to B, use the assignment operator: B=A. If there is already a field named B, it gets replaced.
 
 `<fields>` or `fields=`  List of fields to rename as a comma-separated list. 
 
@@ -2133,7 +2133,7 @@ On a raster layer, `-style` accepts only `opacity=` (0-1) and `clear`.
 
 `css=`             Inline CSS to use as the `style=` attribute of each SVG symbol.
 
-`fill=`            Fill color (e.g. `#eee` `pink` `rgba(0, 0, 0, 0.2)`)
+`fill=`            Fill color (e.g. `#eee` `pink` `rgba(0, 0, 0, 0.2)`). Colors can be names, hex codes, `rgb()`, `hsl()` or `oklch()`.
 
 `fill-pattern=`    Definition string for a pattern. There are four pattern types: hatches, dots, squares and dashes. The syntax for each pattern is:
 
