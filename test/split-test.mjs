@@ -5,6 +5,13 @@ import api from '../mapshaper.js';
 describe('mapshaper-split.js', function () {
 
   describe('-split command', function () {
+    it('names of Object.prototype properties are ordinary values', async function() {
+      var data = 'kind,id\nconstructor,1\nb,2\nconstructor,3';
+      var out = await api.applyCommands('-i data.csv -split kind -o', {'data.csv': data});
+      assert.deepEqual(Object.keys(out).sort(), ['b.csv', 'constructor.csv']);
+      assert.equal(String(out['constructor.csv']), 'kind,id\nconstructor,1\nconstructor,3');
+    })
+
     it('test 1', function(done) {
       var cmd = "-i test/data/shapefile/two_states.shp -split STATE";
       api.internal.testCommands(cmd, function(err, data) {

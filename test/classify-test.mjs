@@ -4,6 +4,18 @@ import assert from 'assert';
 describe('mapshaper-classify.js', function () {
 
   describe('classify command', function() {
+    it('names of Object.prototype properties are ordinary values', async function() {
+      var data = 'kind\nconstructor\nb\nconstructor';
+      var input = {'data.csv': data};
+      var cmd = 'data.csv -classify kind colors=red,blue save-as=c -o format=json';
+      var out = await api.applyCommands(cmd, input);
+      assert.deepEqual(JSON.parse(out['data.json']).map(d => d.c), ['red', 'blue', 'red']);
+
+      cmd = 'data.csv -classify kind colors=red categories=b other=grey save-as=c -o format=json';
+      out = await api.applyCommands(cmd, input);
+      assert.deepEqual(JSON.parse(out['data.json']).map(d => d.c), ['grey', 'red', 'grey']);
+    })
+
     it('outer-breaks option + equal-interval classification', async function() {
       var data = 'value\n0\n3\n5\n7\n10\n100'
       // three classes, two inner breaks: 4,6

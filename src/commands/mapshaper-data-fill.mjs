@@ -130,7 +130,7 @@ function dataFillSmooth(field, lyr, arcs, getNeighbors, wasEmpty) {
 //
 function dataFillIslandGroups(field, lyr, arcs, getNeighbors, opts) {
   var records = lyr.data.getRecords();
-  var groupsByValue = {}; // array of group objects, indexed by data values
+  var groupsByValue = Object.create(null); // array of group objects, indexed by data values
   var unitIndex = new Uint8Array(lyr.shapes.length);
   var currGroup = null;
   var islandCount = 0;

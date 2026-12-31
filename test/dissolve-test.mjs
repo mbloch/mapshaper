@@ -9,6 +9,13 @@ describe('mapshaper-dissolve.js', function () {
 
   describe('-dissolve command', function () {
 
+    it('names of Object.prototype properties are ordinary values', async function() {
+      var data = 'kind,n\nconstructor,10\nb,5\nconstructor,7';
+      var cmd = 'data.csv -dissolve kind sum-fields=n -o format=json';
+      var out = await api.applyCommands(cmd, {'data.csv': data});
+      assert.deepEqual(JSON.parse(out['data.json']), [{kind: 'constructor', n: 17}, {kind: 'b', n: 5}]);
+    })
+
     it('keeps both sides of a shared edge split on only one side (PR #723)', async function() {
       // All products fit in 53 bits: these triples are collinear as doubles.
       // The old projection misses by > eps, with a nonzero rounded determinant

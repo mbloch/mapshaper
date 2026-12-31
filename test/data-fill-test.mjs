@@ -181,6 +181,20 @@ describe('mapshaper-data-fill.js', function () {
   });
 
 
+  it('contiguous option accepts names of Object.prototype properties as values', async function() {
+    function square(x, kind) {
+      return {
+        type: 'Feature',
+        properties: {kind: kind},
+        geometry: {type: 'Polygon', coordinates: [[[x, 0], [x, 1], [x + 1, 1], [x + 1, 0], [x, 0]]]}
+      };
+    }
+    var input = {type: 'FeatureCollection', features: [
+      square(0, 'constructor'), square(1, 'constructor'), square(2, 'b'), square(3, null)]};
+    var out = await api.applyCommands('-i data.json -data-fill field=kind contiguous -o format=csv', {'data.json': input});
+    assert.equal(String(out['data.csv']), 'kind\nconstructor\nconstructor\nb\nb');
+  })
+
   it('contiguous option removes small-area islands', function(done) {
 
     api.applyCommands('-i polygons.json -data-fill field=state contiguous -o',

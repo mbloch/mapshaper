@@ -5,6 +5,13 @@ import { DataTable } from '../src/datatable/mapshaper-data-table';
 
 describe('mapshaper-uniq.js', function () {
 
+  it ('names of Object.prototype properties are ordinary values', function() {
+    var data = new DataTable([{foo: 'constructor'}, {foo: 'b'}, {foo: 'constructor'}, {foo: '__proto__'}]),
+        lyr = {data: data};
+    api.cmd.uniq(lyr, null, {expression: 'foo'});
+    assert.deepEqual(lyr.data.getRecords(), [{foo: 'constructor'}, {foo: 'b'}, {foo: '__proto__'}]);
+  })
+
   it ('remove features with duplicate ids', function() {
     var data = new DataTable([{foo: 'a'}, {foo: 'b'}, {foo: 'a'}, {foo: 'a'}]),
         shapes = [[[1, 2]], [[3, 4]], [[5, 6]], [[7, 8]]],

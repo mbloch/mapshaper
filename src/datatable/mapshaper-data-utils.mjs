@@ -148,7 +148,7 @@ export function getFieldValues(records, field) {
 }
 
 export function getUniqFieldValues(records, field) {
-  var index = {};
+  var index = Object.create(null);
   var values = [];
   records.forEach(function(rec) {
     var val = rec[field];

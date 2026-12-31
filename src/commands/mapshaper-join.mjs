@@ -153,7 +153,7 @@ function validateJoinFieldType(field, type) {
 }
 
 function createTableIndex(records, f) {
-  var index = {}, rec, key;
+  var index = Object.create(null), rec, key;
   for (var i=0, n=records.length; i<n; i++) {
     rec = records[i];
     key = rec[f];

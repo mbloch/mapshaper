@@ -11,7 +11,7 @@ export function getCategoryClassifier(fields, data) {
   fields.forEach(function(f) {
     requireDataField(data, f);
   });
-  var index = {},
+  var index = Object.create(null),
       count = 0,
       records = data.getRecords(),
       getKey = getMultiFieldKeyFunction(fields);

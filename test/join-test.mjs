@@ -13,6 +13,14 @@ describe('mapshaper-join.js', function () {
 
   describe('-join command', function () {
 
+    it('names of Object.prototype properties are ordinary values', async function() {
+      var a = 'kind\nconstructor\nb\ntoString';
+      var b = 'kind,label\nconstructor,Team\nb,Driver';
+      var cmd = 'a.csv -join b.csv keys=kind,kind -o out.csv';
+      var out = await api.applyCommands(cmd, {'a.csv': a, 'b.csv': b});
+      assert.equal(String(out['out.csv']), 'kind,label\nconstructor,Team\nb,Driver\ntoString,');
+    })
+
     it('join to a target layer emptied by -filter', async function() {
       var data = 'type\na\nb';
       var cmd = 'data.csv -filter false -join data.csv keys=type,type -o out.csv';
