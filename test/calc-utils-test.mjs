@@ -15,6 +15,11 @@ describe('mapshaper-calc-utils.js', function() {
       assert.deepEqual(getModeData(values, true), {modes: [3, 4, 0], margin: 0, count: 2, values: [1, 3, 4, 0], counts: [1, 2, 2, 2]});
     })
 
+    it('names of Object.prototype properties are ordinary values', function() {
+      var values = ['constructor', 'b', 'constructor'];
+      assert.deepEqual(getModeData(values), {modes: ['constructor'], margin: 1, count: 2});
+    })
+
     it('single value', function() {
       var values = [1];
       assert.deepEqual(getModeData(values), {modes: [1], margin: 1, count: 1});

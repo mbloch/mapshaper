@@ -397,7 +397,7 @@ function validateRowGroupSize(rowgroup) {
 function buildSchema(writer, fields, geomColumn, crs) {
   var columnData = geomColumn ?
     [{name: geomColumn, type: 'GEOMETRY'}] : [];
-  var overrides = {};
+  var overrides = Object.create(null);
   fields.forEach(function(field) {
     if (field.type == 'DATE') {
       // DATE is not one of the writer's basic types

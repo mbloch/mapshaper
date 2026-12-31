@@ -141,7 +141,7 @@ export function defaults(dest) {
   for (var i=1, n=arguments.length; i<n; i++) {
     var src = arguments[i] || {};
     for (var key in src) {
-      if (key in dest === false && src.hasOwnProperty(key)) {
+      if (key in dest === false && Object.hasOwn(src, key)) {
         dest[key] = src[key];
       }
     }
@@ -156,7 +156,7 @@ export function extend(o) {
   for (i=1; i<n; i++) {
     src = arguments[i] || {};
     for (key in src) {
-      if (src.hasOwnProperty(key)) {
+      if (Object.hasOwn(src, key)) {
         dest[key] = src[key];
       }
     }
@@ -371,18 +371,20 @@ export function pluck(arr, key) {
   });
 }
 
+// The functions below return objects without a prototype, so that keys like
+// "constructor" are not found unless they have been added.
 export function countValues(arr) {
   return arr.reduce(function(memo, val) {
     memo[val] = (val in memo) ? memo[val] + 1 : 1;
     return memo;
-  }, {});
+  }, Object.create(null));
 }
 
 export function indexOn(arr, k) {
   return arr.reduce(function(index, o) {
     index[o[k]] = o;
     return index;
-  }, {});
+  }, Object.create(null));
 }
 
 export function groupBy(arr, k) {
@@ -394,7 +396,7 @@ export function groupBy(arr, k) {
       index[keyval] = [o];
     }
     return index;
-  }, {});
+  }, Object.create(null));
 }
 
 export function arrayToIndex(arr, val) {
@@ -402,7 +404,7 @@ export function arrayToIndex(arr, val) {
   return arr.reduce(function(index, key) {
     index[key] = init ? val : true;
     return index;
-  }, {});
+  }, Object.create(null));
 }
 
 // Support for iterating over array-like objects, like typed arrays

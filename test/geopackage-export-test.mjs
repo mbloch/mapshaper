@@ -477,6 +477,14 @@ describe('geopackage export', function () {
     assert.deepEqual(records.map(rec => [rec.a, rec.b]), [[1, 'x'], [2, 'y']]);
   });
 
+  it('a field named "constructor" is renamed, so the file can be imported', async function () {
+    var output = await api.applyCommands('-i a.csv -o a.gpkg', {'a.csv': 'constructor,n\nx,1'});
+    var dataset = await importGeoPackageOutput(output, 'a.gpkg', 'prototype-names');
+    var rec = dataset.layers[0].data.getRecords()[0];
+    assert.equal(rec.constructor_1, 'x');
+    assert.equal(rec.n, 1);
+  });
+
   it('layer names can contain quote marks', async function () {
     var input = {type: 'Point', coordinates: [0, 0]};
     var output = await api.applyCommands(`-i in.json -rename-layers "it's" -o a.gpkg`, {'in.json': input});

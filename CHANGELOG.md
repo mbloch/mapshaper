@@ -1,3 +1,6 @@
+v0.8.42
+* Fixed data loss caused by the word `constructor`: `-rename-fields` deleted a field with this name when renaming other fields, and `-uniq` and `-dissolve` dropped rows with this value (PR #752). Several other commands stopped with an error.
+
 v0.8.41
 * Fixed data in older datums, like British National Grid and ED50, being misplaced by up to several hundred meters when converted to or from Web Mercator, or shown on a basemap (PR #749). Coordinates from these conversions will be different from before. Data in WGS 84, NAD83 and ETRS89 is not affected.
 * Fixed an error when exporting GeoPackage files in British National Grid, ED50 and some other coordinate systems.

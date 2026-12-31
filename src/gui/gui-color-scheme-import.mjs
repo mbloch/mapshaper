@@ -646,7 +646,7 @@ function importCategories(palette, scheme, lyr) {
 
 // categories by key and by label
 function getCategoryLookup(categories) {
-  var lookup = {};
+  var lookup = Object.create(null);
   categories.forEach(function(c) {
     if (!lookup[c.label]) lookup[c.label] = c.color;
     if (!lookup[c.key]) lookup[c.key] = c.color;

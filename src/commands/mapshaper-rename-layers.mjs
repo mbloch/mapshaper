@@ -45,5 +45,5 @@ function mapLayerNames(names) {
     if (!src) stop("Invalid name assignment:", str);
     memo[src] = dest;
     return memo;
-  }, {});
+  }, Object.create(null));
 }

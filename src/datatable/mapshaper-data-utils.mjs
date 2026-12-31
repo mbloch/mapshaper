@@ -53,7 +53,7 @@ export function fixInconsistentFields(records) {
 }
 
 function findIncompleteFields(records) {
-  var counts = {},
+  var counts = Object.create(null),
       i, j, keys;
   for (i=0; i<records.length; i++) {
     keys = Object.keys(records[i] || {});
@@ -110,7 +110,7 @@ export function isInvalidFieldName(f) {
 // @maxLen (optional) Maximum chars in name
 //
 export function getUniqFieldNames(fields, maxLen, encoding) {
-  var used = {};
+  var used = Object.create(null);
   return fields.map(function(name) {
     var i = 0,
         validName;
@@ -130,7 +130,7 @@ export function getUniqFieldNames(fields, maxLen, encoding) {
 // Returns the first of several names that is not in use, or adds a number to the
 // last one. Case is ignored, because column names are not case-sensitive in SQL.
 export function getUnusedName(names, used) {
-  var index = {};
+  var index = Object.create(null);
   var name, i = 0;
   used.forEach(function(name) { index[name.toLowerCase()] = true; });
   do {

@@ -106,6 +106,12 @@ describe('mapshaper-rename-layers.js', function () {
     assert.deepEqual(layers, [{name: 'a'}, {name: 'b'}]);
   })
 
+  it ('assignment does not affect a layer named "constructor"', function() {
+    var layers = [{name: 'constructor'}, {name: 'a'}];
+    api.cmd.renameLayers(layers, ['b=a']);
+    assert.deepEqual(layers, [{name: 'constructor'}, {name: 'b'}]);
+  })
+
   it ('throws if there are fewer names than target layers', function() {
     var layers = [{}, {}],
         names = ['layer'];

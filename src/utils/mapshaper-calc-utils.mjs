@@ -6,7 +6,7 @@ export function getMode(values) {
 
 function getValueCountData(values) {
   var uniqValues = [],
-      uniqIndex = {},
+      uniqIndex = Object.create(null),
       counts = [];
   var i, val;
   for (i=0; i<values.length; i++) {

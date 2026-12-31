@@ -4,7 +4,7 @@ import { error } from '../utils/mapshaper-logging';
 export function getBlackiClassifier(lyr, dataField) {
 	var records = lyr.data.getRecords();
   // classes are integers, dataIds can be any scalar
-  var dataToClassIndex = {};
+  var dataToClassIndex = Object.create(null);
   var classToDataIndex = [];
   var classCount = 0;
 

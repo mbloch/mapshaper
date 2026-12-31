@@ -35,6 +35,28 @@ describe('mapshaper-filter-rename-fields.js', function () {
     })
   })
 
+  describe('fields named after Object.prototype properties', function () {
+    var csv = 'driver,constructor,pts\nHamilton,Ferrari,5';
+
+    async function run(cmd) {
+      var out = await api.applyCommands(`-i data.csv ${cmd} -o`, {'data.csv': csv});
+      return String(out['data.csv']);
+    }
+
+    it('are kept when other fields are renamed', async function() {
+      assert.equal(await run('-rename-fields points=pts'), 'points,driver,constructor\n5,Hamilton,Ferrari');
+      assert.equal(await run('-rename-fields points=pts,x=y allow-missing'), 'points,driver,constructor\n5,Hamilton,Ferrari');
+    })
+
+    it('are kept by -filter-fields invert', async function() {
+      assert.equal(await run('-filter-fields pts invert'), 'driver,constructor\nHamilton,Ferrari');
+    })
+
+    it('are reported if missing', async function() {
+      await assert.rejects(run('-filter-fields toString'), /missing one or more fields/);
+    })
+  })
+
   describe('issue #379 allow-missing option', function () {
     var csv = 'a,b,c\n1,2,3';
 

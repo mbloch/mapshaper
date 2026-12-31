@@ -28,7 +28,7 @@ cmd.renameFields = function(lyr, names, opts) {
     map = removeMissingFields(Object.keys(map), lyr).reduce(function(memo, name) {
       memo[name] = map[name];
       return memo;
-    }, {});
+    }, Object.create(null));
     if (!lyr.data) return;
   } else {
     requireDataFields(lyr.data, Object.keys(map));
@@ -80,9 +80,11 @@ function invertFieldMap(map, fields) {
       memo[name] = name;
     }
     return memo;
-  }, {});
+  }, Object.create(null));
 }
 
+// Returns an object without a prototype, so that a field named "constructor" is
+// not mistaken for one that is already in the map.
 function mapFieldNames(names) {
   return (names || []).reduce(function(memo, str) {
     var parts = str.split('='),
@@ -91,7 +93,7 @@ function mapFieldNames(names) {
     if (!src || !dest) stop("Invalid name assignment:", str);
     memo[src] = dest;
     return memo;
-  }, {});
+  }, Object.create(null));
 }
 
 function getRecordMapper(map) {

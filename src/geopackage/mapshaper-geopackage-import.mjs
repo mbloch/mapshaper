@@ -250,7 +250,7 @@ function filterGeoPackageTables(tables, selected) {
   var index = selected.reduce(function(memo, name) {
     memo[name] = true;
     return memo;
-  }, {});
+  }, Object.create(null));
   return tables.filter(function(name) {
     return !!index[name];
   });

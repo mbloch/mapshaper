@@ -171,7 +171,7 @@ async function exportGeoPackageBytes(gpkg) {
 function getTableSchema(lyr, dataset, opts) {
   var rows = [];
   var featureIds = [];
-  var index = {};
+  var index = Object.create(null);
   forEachLayerExportFeature(lyr, dataset, opts, function(feat) {
     var props = feat.properties || {};
     rows.push(props);
@@ -272,12 +272,13 @@ function isRedundantFeatureIdField(rows, ids) {
 
 // Returns an index of column names. A field is renamed if its name only differs by
 // case from the name of another field, or if it would be replaced by the row ids
-// when the file is imported.
+// when the file is imported. Names like "constructor" are also changed, because the
+// GeoPackage library can't read tables that contain them.
 function getColumnNames(names) {
   var columns = {};
   names.forEach(function(name) {
     var used = Object.values(columns);
-    if (name == GeoJSON.ID_FIELD || getUnusedName([name], used) != name) {
+    if (name == GeoJSON.ID_FIELD || name in Object.prototype || getUnusedName([name], used) != name) {
       columns[name] = getUnusedName([name + '_1', name], used.concat(names));
     } else {
       columns[name] = name;
